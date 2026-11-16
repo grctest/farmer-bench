@@ -20,7 +20,7 @@ Crop uptake, protein response, and harvest export settle nutrients back into soi
 
 Hauling to elevators or bins has freight, fees, and spoilage consequences.
 
-[[src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder]] applies haul orders, while [[src/farmbench/engine/storage-logistics.ts]] covers bin preparation and spoilage. [[src/farmbench/engine/drying.ts#estimateDrying]] and [[src/farmbench/engine/drying.ts#safeStorageMoisture]] keep stored grain safe.
+[[src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder]] applies haul orders, while [[src/farmbench/engine/storage-logistics.ts]] covers bin preparation and spoilage. [[src/farmbench/engine/drying.ts#estimateDrying]] and [[src/farmbench/engine/drying.ts#safeStorageMoisture]] keep stored grain safe. [[src/farmbench/engine/drying.ts#PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR]] bounds throughput, [[src/farmbench/engine/drying.ts#planDryerBatch]] and [[src/farmbench/engine/drying.ts#dryerBatchFuelGallons]] size batches and fuel, and [[src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct]] plus [[src/farmbench/engine/drying.ts#mycotoxinRiskIndex]] price aeration and warm wet storage.
 
 ## Quality grading
 
@@ -32,7 +32,13 @@ Crop-specific quality models grade potatoes, sugar beets, alfalfa, and grain.
 
 Standing-crop value and harvest moisture determine NAV and dockage.
 
-[[src/farmbench/engine/crop-valuation.ts#growingCropValueCents]] values growing crops and [[src/farmbench/engine/crop-valuation.ts#perennialStandValueCents]] values stands. [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct]] and [[src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct]] couple moisture to loss.
+[[src/farmbench/engine/crop-valuation.ts#growingCropValueCents]] values growing crops and [[src/farmbench/engine/crop-valuation.ts#perennialStandValueCents]] values stands. [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct]] and [[src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct]] couple moisture to loss. [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoistureWithHumidityPct]] integrates weather into drydown, with [[src/farmbench/engine/harvest-moisture.ts#saturationVaporPressureKpa]] and [[src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity]] supplying vapour and humidity inputs.
+
+## Harvest losses and field history
+
+Combine settings, header choice, rock ingestion, and rotation history add losses and quality effects beyond grade and moisture.
+
+[[src/farmbench/engine/harvest.ts#combineLossFromSettings]] prices concave/fan/speed settings, [[src/farmbench/engine/harvest.ts#headerMismatchOutcome]] applies a wrong-header loss, [[src/farmbench/engine/harvest.ts#rockIngestionOutcome]] posts damage and downtime, and [[src/farmbench/engine/harvest.ts#foragePriceFactor]] pays an early-cut premium with rain haircuts. [[src/farmbench/engine/field-history.ts#rotationPenaltyForFieldZone]] scores a field series and [[src/farmbench/engine/field-history.ts#mergeFieldZoneHistoriesToField]] folds zoned histories into the four-season field record.
 
 ## Operation handlers
 

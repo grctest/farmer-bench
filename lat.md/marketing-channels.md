@@ -14,13 +14,13 @@ Identity-preserved and specialty contracts pay premiums but require cleanout, is
 
 Direct, CSA, and food-hub sales trade price premiums for labor and standing constraints.
 
-[[src/farmbench/engine/direct-channels.ts#directPremiumPct]] prices the premium and [[src/farmbench/engine/direct-channels.ts#directSalePriceCents]] computes sale value. [[src/farmbench/engine/direct-channels.ts#directCapacityRemaining]] caps volume, and [[src/farmbench/engine/direct-channels.ts#directLabourCostCents]] charges labor.
+[[src/farmbench/engine/direct-channels.ts#directPremiumPct]] prices the premium and [[src/farmbench/engine/direct-channels.ts#directSalePriceCents]] computes sale value. [[src/farmbench/engine/direct-channels.ts#directCapacityRemaining]] caps volume, and [[src/farmbench/engine/direct-channels.ts#directLabourCostCents]] charges labor. Standing is adjusted by [[src/farmbench/engine/direct-channels.ts#deliveryWindowStandingDelta]] and [[src/farmbench/engine/direct-channels.ts#directStandingDelta]] and bounded by [[src/farmbench/engine/direct-channels.ts#clampStanding]].
 
 ## Forward contracts and collections
 
 Forward offers lock price with premiums, shortfall penalties, and buyer-default risk.
 
-[[src/farmbench/engine/marketing-contracts.ts#FORWARD_PREMIUM_BPS]] sets the premium and [[src/farmbench/engine/marketing-contracts.ts#forwardOfferPriceCents]] quotes offers. [[src/farmbench/engine/marketing-contracts.ts#settleDueCollections]] collects receivables, with [[src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT]] pricing default.
+[[src/farmbench/engine/marketing-contracts.ts#FORWARD_PREMIUM_BPS]] sets the premium and [[src/farmbench/engine/marketing-contracts.ts#forwardOfferPriceCents]] quotes offers. [[src/farmbench/engine/marketing-contracts.ts#settleDueCollections]] collects receivables, with [[src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT]] pricing default. [[src/farmbench/engine/marketing-contracts.ts#FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT]] and [[src/farmbench/engine/marketing-contracts.ts#MIN_PRICE_FEE_BPS]] price shortfall and minimum-price terms, [[src/farmbench/engine/marketing-contracts.ts#contractRollOutcome]] and [[src/farmbench/engine/marketing-contracts.ts#contractCancelOutcome]] handle roll and cancellation, and [[src/farmbench/engine/marketing-contracts.ts#buyerDefaultKey]] plus [[src/farmbench/engine/marketing-contracts.ts#clearBuyerDefaultMarkers]] track default markers.
 
 ## Marketing plans
 
@@ -32,10 +32,10 @@ Marketing plans and forecast submissions record intent and measure forecast accu
 
 Carbon, water, and biodiversity programs enroll land for credits with verification and clawback.
 
-[[src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible]] gates enrollment and [[src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditUnits]] computes credits. [[src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCredits]] checks permanence, and [[src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR]] sets rates.
+[[src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible]] gates enrollment and [[src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditUnits]] computes credits. [[src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCredits]] checks permanence, and [[src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR]] sets rates. [[src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents]] and [[src/farmbench/engine/ecosystem-markets.ts#ecosystemRegistryFeeCents]] settle cash, [[src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback]] recovers early exits, [[src/farmbench/engine/ecosystem-markets.ts#expireEcosystemRecords]] retires old records, and [[src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents]] carries credit value into NAV.
 
 ## Elevator and freight
 
 Grain handling adds scale tickets, drying, freight, queue time, and moisture dockage.
 
-[[src/farmbench/engine/elevator.ts#ScaleTicket]] records delivery and [[src/farmbench/engine/elevator.ts#TRUCK_PAYLOAD_SHORT_TONS]] sizes loads. [[src/farmbench/engine/elevator.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM]] prices hauling, while [[src/farmbench/engine/drying.ts#estimateDrying]] and [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct]] handle moisture.
+[[src/farmbench/engine/elevator.ts#ScaleTicket]] records delivery and [[src/farmbench/engine/elevator.ts#TRUCK_PAYLOAD_SHORT_TONS]] sizes loads. [[src/farmbench/engine/elevator.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM]] prices hauling, while [[src/farmbench/engine/drying.ts#estimateDrying]] and [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct]] handle moisture. [[src/farmbench/tools/registry/logistics.ts#ELEVATOR_DAILY_BU_CAP]] and [[src/farmbench/tools/registry/logistics.ts#ELEVATOR_HANDLING_CENTS_PER_BU]] bound throughput and fees; [[src/farmbench/tools/registry/logistics.ts#haulDistanceKm]], [[src/farmbench/tools/registry/logistics.ts#rankHaulDestinations]], and [[src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking]] choose a destination.

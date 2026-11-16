@@ -175,16 +175,20 @@ export {
 } from '../runner/run-provenance.ts';
 export type {
   ScenarioDef,
+  ScenarioFamily,
   ScenarioRunResult,
 } from '../runner/scenario-library.ts';
 export {
+  assertScenarioFamilies,
   assertScenarioLibrary,
   assertScenarioRulesImmutable,
   listScenarios,
   loadScenario,
   runScenario,
+  SCENARIO_FAMILIES,
   SCENARIOS,
   STRESS_SCENARIO_PACKS,
+  scenarioFamily,
   scenarioSeedSet,
 } from '../runner/scenario-library.ts';
 export type {

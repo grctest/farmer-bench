@@ -1,4 +1,10 @@
-/** Lints plan documents for cross-references, task IDs and audit statuses. */
+/**
+ * Lints plan documents for dead cross-references and task-ID coverage.
+ *
+ * The legacy `docs/implementation-holes.md` remaining-work table was retired
+ * during the plans consolidation, so it is checked only when present; its
+ * absence is a warning, not a failure.
+ */
 const plansGlob = new Bun.Glob('plans/*.md');
 const holesFile = 'docs/implementation-holes.md';
 
@@ -6,6 +12,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const violations: string[] = [];
+const warnings: string[] = [];
 
 /** Collects markdown link targets from a document. */
 function linkTargets(markdown: string): string[] {
@@ -51,26 +58,31 @@ async function lintPlans(): Promise<void> {
     violations.push('plans/18-programming-todo-plan.md: no task IDs found');
   }
 
-  const holes = await Bun.file(holesFile).text();
-  let holeRows = 0;
-  for (const match of holes.matchAll(/\bM\d{1,2}-\d{2}\b/g)) {
-    const id = match[0];
-    if (!plannedIds.has(id)) {
-      violations.push(`${holesFile}: task ID ${id} is missing from the plan`);
+  if (existsSync(holesFile)) {
+    const holes = await Bun.file(holesFile).text();
+    for (const match of holes.matchAll(/\bM\d{1,2}-\d{2}\b/g)) {
+      const id = match[0];
+      if (!plannedIds.has(id)) {
+        violations.push(`${holesFile}: task ID ${id} is missing from the plan`);
+      }
     }
-  }
-  for (const match of holes.matchAll(
-    /\|\s*M\d{1,2}-\d{2}\s*\|\s*(Partial|Missing|Blocked|Complete)\s*\|/g,
-  )) {
-    holeRows += 1;
-    void match;
-  }
-  if (holeRows === 0) {
-    violations.push(`${holesFile}: no remaining-work rows found`);
+    const holeRows = holes.matchAll(
+      /\|\s*M\d{1,2}-\d{2}\s*\|\s*(Partial|Missing|Blocked|Complete)\s*\|/g,
+    );
+    let count = 0;
+    for (const _ of holeRows) count += 1;
+    if (count === 0) {
+      violations.push(`${holesFile}: no remaining-work rows found`);
+    }
+  } else {
+    warnings.push(
+      `${holesFile} is absent; skipping the remaining-work table check`,
+    );
   }
 }
 
 await lintPlans();
+for (const warning of warnings) console.warn(warning);
 if (violations.length > 0) {
   for (const violation of violations) {
     console.error(violation);

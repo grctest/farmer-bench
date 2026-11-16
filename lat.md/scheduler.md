@@ -16,20 +16,32 @@ Coverage masks track which cells or zones are done, enabling partial completion.
 
 [[src/farmbench/engine/scheduler/work-orders.ts#coverageGridForOrder]] and [[src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage]] build masks, bounded by [[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP]]. [[src/farmbench/engine/scheduler/work-orders.ts#commitZone]] locks completed zones, and [[src/farmbench/engine/scheduler/work-orders.ts#isOrderCoverageComplete]] decides closure.
 
+## Coverage encoding and zone commits
+
+Coverage has a true cell-mask path and a bounded legacy fallback; zone commits scale effects by the fraction of a field they cover.
+
+Masks are run-length encoded up to [[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP]], beyond which legacy permille bands are used with a logged fallback. Progress is acres-exact (`progressPct = doneAcres / acres * 100`), and [[src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants]] checks that runs are sorted and non-overlapping. [[src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor]] computes `factor^(zoneAcres/orderAcres)` so committing every zone composes to the legacy whole-field multiplier, and [[src/farmbench/engine/scheduler/zone-commit.ts#applyProportionalFieldEffect]] applies it to field effects.
+
 ## Capacity
 
 Crew, machines, and trucks bound how much work a phase can absorb.
 
-[[src/farmbench/engine/scheduler/capacity.ts#CapacityResources]] holds the resource counts, and [[src/farmbench/engine/scheduler/capacity.ts#phaseCapacity]] derives per-phase availability. [[src/farmbench/engine/scheduler/capacity.ts#availableCrewHours]] and [[src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots]] convert resources into schedulable slots.
+[[src/farmbench/engine/scheduler/capacity.ts#CapacityResources]] holds the resource counts, and [[src/farmbench/engine/scheduler/capacity.ts#phaseCapacity]] derives per-phase availability. [[src/farmbench/engine/scheduler/capacity.ts#availableCrewHours]] and [[src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots]] convert resources into schedulable slots. [[src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState]] holds back a minimum reserve from each phase, and truck slots are bounded against the `trucks` fleet — the scheduler never converts bushels into capacity.
 
 ## Scheduling loop
 
 The scheduler assigns qualified operators, honors daylight, and supports preemption.
 
-[[src/farmbench/engine/scheduler/index.ts#runScheduler]] runs the phase pass, using [[src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation]] for certification gates and [[src/farmbench/engine/scheduler/work-orders.ts#selectNextQueuedOrder]] for order choice. [[src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority]] allows urgent work to take resources.
+[[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]] is the TickSystem entry point: it wraps [[src/farmbench/engine/scheduler/index.ts#runScheduler]], posts fuel and wear ledger costs, gates crop completion, and enforces qualification, truck-slot, and fatigue rules. [[src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation]] applies certification gates and [[src/farmbench/engine/scheduler/work-orders.ts#selectNextQueuedOrder]] chooses orders; [[src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority]] lets urgent work take resources.
 
 ## Carry-over and resume
 
 Paused or overdue orders carry forward with bounded auto-cancel and explicit resume rules.
 
-[[src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS]] and [[src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS]] bound retention, while [[src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions]] and [[src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet]] encode why an order can restart.
+[[src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS]] and [[src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS]] bound retention, while [[src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions]] and [[src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet]] encode why an order can restart. Overdue orders gain a nightly priority bump up to [[src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_BUMP_CAP]] and cancel at [[src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS]] days. [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] is the re-validation state machine: a closed window cancels with a sunk-cost booking, an operator pause is never auto-resumed, and unmet gates hold the order until fresh conditions are observed.
+
+## Standing night automations
+
+Optional Evening rules can propose work on the non-interactive Night tick without changing rules or scoring.
+
+[[src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS]] lists the rule kinds held in [[src/farmbench/engine/state/advanced-systems-state.ts#AutomationRuleState]]. [[src/farmbench/engine/automation.ts#runNightAutomations]] applies enabled rules after the scheduler pass: `irrigation_timer` proposes an `irrigate` work order, while other kinds record a `no_execution_seam` notice rather than inventing new physics. The `set_automation` tool adds or cancels bounded rules, and [[src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState]] validates the rule list.

@@ -8,7 +8,13 @@ The design goal is bit-identical results whether work runs in one thread or many
 
 Per-cell water and nutrient kernels are pure functions of their inputs.
 
-[[src/farmbench/engine/spatial/kernels.ts#waterCellTick]] advances cell water with [[src/farmbench/engine/spatial/kernels.ts#CELL_EPSILON]] tolerance, and the nutrient kernel follows the same contract. Purity keeps sharding safe.
+[[src/farmbench/engine/spatial/kernels.ts#waterCellTick]] advances cell water with [[src/farmbench/engine/spatial/kernels.ts#CELL_EPSILON]] tolerance, and the nutrient kernel follows the same contract. Purity keeps sharding safe. [[src/farmbench/engine/spatial/kernels.ts#accumulateQualityTick]] collects per-channel GDD-weighted quality samples, and [[src/farmbench/engine/spatial/kernels.ts#closeDayCell]] closes the day as `q_day = prod Q_c^s_c` using [[src/farmbench/engine/spatial/kernels.ts#DEFAULT_SENSITIVITIES]] (which sum to one), with a zero-GDD fallback to the unweighted thermal mean. Liebig nutrient caps and burn thresholds keep per-cell means from reproducing the legacy whole-field burn bug.
+
+## Cell addressing and hashing
+
+Each cell draw has a canonical address independent of chunk layout, so sharding cannot change the stream.
+
+[[src/farmbench/engine/spatial/grid.ts#cellRngIndex]] salts a chunk-local offset per layer-use so draws for different layers never share a counter address. [[src/farmbench/engine/spatial/grid.ts#DirtyChunks]] tracks changed chunks as a bitset, and [[src/farmbench/engine/spatial/grid.ts#hashCells]] folds chunk-ordered cells into a parity digest with a hoisted `DataView` layout that is byte-identical to the per-cell form.
 
 ## Shards and reference close
 
@@ -20,7 +26,7 @@ Shard planners split work by stable key, and a reference implementation defines 
 
 Grid memory estimates and LOD decisions prevent unbounded memory use.
 
-[[src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB]] projects memory from cells and layers against [[src/farmbench/engine/spatial/parallel/lod.ts#DEFAULT_MAX_GRID_MB]]. [[src/farmbench/engine/spatial/parallel/lod.ts#lodBriefingWarning]] surfaces downgrades to the agent.
+[[src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB]] projects memory from cells and layers against [[src/farmbench/engine/spatial/parallel/lod.ts#DEFAULT_MAX_GRID_MB]]. [[src/farmbench/engine/spatial/parallel/lod.ts#lodBriefingWarning]] surfaces downgrades to the agent, while [[src/farmbench/engine/spatial/parallel/lod.ts#decideLOD]] and [[src/farmbench/engine/spatial/parallel/lod.ts#enforceLOD]] apply the `1 → 5 → 10` coarsening ladder and mark a degraded run with a non-null warning.
 
 ## Delta encoding
 

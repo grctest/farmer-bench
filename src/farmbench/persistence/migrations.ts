@@ -8,6 +8,7 @@
  * `assertCurrentSchema` and the store tests.
  */
 
+// @lat: [[persistence-formats#Persistence formats#Migrations module]]
 export const MIGRATIONS = [
   {
     version: 1,

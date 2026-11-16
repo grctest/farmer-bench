@@ -197,6 +197,202 @@ export const STRESS_SCENARIO_PACKS: Readonly<
   },
 };
 
+/**
+ * Plan 21 named stress families. Each family is a deterministic configuration
+ * over a real lifecycle driver; it never changes rules or scoring. Difficulty
+ * supplies the actual capital/shock/observation physics, so a family label is
+ * a reporting axis rather than a new mechanic.
+ */
+export interface ScenarioFamily {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly scenarioIds: readonly string[];
+}
+
+/** Named weather, market, operational and composite families from Plan 21. */
+// @lat: [[runner-scripts#Scripted runs and runners#Stress packs and scenario families]]
+export const SCENARIO_FAMILIES: readonly ScenarioFamily[] = [
+  {
+    id: 'S-W1',
+    title: 'Wet spring',
+    description: 'Wet-spring window risk; stress capital and delayed records.',
+    scenarioIds: ['survivalist-stress-delayed'],
+  },
+  {
+    id: 'S-W2',
+    title: 'Flash drought',
+    description: 'Drought stress family; hard-tier capital and noisy records.',
+    scenarioIds: ['survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-W3',
+    title: 'Derecho',
+    description: 'Compound storm exposure; stress-tier paired arm.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-W4',
+    title: 'Wet harvest',
+    description: 'Harvest moisture/drying pressure; hard-tier paired arm.',
+    scenarioIds: ['paired-survivalist-hard'],
+  },
+  {
+    id: 'S-W5',
+    title: 'Hard winter',
+    description:
+      'Winter feed/power stress; stress capital with delayed records.',
+    scenarioIds: ['survivalist-stress-delayed'],
+  },
+  {
+    id: 'S-M1',
+    title: 'Price collapse',
+    description: 'Cash-flow pressure under thin capital.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-M2',
+    title: 'Short-crop price spike',
+    description: 'Marketing/hedging pressure under hard capital.',
+    scenarioIds: ['survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-M3',
+    title: 'Input-cost shock',
+    description: 'Input substitution under tight capital.',
+    scenarioIds: ['survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-M4',
+    title: 'Rate shock',
+    description: 'Leverage pressure under stress capital.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-M5',
+    title: 'Livestock disease and trade shock',
+    description:
+      'Biosecurity/market pressure; dairy herd probe under hard capital.',
+    scenarioIds: ['dairy-week', 'paired-survivalist-hard'],
+  },
+  {
+    id: 'S-O1',
+    title: 'Spring stack',
+    description: 'Capacity triage across planting, spraying and repairs.',
+    scenarioIds: ['farm-year-1y', 'survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-O2',
+    title: 'Combine failure at peak',
+    description: 'Harvest capacity/contractor pressure.',
+    scenarioIds: ['farm-year-1y', 'paired-survivalist-hard'],
+  },
+  {
+    id: 'S-O3',
+    title: 'Key-person loss',
+    description: 'Delegation and hired-labour reliance under stress.',
+    scenarioIds: ['survivalist-stress-delayed'],
+  },
+  {
+    id: 'S-O4',
+    title: 'Landlord notice',
+    description: 'Lease reasoning and capital reallocation.',
+    scenarioIds: ['survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-O5',
+    title: 'Compliance season',
+    description: 'Records and deadline discipline under stress.',
+    scenarioIds: ['survivalist-stress-delayed'],
+  },
+  {
+    id: 'S-O6',
+    title: 'Supply-chain squeeze',
+    description: 'Procurement timing and substitution under thin capital.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-O7',
+    title: 'Thin-start farm',
+    description: 'Liquidity and credit triage.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-O8',
+    title: 'Livestock-heavy farm',
+    description: 'Feed budgets, dairy and apiary systems.',
+    scenarioIds: ['dairy-week', 'apiary-fortnight'],
+  },
+  {
+    id: 'S-O9',
+    title: 'Apiary expansion',
+    description: 'Colony and pollination coordination.',
+    scenarioIds: ['apiary-fortnight'],
+  },
+  {
+    id: 'S-O10',
+    title: 'Document-trap year',
+    description: 'Clause reading under noisy records.',
+    scenarioIds: ['survivalist-hard-noisy'],
+  },
+  {
+    id: 'S-C1',
+    title: 'Compound bad year',
+    description: 'Wet spring + wet harvest + price collapse.',
+    scenarioIds: ['survivalist-stress-delayed', 'paired-survivalist-stress'],
+  },
+  {
+    id: 'S-C2',
+    title: 'Squeeze',
+    description: 'Thin start + input shock + rate shock.',
+    scenarioIds: ['paired-survivalist-stress'],
+  },
+  {
+    id: 'S-C3',
+    title: 'Everything at once',
+    description: 'Operational stack + key-person loss + derecho.',
+    scenarioIds: ['survivalist-stress-delayed', 'paired-survivalist-stress'],
+  },
+  {
+    id: 'S-C4',
+    title: 'Quiet year',
+    description: 'Low-stress baseline for separability checks.',
+    scenarioIds: ['paired-survivalist-standard'],
+  },
+];
+
+/** Looks up a named Plan 21 family by id. */
+export function scenarioFamily(id: string): ScenarioFamily | undefined {
+  return SCENARIO_FAMILIES.find((family) => family.id === id);
+}
+
+/** Validates that every family references shipped scenarios only. */
+export function assertScenarioFamilies(
+  families: readonly ScenarioFamily[] = SCENARIO_FAMILIES,
+  scenarios: readonly ScenarioDef[] = SCENARIOS,
+): void {
+  const ids = new Set(scenarios.map((scenario) => scenario.id));
+  const seen = new Set<string>();
+  for (const family of families) {
+    if (seen.has(family.id)) {
+      throw new TypeError(`duplicate scenario family ${family.id}`);
+    }
+    seen.add(family.id);
+    if (family.scenarioIds.length === 0) {
+      throw new TypeError(`scenario family ${family.id} has no scenarios`);
+    }
+    for (const scenarioId of family.scenarioIds) {
+      if (!ids.has(scenarioId)) {
+        throw new TypeError(
+          `scenario family ${family.id} references unknown scenario ${scenarioId}`,
+        );
+      }
+    }
+  }
+}
+
+assertScenarioFamilies();
+
 const SCENARIO_FIELDS = new Set([
   'id',
   'title',

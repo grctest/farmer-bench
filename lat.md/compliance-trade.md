@@ -8,13 +8,13 @@ Compliance is a real cost and a real failure mode: missed filings, label violati
 
 Filing deadlines, penalties, and annual nutrient reporting are tracked explicitly.
 
-[[src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS]] lists obligations and [[src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling]] decides status. [[src/farmbench/engine/compliance.ts#sweepComplianceFilings]] applies penalties nightly, and [[src/farmbench/engine/compliance-system.ts#compliancePenaltyCents]] prices misses.
+[[src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS]] lists obligations and [[src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling]] decides status. [[src/farmbench/engine/compliance.ts#sweepComplianceFilings]] applies penalties nightly, and [[src/farmbench/engine/compliance-system.ts#compliancePenaltyCents]] prices misses. [[src/farmbench/engine/compliance.ts#auditComplianceFilings]] runs the annual audit and [[src/farmbench/engine/compliance.ts#recordViolation]] records the underlying breach.
 
 ## Certifications
 
 Certification applications, practice records, audits, premiums, and suspension follow a lifecycle.
 
-[[src/farmbench/engine/certifications.ts#certificationStatus]] reports standing and [[src/farmbench/engine/certifications.ts#createCertificationApplication]] starts one. [[src/farmbench/engine/certifications.ts#recordCertificationPractice]] logs evidence, [[src/farmbench/engine/certifications.ts#certificationAuditFires]] runs audits, and [[src/farmbench/engine/certifications.ts#suspendCertification]] penalizes failures.
+[[src/farmbench/engine/certifications.ts#certificationStatus]] reports standing and [[src/farmbench/engine/certifications.ts#createCertificationApplication]] starts one. [[src/farmbench/engine/certifications.ts#recordCertificationPractice]] logs evidence, [[src/farmbench/engine/certifications.ts#certificationAuditFires]] runs audits, and [[src/farmbench/engine/certifications.ts#suspendCertification]] penalizes failures. [[src/farmbench/engine/certifications.ts#certificationDaysRemaining]] counts the transition to certified status, [[src/farmbench/engine/certifications.ts#certificationCoversCrop]] bounds a definition to its crops, and [[src/farmbench/engine/certifications.ts#certificationPremiumPct]] is the best active rate; [[src/farmbench/engine/certifications.ts#resolveCertificationSale]] pays it only when [[src/farmbench/engine/certifications.ts#certificationRecordsComplete]] passes the audit.
 
 ## Documents and label constraints
 
@@ -26,10 +26,16 @@ Documents carry rules, and label gates reject unsafe or non-compliant applicatio
 
 Residue tests, withdrawal periods, and lot traceability gate animal and crop sales.
 
-[[src/farmbench/engine/food-safety.ts#residueTestRequired]] selects tested products and [[src/farmbench/engine/food-safety.ts#residueTestOutcome]] decides pass or fine. [[src/farmbench/engine/food-safety.ts#herdWithdrawalActive]] blocks treated animals, and [[src/farmbench/engine/food-safety.ts#traceabilityComplete]] checks lot lineage.
+[[src/farmbench/engine/food-safety.ts#residueTestRequired]] selects tested products and [[src/farmbench/engine/food-safety.ts#residueTestOutcome]] decides pass or fine. [[src/farmbench/engine/food-safety.ts#herdWithdrawalActive]] blocks treated animals, and [[src/farmbench/engine/food-safety.ts#traceabilityComplete]] checks lot lineage. [[src/farmbench/engine/food-safety.ts#matchingWithdrawalActive]] extends withdrawal to a matching-species herd, [[src/farmbench/engine/food-safety.ts#traceabilityLotId]] builds lot identity, and a failed test carries [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS]].
 
 ## Chain audit and verification
 
 Lifecycle-chain audits and spot verification checks produce evidence instead of silent assumptions.
 
-[[src/farmbench/engine/chain-audit.ts#chainAuditReport]] summarizes chain evidence and [[src/farmbench/engine/chain-audit.ts#recordChainAudit]] stores rows. [[src/farmbench/engine/verification.ts#evaluateVerificationCheck]] evaluates inspections against [[src/farmbench/engine/verification.ts#VERIFY_CHECK_OPERATIONS]].
+[[src/farmbench/engine/chain-audit.ts#chainAuditReport]] summarizes chain evidence and [[src/farmbench/engine/chain-audit.ts#recordChainAudit]] stores rows. [[src/farmbench/engine/verification.ts#evaluateVerificationCheck]] evaluates inspections against [[src/farmbench/engine/verification.ts#VERIFY_CHECK_OPERATIONS]]. [[src/farmbench/engine/lifecycle-chains.ts#allDuties]] enumerates lifecycle duties and [[src/farmbench/engine/lifecycle-chains.ts#chainTimeCostMinutes]] sums their operator minutes.
+
+## Specialty contracts and identity preservation
+
+Identity-preserved and malting programmes pay for documentation and discipline, with downgrades and licence fines when the specification is missed.
+
+[[src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents]] adds a per-bushel premium for a conforming lot but falls back to [[src/farmbench/engine/specialty-contracts.ts#failedLotPriceCents]] at the [[src/farmbench/engine/specialty-contracts.ts#FAILED_LOT_DISCOUNT_CENTS_PER_BU]] discount; [[src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade]] relabels a failed lot and [[src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents]] pays contract price only on spec. [[src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet]] enforces the [[src/farmbench/engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT]] refuge share, [[src/farmbench/engine/specialty-contracts.ts#cleanoutHoursRequired]] books cleanout time, and [[src/farmbench/engine/specialty-contracts.ts#stewardshipAudit]] blocks saved trait seed.

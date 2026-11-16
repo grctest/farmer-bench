@@ -8,13 +8,13 @@ Adapters never touch farm state or simulation rules. Everything model-specific â
 
 One request/response contract covers text, tool calls, usage, latency, and classified errors.
 
-[[src/farmbench/providers/types.ts#ProviderAdapter]] is the adapter interface, with [[src/farmbench/providers/types.ts#ProviderRequest]] and the response carrying text, tool calls, and usage. [[src/farmbench/providers/types.ts#ProviderError]] plus [[src/farmbench/providers/types.ts#classifyProviderError]] map HTTP and transport failures onto stable codes, and [[src/farmbench/providers/types.ts#redactProviderText]] strips credentials from diagnostics.
+[[src/farmbench/providers/types.ts#ProviderAdapter]] is the adapter interface, with [[src/farmbench/providers/types.ts#ProviderRequest]] and the response carrying text, tool calls, and usage. [[src/farmbench/providers/types.ts#ProviderError]] plus [[src/farmbench/providers/types.ts#classifyProviderError]] map HTTP and transport failures onto stable codes, and [[src/farmbench/providers/types.ts#redactProviderText]] strips credentials from diagnostics. [[src/farmbench/providers/types.ts#promptFingerprint]] pins prompt identity, and [[src/farmbench/providers/types.ts#usageFromTotal]] with [[src/farmbench/providers/types.ts#splitUsage]] normalize token accounting across adapters.
 
 ## Adapters
 
 Live, local, scripted, and mock adapters share the same normalized behavior.
 
-[[src/farmbench/providers/openrouter.ts#OpenRouterProvider]] and [[src/farmbench/providers/ollama.ts#OllamaProvider]] call remote and local models, while [[src/farmbench/providers/scripted.ts#ScriptedProvider]] and [[src/farmbench/providers/mock.ts#MockProvider]] support deterministic tests. [[src/farmbench/providers/transport.ts#withProviderTimeout]] bounds calls and [[src/farmbench/providers/preflight.ts#preflightProvider]] verifies credentials and capabilities before a season.
+[[src/farmbench/providers/openrouter.ts#OpenRouterProvider]] and [[src/farmbench/providers/ollama.ts#OllamaProvider]] call remote and local models, while [[src/farmbench/providers/scripted.ts#ScriptedProvider]] and [[src/farmbench/providers/mock.ts#MockProvider]] support deterministic tests. [[src/farmbench/providers/transport.ts#withProviderTimeout]] bounds calls and [[src/farmbench/providers/preflight.ts#preflightProvider]] verifies credentials and capabilities before a season. [[src/farmbench/providers/transport.ts#resolveTimeoutMs]] resolves an explicit timeout against the default, and [[src/farmbench/providers/preflight.ts#checkProvider]] is the single-probe entry point.
 
 ## Session loop
 
@@ -38,4 +38,4 @@ Retries are bounded, aborts respected, and every attempt leaves transcript evide
 
 Prompt assembly and tool-call parsing are isolated from the provider day loop.
 
-[[src/farmbench/providers/prompt.ts#buildDayPrompt]] builds the prompt window, [[src/farmbench/providers/prompt.ts#parseToolCallsFromText]] parses fenced calls, and [[src/farmbench/providers/prompt.ts#providerToolsForSession]] projects phase-available schemas. [[src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN]] and [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH]] are re-exported from the session for compatibility.
+[[src/farmbench/providers/prompt.ts#buildDayPrompt]] builds the prompt window, [[src/farmbench/providers/prompt.ts#parseToolCallsFromText]] parses fenced calls, and [[src/farmbench/providers/prompt.ts#providerToolsForSession]] projects phase-available schemas. [[src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN]] and [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH]] are re-exported from the session for compatibility. [[src/farmbench/providers/prompt.ts#renderToolSignatures]] renders the callable tool surface and [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_VERSION]] versions the template independently of its hash. Tool-call transport uses [[src/farmbench/providers/session.ts#ToolCallChannel]], with telemetry held in [[src/farmbench/providers/session.ts#ProviderTelemetry]] and previews bounded by [[src/farmbench/providers/session.ts#MAX_RESPONSE_PREVIEW_CHARS]].

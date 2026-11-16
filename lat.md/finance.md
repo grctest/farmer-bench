@@ -8,7 +8,7 @@ Finance is where most long-horizon failure lives: cash, debt, leases, payroll, i
 
 Every money movement is a balanced posting against a fixed chart of accounts.
 
-[[src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS]] defines the account set, and [[src/farmbench/engine/ledger.ts#postLedgerEntry]] rejects unbalanced postings. [[src/farmbench/engine/ledger.ts#accountBalanceCents]] reads a balance, [[src/farmbench/engine/ledger.ts#assertLedgerBalanced]] guards every state check, and [[src/farmbench/engine/ledger.ts#profitAndLossCents]], [[src/farmbench/engine/ledger.ts#balanceSheetCents]], and [[src/farmbench/engine/ledger.ts#cashFlowCents]] derive statements from the same postings.
+[[src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS]] defines the account set, and [[src/farmbench/engine/ledger.ts#postLedgerEntry]] rejects unbalanced postings. [[src/farmbench/engine/ledger.ts#accountBalanceCents]] reads a balance, [[src/farmbench/engine/ledger.ts#assertLedgerBalanced]] guards every state check, and [[src/farmbench/engine/ledger.ts#profitAndLossCents]], [[src/farmbench/engine/ledger.ts#balanceSheetCents]], and [[src/farmbench/engine/ledger.ts#cashFlowCents]] derive statements from the same postings. [[src/farmbench/engine/ledger.ts#createLedgerState]] opens a ledger and [[src/farmbench/engine/ledger.ts#closePeriod]] plus [[src/farmbench/engine/ledger.ts#trialBalanceCents]] verify a closed period.
 
 ## Night settlement
 
@@ -20,13 +20,13 @@ Night finance runs fixed ordered subsystems whose order is hash order.
 
 Operating lines, term loans, and emergency micro-credit turn distress into explicit decisions.
 
-[[src/farmbench/engine/finance.ts#borrowOperatingLine]], [[src/farmbench/engine/finance.ts#issueTermLoan]], and [[src/farmbench/engine/finance.ts#accrueInterest]] move debt through the ledger, while [[src/farmbench/engine/finance.ts#serviceDueTermLoans]] settles scheduled payments. [[src/farmbench/engine/credit.ts#creditDecision]] and [[src/farmbench/engine/credit.ts#ratingFromSignals]] gate applications, and [[src/farmbench/engine/credit.ts#creditProductAvailable]] encodes eligibility rules.
+[[src/farmbench/engine/finance.ts#borrowOperatingLine]], [[src/farmbench/engine/finance.ts#issueTermLoan]], and [[src/farmbench/engine/finance.ts#accrueInterest]] move debt through the ledger, while [[src/farmbench/engine/finance.ts#serviceDueTermLoans]] settles scheduled payments. [[src/farmbench/engine/credit.ts#creditDecision]] and [[src/farmbench/engine/credit.ts#ratingFromSignals]] gate applications, and [[src/farmbench/engine/credit.ts#creditProductAvailable]] encodes eligibility rules. Interest accrues separately for [[src/farmbench/engine/finance.ts#accrueTermLoanInterest]] and [[src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest]], [[src/farmbench/engine/finance.ts#repayOperatingLine]] reduces the line, and [[src/farmbench/engine/finance.ts#syncDebt]] reconciles balances.
 
 ## Obligations, tax, and bankruptcy
 
 Unpaid obligations, accruals, and tax filings feed both NAV and the bankruptcy gate.
 
-[[src/farmbench/engine/tax.ts#taxableIncome]], [[src/farmbench/engine/tax.ts#estimatedTaxDue]], and [[src/farmbench/engine/tax.ts#depreciationScheduleCents]] model filings, while [[src/farmbench/engine/property-tax.ts#applyPropertyTax]] accrues land tax. [[src/farmbench/engine/scoring.ts#bankruptcyReason]] is the authoritative terminal failure check that snapshots, dispatcher, and scoring all share. `get_upcoming_obligations` aggregates scheduled payables, term loans, premiums, lease rent, wages payable, and property-tax installments into a horizon-sorted payable wall through [[src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems]].
+[[src/farmbench/engine/tax.ts#taxableIncome]], [[src/farmbench/engine/tax.ts#estimatedTaxDue]], and [[src/farmbench/engine/tax.ts#depreciationScheduleCents]] model filings, while [[src/farmbench/engine/property-tax.ts#applyPropertyTax]] accrues land tax. Filing starts at [[src/farmbench/engine/tax.ts#TAX_FILING_THRESHOLD_CENTS]]; [[src/farmbench/engine/tax.ts#cashBasisTaxableIncome]], [[src/farmbench/engine/tax.ts#depreciationExpenseCents]], and [[src/farmbench/engine/tax.ts#expensingDeductionCents]] compute the base, and [[src/farmbench/engine/tax.ts#underpaymentPenalty]] charges shortfalls. [[src/farmbench/engine/scoring.ts#bankruptcyReason]] is the authoritative terminal failure check that snapshots, dispatcher, and scoring all share. `get_upcoming_obligations` aggregates scheduled payables, term loans, premiums, lease rent, wages payable, and property-tax installments into a horizon-sorted payable wall through [[src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems]].
 
 ## Lifecycles and reports
 

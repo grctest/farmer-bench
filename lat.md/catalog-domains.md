@@ -26,7 +26,7 @@ Input products, market pricing, finance terms, and land auctions are catalog-dri
 
 Water sources, sensors, negotiation terms, and options each carry their own catalog.
 
-[[src/farmbench/catalog/water.ts#selectWaterSource]] picks a source by capacity and cost, and [[src/farmbench/catalog/sensors.ts#loadSensorCatalog]] loads hardware. [[src/farmbench/catalog/negotiation.ts#loadNegotiationCatalog]] and [[src/farmbench/catalog/options.ts#loadOptionsCatalog]] cover contracting and options.
+[[src/farmbench/catalog/water.ts#selectWaterSource]] picks a source by capacity and cost; [[src/farmbench/catalog/water.ts#waterSourceDroughtAvailability]] and [[src/farmbench/catalog/water.ts#waterSourceReliableFlowLpm]] apply drought cutoffs and reliable-flow math behind that choice. [[src/farmbench/catalog/sensors.ts#loadSensorCatalog]] loads hardware. [[src/farmbench/catalog/negotiation.ts#loadNegotiationCatalog]] and [[src/farmbench/catalog/options.ts#loadOptionsCatalog]] cover contracting and options.
 
 ## Operations catalogs
 

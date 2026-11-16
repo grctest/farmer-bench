@@ -1,7 +1,17 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
+import { binEntryAllowed, mycotoxinRiskIndex } from '../../engine/drying.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { adjustReputation } from '../../engine/reputation.ts';
+import { recordSafetyIncident } from '../../engine/safety.ts';
+import {
+  AUTOMATION_RULE_KINDS,
+  type AutomationRuleKind,
+} from '../../engine/state/advanced-systems-state.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { wasteCollectionDue } from '../../engine/waste-system.ts';
 import {
   asRecord,
+  numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
@@ -256,6 +266,337 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: containedSpill,
+        };
+      },
+    },
+  },
+  {
+    order: 59.5,
+    tool: {
+      name: 'set_automation',
+      domain: 'operations',
+      action: 'set_automation',
+      phase: 'M/A/E',
+      description:
+        'Set or cancel a bounded standing Night rule (irrigation_timer, frost_heater, auto_feeder, security, overnight_work_continuation). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const kind = stringArgAny(input, 'ruleType', 'rule_type', 'kind');
+        if (!(AUTOMATION_RULE_KINDS as readonly string[]).includes(kind)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { ruleType: kind, allowed: [...AUTOMATION_RULE_KINDS] },
+          };
+        }
+        const id = stringArgAny(input, 'ruleId', 'rule_id') || `AUTO-${kind}`;
+        const rules = [...(state.automation?.rules ?? [])];
+        const existing = rules.findIndex((rule) => rule.id === id);
+        if (input.cancel === true || input.enabled === false) {
+          if (existing < 0) {
+            return { state, code: 'UNKNOWN_ID', data: { ruleId: id } };
+          }
+          rules.splice(existing, 1);
+          return {
+            state: {
+              ...state,
+              automation: { rules },
+            },
+            code: 'OK',
+            data: { ruleId: id, enabled: false },
+          };
+        }
+        const triggerPct =
+          input.triggerPct === undefined
+            ? undefined
+            : numberArg(input, 'triggerPct', Number.NaN);
+        const amount =
+          input.amount === undefined
+            ? undefined
+            : numberArg(input, 'amount', Number.NaN);
+        if (
+          (triggerPct !== undefined &&
+            (!Number.isFinite(triggerPct) ||
+              triggerPct < 0 ||
+              triggerPct > 100)) ||
+          (amount !== undefined &&
+            (!Number.isFinite(amount) || amount < 0 || amount > 24))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { triggerPct, amount },
+          };
+        }
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id') || '';
+        const herdId = stringArgAny(input, 'herdId', 'herd_id') || '';
+        if (fieldId.length > 0 && !state.fields.some((f) => f.id === fieldId)) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        if (
+          herdId.length > 0 &&
+          !state.livestock.some((h) => h.id === herdId)
+        ) {
+          return { state, code: 'UNKNOWN_ID', data: { herdId } };
+        }
+        const rule = {
+          id,
+          kind: kind as AutomationRuleKind,
+          ...(fieldId.length > 0 ? { fieldId } : {}),
+          ...(herdId.length > 0 ? { herdId } : {}),
+          enabled: true,
+          ...(triggerPct === undefined ? {} : { triggerPct }),
+          ...(amount === undefined ? {} : { amount }),
+          createdYearIndex: state.clock.yearIndex,
+          createdDay: state.clock.day,
+        };
+        if (existing >= 0) rules[existing] = rule;
+        else rules.push(rule);
+        return {
+          state: {
+            ...state,
+            automation: { rules },
+          },
+          code: 'OK',
+          data: rule,
+        };
+      },
+    },
+  },
+  {
+    order: 59.7,
+    tool: {
+      name: 'build_root_storage',
+      domain: 'operations',
+      action: 'build_root_storage',
+      phase: 'M/A/E',
+      description:
+        'Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Charges a provisional build cost and consumes no extra rules.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const unit = stringArgAny(input, 'capacityUnit', 'unit');
+        if (unit !== 'cwt' && unit !== 't' && unit !== 'short_ton') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { unit, allowed: ['cwt', 't', 'short_ton'] },
+          };
+        }
+        const capacity = numberArg(input, 'capacity', 0);
+        if (!Number.isFinite(capacity) || capacity <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { capacity } };
+        }
+        const costCents = Math.round(numberArg(input, 'costCents', 1_000_000));
+        if (costCents < 0 || state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { costCents, cashCents: state.finance.cashCents },
+          };
+        }
+        const id =
+          stringArgAny(input, 'structureId', 'id') ||
+          `ROOT-STORAGE-${state.structures.length + 1}`;
+        if (state.structures.some((candidate) => candidate.id === id)) {
+          return { state, code: 'DUPLICATE_ID', data: { id } };
+        }
+        const structure = {
+          id,
+          name: stringArgAny(input, 'name') || 'Ventilated root cellar',
+          capacity,
+          capacityUnit: unit,
+          condition: 100,
+          resaleValueCents: costCents,
+        };
+        const ledger =
+          costCents > 0
+            ? postLedgerEntry(state.ledger, state.clock, `Root storage ${id}`, [
+                {
+                  accountId: 'structures',
+                  direction: 'debit',
+                  amountCents: costCents,
+                },
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: costCents,
+                },
+              ])
+            : state.ledger;
+        return {
+          state: {
+            ...state,
+            structures: [...state.structures, structure],
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: structure,
+        };
+      },
+    },
+  },
+  {
+    order: 59.8,
+    tool: {
+      name: 'bin_entry',
+      domain: 'operations',
+      action: 'bin_entry',
+      phase: 'M/A/E',
+      description:
+        'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const oxygenPct = numberArg(input, 'oxygenPct', Number.NaN);
+        const crustedGrain = input.crustedGrain === true;
+        const harnessUsed = input.harnessUsed === true;
+        const standbyObserver = input.standbyObserver === true;
+        if (!Number.isFinite(oxygenPct)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'oxygenPct' },
+          };
+        }
+        const gate = binEntryAllowed(
+          oxygenPct,
+          crustedGrain,
+          harnessUsed,
+          standbyObserver,
+        );
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        let dustFireRiskIndex = 0;
+        if (lot !== undefined) {
+          const moisture = lot.moisturePct ?? 14;
+          const temperature =
+            typeof input.grainTemperatureC === 'number'
+              ? input.grainTemperatureC
+              : 20;
+          const hours = lot.wetHoldingHours ?? 0;
+          dustFireRiskIndex = mycotoxinRiskIndex(moisture, temperature, hours);
+        }
+        if (!gate.allowed) {
+          const next = recordSafetyIncident(state, {
+            category: 'grain bin entry denied',
+            detail: gate.reasons.join('; '),
+          });
+          return {
+            state: next,
+            code: 'ENTRY_DENIED',
+            data: { allowed: false, reasons: gate.reasons, dustFireRiskIndex },
+          };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: {
+            allowed: true,
+            reasons: [],
+            lotId: lotId || null,
+            dustFireRiskIndex,
+            note:
+              dustFireRiskIndex > 40
+                ? 'wet warm grain: aerate or unload before entry; dust/fire risk elevated'
+                : 'confined-space gates cleared',
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 59.9,
+    tool: {
+      name: 'plan_succession',
+      domain: 'operations',
+      action: 'plan_succession',
+      phase: 'M/A/E',
+      description:
+        'Record a succession/key-person plan. Estate liquidity costs cash now; a family or manager successor improves lender continuity standing. The plan does not transfer land or end the run.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const successor = stringArgAny(input, 'successor', 'successorId');
+        if (successor.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'successor' },
+          };
+        }
+        const kind = stringArgAny(input, 'kind', 'eventKind') || 'retirement';
+        if (!['retirement', 'illness', 'death'].includes(kind)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { kind, allowed: ['retirement', 'illness', 'death'] },
+          };
+        }
+        const estateCostCents = Math.round(
+          numberArg(input, 'estateCostCents', 250_000),
+        );
+        if (
+          !Number.isSafeInteger(estateCostCents) ||
+          estateCostCents < 0 ||
+          state.finance.cashCents < estateCostCents
+        ) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { estateCostCents, cashCents: state.finance.cashCents },
+          };
+        }
+        const ledger =
+          estateCostCents > 0
+            ? postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Succession plan ${kind}`,
+                [
+                  {
+                    accountId: 'professional_fees',
+                    direction: 'debit',
+                    amountCents: estateCostCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: estateCostCents,
+                  },
+                ],
+              )
+            : state.ledger;
+        let next: FarmState = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          notices: [
+            ...state.notices,
+            {
+              id: `NOTICE-SUCCESSION-${state.clock.yearIndex}-${state.clock.day}`,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'SUCCESSION_PLANNED',
+              message: `${kind} succession plan named ${successor}; estate liquidity ${estateCostCents}c`,
+            },
+          ],
+        };
+        next = adjustReputation(
+          next,
+          'lender',
+          successor.length > 0 ? 5 : 0,
+          'succession plan filed',
+        );
+        return {
+          state: next,
+          code: 'OK',
+          data: { kind, successor, estateCostCents, configured: true },
         };
       },
     },

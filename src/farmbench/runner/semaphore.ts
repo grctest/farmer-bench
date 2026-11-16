@@ -15,6 +15,7 @@ export interface ProviderSemaphoreOptions {
 }
 
 /** Bounded, abort-aware semaphore with idempotent release tokens. */
+// @lat: [[runner-internals#Runner internals#Concurrency and commit helpers]]
 export class ProviderSemaphore {
   private activeCount = 0;
   private aborted = false;

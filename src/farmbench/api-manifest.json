@@ -157,6 +157,7 @@
     "SAFETY_CERTIFICATIONS",
     "SAVED_TRAIT_SEED_FINE_CENTS",
     "SCENARIOS",
+    "SCENARIO_FAMILIES",
     "SCHEMA_VERSION",
     "SEASON_HORIZON_DAYS",
     "SEED_RESTOCKING_PCT",
@@ -257,6 +258,7 @@
     "assertFiniteNumber",
     "assertLedgerBalanced",
     "assertSafeInteger",
+    "assertScenarioFamilies",
     "assertScenarioLibrary",
     "assertScenarioRulesImmutable",
     "assertSeasonCloseable",
@@ -852,6 +854,7 @@
     "rupPermitted",
     "safeStorageMoisture",
     "safetyHazardRate",
+    "scenarioFamily",
     "scenarioSeedSet",
     "schedulableCrewSlots",
     "scheduledComplianceDueDay",
@@ -997,5 +1000,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "7591cdd0f9cef2ed6a90a325786a7468c78b2324071fd5cf0e95416ca181fb5c"
+  "fingerprint": "4abe108a950d27cafb7f8c75d0c7fb0482a82b9a297de5cc3cd018b247030eb9"
 }

@@ -8,7 +8,7 @@ These modules add revenue and risk beyond core crops and livestock. See [[financ
 
 Off-farm work and ancillary enterprises add capped income with owner-hour conflicts.
 
-[[src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents]] computes income and [[src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents]] caps it per phase. [[src/farmbench/engine/ancillary-income.ts#offFarmWageCents]] prices off-farm work, and [[src/farmbench/engine/ancillary-income.ts#ownerHourConflict]] competes with farm chores.
+[[src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents]] computes income and [[src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents]] caps it per phase. [[src/farmbench/engine/ancillary-income.ts#offFarmWageCents]] prices off-farm work, and [[src/farmbench/engine/ancillary-income.ts#ownerHourConflict]] competes with farm chores. [[src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents]] applies the cap and [[src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard]] stops ancillary income from dominating the score; [[src/farmbench/engine/ancillary-income.ts#customWorkMarginCents]] and [[src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents]] price custom work and lateness.
 
 ## Apiary quality
 
@@ -20,7 +20,7 @@ Honey grading, extraction labor, forage quality, and buyer channels price pollin
 
 Deferred upkeep accrual, insurance premia, and lender covenants price slow-moving obligations.
 
-[[src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual]] accrues neglected upkeep. [[src/farmbench/engine/insurance.ts#insurancePremium]] prices cover, and [[src/farmbench/engine/lender.ts#ADVANCE_RATE_PCT]] plus the operating-line due day define lender terms.
+[[src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual]] accrues neglected upkeep. [[src/farmbench/engine/insurance.ts#insurancePremium]] prices cover, and [[src/farmbench/engine/lender.ts#ADVANCE_RATE_PCT]] plus the operating-line due day define lender terms. Yield history drives guarantees through [[src/farmbench/engine/insurance-engine.ts#aphYieldFromHistory]] and [[src/farmbench/engine/insurance-engine.ts#insuranceSubsidyCents]] shares the premium, while [[src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting]] settles prevented planting. Non-crop policies are encoded and checked by [[src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy]], [[src/farmbench/engine/non-crop-insurance.ts#decodeNonCropPolicy]], and [[src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet]], with [[src/farmbench/engine/non-crop-insurance.ts#COINSURANCE_REQUIRED_PCT]] setting the coverage share.
 
 ## Chains and sale paths
 
@@ -32,10 +32,10 @@ Lifecycle chains and grade-adjusted sale paths connect production to buyers.
 
 Options add premium-based hedging, and negotiation sessions model bilateral bargaining.
 
-[[src/farmbench/engine/options.ts#optionPremiumCentsPerUnit]] prices options and [[src/farmbench/engine/options.ts#optionMarginCents]] tracks margin. [[src/farmbench/engine/negotiation.ts#createNegotiationSession]] opens bargaining, with [[src/farmbench/engine/negotiation.ts#submitNegotiationOffer]] and [[src/farmbench/engine/negotiation.ts#negotiationAgreedPriceCents]] resolving price.
+[[src/farmbench/engine/options.ts#optionPremiumCentsPerUnit]] prices options and [[src/farmbench/engine/options.ts#optionMarginCents]] tracks margin. [[src/farmbench/engine/negotiation.ts#createNegotiationSession]] opens bargaining, with [[src/farmbench/engine/negotiation.ts#submitNegotiationOffer]] and [[src/farmbench/engine/negotiation.ts#negotiationAgreedPriceCents]] resolving price. Option value splits into [[src/farmbench/engine/options.ts#optionIntrinsicValueCents]] and [[src/farmbench/engine/options.ts#optionTimeValueCents]], [[src/farmbench/engine/options.ts#shouldExerciseOption]] decides exercise, and [[src/farmbench/engine/options.ts#settleOptionPosition]] closes the position. Bargaining rounds use [[src/farmbench/engine/negotiation.ts#openingCounterQuoteCents]] and [[src/farmbench/engine/negotiation.ts#counterQuoteForRound]] against [[src/farmbench/engine/negotiation.ts#seededReservationPriceCents]].
 
 ## Varieties and soil grading
 
 Seed varieties and soil classes change yield potential and risk.
 
-[[src/farmbench/engine/varieties.ts#rankVarieties]] ranks choices and [[src/farmbench/engine/varieties.ts#varietiesForCrop]] lists options. [[src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier]] scales yield by class, and [[src/farmbench/engine/soil-grading.ts#compactionUplift]] prices compaction.
+[[src/farmbench/engine/varieties.ts#rankVarieties]] ranks choices and [[src/farmbench/engine/varieties.ts#varietiesForCrop]] lists options. [[src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier]] scales yield by class, and [[src/farmbench/engine/soil-grading.ts#compactionUplift]] prices compaction. [[src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT]] pins the class table, [[src/farmbench/engine/soil-grading.ts#LIME_STALE_SEASONS]] ages lime, and [[src/farmbench/engine/soil-grading.ts#stoneDamageProbability]] prices stone damage.

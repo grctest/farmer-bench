@@ -20,7 +20,7 @@ Runs that claim the same benchmark must run the exact same systems, in the same 
 
 Engine state is treated as immutable, which makes caching by identity safe.
 
-[[src/farmbench/engine/facade.ts#snapshot]] caches by state identity, and [[src/farmbench/engine/state/types.ts#FarmState]] spreads into new objects instead of mutating. [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] validates every new state at the tick boundary.
+[[src/farmbench/engine/facade.ts#snapshot]] caches by state identity, and [[src/farmbench/engine/state/types.ts#FarmState]] spreads into new objects instead of mutating. [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] validates every new state at the tick boundary. The lighter [[src/farmbench/engine/facade.ts#navSnapshot]] shares that identity cache for NAV-only reads: it returns `navCents` and `navBasis` (`forced` when bankrupt, otherwise `holding`) without computing a state hash, so prompt and scoring callers avoid a full serialization.
 
 ## Hash order
 

@@ -14,19 +14,25 @@ Parcels carry tenure, acreage, market value, and mortgages that feed NAV and obl
 
 Leases fix terms, rent schedules, notices, and crop-share settlement.
 
-[[src/farmbench/engine/lease-engine.ts#createLeaseAgreement]] builds an agreement and [[src/farmbench/engine/lease-engine.ts#LEASE_TERM_LENGTH_DAYS]] fixes the term. [[src/farmbench/engine/lease-engine.ts#leaseRentDueToday]] and [[src/farmbench/engine/lease-engine.ts#cropShareSettlement]] settle rent, while [[src/farmbench/engine/leases.ts#leaseRenews]] decides renewal from notice timing.
+[[src/farmbench/engine/lease-engine.ts#createLeaseAgreement]] builds an agreement and [[src/farmbench/engine/lease-engine.ts#LEASE_TERM_LENGTH_DAYS]] fixes the term. [[src/farmbench/engine/lease-engine.ts#leaseRentDueToday]] and [[src/farmbench/engine/lease-engine.ts#cropShareSettlement]] settle rent, while [[src/farmbench/engine/leases.ts#leaseRenews]] decides renewal from notice timing. [[src/farmbench/engine/leases.ts#leaseInstallments]] splits rent into two payments, [[src/farmbench/engine/leases.ts#leaseNoticeRequiredDay]] is the termination-notice deadline, and [[src/farmbench/engine/leases.ts#cropShareSettlementCents]] divides gross by the landlord share; a missed notice rolls forward via [[src/farmbench/engine/leases.ts#missedNoticeRecurrenceDay]].
 
 ## Water rights
 
 Water rights cap annual volume, well flow, and irrigation energy cost.
 
-[[src/farmbench/engine/water-rights.ts#LITRES_PER_ACRE_MM]] converts depth to volume, and [[src/farmbench/engine/water-rights.ts#acquireWaterRight]] grants rights. [[src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility]] gates watering, and [[src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents]] prices pumping.
+[[src/farmbench/engine/water-rights.ts#LITRES_PER_ACRE_MM]] converts depth to volume, and [[src/farmbench/engine/water-rights.ts#acquireWaterRight]] grants rights. [[src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility]] gates watering, and [[src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents]] prices pumping. The provisional defaults pin a [[src/farmbench/engine/water-rights.ts#DEFAULT_ANNUAL_LIMIT_ML]] annual cap, [[src/farmbench/engine/water-rights.ts#DEFAULT_WELL_FLOW_LPM]] well flow, and [[src/farmbench/engine/water-rights.ts#DEFAULT_ENERGY_KWH_PER_ML]] pumping efficiency; [[src/farmbench/engine/water-rights.ts#pivotUniformityFactor]] reduces delivered depth for an uneven pivot.
 
 ## Drainage
 
 Tile drainage changes waterlogging, trafficability, and blowout risk.
 
-[[src/farmbench/engine/tile-drainage.ts#installTile]] adds a tile system and [[src/farmbench/engine/tile-drainage.ts#dailyTileDrainageMm]] drains fields. [[src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor]] improves yield conditions, while [[src/farmbench/engine/tile-drainage.ts#tileBlowoutProbability]] models failures.
+[[src/farmbench/engine/tile-drainage.ts#installTile]] adds a tile system and [[src/farmbench/engine/tile-drainage.ts#dailyTileDrainageMm]] drains fields. [[src/farmbench/engine/tile-drainage.ts#drainedWaterloggingFactor]] improves yield conditions, while [[src/farmbench/engine/tile-drainage.ts#tileBlowoutProbability]] models failures. [[src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay]] scales the design coefficient for condition and a blocked outlet, [[src/farmbench/engine/tile-drainage.ts#drainageTrafficabilityGain]] reopens drained fields sooner, and [[src/farmbench/engine/tile-drainage.ts#applyTileBlowout]], [[src/farmbench/engine/tile-drainage.ts#repairTileBlowout]], and [[src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa]] price failure and erosion.
+
+## Irrigation hazards and frost
+
+Frost gates and winterisation deadlines bound the irrigation season, with a burst-pipe bill for skipping close-out.
+
+[[src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS]] lists crops a forecast freeze blocks at planting, [[src/farmbench/engine/water-rights.ts#frostPlantingGate]] requires an explicit override, and [[src/farmbench/engine/water-rights.ts#frostProtectionOutcome]] caps a protection pass. At season end [[src/farmbench/engine/water-rights.ts#winterisationStatus]] marks a system overdue past [[src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY]], and [[src/farmbench/engine/water-rights.ts#burstPipeOutcome]] charges [[src/farmbench/engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS]] when it meets a cold snap.
 
 ## Crop history and rotation
 

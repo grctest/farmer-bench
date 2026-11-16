@@ -38,6 +38,7 @@
     "release-check": "bun run scripts/release-check.ts",
     "methodology:check": "bun run scripts/methodology-check.ts",
     "checklist:check": "bun run scripts/checklist-audit.ts",
+    "plans:lint": "bun run scripts/lint-plans.ts",
     "api:manifest": "bun run scripts/generate-api-manifest.ts",
     "api:check": "bun run scripts/generate-api-manifest.ts --check",
     "function-size": "bun run scripts/check-function-length.ts"

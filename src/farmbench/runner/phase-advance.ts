@@ -94,6 +94,7 @@ export function workOrderDiagnostics(state: FarmState) {
 }
 
 /** Moves session phase forward and applies any effects due at the new point in time. */
+// @lat: [[runner-internals#Runner internals#Phase advancement module]]
 export function advanceSessionPhase(
   session: ToolSession,
   run: FarmRun,

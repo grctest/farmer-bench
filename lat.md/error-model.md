@@ -16,6 +16,8 @@ Tool results normalize legacy aliases into one canonical code set.
 
 [[src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES]] is the canonical list and [[src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES]] is the accepted union. [[src/farmbench/tools/tool-codes.ts#canonicalToolCode]] normalizes aliases, and [[src/farmbench/tools/tool-codes.ts#classifyToolError]] maps thrown errors onto codes with a harness flag.
 
+The union combines a small canonical error core with domain-specific result and notice codes returned by handlers. Program codes such as `PRACTICE_BEFORE_APPROVAL` and `PROGRAM_CONFLICT`, and insurance codes such as `CLAIM_LATE` and `INSURANCE_CLAIM_FILED`, are documented in [[information-programs#Information, programs, and insurance#Programs]] and [[information-programs#Information, programs, and insurance#Insurance]]. [[src/farmbench/tools/registry-types.ts#toolStatusForCode]] maps a code to the agent-visible `ok`/`queued`/`partial`/`rejected`/`error` status.
+
 ## Provider failures
 
 Provider failures classify transport and HTTP errors separately from farm-domain errors.

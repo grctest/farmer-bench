@@ -14,16 +14,28 @@ One soil model tracks water, temperature, nutrients, pH, and compaction per fiel
 
 Growth is GDD-driven, climate-shaped, and stage-gated.
 
-[[src/farmbench/engine/phenology.ts#createCropStand]] opens a stand and [[src/farmbench/engine/phenology.ts#gddForDay]] plus [[src/farmbench/engine/phenology.ts#stageForGdd]] advance it. [[src/farmbench/engine/agronomy.ts#createAgronomySystem]] runs the per-tick field pass, using [[src/farmbench/engine/agronomy.ts#dayLengthHours]], [[src/farmbench/engine/agronomy.ts#quarterlyCropGdd]], and winter-crop vernalization helpers. [[src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion]] settles plant, spray, fertilize, and harvest work orders into state.
+[[src/farmbench/engine/phenology.ts#createCropStand]] opens a stand and [[src/farmbench/engine/phenology.ts#gddForDay]] plus [[src/farmbench/engine/phenology.ts#stageForGdd]] advance it. [[src/farmbench/engine/agronomy.ts#createAgronomySystem]] runs the per-tick field pass, using [[src/farmbench/engine/agronomy.ts#dayLengthHours]], [[src/farmbench/engine/agronomy.ts#quarterlyCropGdd]], and winter-crop vernalization helpers. [[src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion]] settles plant, spray, fertilize, and harvest work orders into state. Thermal advance is gated by [[src/farmbench/engine/phenology.ts#vernalizationProgress]] and [[src/farmbench/engine/phenology.ts#photoperiodFactor]], with [[src/farmbench/engine/agronomy.ts#chillingHoursSincePlanting]] tracking winter-crop chill; [[src/farmbench/engine/phenology.ts#dailyQualityProduct]] folds stress into daily quality.
 
 ## Yield and harvest
 
 Yield is potential reduced by water, nitrogen, heat, frost, lodging, and pests.
 
-[[src/farmbench/engine/yield.ts#yieldPotential]] and [[src/farmbench/engine/yield.ts#harvestedYield]] apply the stress factors, and [[src/farmbench/engine/agronomy.ts#pestPressureComponents]] feeds pest pressure. Harvest grade and moisture come from [[src/farmbench/engine/harvest.ts#harvestGrade]] and [[src/farmbench/engine/harvest.ts#drydownMoisture]], with [[src/farmbench/engine/harvest.ts#moistureDiscountCents]] pricing wet grain and [[src/farmbench/engine/harvest.ts#harvestToInventory]] creating lots.
+[[src/farmbench/engine/yield.ts#yieldPotential]] and [[src/farmbench/engine/yield.ts#harvestedYield]] apply the stress factors, and [[src/farmbench/engine/agronomy.ts#pestPressureComponents]] feeds pest pressure. Harvest grade and moisture come from [[src/farmbench/engine/harvest.ts#harvestGrade]] and [[src/farmbench/engine/harvest.ts#drydownMoisture]], with [[src/farmbench/engine/harvest.ts#moistureDiscountCents]] pricing wet grain and [[src/farmbench/engine/harvest.ts#harvestToInventory]] creating lots. The 0–1 multipliers include [[src/farmbench/engine/yield.ts#waterStressFactor]], [[src/farmbench/engine/yield.ts#hailDamageFactor]], [[src/farmbench/engine/yield.ts#diseaseSeverityYieldFactor]], and [[src/farmbench/engine/yield.ts#soilMemoryYieldFactor]] for legacy carryover; [[src/farmbench/engine/yield.ts#centralBand]] expresses estimate uncertainty as a p10/p50/p90 band.
+
+## Planting timing and weather losses
+
+Planting-window deadlines bound insurance coverage, and stage-specific factors price weather damage to stand and grain.
+
+[[src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES]] fixes per-crop early and late yield slopes plus a soil-temperature gate, while [[src/farmbench/engine/timing-curves.ts#finalPlantingCoverage]] and [[src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR]] void cover for post-deadline planting. Losses are graded by [[src/farmbench/engine/timing-curves.ts#crustingStandFactor]], [[src/farmbench/engine/timing-curves.ts#frostKillFactor]], [[src/farmbench/engine/timing-curves.ts#floweringHeatFactor]], and [[src/farmbench/engine/timing-curves.ts#shatterLossFactor]].
+
+## Crop quality and rotation memory
+
+Rotation history and crop-specific quality models turn field management into grades and settlement factors.
+
+[[src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS]] and [[src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor]] price tight rotations through pathogen and weed pressure; [[src/farmbench/engine/crop-quality.ts#maltingBarleyQuality]], [[src/farmbench/engine/crop-quality.ts#alfalfaForageQuality]], and [[src/farmbench/engine/crop-quality.ts#specialtyCropEconomicsBand]] grade specialty lots, and [[src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality]] ages stored quality.
 
 ## Nutrients and fertilizer
 
 Fertilizer rates convert to nutrient applications, and rotation credits return nitrogen.
 
-[[src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication]] converts product rates into N/P/K, with [[src/farmbench/engine/fertilizer.ts#isFertilizerProductId]] validating products. [[src/farmbench/engine/soil.ts#applyNutrients]] and [[src/farmbench/engine/soil.ts#applyLime]] mutate soil, while [[src/farmbench/engine/crop-zones.ts#legumeNCreditForCrop]] credits legume rotations.
+[[src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication]] converts product rates into N/P/K, with [[src/farmbench/engine/fertilizer.ts#isFertilizerProductId]] validating products. [[src/farmbench/engine/soil.ts#applyNutrients]] and [[src/farmbench/engine/soil.ts#applyLime]] mutate soil, while [[src/farmbench/engine/crop-zones.ts#legumeNCreditForCrop]] credits legume rotations. Demand is spread over thermal time by [[src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake]] and [[src/farmbench/engine/nutrient-demand.ts#betaUptakePeak]], reduced for legumes by [[src/farmbench/engine/nutrient-demand.ts#cropNitrogenFixationFraction]].

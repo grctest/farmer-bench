@@ -8,7 +8,7 @@ These modules rarely own state transitions alone, but they define how operations
 
 Auditable effects and command plans keep mutations explicit and replayable.
 
-[[src/farmbench/engine/effects.ts#PostEffect]] and sibling effect types describe state changes as data. [[src/farmbench/engine/commands.ts#CommandPlan]] plans, validates, and applies command-shaped actions with a log entry.
+[[src/farmbench/engine/effects.ts#PostEffect]] and sibling effect types describe state changes as data, with [[src/farmbench/engine/effects.ts#applyEffects]] committing them and [[src/farmbench/engine/effects.ts#hashEffects]] binding their order. [[src/farmbench/engine/commands.ts#CommandPlan]] plans, validates, and applies command-shaped actions with a log entry via [[src/farmbench/engine/commands.ts#executeCommand]].
 
 ## Advisories and evidence
 
@@ -38,7 +38,7 @@ Starting scenarios build state, and season seeds are committed and verified.
 
 Operational rules and calibration adjustments tune machine and worker performance.
 
-[[src/farmbench/engine/operational-rule-helpers.ts#workOrderResumePriority]] and [[src/farmbench/engine/operational-rule-helpers.ts#autoResumeAllowed]] encode resume policy. [[src/farmbench/engine/calibration-registry.ts#CalibrationBand]] registers claims, and [[src/farmbench/engine/calibration.ts#calibrationAdjustmentCents]] prices calibration errors.
+[[src/farmbench/engine/operational-rule-helpers.ts#workOrderResumePriority]] and [[src/farmbench/engine/operational-rule-helpers.ts#autoResumeAllowed]] encode resume policy. [[src/farmbench/engine/calibration-registry.ts#CalibrationBand]] registers claims, and [[src/farmbench/engine/calibration.ts#calibrationAdjustmentCents]] prices calibration errors. [[src/farmbench/engine/calibration.ts#CALIBRATION_KINDS]] lists calibrated machines and [[src/farmbench/engine/calibration.ts#calibrationDue]] plus [[src/farmbench/engine/calibration.ts#calibrationOverdue]] track the interval; uncalibrated equipment pays fuel and seed-error penalties such as [[src/farmbench/engine/calibration.ts#UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT]] and [[src/farmbench/engine/calibration.ts#planterSeedErrorPct]].
 
 ## Commerce and friction
 
@@ -50,7 +50,7 @@ Contractor rates, transaction friction, resale haircuts, and upkeep comparisons 
 
 Zone fan-out, pagination, zone NAV, and spatial health readers connect realism data to reports.
 
-[[src/farmbench/engine/zone-fanout.ts#parseZoneScope]] normalizes zone scopes and [[src/farmbench/engine/zone-observability.ts#paginate]] pages large readers. [[src/farmbench/engine/realism/zone-nav.ts#zoneCropValues]] values zone crops, and [[src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts]] adds zone alerts.
+[[src/farmbench/engine/zone-fanout.ts#parseZoneScope]] normalizes zone scopes and [[src/farmbench/engine/zone-observability.ts#paginate]] pages large readers. [[src/farmbench/engine/realism/zone-nav.ts#zoneCropValues]] values zone crops, and [[src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts]] adds zone alerts. [[src/farmbench/engine/zone-fanout.ts#planPlantFanout]] and [[src/farmbench/engine/zone-fanout.ts#planHarvestFanout]] split a mixed field into per-zone outcomes with [[src/farmbench/engine/zone-fanout.ts#mixedFieldNotice]] for skipped zones; [[src/farmbench/engine/realism/zone-observation.ts#shouldWakeEarlyForAlerts]] and [[src/farmbench/engine/realism/zone-observation.ts#quietDayHint]] govern multi-day sleep around critical alerts.
 
 ## Zone commits and spatial health
 

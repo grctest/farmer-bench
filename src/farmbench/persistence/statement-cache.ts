@@ -13,6 +13,7 @@
 import type { Database, Statement } from 'bun:sqlite';
 
 /** Bounded map from SQL text to a reusable prepared statement. */
+// @lat: [[persistence-formats#Persistence formats#Prepared statement cache]]
 export class StatementCache {
   private readonly statements = new Map<string, Statement>();
   private readonly db: Database;

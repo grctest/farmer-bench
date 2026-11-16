@@ -60,6 +60,7 @@ export function pruneSnapshots(
 }
 
 /** Persists snapshot impl so it can be restored by a later operation. */
+// @lat: [[persistence-formats#Persistence formats#Snapshot storage module]]
 export function writeSnapshotImpl(
   db: Database,
   runId: string,

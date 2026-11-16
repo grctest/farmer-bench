@@ -57,6 +57,7 @@ function mergeCommittedCheckpoint(
  * committed here ends at the previously committed length; the current call's
  * entry rides the following commit. The length bump makes the next slice exact.
  */
+// @lat: [[runner-internals#Runner internals#Concurrency and commit helpers]]
 export function commitSessionPhase(
   session: ToolSession,
   day: number,

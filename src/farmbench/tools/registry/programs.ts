@@ -2,6 +2,8 @@
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acreageReportKey,
+  type ExtendedProgramDefinition,
+  evaluateExtendedProgram,
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import {
@@ -10,6 +12,36 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+
+/** Provisional disaster programmes (Plan 19 T8); rates and pools are low-confidence. */
+const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
+  livestock_indemnity: {
+    id: 'livestock_indemnity',
+    kind: 'disaster',
+    deadlineDay: 336,
+    paymentLagDays: 45,
+    requiredDocuments: ['livestock_inventory', 'loss_evidence'],
+    conflictsWith: [],
+    poolCents: 2_000_000,
+    rateCentsPerAcre: 0,
+    costSharePct: 0,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: false,
+  },
+  bee_disaster: {
+    id: 'bee_disaster',
+    kind: 'disaster',
+    deadlineDay: 336,
+    paymentLagDays: 45,
+    requiredDocuments: ['apiary_inventory', 'loss_evidence'],
+    conflictsWith: [],
+    poolCents: 1_000_000,
+    rateCentsPerAcre: 0,
+    costSharePct: 0,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: false,
+  },
+};
 
 /** Provisional cost-share programmes; rates and pools are low-confidence. */
 const COST_SHARE_PROGRAMS: Readonly<
@@ -64,6 +96,132 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const programId = stringArg(input, 'programId');
         if (programId !== 'arc_plc') {
           const baseProgram = programId.split(':')[0] ?? programId;
+          const disasterDefinition = DISASTER_PROGRAMS[baseProgram];
+          if (disasterDefinition !== undefined) {
+            const acres = numberArg(input, 'acres', 0);
+            if (!Number.isFinite(acres) || acres < 0) {
+              return { state, code: 'VALIDATION_ERROR', data: { acres } };
+            }
+            const applications = state.programsState?.applications ?? [];
+            const filedDocuments = Array.isArray(input.filedDocuments)
+              ? input.filedDocuments.filter(
+                  (item): item is string => typeof item === 'string',
+                )
+              : [];
+            const poolRemaining =
+              state.programsState?.funds[baseProgram] ??
+              disasterDefinition.poolCents;
+            const decision = evaluateExtendedProgram(
+              disasterDefinition,
+              {
+                programId: baseProgram,
+                applicationDay: state.clock.day,
+                acres,
+                eligibleCostCents: 0,
+                filedDocuments,
+                activeProgramIds: applications,
+                practiceStarted: input.practiceStarted === true,
+                approved: input.approved === true,
+                conservationCompliant: input.conservationCompliant !== false,
+                acreageReportFiled: applications.some((application) => {
+                  const parsed = parseAcreageReportKey(application);
+                  return (
+                    parsed !== null &&
+                    parsed.yearIndex === state.clock.yearIndex
+                  );
+                }),
+                insuranceEnrolled: (state.insurance?.policies ?? []).length > 0,
+              },
+              poolRemaining,
+            );
+            if (decision.code !== 'OK') {
+              return {
+                state,
+                code: decision.code,
+                data: { ...decision },
+              };
+            }
+            const dueDayRaw = decision.dueDay;
+            const dueDay = ((dueDayRaw - 1) % 365) + 1;
+            const dueYearIndex =
+              state.clock.yearIndex + Math.floor((dueDayRaw - 1) / 365);
+            const unit = baseProgram === 'bee_disaster' ? 'colony' : 'head';
+            // Rates are still uncalibrated (Plan 19 T8), so an approved
+            // disaster application records eligibility without booking a
+            // zero-value receivable.
+            if (decision.paymentCents <= 0) {
+              return {
+                state: {
+                  ...state,
+                  programsState: {
+                    applications: [...applications, programId],
+                    funds: {
+                      ...(state.programsState?.funds ?? {}),
+                      [baseProgram]: decision.poolRemainingAfterCents,
+                    },
+                  },
+                },
+                code: 'OK',
+                data: {
+                  programId,
+                  status: 'approved',
+                  acres,
+                  paymentCents: 0,
+                  paymentPendingRates: true,
+                },
+              };
+            }
+            const item = {
+              id: `GRANT-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
+              dueDay,
+              dueYearIndex,
+              kind: 'grant_payment',
+              amountCents: decision.paymentCents,
+              productId: baseProgram,
+              quantity: acres,
+              unit,
+            };
+            const ledger = postLedgerEntry(
+              state.ledger,
+              state.clock,
+              `Grant receivable: ${programId}`,
+              [
+                {
+                  accountId: 'receivables',
+                  direction: 'debit',
+                  amountCents: decision.paymentCents,
+                },
+                {
+                  accountId: 'gov_payments',
+                  direction: 'credit',
+                  amountCents: decision.paymentCents,
+                },
+              ],
+            );
+            return {
+              state: {
+                ...state,
+                ledger,
+                programsState: {
+                  applications: [...applications, programId],
+                  funds: {
+                    ...(state.programsState?.funds ?? {}),
+                    [baseProgram]: decision.poolRemainingAfterCents,
+                  },
+                },
+                scheduled: [...state.scheduled, item],
+              },
+              code: 'OK',
+              data: {
+                programId,
+                status: 'approved',
+                acres,
+                paymentCents: decision.paymentCents,
+                dueDay,
+                dueYearIndex,
+              },
+            };
+          }
           const definition = COST_SHARE_PROGRAMS[baseProgram];
           if (definition === undefined) {
             const applications = [

@@ -2,6 +2,7 @@
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
+import { runNightAutomations } from '../automation.ts';
 import type { SimClock } from '../clock.ts';
 import {
   applyCropWorkOrderCompletion,
@@ -768,7 +769,27 @@ export function createSchedulerSystem(
     run: (state, context) => {
       const completedClock = context.completedClock;
       const capacity = phaseCapacity(completedClock, options.resources);
-      let working = state;
+      const automation =
+        completedClock.phase === 'night'
+          ? runNightAutomations(state, completedClock)
+          : { state, executions: [] as const };
+      let working = automation.state;
+      if (automation.executions.length > 0) {
+        working = {
+          ...working,
+          notices: [
+            ...working.notices,
+            ...automation.executions.map((execution, index) => ({
+              id: `NOTICE-AUTO-${completedClock.yearIndex}-${completedClock.day}-${index}`,
+              day: completedClock.day,
+              yearIndex: completedClock.yearIndex,
+              phase: completedClock.phase,
+              code: 'AUTOMATION_EXECUTED',
+              message: `Night rule ${execution.ruleId} (${execution.kind}): ${execution.reason}`,
+            })),
+          ],
+        };
+      }
       if (
         completedClock.phase === 'night' &&
         state.pausedOrderCarryover?.enabled !== false

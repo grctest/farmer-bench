@@ -1091,4 +1091,114 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  {
+    order: 26.5,
+    tool: {
+      name: 'store_root_crop',
+      domain: 'storage',
+      action: 'store_root_crop',
+      phase: 'M/A/E',
+      description:
+        'Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons).',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const lotId = stringArg(input, 'lotId');
+        const structureId = stringArg(input, 'structureId');
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        const structure = state.structures.find(
+          (candidate) => candidate.id === structureId,
+        );
+        if (lot === undefined || structure === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              lotId,
+              structureId,
+              reason: 'lot and structure must exist',
+            },
+          };
+        }
+        const profile = context?.catalog?.grainHandling.profiles.find(
+          (candidate) => candidate.crop_id === lot.productId,
+        );
+        if (profile === undefined || profile.handling_class !== 'root') {
+          return {
+            state,
+            code: 'NON_ROOT_CROP',
+            data: { cropId: lot.productId },
+          };
+        }
+        if (
+          !Number.isFinite(structure.capacity) ||
+          structure.capacity <= 0 ||
+          (structure.capacityUnit !== 'cwt' &&
+            structure.capacityUnit !== 't' &&
+            structure.capacityUnit !== 'short_ton')
+        ) {
+          return {
+            state,
+            code: 'INVALID_ROOT_STRUCTURE',
+            data: { structureId, capacityUnit: structure.capacityUnit },
+          };
+        }
+        const quality = lot.storageQuality;
+        if (
+          quality === undefined ||
+          quality.storability === undefined ||
+          quality.storedYearIndex === undefined ||
+          quality.storedDay === undefined
+        ) {
+          return {
+            state,
+            code: 'NO_ROOT_QUALITY',
+            data: { lotId, reason: 'lot has no curing/storability record' },
+          };
+        }
+        const occupied = state.inventory
+          .filter(
+            (candidate) =>
+              candidate.id !== lot.id &&
+              candidate.storageStructureId === structure.id,
+          )
+          .reduce((sum, candidate) => sum + candidate.quantity, 0);
+        if (occupied + lot.quantity > structure.capacity) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              occupied,
+              quantity: lot.quantity,
+              capacity: structure.capacity,
+            },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            inventory: state.inventory.map((candidate) =>
+              candidate.id === lot.id
+                ? { ...candidate, storageStructureId: structure.id }
+                : candidate,
+            ),
+          },
+          code: 'OK',
+          data: {
+            lotId,
+            structureId,
+            cropId: lot.productId,
+            storability: quality.storability,
+            curingDays: quality.curingDays,
+            storageTemperatureC: profile.safe_storage_temperature_c,
+            storageHumidityPct: profile.safe_storage_relative_humidity_pct,
+            handlingNotes: profile.handling_notes,
+            deliverySlots:
+              context?.catalog?.markets.channels
+                .filter((channel) => channel.crop_ids.includes(lot.productId))
+                .flatMap((channel) => [...channel.delivery_slots]) ?? [],
+          },
+        };
+      },
+    },
+  },
 ];

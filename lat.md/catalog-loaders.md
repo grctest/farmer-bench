@@ -14,13 +14,13 @@ Animal, apiary, and genetics catalogs define species, colonies, and breeding dat
 
 Calendar checkpoints, crop definitions, and variety choices drive agronomic timing.
 
-[[src/farmbench/catalog/calendar.ts#loadCalendarCatalog]] loads calendar checkpoints and [[src/farmbench/catalog/crops.ts#loadCropCatalog]] loads crops. [[src/farmbench/catalog/varieties.ts#loadVarietyCatalog]] loads varieties, and [[src/farmbench/catalog/crops.ts#findCropDefinition]] resolves a crop by id.
+[[src/farmbench/catalog/calendar.ts#loadCalendarCatalog]] loads calendar checkpoints and [[src/farmbench/catalog/crops.ts#loadCropCatalog]] loads crops. [[src/farmbench/catalog/varieties.ts#loadVarietyCatalog]] loads varieties, and [[src/farmbench/catalog/crops.ts#findCropDefinition]] resolves a crop by id. [[src/farmbench/catalog/crops.ts#SPECIALTY_CROP_IDS]] and [[src/farmbench/catalog/crops.ts#cropCalendarWindow]] classify specialty crops and planting windows, while [[src/farmbench/catalog/varieties.ts#varietiesForCropFromCatalog]] and [[src/farmbench/catalog/varieties.ts#selectStripTrialVarieties]] choose varieties and strip-trial pairs; [[src/farmbench/catalog/varieties.ts#rankCatalogVarieties]] orders them by maturity.
 
 ## Economics and events
 
 Economics tables set cost and revenue baselines; events define hazards.
 
-[[src/farmbench/catalog/economics.ts#grossRevenueCentsPerAcre]] and [[src/farmbench/catalog/economics.ts#seedCostCentsPerAcre]] derive crop economics. [[src/farmbench/catalog/events.ts#loadEventsCatalog]] loads events, and [[src/farmbench/catalog/events.ts#totalAnnualHazard]] sums hazard rates.
+[[src/farmbench/catalog/economics.ts#grossRevenueCentsPerAcre]] and [[src/farmbench/catalog/economics.ts#seedCostCentsPerAcre]] derive crop economics. [[src/farmbench/catalog/economics.ts#FLOOR_PRICED_SEED_COST_SHARE]] floors missing seed costs at a share of gross revenue, and [[src/farmbench/catalog/economics.ts#cropEconomicIndicators]] plus [[src/farmbench/catalog/economics.ts#provenanceGaps]] report gross-margin indicators and data gaps. [[src/farmbench/catalog/events.ts#loadEventsCatalog]] loads events, and [[src/farmbench/catalog/events.ts#totalAnnualHazard]] sums hazard rates.
 
 ## Community and competitors
 

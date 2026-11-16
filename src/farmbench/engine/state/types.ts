@@ -29,6 +29,7 @@ import type { WorkOrderState } from '../scheduler/work-orders.ts';
 import type { UpkeepItem } from '../upkeep.ts';
 import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import type {
+  AutomationState,
   ChainAuditState,
   ClimateState,
   CompetitorArenaState,
@@ -41,6 +42,9 @@ import type {
   RunConfigState,
   SupplyShockState,
 } from './advanced-systems-state.ts';
+
+export { AUTOMATION_RULE_KINDS } from './advanced-systems-state.ts';
+
 import type { NeighbourState, ReputationState } from './community-state.ts';
 import type {
   CertificationState,
@@ -277,6 +281,9 @@ export interface ExtendedSystemsState {
 
 /** Re-exported advanced-systems state; the declarations live in advanced-systems-state.ts. */
 export type {
+  AutomationRuleKind,
+  AutomationRuleState,
+  AutomationState,
   ChainAuditRecordState,
   ChainAuditState,
   ClimateRegimeState,
@@ -423,6 +430,8 @@ export interface ExtendedFarmSystems {
   readonly supplyShocks?: SupplyShockState;
   /** Lifecycle-chain duty audit records used by chain reporting. */
   readonly chainAudit?: ChainAuditState;
+  /** Standing Night rules set in the Evening. */
+  readonly automation?: AutomationState;
   /** Foundation seams (10/11): worker reliability/bonus, hive moves, tasks, audit trail. */
   readonly workerSeams?: readonly WorkerSeamState[];
   readonly apiarySeams?: readonly ApiarySeamState[];

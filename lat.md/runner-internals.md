@@ -14,19 +14,19 @@ Transcript records and bounded tool payloads keep evidence exact and small.
 
 Sleep parsing, end-day guards, and reflection tracking control clock advancement.
 
-[[src/farmbench/runner/phase-controller.ts#parseSleepRequest]] parses sleep intent and [[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] bounds cascades. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] and [[src/farmbench/runner/reflection.ts#recordReflectionActivity]] track reflection eligibility.
+[[src/farmbench/runner/phase-controller.ts#parseSleepRequest]] parses sleep intent and [[src/farmbench/runner/phase-controller.ts#MAX_END_DAY_TRANSITIONS]] bounds cascades. [[src/farmbench/runner/reflection.ts#createReflectionTracker]] and [[src/farmbench/runner/reflection.ts#recordReflectionActivity]] track reflection eligibility. [[src/farmbench/runner/phase-controller.ts#criticalAlertIds]] promotes critical alerts, and [[src/farmbench/runner/phase-advance.ts#phaseRoundKey]] plus [[src/farmbench/runner/phase-advance.ts#rememberReflectionResolution]] persist the resolution across phases.
 
 ## Guards, limits, and validation
 
 Invocation guards, hard limits, and argument validation reject bad calls before handlers.
 
-[[src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked]] blocks post-bankruptcy calls, and [[src/farmbench/runner/limits.ts#MAX_ARGS_BYTES]] plus [[src/farmbench/runner/limits.ts#MAX_TOOL_CALLS_PER_ROUND]] bound payloads. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] validates schema shape.
+[[src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked]] blocks post-bankruptcy calls, and [[src/farmbench/runner/limits.ts#MAX_ARGS_BYTES]] plus [[src/farmbench/runner/limits.ts#MAX_TOOL_CALLS_PER_ROUND]] bound payloads. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] validates schema shape. Other caps cover [[src/farmbench/runner/limits.ts#MAX_CALL_ID_CHARS]], [[src/farmbench/runner/limits.ts#MAX_TOOL_RESULT_BYTES]], [[src/farmbench/runner/limits.ts#MAX_TRANSCRIPT_ENTRIES]], and [[src/farmbench/runner/limits.ts#MAX_PARALLEL_RUNS_CAP]], with [[src/farmbench/runner/tool-validation.ts#hasValidArgShape]] as the shape check.
 
 ## Failure classification
 
 One classifier maps observable response evidence onto failure classes and policies.
 
-[[src/farmbench/runner/failure-classification.ts#classifyFailure]] and [[src/farmbench/runner/failure-classification.ts#ResponseEvidence]] define the mapping. [[src/farmbench/runner/failure-classification.ts#NO_ACTION_POLICY]] pins passive-completion behavior.
+[[src/farmbench/runner/failure-classification.ts#classifyFailure]] and [[src/farmbench/runner/failure-classification.ts#ResponseEvidence]] define the mapping. [[src/farmbench/runner/failure-classification.ts#NO_ACTION_POLICY]] pins passive-completion behavior. [[src/farmbench/runner/failure-classification.ts#classifyProviderFailure]] folds provider evidence into the same classes, and [[src/farmbench/runner/failure-classification.ts#failureClassForAttempt]] pins the attempt-level class.
 
 ## Session snapshots and perturbation
 
@@ -38,7 +38,7 @@ Batch rollback snapshots every mutable seam, and perturbation rewrites interface
 
 Result records, usage normalization, provenance, labels, and sealing define published output.
 
-[[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes usage and [[src/farmbench/runner/results.ts#createRunResultRecord]] builds a record. [[src/farmbench/runner/results.ts#buildResultProvenance]] binds provenance, with [[src/farmbench/runner/results.ts#verifySealedRunResultRecord]] checking seals. [[src/farmbench/runner/run-provenance.ts#RunProvenance]] and [[src/farmbench/runner/labels.ts#RunModeLabels]] carry mode identity.
+[[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes usage and [[src/farmbench/runner/results.ts#createRunResultRecord]] builds a record. [[src/farmbench/runner/results.ts#buildResultProvenance]] binds provenance, with [[src/farmbench/runner/results.ts#verifySealedRunResultRecord]] checking seals. [[src/farmbench/runner/results.ts#buildLeaderboard]] and [[src/farmbench/runner/results.ts#buildRunReport]] derive published views, [[src/farmbench/runner/results.ts#buildRunNavAudit]] audits NAV inputs, and [[src/farmbench/runner/results.ts#stripPrivateArtifactFields]] removes non-public data before export. [[src/farmbench/runner/run-provenance.ts#RunProvenance]] and [[src/farmbench/runner/labels.ts#RunModeLabels]] carry mode identity.
 
 ## Scripted dispatch, competitors, play, stance
 
@@ -69,3 +69,9 @@ Clock progression and sleep live in one module, leaving the dispatcher focused o
 Prompt observations are cached by state identity and options, and result sizing avoids full serialization.
 
 [[src/farmbench/engine/observe.ts#cachedObservation]] reuses one view per state/options pair with bounded eviction. [[src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes]] conservatively sizes results before [[src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData]] serializes an oversized payload.
+
+## Replay timelines and perturbation
+
+Replay frames expose committed state for inspection, and perturbation rewrites only the prompt surface.
+
+[[src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline]] and [[src/farmbench/runner/replay-cursor.ts#seekCursor]] assemble and seek a frame timeline, with [[src/farmbench/runner/replay-cursor.ts#formatFrameDiff]] rendering changes. [[src/farmbench/runner/perturbation.ts#PERTURBATION_PROFILE_IDS]] enumerates profiles, [[src/farmbench/runner/perturbation.ts#applyPromptPerturbation]] rewrites the prompt, and [[src/farmbench/runner/perturbation.ts#translatePerturbedCall]] maps renamed calls back to canonical tools.

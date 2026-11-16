@@ -350,3 +350,34 @@ export interface SupplyShockState {
   readonly lastUpdateYearIndex?: number;
   readonly lastUpdateDay?: number;
 }
+
+/** Night-rule kinds that can be scheduled in the Evening for the non-interactive tick. */
+export const AUTOMATION_RULE_KINDS = [
+  'irrigation_timer',
+  'frost_heater',
+  'auto_feeder',
+  'security',
+  'overnight_work_continuation',
+] as const;
+/** Named night-rule kind variant used across automation state. */
+export type AutomationRuleKind = (typeof AUTOMATION_RULE_KINDS)[number];
+
+/** One standing Night rule set in the Evening. */
+export interface AutomationRuleState {
+  readonly id: string;
+  readonly kind: AutomationRuleKind;
+  readonly fieldId?: string;
+  readonly herdId?: string;
+  readonly enabled: boolean;
+  /** Rule-specific bounded numeric trigger, e.g. soil moisture percent for irrigation. */
+  readonly triggerPct?: number;
+  /** Rule-specific amount, e.g. millimetres of irrigation or hours of continuation. */
+  readonly amount?: number;
+  readonly createdYearIndex: number;
+  readonly createdDay: number;
+}
+
+/** Bounded standing rules for the Night tick. */
+export interface AutomationState {
+  readonly rules: readonly AutomationRuleState[];
+}

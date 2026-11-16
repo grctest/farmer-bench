@@ -8,7 +8,7 @@ These systems rarely decide a run alone, but they shape prices, labor availabili
 
 Neighbour standing responds to complaints and affects local access and reputation.
 
-[[src/farmbench/engine/community.ts#COMMUNITY_DEFAULT_STANDING]] sets the baseline and [[src/farmbench/engine/community.ts#communityStandingBand]] names bands. [[src/farmbench/engine/community.ts#communityStandingMultiplier]] and [[src/farmbench/engine/community.ts#adjustNeighbourStanding]] apply effects, and [[src/farmbench/engine/community.ts#communityReport]] summarizes standing.
+[[src/farmbench/engine/community.ts#COMMUNITY_DEFAULT_STANDING]] sets the baseline and [[src/farmbench/engine/community.ts#communityStandingBand]] names bands. [[src/farmbench/engine/community.ts#communityStandingMultiplier]] and [[src/farmbench/engine/community.ts#adjustNeighbourStanding]] apply effects, and [[src/farmbench/engine/community.ts#communityReport]] summarizes standing. [[src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS]] and [[src/farmbench/engine/community.ts#driftComplaintRisk]] raise complaints by neighbour sensitivity and distance, [[src/farmbench/engine/community.ts#recordNeighbourComplaint]] docks standing, and [[src/farmbench/engine/community.ts#nearestSensitiveNeighbour]] targets the affected neighbour.
 
 ## Cooperatives
 
@@ -20,13 +20,19 @@ Coop membership provides patronage, equity, capital calls, and failure exposure.
 
 Reputation adjusts prices and terms per counterparty and is earned through sale behavior.
 
-[[src/farmbench/engine/reputation.ts#COUNTERPARTY]] names counterparties, and [[src/farmbench/engine/reputation.ts#reputationPriceMultiplier]] plus [[src/farmbench/engine/reputation.ts#reputationTermsMultiplier]] price trust. [[src/farmbench/engine/reputation.ts#adjustReputation]] and [[src/farmbench/engine/reputation.ts#recordSaleReputation]] update scores.
+[[src/farmbench/engine/reputation.ts#COUNTERPARTY]] names counterparties, and [[src/farmbench/engine/reputation.ts#reputationPriceMultiplier]] plus [[src/farmbench/engine/reputation.ts#reputationTermsMultiplier]] price trust. [[src/farmbench/engine/reputation.ts#adjustReputation]] and [[src/farmbench/engine/reputation.ts#recordSaleReputation]] update scores. Scores are bounded by [[src/farmbench/engine/reputation.ts#REPUTATION_MIN_SCORE]] and [[src/farmbench/engine/reputation.ts#REPUTATION_MAX_SCORE]] from [[src/farmbench/engine/reputation.ts#DEFAULT_REPUTATION_SCORE]], banded by [[src/farmbench/engine/reputation.ts#reputationBand]], and moved on defaults by [[src/farmbench/engine/reputation.ts#recordDefaultReputation]].
 
 ## Animal care
 
 Care tasks are recorded, aged, and checked against welfare expectations.
 
-[[src/farmbench/engine/care.ts#CARE_TASK_SPECS]] defines tasks and intervals, and [[src/farmbench/engine/care.ts#daysSinceFed]] and related helpers measure gaps. Care ledgers feed welfare scoring and livestock health without changing market math.
+[[src/farmbench/engine/care.ts#CARE_TASK_SPECS]] defines tasks and intervals, and [[src/farmbench/engine/care.ts#daysSinceFed]] and related helpers measure gaps. Care ledgers feed welfare scoring and livestock health without changing market math. [[src/farmbench/engine/care.ts#careDutyCoverage]] maps tasks to lifecycle duties and [[src/farmbench/engine/care.ts#herdIsNeglected]] flags a ledger that has fallen below the duty bar.
+
+## Housing and pasture
+
+Housing type and stocking pressure set disease, predation, welfare, and feed bands for otherwise identical species.
+
+[[src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX]] publishes free-range versus confinement bands and [[src/farmbench/engine/housing.ts#checkHousingCapacity]] gates headroom. [[src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES]] and [[src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa]] price stocking pressure, and [[src/farmbench/engine/housing-grazing.ts#grazingDaysAvailable]] bounds a rotation.
 
 ## Owner wellbeing
 

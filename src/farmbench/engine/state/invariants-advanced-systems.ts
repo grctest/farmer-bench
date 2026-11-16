@@ -1,5 +1,8 @@
 /** Validates optional advanced-systems state without implementing their mechanics. */
+import { AUTOMATION_RULE_KINDS } from './advanced-systems-state.ts';
 import type {
+  AutomationRuleState,
+  AutomationState,
   ChainAuditRecordState,
   ChainAuditState,
   ClimateRegimeState,
@@ -157,6 +160,54 @@ const SHOCK_STATUSES: ReadonlySet<string> = new Set([
 ]);
 
 // @lat: [[invariants#Invariants#Advanced systems]]
+
+/** Validates bounded standing Night rules. */
+function assertAutomation(automation: AutomationState | undefined): void {
+  if (automation === undefined) return;
+  const rules = boundedArray<AutomationRuleState>(
+    automation.rules,
+    'automation.rules',
+  );
+  const ids = new Set<string>();
+  for (const rule of rules) {
+    if (!nonEmpty(rule.id) || ids.has(rule.id)) {
+      throw new TypeError(
+        `automation rule ${rule.id} is invalid or duplicated`,
+      );
+    }
+    ids.add(rule.id);
+    if (
+      !(AUTOMATION_RULE_KINDS as readonly string[]).includes(
+        rule.kind as string,
+      )
+    ) {
+      throw new TypeError(
+        `automation rule ${rule.id} has unknown kind ${String(rule.kind)}`,
+      );
+    }
+    if (typeof rule.enabled !== 'boolean') {
+      throw new TypeError(`automation rule ${rule.id} enabled must be boolean`);
+    }
+    if (!optionalDate(rule.createdYearIndex, rule.createdDay)) {
+      throw new TypeError(`automation rule ${rule.id} has an invalid date`);
+    }
+    if (
+      rule.triggerPct !== undefined &&
+      (!Number.isFinite(rule.triggerPct) ||
+        rule.triggerPct < 0 ||
+        rule.triggerPct > 100)
+    ) {
+      throw new TypeError(`automation rule ${rule.id} trigger is out of range`);
+    }
+    if (
+      rule.amount !== undefined &&
+      (!Number.isFinite(rule.amount) || rule.amount < 0 || rule.amount > 24)
+    ) {
+      throw new TypeError(`automation rule ${rule.id} amount is out of range`);
+    }
+  }
+}
+
 /** Runs every optional advanced-systems check. */
 export function assertAdvancedSystemsState(state: FarmState): void {
   assertRunConfig(state.runConfig);
@@ -171,6 +222,7 @@ export function assertAdvancedSystemsState(state: FarmState): void {
   assertEcosystemMarkets(state.ecosystemMarkets, state);
   assertSupplyShocks(state.supplyShocks, state);
   assertChainAudit(state.chainAudit);
+  assertAutomation(state.automation);
   assertRealismContracts(state);
 }
 

@@ -8,7 +8,7 @@ Invariants run on every validated tick and on every persisted read, making corru
 
 The hub composes every domain assertion and is the only entry point callers use.
 
-[[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] runs clock, ledger, scheduler, soil, and per-domain checks in a fixed order. Keeping one entry point prevents a caller from checking only part of state.
+[[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] runs clock, ledger, scheduler, soil, and per-domain checks in a fixed order. Keeping one entry point prevents a caller from checking only part of state. The hub itself enforces cross-cutting rules before delegating: `schemaVersion === 1`, uniqueness across the twelve id collections plus bound machine and operator, non-negative safe-integer sweeps, ledger cash equal to `finance.cashCents` and term loans to `termLoans`, operation/`effectData.kind` coupling with fertilizer reservation bounded by inventory, crop-stand quality-ledger and sensitivities-sum-to-one checks, and forward/deferred contract status rules.
 
 ## Foundation and extra
 

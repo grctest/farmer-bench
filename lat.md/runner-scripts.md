@@ -20,7 +20,19 @@ Lifecycle drivers define canonical strategic behavior with calibrated score band
 
 Personas probe narrow behaviors; scenarios package seeds, drivers, and horizons.
 
-[[src/farmbench/runner/personas.ts#PERSONA_IDS]] and [[src/farmbench/runner/personas.ts#PERSONAS]] define probes, and [[src/farmbench/runner/personas.ts#runPersona]] executes them. [[src/farmbench/runner/scenario-library.ts#SCENARIOS]] lists scenarios, [[src/farmbench/runner/scenario-library.ts#loadScenario]] loads one, and [[src/farmbench/runner/scenario-library.ts#runScenario]] executes it with [[src/farmbench/runner/scenario-library.ts#scenarioSeedSet]].
+[[src/farmbench/runner/personas.ts#PERSONA_IDS]] and [[src/farmbench/runner/personas.ts#PERSONAS]] define probes, and [[src/farmbench/runner/personas.ts#runPersona]] executes them. [[src/farmbench/runner/scenario-library.ts#SCENARIOS]] lists scenarios, [[src/farmbench/runner/scenario-library.ts#SCENARIO_FAMILIES]] maps Plan 21 weather/market/operational/composite families to shipped configuration packs, [[src/farmbench/runner/scenario-library.ts#loadScenario]] loads one, and [[src/farmbench/runner/scenario-library.ts#runScenario]] executes it with [[src/farmbench/runner/scenario-library.ts#scenarioSeedSet]].
+
+## Stress packs and scenario families
+
+Named stress packs and Plan 21 scenario families group shipped scenarios as a reporting axis without adding new mechanics.
+
+[[src/farmbench/runner/scenario-library.ts#STRESS_SCENARIO_PACKS]] pairs a standard arm with its stress arms (currently `survivalist-difficulty`). [[src/farmbench/runner/scenario-library.ts#ScenarioFamily]] defines a family as an id, title, description, and scenario ids, and [[src/farmbench/runner/scenario-library.ts#SCENARIO_FAMILIES]] lists the weather (S-W), market (S-M), operational (S-O), and composite (S-C) families. A family is a deterministic configuration over a lifecycle driver: difficulty supplies the capital, shock, and observation physics, so the family label records which stress was applied rather than a new rule. [[src/farmbench/runner/scenario-library.ts#scenarioFamily]] looks one up by id.
+
+## Scenario library validation
+
+Guards reject malformed scenarios so benchmark configuration cannot encode rule or scoring changes.
+
+[[src/farmbench/runner/scenario-library.ts#assertScenarioFamilies]] rejects duplicate, empty, or unknown-scenario family definitions and runs at module load. [[src/farmbench/runner/scenario-library.ts#assertScenarioLibrary]] enforces unique ids, known drivers, positive horizons, and allowed fields, while [[src/farmbench/runner/scenario-library.ts#assertScenarioRulesImmutable]] is the explicit gate that scenarios may only configure declared mechanics, never rules or scoring.
 
 ## Difficulty, conduct, and stewardship
 

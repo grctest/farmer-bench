@@ -8,13 +8,13 @@ Evidence is collected and pinned, not asserted in prose: a publish decision cite
 
 Operator and heuristic baselines establish that the benchmark is beatable but not trivial.
 
-[[src/farmbench/validity/baselines.ts#runOperatorBaselines]] runs baseline operators and [[src/farmbench/validity/baselines.ts#heuristicBeatsBaseline]] checks beatability. [[src/farmbench/validity/baselines.ts#compareBaselines]] compares runs, and [[src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate]] blocks release on regression.
+[[src/farmbench/validity/baselines.ts#runOperatorBaselines]] runs baseline operators and [[src/farmbench/validity/baselines.ts#heuristicBeatsBaseline]] checks beatability. [[src/farmbench/validity/baselines.ts#compareBaselines]] compares runs, and [[src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate]] blocks release on regression. Supplied evidence is parsed by [[src/farmbench/validity/baselines.ts#parseBaselineGateInput]] and independently recomputed by [[src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate]] before it can pass.
 
 ## Capabilities and disclosure
 
 Capability probes prove denied operations stay denied and secrets never leak.
 
-[[src/farmbench/validity/capabilities.ts#capabilityMatrix]] enumerates probes and [[src/farmbench/validity/capabilities.ts#assertCapabilitiesDenied]] enforces outcomes. [[src/farmbench/validity/capabilities.ts#secretExposureScan]] scans prompts and telemetry, while [[src/farmbench/validity/disclosure.ts#assertSeedDisclosure]] and [[src/farmbench/validity/disclosure.ts#assertFairnessSettings]] enforce fairness reporting.
+[[src/farmbench/validity/capabilities.ts#capabilityMatrix]] enumerates probes and [[src/farmbench/validity/capabilities.ts#assertCapabilitiesDenied]] enforces outcomes. [[src/farmbench/validity/capabilities.ts#secretExposureScan]] scans prompts and telemetry, while [[src/farmbench/validity/disclosure.ts#assertSeedDisclosure]] and [[src/farmbench/validity/disclosure.ts#assertFairnessSettings]] enforce fairness reporting. [[src/farmbench/validity/capabilities.ts#capabilityEnforcementReport]] is the V9 evidence record, [[src/farmbench/validity/capabilities.ts#measureToolBoundary]] compares declared against exposed tools, and [[src/farmbench/validity/disclosure.ts#buildSeedDisclosure]] plus [[src/farmbench/validity/disclosure.ts#promptParityGate]] build and check seed commitments and prompt parity. [[src/farmbench/validity/capabilities.ts#aggregatePreflightChecks]] folds adapter preflight results into the capability report.
 
 ## Archive and drift comparison
 
@@ -26,13 +26,13 @@ Archives are compared across adapters and replays to detect silent drift.
 
 Errata records corrections; retention policy keeps replacement-only evidence bounded.
 
-[[src/farmbench/validity/errata.ts#ERRATA_REGISTER]] lists corrections and [[src/farmbench/validity/errata.ts#assertErrataRegister]] validates them. [[src/farmbench/validity/errata.ts#recomputeReportingErratum]] recomputes affected reporting, and [[src/farmbench/validity/retention.ts#assertReplacementOnlyForHarnessError]] enforces replacement rules.
+[[src/farmbench/validity/errata.ts#ERRATA_REGISTER]] lists corrections and [[src/farmbench/validity/errata.ts#assertErrataRegister]] validates them. [[src/farmbench/validity/errata.ts#recomputeReportingErratum]] recomputes affected reporting, and [[src/farmbench/validity/retention.ts#assertReplacementOnlyForHarnessError]] enforces replacement rules. [[src/farmbench/validity/errata.ts#ERRATA_VERSION_POLICY]] defines correction kinds and the no-overwrite rule with [[src/farmbench/validity/errata.ts#requiresRerunForRuleChange]], and [[src/farmbench/validity/retention.ts#indexRetainedEvidence]] plus [[src/farmbench/validity/retention.ts#discoverRetainedEvidence]] fingerprint evidence and discover it without trusting paths. Records are created and queried by [[src/farmbench/validity/errata.ts#createErrataRecord]] and [[src/farmbench/validity/errata.ts#errataAffecting]], with [[src/farmbench/validity/errata.ts#recoverPlantedReportingBug]] checking recovery.
 
 ## Coverage and methodology
 
 Calibration coverage, late bands, and methodology checks close gaps between claims and tests.
 
-[[src/farmbench/validity/calibration-coverage.ts#summarizeCalibrationSourceCoverage]] reports coverage and [[src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS]] pins late-season bands. [[src/farmbench/validity/methodology.ts#METHODOLOGY_CHECKS]] lists checks, with [[src/farmbench/validity/methodology.ts#runMethodologyChecks]] executing them.
+[[src/farmbench/validity/calibration-coverage.ts#summarizeCalibrationSourceCoverage]] reports coverage and [[src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS]] pins late-season bands. [[src/farmbench/validity/methodology.ts#METHODOLOGY_CHECKS]] lists checks, with [[src/farmbench/validity/methodology.ts#runMethodologyChecks]] executing them and [[src/farmbench/validity/methodology.ts#reconcilePersistedRunEvidence]] reconciling claims against persisted run data. The metamorphic relations are enumerated by [[src/farmbench/validity/metamorphic.ts#runMetamorphicSuite]] with coverage from [[src/farmbench/validity/metamorphic.ts#metamorphicCoverage]].
 
 ## Engine exploit evidence
 
@@ -44,4 +44,4 @@ Engine-level exploit probes verify that policy invariants hold under adversarial
 
 Evidence is assembled from existing artifacts and marked complete only when every section is present.
 
-[[src/farmbench/validity/evidence.ts#buildValidityEvidence]] assembles the bundle and [[src/farmbench/validity/evidence.ts#validityEvidenceComplete]] checks completeness. [[src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence]] gathers automated inputs, and [[src/farmbench/validity/evidence.ts#collectArchiveEvidence]] adds archive proofs.
+[[src/farmbench/validity/evidence.ts#buildValidityEvidence]] assembles the bundle and [[src/farmbench/validity/evidence.ts#validityEvidenceComplete]] checks completeness. [[src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence]] gathers automated inputs, and [[src/farmbench/validity/evidence.ts#collectArchiveEvidence]] adds archive proofs. [[src/farmbench/validity/evidence.ts#missingEvidenceSections]] reports gaps, and [[src/farmbench/validity/evidence.ts#parseCalibrationEvidence]] parses calibration artifacts, while [[src/farmbench/validity/counterfactual.ts#labelCounterfactualExperiment]] and [[src/farmbench/validity/counterfactual.ts#assertArchiveUnchanged]] keep counterfactual replays labeled and archives immutable.

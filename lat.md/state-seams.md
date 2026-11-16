@@ -30,6 +30,6 @@ Realism types are defined separately so standard code never imports raster struc
 
 ## Catalog references
 
-State can carry typed references back to catalog entries without copying catalog data.
+State is forbidden from embedding catalog objects, so a catalog edit cannot silently change a stored run.
 
-[[src/farmbench/engine/state/catalog-reference.ts]] defines the reference shapes used when state points at crops, varieties, or products, so catalog edits remain visible and hashed by bundle identity.
+[[src/farmbench/engine/state/catalog-reference.ts#collectObjectReferences]] walks state values by object identity, and [[src/farmbench/engine/state/catalog-reference.ts#sharedCatalogReferences]] finds objects shared with a loaded bundle. [[src/farmbench/engine/state/catalog-reference.ts#assertNoCatalogReferences]] is the reachability guard that rejects state pointing into catalog data; catalog identity is bound to a run by the hashed bundle from [[catalog#Catalog bundle]] instead.

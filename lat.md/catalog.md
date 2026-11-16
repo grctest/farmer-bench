@@ -8,13 +8,13 @@ Catalogs are data, not code: every domain table ships as versioned JSON with cro
 
 One hashed bundle loads every domain table deterministically.
 
-[[src/farmbench/catalog/loader.ts#loadCatalogBundle]] loads animals, crops, markets, finance, events, equipment, parcels, and all other domains into a [[src/farmbench/catalog/loader.ts#LoadedCatalogBundle]]. Bundle hashing pins the exact data every run started from, so catalog edits are visible in provenance and comparability checks.
+[[src/farmbench/catalog/loader.ts#loadCatalogBundle]] loads animals, crops, markets, finance, events, equipment, parcels, and all other domains into a [[src/farmbench/catalog/loader.ts#LoadedCatalogBundle]]. [[src/farmbench/catalog/loader.ts#buildCatalogBundle]] assembles the validated domain tables and [[src/farmbench/catalog/loader.ts#hashCatalogBundle]] computes their content hash. Bundle hashing pins the exact data every run started from, so catalog edits are visible in provenance and comparability checks.
 
 ## Run configuration
 
 Explicit selections for ruleset, space, detail, difficulty, and observability shape each run.
 
-[[src/farmbench/engine/run-config.ts#resolveRunConfig]] resolves the canonical config from catalog values, [[src/farmbench/engine/run-config.ts#applyRunConfigToState]] applies it to the opening farm, and [[src/farmbench/engine/facade.ts#createRun]] wires both into new runs. Difficulty changes capital and event frequency, observability changes fidelity, and spatial or livestock detail change resolution — none of them change rules or scoring semantics.
+[[src/farmbench/engine/run-config.ts#resolveRunConfig]] resolves the canonical config from catalog values, [[src/farmbench/engine/run-config.ts#applyRunConfigToState]] applies it to the opening farm, and [[src/farmbench/engine/facade.ts#createRun]] wires both into new runs. Difficulty changes capital and event frequency, observability changes fidelity, and spatial or livestock detail change resolution — none of them change rules or scoring semantics. [[src/farmbench/engine/run-config.ts#resolveSpatialConfig]] and [[src/farmbench/engine/run-config.ts#parseSpatialCellM]] fix grid geometry, [[src/farmbench/engine/run-config.ts#parseLivestockDetail]] selects herd resolution, and [[src/farmbench/engine/run-config.ts#startingCapitalCentsFor]] plus [[src/farmbench/engine/run-config.ts#shockFrequencyMultiplierFor]] apply difficulty.
 
 ## Catalog cache
 

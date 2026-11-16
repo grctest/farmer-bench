@@ -32,7 +32,7 @@ Hiring markets, onboarding ramps, morale, training, and workers' compensation se
 
 Input prices respond to macro signals, supplier shocks, and bulk purchasing, while upkeep accrues against assets.
 
-[[src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents]] and [[src/farmbench/engine/input-market.ts#supplierOrderFill]] price and fill orders. [[src/farmbench/engine/upkeep.ts#overheadReserveHours]] reserves labor for upkeep, and [[src/farmbench/engine/upkeep.ts#UPKEEP_CATEGORIES]] names the tracked categories.
+[[src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents]] and [[src/farmbench/engine/input-market.ts#supplierOrderFill]] price and fill orders. [[src/farmbench/engine/upkeep.ts#overheadReserveHours]] reserves labor for upkeep, and [[src/farmbench/engine/upkeep.ts#UPKEEP_CATEGORIES]] names the tracked categories. Inputs are bounded by [[src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS]] and exposed to [[src/farmbench/engine/input-market.ts#SUPPLIER_PRICE_SHOCK_PROBABILITY]] and [[src/farmbench/engine/input-market.ts#SUPPLIER_STRIKE_PROBABILITY]]; seed orders pay [[src/farmbench/engine/input-market.ts#seedOrderDepositCents]] and check refuge via [[src/farmbench/engine/input-market.ts#seedOrderRefugeCheck]]. Upkeep accrues as [[src/farmbench/engine/upkeep.ts#upkeepTimeWeightedDebtPoints]] with [[src/farmbench/engine/upkeep.ts#assetDebtHaircutPct]] haircutting neglected assets.
 
 ## Acquisition and auctions
 
