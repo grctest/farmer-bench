@@ -1,0 +1,2 @@
+v6:59079143014078991c12a48c2eaccb2284dc6741
+{"path":"src/farmbench/tools/registry/inputs.ts","symbols":[{"name":"inputsToolEntries","kind":"const","startLine":22,"endLine":450,"signature":"const inputsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.097070999998323,"hashMs":0.03631700000005367,"cacheReadMs":1.2840699999997014,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.1294849999994767}}

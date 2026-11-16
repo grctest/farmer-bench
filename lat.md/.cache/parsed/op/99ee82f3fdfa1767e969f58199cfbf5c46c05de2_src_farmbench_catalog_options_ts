@@ -1,0 +1,2 @@
+v6:607a326ec1899a62a038e13e08bd3528a1d79d47
+{"path":"src/farmbench/catalog/options.ts","symbols":[{"name":"loadOptionsCatalog","kind":"function","startLine":8,"endLine":12,"signature":"async function loadOptionsCatalog(): Promise<OptionsCatalog> {"},{"name":"parseOptionsCatalog","kind":"function","startLine":15,"endLine":36,"signature":"function parseOptionsCatalog(value: unknown): OptionsCatalog {"}],"timings":{"readMs":2.0975650000000314,"hashMs":0.0337050000000545,"cacheReadMs":1.4727359999999408,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.37608700000009776}}

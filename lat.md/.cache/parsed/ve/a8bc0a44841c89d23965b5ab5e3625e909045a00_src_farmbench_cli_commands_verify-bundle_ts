@@ -1,0 +1,2 @@
+v6:8cbf1c2dc0401fb3fb12082cb3230ed068b3a3da
+{"path":"src/farmbench/cli/commands/verify-bundle.ts","symbols":[{"name":"runVerifyBundleCommand","kind":"function","startLine":5,"endLine":32,"signature":"async function runVerifyBundleCommand("}],"timings":{"readMs":2.09092499999997,"hashMs":0.027998999999908847,"cacheReadMs":1.2389349999998558,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4846740000000409}}

@@ -1,0 +1,2 @@
+v6:dda238aa9f400fa5c896d3b994b2d55dfa7a67f6
+{"path":"src/farmbench/tools/registry/machinery-repair.ts","symbols":[{"name":"REPAIR_YARD_LABOUR_HOURS","kind":"const","startLine":21,"endLine":21,"signature":"const REPAIR_YARD_LABOUR_HOURS = 4;"},{"name":"repairToolEntries","kind":"const","startLine":24,"endLine":356,"signature":"const repairToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0396490000002814,"hashMs":0.027099000000816886,"cacheReadMs":1.182161000000633,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.7774090000002616}}

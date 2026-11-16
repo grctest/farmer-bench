@@ -1,0 +1,2 @@
+v6:d05cb3bdf68b40f08306c2d76b9da8345bfaa4cb
+{"path":"src/farmbench/engine/crop-haul.ts","symbols":[{"name":"ELEVATOR_HANDLING_CENTS_PER_BU","kind":"const","startLine":11,"endLine":11,"signature":"const ELEVATOR_HANDLING_CENTS_PER_BU = 3;"},{"name":"applyHaulWorkOrder","kind":"function","startLine":14,"endLine":77,"signature":"function applyHaulWorkOrder("}],"timings":{"readMs":1.8981509999998707,"hashMs":0.03245100000003731,"cacheReadMs":1.5060980000002928,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7032360000002882}}

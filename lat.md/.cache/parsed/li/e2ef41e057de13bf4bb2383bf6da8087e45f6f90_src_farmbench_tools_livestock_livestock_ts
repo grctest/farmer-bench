@@ -1,0 +1,2 @@
+v6:93c4409bd3e28bd35e0e1d12bab6db660e878375
+{"path":"src/farmbench/tools/livestock/livestock.ts","symbols":[{"name":"livestockToolEntries","kind":"const","startLine":7,"endLine":51,"signature":"const livestockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.327267999999094,"hashMs":0.031004000000393717,"cacheReadMs":1.3338779999994586,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3443909999987227}}

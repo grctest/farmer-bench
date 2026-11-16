@@ -1,0 +1,2 @@
+v6:7a9c95778ae657405c65043f6666caba5c808d38
+{"path":"src/farmbench/version.ts","symbols":[{"name":"VERSION","kind":"const","startLine":3,"endLine":3,"signature":"const VERSION = '0.1.0';"},{"name":"ENGINE_VERSION","kind":"const","startLine":5,"endLine":5,"signature":"const ENGINE_VERSION = '0.1.0';"},{"name":"SCHEMA_VERSION","kind":"const","startLine":7,"endLine":7,"signature":"const SCHEMA_VERSION = 1;"}],"timings":{"readMs":1.6728490000004967,"hashMs":0.030929000000469387,"cacheReadMs":1.411605000000236,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.1461009999993621}}

@@ -1,0 +1,2 @@
+v6:e768e96a1632f16cb2e169a863a261b6ce1136db
+{"path":"src/farmbench/cli.ts","symbols":[{"name":"HELP","kind":"const","startLine":18,"endLine":62,"signature":"const HELP = `FarmBench ${VERSION}"},{"name":"runCli","kind":"function","startLine":65,"endLine":214,"signature":"async function runCli("}],"timings":{"readMs":5.444565999999895,"hashMs":0.03752899999994952,"cacheReadMs":1.568508999999949,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":25.72760900000003}}

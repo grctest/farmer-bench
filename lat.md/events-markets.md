@@ -1,0 +1,35 @@
+# Markets and risks
+
+Prices, contracts, events, supply shocks, and NPC competitors create the stochastic pressure a run must survive.
+
+All randomness is stream-addressed, so market and event paths replay exactly. See [[simulation#Determinism]] for stream isolation and [[crops#Yield and harvest]] for what gets sold.
+
+## Markets and prices
+
+Prices follow seeded seasonal and noise paths, and sales settle against inventory lots.
+
+[[src/farmbench/engine/markets.ts#createMarketState]] opens the market and [[src/farmbench/engine/markets.ts#stepMarketPrices]] advances it with [[src/farmbench/engine/markets.ts#seasonalMarketFactor]]. [[src/farmbench/engine/markets.ts#sellSpot]] and [[src/farmbench/engine/markets.ts#sellSpotLot]] price sales, while [[src/farmbench/engine/market-system.ts#createMarketSystem]] applies delivery windows and [[src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses]] penalizes misses.
+
+## Contracts and futures
+
+Forward contracts and futures positions let agents hedge, with margin and delivery consequences.
+
+[[src/farmbench/engine/markets.ts#ForwardMarketingContract]] carries contracted quantity, price, and delivery slot, while [[src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE]] and the maintenance rate define leverage limits. Speciality and direct channels price differentiated sales through the same ledger.
+
+## Events
+
+Events are rolled, staged, revealed, and scored for response quality.
+
+[[src/farmbench/engine/events.ts#rollEvents]] selects events and [[src/farmbench/engine/events.ts#stageForTick]] advances their lifecycle. [[src/farmbench/engine/events.ts#isEventActive]] gates effects, [[src/farmbench/engine/events.ts#scoreEventResponse]] grades responses, and [[src/farmbench/engine/events.ts#createEventSystem]] wires them into the tick.
+
+## Supply shocks and competitors
+
+Supply shocks ration inputs and competitors occupy the same market beside the agent.
+
+[[src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem]] runs shocks, with [[src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier]] and [[src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity]] shaping availability. [[src/farmbench/engine/competitor-arena.ts#createCompetitorSystem]] advances NPC farms, and [[src/farmbench/engine/competitor-arena.ts#competitorJitter]] keeps them deterministic.
+
+## Event magnitude and breadth
+
+Event severity maps to bounded magnitude, stock-out impact, and loss estimates.
+
+[[src/farmbench/engine/events-breadth.ts#eventMagnitude]] scales severity and [[src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDE_CEILING]] caps it. [[src/farmbench/engine/events-breadth.ts#stockOutImpact]] and [[src/farmbench/engine/events-breadth.ts#eventLossCents]] quantify damage, while [[src/farmbench/engine/events-breadth.ts#summarizeEventBreadth]] reports breadth.

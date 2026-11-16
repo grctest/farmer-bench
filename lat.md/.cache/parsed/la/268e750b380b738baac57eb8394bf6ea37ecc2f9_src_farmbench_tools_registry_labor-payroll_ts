@@ -1,0 +1,2 @@
+v6:2cf4430066daa086f352993334624ff9f2de7528
+{"path":"src/farmbench/tools/registry/labor-payroll.ts","symbols":[{"name":"laborPayrollToolEntries","kind":"const","startLine":13,"endLine":210,"signature":"const laborPayrollToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9150040000004083,"hashMs":0.056247000000439584,"cacheReadMs":1.2371950000015204,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9534210000001622}}

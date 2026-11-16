@@ -1,0 +1,2 @@
+v6:c2e3e5be0ddcb46433dab52f7a34f5128d801159
+{"path":"src/farmbench/persistence/grid-snapshots.ts","symbols":[{"name":"persistGridSnapshots","kind":"function","startLine":8,"endLine":32,"signature":"function persistGridSnapshots("},{"name":"readLatestGridSnapshots","kind":"function","startLine":35,"endLine":72,"signature":"function readLatestGridSnapshots("}],"timings":{"readMs":1.984827000000223,"hashMs":0.029010000000198488,"cacheReadMs":1.2587759999996706,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4723619999995208}}

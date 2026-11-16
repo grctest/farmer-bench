@@ -1,0 +1,60 @@
+# FarmBench knowledge graph
+
+This directory defines the high-level concepts, business logic, and architecture of this project using markdown. It is managed by [lat.md](https://www.npmjs.com/package/lat.md) — a tool that anchors source code to these definitions.
+
+- [[architecture]] — module layers, run lifecycle, rulesets.
+- [[simulation]] — tick order, phase clock, determinism, state.
+- [[tools]] — tool registry, dispatcher sessions, observations.
+- [[scoring]] — NAV scoring, seasons, rankability, gates.
+- [[persistence]] — run store, manifests, archives.
+- [[catalog]] — catalog bundles and run configuration.
+- [[finance]] — ledger, night settlement, credit, tax, bankruptcy.
+- [[crops]] — soil, crop development, yield, harvest, nutrients.
+- [[livestock]] — herds, detail levels, apiary, dairy, processing.
+- [[spatial-realism]] — zones, grid truth, sharding, grid snapshots.
+- [[events-markets]] — prices, contracts, events, shocks, competitors.
+- [[providers]] — adapter contract, session loop, fidelity.
+- [[validity]] — publication gates, nightly harness, calibration, exploits.
+- [[cli-and-operations]] — commands, settings, replay, reports, human play.
+- [[testing]] — unit/integration/property/golden suites and gates.
+- [[core-primitives]] — IDs, money, units, calendar, numerics, errors.
+- [[scheduler]] — work orders, coverage, capacity, carry-over.
+- [[machinery-labor]] — machinery wear, fuel, crew, upkeep, inputs.
+- [[land-water]] — parcels, leases, water rights, drainage, history.
+- [[compliance-trade]] — filings, certifications, labels, food safety.
+- [[community-welfare]] — neighbours, coop, reputation, care, wellbeing.
+- [[information-programs]] — advice, sensors, programs, insurance.
+- [[tool-domains]] — registry groups, dry-run, result codes, schemas.
+- [[runner-scripts]] — scripted drivers, personas, scenarios, conduct.
+- [[season-workflows]] — planning, manifests, progress, pilots, reports.
+- [[persistence-formats]] — atomic writes, locks, JSON validation, archives.
+- [[catalog-domains]] — schemas, registers, water, sensors, operations data.
+- [[validity-evidence]] — baselines, capabilities, errata, retention, coverage.
+- [[public-api]] — API barrels, versioning, settings, logging.
+- [[scripts-and-tooling]] — checks, calibration, release, bench, docs.
+- [[state-model]] — core/extended state, canonical envelopes, openings.
+- [[weather]] — daily weather, forecasts, field weather, climate regimes.
+- [[precision-agronomy]] — scouting, soil tests, variable rate, trials, pests.
+- [[environmental-systems]] — manure, waste, safety, nutrient plans.
+- [[marketing-channels]] — specialty, direct, forward, ecosystem, elevator.
+- [[finance-night]] — ordered Night finance subsystems and settlements.
+- [[livestock-systems]] — genetics, disease, nutrition, welfare, housing.
+- [[crop-operations]] — interventions, nutrients, hauling, quality, valuation.
+- [[spatial-internals]] — kernels, shards, LOD, deltas, coverage masks.
+- [[tool-catalog]] — every tool domain group and its coverage.
+- [[design-decisions]] — determinism, comparability, immutability, evidence.
+- [[glossary]] — shared vocabulary across all layers.
+- [[state-seams]] — per-domain state modules and catalog references.
+- [[invariants]] — invariant hub and per-domain validators.
+- [[engine-support]] — effects, physics, timing, calibration, zones.
+- [[enterprise-economics]] — ancillary income, honey, insurance, options.
+- [[nutrient-herd-detail]] — uptake shapes, guidance, cohort caps, reserves.
+- [[runner-internals]] — transcripts, guards, limits, results, provenance.
+- [[tool-plumbing]] — livestock handlers, work-order variants, system groups.
+- [[catalog-loaders]] — animal, crop, calendar, chain, parcel loaders.
+- [[api-barrels]] — public and ops re-export surfaces.
+- [[cli-commands]] — catalog, smoke, leaderboard, replay, timeline, report.
+- [[error-model]] — taxonomy, tool codes, boundaries, fallbacks.
+- [[agent-memory]] — sections, patches, scratchpad, archival.
+- [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.
+- [[navigation]] — task-to-module guide for future sessions.

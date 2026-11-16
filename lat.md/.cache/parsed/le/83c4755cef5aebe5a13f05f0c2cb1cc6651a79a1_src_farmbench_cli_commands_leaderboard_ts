@@ -1,0 +1,2 @@
+v6:c74af1f05711f4bdbbdc13e1cb92e69036fd51ac
+{"path":"src/farmbench/cli/commands/leaderboard.ts","symbols":[{"name":"isMissingArtifact","kind":"function","startLine":9,"endLine":15,"signature":"function isMissingArtifact(error: unknown): boolean {"},{"name":"runLeaderboard","kind":"function","startLine":18,"endLine":51,"signature":"async function runLeaderboard("}],"timings":{"readMs":2.295462000000043,"hashMs":0.032110000000102445,"cacheReadMs":1.4987439999999879,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4394619999998213}}

@@ -1,0 +1,2 @@
+v6:a673618dd4794ee1cbbc3bc2ca3618bfb86088e6
+{"path":"src/farmbench/core/first.ts","symbols":[{"name":"first","kind":"function","startLine":9,"endLine":11,"signature":"function first<T>(values: readonly T[]): T | undefined {"},{"name":"firstOrThrow","kind":"function","startLine":14,"endLine":20,"signature":"function firstOrThrow<T>(values: readonly T[], label: string): T {"}],"timings":{"readMs":2.0477350000001024,"hashMs":0.04638599999998405,"cacheReadMs":1.3069260000002032,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.2210690000001705}}

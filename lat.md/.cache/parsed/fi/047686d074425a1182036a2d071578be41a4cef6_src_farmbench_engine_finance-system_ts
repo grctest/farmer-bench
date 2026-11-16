@@ -1,0 +1,2 @@
+v6:7e3df935f79d2aae71b7af309358729fca9d4fd3
+{"path":"src/farmbench/engine/finance-system.ts","symbols":[{"name":"FinanceSystemOptions","kind":"interface","startLine":59,"endLine":64,"signature":"interface FinanceSystemOptions {"},{"name":"createFinanceSystem","kind":"function","startLine":67,"endLine":115,"signature":"function createFinanceSystem("}],"timings":{"readMs":2.0587369999998373,"hashMs":0.03578400000014881,"cacheReadMs":1.3296740000000682,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.629305999999815}}

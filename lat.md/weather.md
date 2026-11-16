@@ -1,0 +1,29 @@
+# Weather and climate
+
+Daily weather, forecasts, field microclimate, hail, and multi-year climate regimes drive agronomic risk.
+
+Weather is the largest exogenous input: it gates fieldwork, shapes yield, and interacts with pests and spray. See [[crops#Crop development]] and [[precision-agronomy#Pest pressure]].
+
+## Daily weather
+
+Seeded daily weather produces temperature, precipitation, humidity, wind, and degree days.
+
+[[src/farmbench/engine/weather.ts#DailyWeather]] is the daily record and [[src/farmbench/engine/weather.ts#dailyWeather]] generates it by seed and day. [[src/farmbench/engine/weather.ts#relativeHumidityForDay]] derives humidity, and [[src/farmbench/engine/weather.ts#weatherMonthForRunDay]] maps the run calendar to weather months.
+
+## Forecasts
+
+Forecasts carry intervals and confidence so agents can plan under uncertainty.
+
+[[src/farmbench/engine/weather.ts#ForecastInterval]] and [[src/farmbench/engine/weather.ts#WeatherForecast]] define forecast shape, while [[src/farmbench/engine/weather.ts#forecastWeather]] and [[src/farmbench/engine/weather.ts#forecastWeatherWithConfidence]] generate skill-limited outlooks.
+
+## Field weather
+
+Fields see local variation: hail swaths, drift exposure, and per-cell weather inputs.
+
+[[src/farmbench/engine/weather.ts#fieldWeather]] derives field conditions, and [[src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay]] plus [[src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs]] apply spatial effects. Hail and drift damage feed crop and spray outcomes.
+
+## Climate regimes
+
+Multi-year climate regimes shift baseline weather and are catalog-backed for realism.
+
+[[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes.

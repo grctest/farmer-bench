@@ -1,0 +1,2 @@
+v6:cdd7c00c3adccb9f9700af2ea295247552e8db39
+{"path":"src/farmbench/tools/registry/labor-training.ts","symbols":[{"name":"laborTrainingToolEntries","kind":"const","startLine":16,"endLine":104,"signature":"const laborTrainingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9441219999989698,"hashMs":0.029430000000502332,"cacheReadMs":1.1546250000010332,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6289520000009361}}

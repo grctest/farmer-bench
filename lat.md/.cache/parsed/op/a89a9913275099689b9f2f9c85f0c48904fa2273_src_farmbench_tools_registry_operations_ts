@@ -1,0 +1,2 @@
+v6:5c90a237361a4f52d3c76009ac174c9cd8849318
+{"path":"src/farmbench/tools/registry/operations.ts","symbols":[{"name":"operationsToolEntries","kind":"const","startLine":10,"endLine":262,"signature":"const operationsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.059878000000026,"hashMs":0.025099000000409433,"cacheReadMs":1.657693000001018,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.214810999999827}}

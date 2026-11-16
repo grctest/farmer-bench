@@ -1,0 +1,2 @@
+v6:4fd4d5e88dcf29364e5f171e4f96ca92406d55a8
+{"path":"src/farmbench/runner/stats.ts","symbols":[{"name":"median","kind":"function","startLine":12,"endLine":24,"signature":"function median(values: readonly number[]): number {"},{"name":"medianTerminalNavCents","kind":"function","startLine":33,"endLine":38,"signature":"function medianTerminalNavCents(values: readonly number[]): number {"}],"timings":{"readMs":1.6729459999996834,"hashMs":0.027809000000161177,"cacheReadMs":1.2911960000001272,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.27225300000009156}}

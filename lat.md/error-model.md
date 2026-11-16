@@ -1,0 +1,35 @@
+# Error model
+
+Errors are typed by origin so callers can distinguish agent mistakes, domain rejections, provider failures, and harness faults.
+
+The taxonomy prevents a bad tool argument from being scored as a model failure. See [[core-primitives#Numerics, errors, and fallbacks]] and [[tools#Dispatcher sessions]].
+
+## Error taxonomy
+
+Four families cover wrong shape, out-of-domain values, domain rejection, and internal faults.
+
+[[src/farmbench/core/errors.ts#ERROR_CODES]] defines stable protocol codes and [[src/farmbench/core/errors.ts#FarmBenchError]] carries them. [[src/farmbench/core/errors.ts#FarmBenchValidationError]] marks schema failures at trust boundaries, [[src/farmbench/core/errors.ts#ToolInputError]] marks agent input, and [[src/farmbench/core/errors.ts#HarnessError]] marks programming faults that must fail the attempt.
+
+## Tool result codes
+
+Tool results normalize legacy aliases into one canonical code set.
+
+[[src/farmbench/tools/tool-codes.ts#CANONICAL_TOOL_ERROR_CODES]] is the canonical list and [[src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES]] is the accepted union. [[src/farmbench/tools/tool-codes.ts#canonicalToolCode]] normalizes aliases, and [[src/farmbench/tools/tool-codes.ts#classifyToolError]] maps thrown errors onto codes with a harness flag.
+
+## Provider failures
+
+Provider failures classify transport and HTTP errors separately from farm-domain errors.
+
+[[src/farmbench/providers/types.ts#ProviderError]] carries a stable code and retry hint, and [[src/farmbench/providers/types.ts#classifyProviderError]] maps status and message shapes. Retryability and retry-after drive [[providers#Retries, telemetry, and evidence]].
+
+## Validation boundaries
+
+Validation happens at the boundary: catalog loads, tool args, provider payloads, and persisted reads.
+
+[[src/farmbench/catalog/validate.ts#validateCatalogValue]] validates catalog data, [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] validates tool args, and [[src/farmbench/persistence/persisted-json.ts#parsePersistedState]] validates persisted state. Boundary failures become explicit rejections, never partial state.
+
+## Fallback warnings
+
+Recoverable degradations are recorded as warnings rather than swallowed.
+
+[[src/farmbench/core/fallback-warnings.ts#withFallbackWarnings]] scopes a warning sink to an attempt, and [[src/farmbench/core/fallback-warnings.ts#recordFallbackWarning]] records one. Warnings travel into manifests so degraded physics is visible.

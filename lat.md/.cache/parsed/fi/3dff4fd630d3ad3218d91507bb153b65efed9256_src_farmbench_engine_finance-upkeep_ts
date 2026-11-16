@@ -1,0 +1,2 @@
+v6:4d801dbf80a97ecc31c01a0ddc19d6defb0d5d69
+{"path":"src/farmbench/engine/finance-upkeep.ts","symbols":[{"name":"applyUpkeepDeferredAccrual","kind":"function","startLine":11,"endLine":62,"signature":"function applyUpkeepDeferredAccrual("}],"timings":{"readMs":1.9500319999997373,"hashMs":0.03367100000014034,"cacheReadMs":1.3407609999994747,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3801739999998972}}

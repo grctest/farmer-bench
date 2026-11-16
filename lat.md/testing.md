@@ -1,0 +1,29 @@
+# Testing
+
+Tests protect determinism, scoring comparability, and architectural boundaries across unit, integration, property, and golden suites.
+
+The suite is unusually strict for a simulator: parallel paths must match single-threaded results bit-for-bit, and golden no-op hashes pin whole-run identity. See [[simulation#Determinism]] for why this matters.
+
+## Test layout
+
+Unit, integration, property, and golden suites each guard a different contract.
+
+[[tests/unit]] covers engine, runner, tools, catalog, persistence, providers, season, scoring, validity, and CLI modules. [[tests/integration]] holds opt-in live-provider checks. [[tests/property]] uses generated inputs for engine and core invariants, and [[tests/golden]] pins whole-run hashes.
+
+## Golden runs
+
+Golden no-op run hashes pin full-run identity so any physics or ordering drift fails loudly.
+
+[[tests/golden/noop-run.test.ts]] compares generated hashes against committed fixtures such as `noop-run-hashes-001.json`. Updates require the golden-update trailer and a changelog comparability note, enforced by [[scripts/check-golden-updates.ts]].
+
+## Determinism and parallelism
+
+Determinism tests prove RNG isolation, parallel parity, and cache correctness.
+
+[[tests/unit/rng-isolation.test.ts]] asserts stream independence, while [[tests/unit/parallel-determinism.test.ts]] and [[tests/unit/parallel-pool-persistent.test.ts]] prove sharded Night close matches the reference. [[tests/unit/parallel-rollup-cache.test.ts]] guards cache invalidation never changes math.
+
+## Architecture and size gates
+
+Scripted checks enforce module boundaries, file and function size, and security rules.
+
+[[scripts/check-architecture.ts]] enforces the engine-to-runner dependency direction, [[scripts/check-file-length.ts]] and [[scripts/check-function-length.ts]] bound module size, and [[scripts/check-orphan-modules.ts]] catches unwired modules. [[scripts/check-security.ts]] scans for secret leakage. These run inside the aggregate `check` script.

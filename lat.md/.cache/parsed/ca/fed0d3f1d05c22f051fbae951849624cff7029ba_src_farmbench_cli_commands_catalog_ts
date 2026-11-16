@@ -1,0 +1,2 @@
+v6:4c635bab9a8fe277046a08cdbc5cc5f0313eaead
+{"path":"src/farmbench/cli/commands/catalog.ts","symbols":[{"name":"runCatalogCommand","kind":"function","startLine":2,"endLine":51,"signature":"async function runCatalogCommand("}],"timings":{"readMs":2.369137000000137,"hashMs":0.035473999999794614,"cacheReadMs":1.3893060000000332,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.46155700000008437}}

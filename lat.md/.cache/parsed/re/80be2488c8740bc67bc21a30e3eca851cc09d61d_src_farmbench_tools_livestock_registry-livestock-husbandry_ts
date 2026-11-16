@@ -1,0 +1,2 @@
+v6:40be644a549f0b587d662cb51b3819645c3e12a2
+{"path":"src/farmbench/tools/livestock/registry-livestock-husbandry.ts","symbols":[{"name":"manageLivestockHusbandry","kind":"function","startLine":48,"endLine":1121,"signature":"function manageLivestockHusbandry("}],"timings":{"readMs":2.4776359999996203,"hashMs":0.043794000001071254,"cacheReadMs":1.4031279999999242,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.980375000001004}}

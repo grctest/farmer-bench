@@ -1,0 +1,2 @@
+v6:488c3b2ef56f7285ba9a749fa5a5e4f12a8455ed
+{"path":"src/farmbench/tools/registry/info-events.ts","symbols":[{"name":"infoEventsToolEntries","kind":"const","startLine":22,"endLine":88,"signature":"const infoEventsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1335479999997915,"hashMs":0.02591500000016822,"cacheReadMs":1.2937110000002576,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5477419999988342}}

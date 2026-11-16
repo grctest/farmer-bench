@@ -1,0 +1,35 @@
+# Persistence formats
+
+Atomic writes, exclusive run directories, validated JSON, and hashed archives keep evidence durable and portable.
+
+Persistence must never silently accept corrupted data, so every read re-validates and re-hashes. See [[persistence#Run store]] for the SQLite schema and [[testing#Golden runs]] for identity checks.
+
+## Atomic writes
+
+Files are written to a temporary path and renamed so readers never see partial data.
+
+[[src/farmbench/persistence/atomic-write.ts#writeFileAtomic]] performs replace-on-rename, and [[src/farmbench/persistence/atomic-write.ts#writeFileAtomicExclusive]] fails if the target already exists. This is the primitive behind manifests and archives.
+
+## Run directories and locks
+
+Each run owns a directory with an exclusive lock and predictable result paths.
+
+[[src/farmbench/persistence/run-directory.ts#RunIdentity]] identifies a run, and [[src/farmbench/persistence/run-directory.ts#createRunDirectory]] provisions storage. [[src/farmbench/persistence/run-directory.ts#acquireRunLock]] prevents concurrent writers, with [[src/farmbench/persistence/run-directory.ts#runDirectoryPath]] and [[src/farmbench/persistence/run-directory.ts#resultsDirectoryPath]] giving canonical locations.
+
+## Persisted JSON
+
+Persisted payloads are parsed and validated before use, never trusted by shape.
+
+[[src/farmbench/persistence/persisted-json.ts#PersistedDataError]] signals tamper or schema failure, and [[src/farmbench/persistence/persisted-json.ts#decodeJsonArtifact]] decodes bounded artifacts. [[src/farmbench/persistence/persisted-json.ts#parsePersistedState]] and [[src/farmbench/persistence/persisted-json.ts#parsePersistedScore]] re-validate on read.
+
+## Archives and bundles
+
+Archives hash the artifact tree; bundles add export, verify, and import for sharing.
+
+[[src/farmbench/persistence/archive.ts#buildRunArchive]] builds the tree and [[src/farmbench/persistence/archive.ts#DEFAULT_ARCHIVE_LIMITS]] bounds size. [[src/farmbench/persistence/archive.ts#verifyRunArchive]] re-hashes, and [[src/farmbench/persistence/archive.ts#exportRunBundle]], [[src/farmbench/persistence/archive.ts#verifyRunBundle]], and [[src/farmbench/persistence/archive.ts#importRunBundle]] move runs between machines.
+
+## Grid snapshots
+
+Realism grid rasters persist beside state snapshots so replay restores exact truth.
+
+[[src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots]] writes records bound to a snapshot, and [[src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots]] restores the newest.

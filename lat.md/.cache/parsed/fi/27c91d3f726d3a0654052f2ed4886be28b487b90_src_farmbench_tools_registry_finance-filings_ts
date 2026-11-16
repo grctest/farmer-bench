@@ -1,0 +1,2 @@
+v6:57568334129fbcea03541f56bb5272b96137146e
+{"path":"src/farmbench/tools/registry/finance-filings.ts","symbols":[{"name":"financeFilingsToolEntries","kind":"const","startLine":24,"endLine":274,"signature":"const financeFilingsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0269159999988915,"hashMs":0.0306060000002617,"cacheReadMs":1.1954879999993864,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3619480000015756}}

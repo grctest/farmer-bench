@@ -1,0 +1,2 @@
+v6:c057e7f8fe9d37b167ad96d633ddab49adfffbd6
+{"path":"src/farmbench/tools/livestock/apiary.ts","symbols":[{"name":"invokeApiaryTool","kind":"function","startLine":12,"endLine":26,"signature":"function invokeApiaryTool("},{"name":"apiaryToolEntries","kind":"const","startLine":29,"endLine":42,"signature":"const apiaryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.218775999999707,"hashMs":0.034596999999848776,"cacheReadMs":0.9686910000000353,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.29870200000004843}}

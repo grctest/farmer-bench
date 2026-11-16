@@ -1,0 +1,2 @@
+v6:e582cd4a1b06b5eba20a4d35c0473fa02869c57a
+{"path":"src/farmbench/validity/competitors.ts","symbols":[{"name":"RelativeNavEvidence","kind":"interface","startLine":22,"endLine":28,"signature":"interface RelativeNavEvidence {"},{"name":"relativeNavEvidence","kind":"function","startLine":31,"endLine":49,"signature":"function relativeNavEvidence("}],"timings":{"readMs":1.8619950000002063,"hashMs":0.026292999999895983,"cacheReadMs":1.3459009999996852,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.32472299999972165}}

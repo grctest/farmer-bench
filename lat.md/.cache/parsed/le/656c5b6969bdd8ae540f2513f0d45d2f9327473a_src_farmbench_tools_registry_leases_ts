@@ -1,0 +1,2 @@
+v6:5b7cad91d2f240703f3a7348c8b7bb15506cff40
+{"path":"src/farmbench/tools/registry/leases.ts","symbols":[{"name":"CRP_PAYMENT_CENTS_PER_ACRE","kind":"const","startLine":21,"endLine":21,"signature":"const CRP_PAYMENT_CENTS_PER_ACRE = 15000;"},{"name":"leasesToolEntries","kind":"const","startLine":24,"endLine":414,"signature":"const leasesToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.6831600000004983,"hashMs":0.036550000000715954,"cacheReadMs":1.2742600000001403,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.039600000000064}}

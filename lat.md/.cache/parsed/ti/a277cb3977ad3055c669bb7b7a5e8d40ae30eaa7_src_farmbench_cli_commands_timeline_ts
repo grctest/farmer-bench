@@ -1,0 +1,2 @@
+v6:ca8d6ef567924597c7916137724c02d9cccbf61a
+{"path":"src/farmbench/cli/commands/timeline.ts","symbols":[{"name":"runTimeline","kind":"function","startLine":8,"endLine":112,"signature":"async function runTimeline("}],"timings":{"readMs":2.3825740000002043,"hashMs":0.047612999999728345,"cacheReadMs":1.2579170000003614,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9055660000003627}}

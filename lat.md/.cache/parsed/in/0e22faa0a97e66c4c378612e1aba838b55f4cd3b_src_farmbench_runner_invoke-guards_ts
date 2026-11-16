@@ -1,0 +1,2 @@
+v6:2d912c1910a600b9e9aca4022110b603181e3e0e
+{"path":"src/farmbench/runner/invoke-guards.ts","symbols":[{"name":"isTerminatedCallBlocked","kind":"function","startLine":26,"endLine":28,"signature":"function isTerminatedCallBlocked(name: string): boolean {"}],"timings":{"readMs":2.049412000000302,"hashMs":0.029371000000537606,"cacheReadMs":1.4560179999989487,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.20135500000105822}}

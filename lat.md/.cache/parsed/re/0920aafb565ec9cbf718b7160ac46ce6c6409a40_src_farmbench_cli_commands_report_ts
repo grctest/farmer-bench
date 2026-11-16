@@ -1,0 +1,2 @@
+v6:5e61bf2cab1e7cf5391b6fd1996a625a54c9d8f6
+{"path":"src/farmbench/cli/commands/report.ts","symbols":[{"name":"runReport","kind":"function","startLine":6,"endLine":50,"signature":"async function runReport("}],"timings":{"readMs":2.728428000000349,"hashMs":0.03530000000000655,"cacheReadMs":1.3665029999997387,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5083260000001246}}

@@ -1,0 +1,2 @@
+v6:46091eda03307ba0aeca01058222a6890cf0ecce
+{"path":"src/farmbench/tools/registry/market-channels.ts","symbols":[{"name":"marketChannelsToolEntries","kind":"const","startLine":38,"endLine":604,"signature":"const marketChannelsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.042222000000038,"hashMs":0.04003700000066601,"cacheReadMs":1.300202000000354,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.628020000000106}}

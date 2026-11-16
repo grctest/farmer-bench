@@ -1,0 +1,35 @@
+# Precision agronomy
+
+Scouting, soil tests, variable-rate prescriptions, strip trials, and pest models turn information into yield.
+
+These systems let agents spend money and time to reduce uncertainty and target inputs. See [[weather]] for drivers and [[information-programs#Sensors and subscriptions]] for fidelity upgrades.
+
+## Scouting
+
+Scouting reveals field truth with cost, owner hours, and bounded history.
+
+[[src/farmbench/engine/scouting.ts#SCOUTING_BASE_FEE_CENTS]] and [[src/farmbench/engine/scouting.ts#SCOUTING_CENTS_PER_ACRE]] price visits, while [[src/farmbench/engine/scouting.ts#scoutingTruth]] reveals findings. [[src/farmbench/engine/scouting.ts#scoutingObservation]] shapes the report, and [[src/farmbench/engine/scouting.ts#createScoutingRecord]] stores it.
+
+## Soil testing
+
+Soil tests have composite costs, sampling-condition uncertainty, turnaround, and nitrate credits.
+
+[[src/farmbench/engine/soil-test.ts#SOIL_TEST_COST_CENTS_PER_COMPOSITE]] prices sampling, and [[src/farmbench/engine/soil-test.ts#createSoilTestRecord]] records a test. [[src/farmbench/engine/soil-test.ts#soilTestResultAvailable]] gates results, and [[src/farmbench/engine/soil-test.ts#soilTestNitrateCredit]] converts results into nutrient credit.
+
+## Variable rate
+
+Management zones and prescriptions let inputs vary across a field.
+
+[[src/farmbench/engine/soil-variable-rate.ts#buildManagementZones]] groups samples and [[src/farmbench/engine/soil-variable-rate.ts#variableRatePrescription]] builds a prescription. [[src/farmbench/engine/soil-variable-rate.ts#phosphorusRecommendationKgHa]] and [[src/farmbench/engine/soil-variable-rate.ts#applyVariableRatePrescription]] apply it.
+
+## Strip trials
+
+Strip trials estimate product response over replicates and years at a real cost.
+
+[[src/farmbench/engine/strip-trials.ts#STRIP_TRIAL_BASE_FEE_CENTS]] and [[src/farmbench/engine/strip-trials.ts#STRIP_TRIAL_MIN_REPLICATES]] bound design. [[src/farmbench/engine/strip-trials.ts#createStripTrialRecord]] records one, and [[src/farmbench/engine/strip-trials.ts#stripTrialEstimate]] returns a response estimate.
+
+## Pest pressure
+
+Pest and disease models combine degree days, leaf wetness, and treatment decisions.
+
+[[src/farmbench/engine/pests.ts#PEST_PROFILES]] defines pests and [[src/farmbench/engine/pests.ts#advancePestPressure]] advances pressure. [[src/farmbench/engine/pests.ts#diseaseInfectionPressure]] and [[src/farmbench/engine/pests.ts#pestTreatmentDecision]] drive treatment, feeding [[crops#Yield and harvest]].

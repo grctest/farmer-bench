@@ -1,0 +1,2 @@
+v6:54c6dd03943d3ce5fa8bac8d54b2c1b78c6f6b22
+{"path":"src/farmbench/tools/registry/insurance.ts","symbols":[{"name":"insuranceToolEntries","kind":"const","startLine":30,"endLine":510,"signature":"const insuranceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9596830000009504,"hashMs":0.03434500000003027,"cacheReadMs":1.2527069999996456,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.2142579999999725}}

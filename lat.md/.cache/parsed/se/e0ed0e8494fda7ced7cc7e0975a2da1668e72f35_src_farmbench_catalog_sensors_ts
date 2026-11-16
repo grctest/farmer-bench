@@ -1,0 +1,2 @@
+v6:f59c92984a2f4cd1e87d7fb65ee0b486112c20d9
+{"path":"src/farmbench/catalog/sensors.ts","symbols":[{"name":"loadSensorCatalog","kind":"function","startLine":8,"endLine":12,"signature":"async function loadSensorCatalog(): Promise<SensorCatalog> {"},{"name":"parseSensorCatalog","kind":"function","startLine":15,"endLine":31,"signature":"function parseSensorCatalog(value: unknown): SensorCatalog {"}],"timings":{"readMs":1.886492999999973,"hashMs":0.02881600000000617,"cacheReadMs":1.650859999999966,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3947379999999612}}

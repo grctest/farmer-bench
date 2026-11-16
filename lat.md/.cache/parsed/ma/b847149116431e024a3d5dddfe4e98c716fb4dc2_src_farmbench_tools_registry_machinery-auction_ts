@@ -1,0 +1,2 @@
+v6:af8cb985969c92451bce5fa324c2b208c191d219
+{"path":"src/farmbench/tools/registry/machinery-auction.ts","symbols":[{"name":"auctionToolEntries","kind":"const","startLine":20,"endLine":372,"signature":"const auctionToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9118360000011307,"hashMs":0.03355899999951362,"cacheReadMs":1.3414920000013808,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6763749999990978}}

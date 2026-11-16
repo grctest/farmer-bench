@@ -1,0 +1,2 @@
+v6:d43da4b55461c4eb82a1d660e50ad5bac099a626
+{"path":"src/farmbench/tools/registry/finance.ts","symbols":[{"name":"financeToolEntries","kind":"const","startLine":77,"endLine":1496,"signature":"const financeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2081920000000537,"hashMs":0.04755399999976362,"cacheReadMs":1.4346719999994093,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":6.159289999999601}}

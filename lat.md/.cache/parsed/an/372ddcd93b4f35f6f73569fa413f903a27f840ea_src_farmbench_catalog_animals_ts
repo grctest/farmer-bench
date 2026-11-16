@@ -1,0 +1,2 @@
+v6:212d2a7db8cc4f1da3cd779406dfffa240ff62c7
+{"path":"src/farmbench/catalog/animals.ts","symbols":[{"name":"loadAnimalCatalog","kind":"function","startLine":8,"endLine":13,"signature":"async function loadAnimalCatalog(): Promise<AnimalCatalog> {"},{"name":"parseAnimalCatalog","kind":"function","startLine":16,"endLine":44,"signature":"function parseAnimalCatalog(value: unknown): AnimalCatalog {"}],"timings":{"readMs":1.9587790000000496,"hashMs":0.034339999999929205,"cacheReadMs":1.645956999999953,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":18.43230299999982}}

@@ -1,0 +1,41 @@
+# Tool catalog
+
+Every agent tool belongs to a domain group; this catalog lists the groups and what they cover.
+
+Groups keep handlers and schemas near their domain while the registry assembles one ordered view. See [[tool-domains#Registry groups]] for the assembly pattern.
+
+## Observation and memory
+
+Observation, observability, and memory tools ground the agent before acting.
+
+[[src/farmbench/tools/registry/observe.ts#observeToolEntries]] exposes farm and document reads, [[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]] exposes telemetry views, and [[src/farmbench/tools/registry/memory.ts#memoryToolEntries]] manages long-term notes.
+
+## Field and animals
+
+Field work, work orders, housing, manure, livestock, apiary, and animal care cover production.
+
+[[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] handles planting through harvest, [[src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries]] manages orders, and [[src/farmbench/tools/registry/housing.ts#housingToolEntries]] manages facilities. [[src/farmbench/tools/livestock/livestock.ts#livestockToolEntries]], [[src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries]], and [[src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries]] cover animals.
+
+## Money and risk
+
+Finance, credit, filings, insurance, programs, leases, and land auctions cover capital decisions.
+
+[[src/farmbench/tools/registry/finance.ts#financeToolEntries]] and [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] handle money, while [[src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries]] handles tax filings. [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]], [[src/farmbench/tools/registry/programs.ts#programsToolEntries]], and [[src/farmbench/tools/registry/leases.ts#leasesToolEntries]] cover risk.
+
+## Markets and logistics
+
+Markets, specialty channels, market channels, storage, logistics, and inputs move product and supply.
+
+[[src/farmbench/tools/registry/markets.ts#marketsToolEntries]], [[src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries]], and [[src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries]] sell crops. [[src/farmbench/tools/registry/storage.ts#storageToolEntries]] and [[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]] move and store, and [[src/farmbench/tools/registry/inputs.ts#inputsToolEntries]] buys inputs.
+
+## Machinery and labor
+
+Machinery, repair, auction, labor, payroll, and training tools keep capacity running.
+
+[[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]], [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]], and [[src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries]] manage equipment. [[src/farmbench/tools/registry/labor.ts#laborToolEntries]], [[src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries]], and [[src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries]] manage people.
+
+## Info, compliance, and systems
+
+Advice, information economy, certification, compliance, documents, events, community, water, and advanced systems complete the set.
+
+[[src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries]] and [[src/farmbench/tools/registry/info-value.ts#infoValueToolEntries]] sell information. [[src/farmbench/tools/registry/certification.ts#certificationToolEntries]], [[src/farmbench/tools/registry/compliance.ts#complianceToolEntries]], and [[src/farmbench/tools/registry/documents.ts#documentsToolEntries]] enforce rules. [[src/farmbench/tools/registry/events.ts#eventsToolEntries]], [[src/farmbench/tools/registry/community.ts#communityToolEntries]], [[src/farmbench/tools/registry/water.ts#waterToolEntries]], and [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] cover the rest.

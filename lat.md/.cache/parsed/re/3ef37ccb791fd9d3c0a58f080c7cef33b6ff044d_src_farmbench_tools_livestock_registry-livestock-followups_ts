@@ -1,0 +1,2 @@
+v6:fbd05e90fb74b0bd94407927a6b1d29abf8794b2
+{"path":"src/farmbench/tools/livestock/registry-livestock-followups.ts","symbols":[{"name":"manageLivestockFollowups","kind":"function","startLine":47,"endLine":960,"signature":"function manageLivestockFollowups("}],"timings":{"readMs":2.76452000000063,"hashMs":0.040629000000990345,"cacheReadMs":1.4958109999988665,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.2587880000010045}}

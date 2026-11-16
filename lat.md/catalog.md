@@ -1,0 +1,17 @@
+# Catalogs and run configuration
+
+Validated catalog bundles and explicit run config define what a run simulates and what it starts with.
+
+Catalogs are data, not code: every domain table ships as versioned JSON with cross-reference checks and a single content hash. Run config selects rulesets and starting conditions without changing rules or scoring.
+
+## Catalog bundle
+
+One hashed bundle loads every domain table deterministically.
+
+[[src/farmbench/catalog/loader.ts#loadCatalogBundle]] loads animals, crops, markets, finance, events, equipment, parcels, and all other domains into a [[src/farmbench/catalog/loader.ts#LoadedCatalogBundle]]. Bundle hashing pins the exact data every run started from, so catalog edits are visible in provenance and comparability checks.
+
+## Run configuration
+
+Explicit selections for ruleset, space, detail, difficulty, and observability shape each run.
+
+[[src/farmbench/engine/run-config.ts#resolveRunConfig]] resolves the canonical config from catalog values, [[src/farmbench/engine/run-config.ts#applyRunConfigToState]] applies it to the opening farm, and [[src/farmbench/engine/facade.ts#createRun]] wires both into new runs. Difficulty changes capital and event frequency, observability changes fidelity, and spatial or livestock detail change resolution — none of them change rules or scoring semantics.

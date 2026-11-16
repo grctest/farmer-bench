@@ -1,0 +1,2 @@
+v6:01bac50d749e0ddb90a66f2671103e0cd1f176f6
+{"path":"src/farmbench/persistence/atomic-write.ts","symbols":[{"name":"writeFileAtomic","kind":"function","startLine":13,"endLine":39,"signature":"async function writeFileAtomic("},{"name":"writeFileAtomicExclusive","kind":"function","startLine":46,"endLine":85,"signature":"async function writeFileAtomicExclusive("}],"timings":{"readMs":1.9538329999995767,"hashMs":0.030527000000802218,"cacheReadMs":1.254305999999815,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.43362299999989773}}

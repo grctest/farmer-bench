@@ -1,0 +1,2 @@
+v6:80b9f230a98b6027c453bfe1556f2c158a11cf89
+{"path":"src/farmbench/catalog/genetics.ts","symbols":[{"name":"loadGeneticsCatalog","kind":"function","startLine":8,"endLine":12,"signature":"async function loadGeneticsCatalog(): Promise<GeneticsCatalog> {"},{"name":"parseGeneticsCatalog","kind":"function","startLine":15,"endLine":42,"signature":"function parseGeneticsCatalog(value: unknown): GeneticsCatalog {"}],"timings":{"readMs":1.8721149999998943,"hashMs":0.030909000000065134,"cacheReadMs":1.194103000000041,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6590960000000905}}

@@ -1,0 +1,2 @@
+v6:083449ced8090bca7da3957f13e8c3a5393bf4a6
+{"path":"src/farmbench/cli/commands/archive-run.ts","symbols":[{"name":"runArchiveRun","kind":"function","startLine":7,"endLine":57,"signature":"async function runArchiveRun("}],"timings":{"readMs":2.027233000000024,"hashMs":0.02828100000010636,"cacheReadMs":1.314198000000033,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":16.659647999999834}}

@@ -1,0 +1,2 @@
+v6:19598ea0c0f950f028f92aa3d449be211d8cb7d4
+{"path":"src/farmbench/tools/livestock/bees.ts","symbols":[{"name":"beesToolEntries","kind":"const","startLine":6,"endLine":22,"signature":"const beesToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.5826130000004923,"hashMs":0.035826000001179636,"cacheReadMs":1.3999040000016976,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3239999999987049}}

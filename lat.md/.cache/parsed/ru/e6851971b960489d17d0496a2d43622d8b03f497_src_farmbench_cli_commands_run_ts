@@ -1,0 +1,2 @@
+v6:cd91b0cd350cb46fccfbe0c79e4edb53656f2aa9
+{"path":"src/farmbench/cli/commands/run.ts","symbols":[{"name":"RUN_SPECS","kind":"const","startLine":12,"endLine":62,"signature":"const RUN_SPECS = ["},{"name":"runRunCommand","kind":"function","startLine":65,"endLine":191,"signature":"async function runRunCommand("}],"timings":{"readMs":2.72452300000009,"hashMs":0.03853399999979956,"cacheReadMs":1.2456770000001143,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5882180000000972}}

@@ -1,0 +1,2 @@
+v6:c01d163291d6f6148220488f3c255b8a8c423abd
+{"path":"src/farmbench/tools/registry/labor.ts","symbols":[{"name":"clampMorale","kind":"function","startLine":41,"endLine":43,"signature":"function clampMorale(morale: number): number {"},{"name":"laborToolEntries","kind":"const","startLine":46,"endLine":1176,"signature":"const laborToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2764130000005025,"hashMs":0.04905999999937194,"cacheReadMs":1.2999399999998786,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.075875000000451}}

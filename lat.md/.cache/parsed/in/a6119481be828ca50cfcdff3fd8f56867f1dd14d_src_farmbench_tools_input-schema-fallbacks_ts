@@ -1,0 +1,2 @@
+v6:4124bba914cdb3ca343ed31c35e7d53fef837518
+{"path":"src/farmbench/tools/input-schema-fallbacks.ts","symbols":[{"name":"TOOL_ARG_KEYS_BY_NAME","kind":"const","startLine":10,"endLine":12,"signature":"const TOOL_ARG_KEYS_BY_NAME: Readonly<"},{"name":"ALL_TOOL_ARG_KEYS","kind":"const","startLine":15,"endLine":15,"signature":"const ALL_TOOL_ARG_KEYS: readonly string[] = raw.all;"}],"timings":{"readMs":1.7159819999997126,"hashMs":0.028207999999722233,"cacheReadMs":1.367142000000058,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.16706900000008318}}

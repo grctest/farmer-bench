@@ -1,0 +1,2 @@
+v6:f7f76b79fa913a9f0bc1572f120c1a094d9ee540
+{"path":"src/farmbench/tools/livestock/registry-livestock-parasites.ts","symbols":[{"name":"handleParasiteActions","kind":"function","startLine":19,"endLine":325,"signature":"function handleParasiteActions("}],"timings":{"readMs":2.3282600000002276,"hashMs":0.027808000000732136,"cacheReadMs":1.5488550000009127,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.7914860000000772}}

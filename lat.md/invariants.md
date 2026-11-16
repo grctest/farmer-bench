@@ -1,0 +1,35 @@
+# Invariants
+
+One hub defines what a valid farm is, delegating per-domain checks so failures attribute to one subsystem.
+
+Invariants run on every validated tick and on every persisted read, making corruption fail fast. See [[state-model#Core and extensions]] for the shapes being guarded.
+
+## Invariant hub
+
+The hub composes every domain assertion and is the only entry point callers use.
+
+[[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] runs clock, ledger, scheduler, soil, and per-domain checks in a fixed order. Keeping one entry point prevents a caller from checking only part of state.
+
+## Foundation and extra
+
+Foundation seams and miscellaneous record rules cover versioned bounds and scheduled items.
+
+[[src/farmbench/engine/state/invariants-foundation.ts]] validates foundation seam enums and bounds. [[src/farmbench/engine/state/invariants-extra.ts]] validates certifications, conditions, and scheduled items.
+
+## Livestock and community
+
+Animal invariants check herd, care, and apiary state; community invariants check social records.
+
+[[src/farmbench/engine/state/invariants-livestock.ts]] validates herds and apiary contracts. [[src/farmbench/engine/state/invariants-community.ts]] validates care ledgers, community standing, and reputation.
+
+## Sensing, water, waste, manure
+
+Sensing, marketing, water, waste, and manure each have bounded structural rules.
+
+[[src/farmbench/engine/state/invariants-sensing-marketing-water.ts]] checks sensing, marketing, and water seams. [[src/farmbench/engine/state/invariants-waste.ts]] checks waste state, and [[src/farmbench/engine/state/manure-invariants.ts]] checks manure records and plans.
+
+## Advanced systems
+
+Opt-in advanced enterprises validate their own seams without importing each other.
+
+[[src/farmbench/engine/state/invariants-advanced-systems.ts]] checks climate, competitors, delegation, ecosystem, genetics, negotiation, options, and supply-shock state. Each module stays cross-domain-import free so failures name exactly one subsystem.

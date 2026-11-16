@@ -1,0 +1,2 @@
+v6:b730ec8c3b317f12bff0e887c9c119f1024f09c9
+{"path":"src/farmbench/engine/state/herd-state.ts","symbols":[{"name":"HerdState","kind":"interface","startLine":31,"endLine":139,"signature":"interface HerdState {"}],"timings":{"readMs":2.652096000000256,"hashMs":0.04091199999993478,"cacheReadMs":1.2041309999999612,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5945350000001781}}

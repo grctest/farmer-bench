@@ -1,0 +1,2 @@
+v6:19ae947d56a0c7143385af7420fa4d44c504250e
+{"path":"src/farmbench/catalog/realism.ts","symbols":[{"name":"loadRealismCatalogs","kind":"function","startLine":8,"endLine":24,"signature":"async function loadRealismCatalogs(): Promise<RealismCatalog[]> {"},{"name":"parseRealismCatalog","kind":"function","startLine":27,"endLine":33,"signature":"function parseRealismCatalog(value: unknown): RealismCatalog {"}],"timings":{"readMs":1.8677639999998519,"hashMs":0.02998200000001816,"cacheReadMs":1.282654999999977,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3961179999998876}}

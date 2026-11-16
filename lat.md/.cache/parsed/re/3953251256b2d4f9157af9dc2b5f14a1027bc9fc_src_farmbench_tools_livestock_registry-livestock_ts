@@ -1,0 +1,2 @@
+v6:0cc8487fac45c110a493e6c728a93e9858f8e9a4
+{"path":"src/farmbench/tools/livestock/registry-livestock.ts","symbols":[{"name":"manageLivestock","kind":"function","startLine":56,"endLine":1159,"signature":"function manageLivestock("}],"timings":{"readMs":2.3344450000004144,"hashMs":0.03854300000057265,"cacheReadMs":1.3696409999993193,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.249240999999529}}
