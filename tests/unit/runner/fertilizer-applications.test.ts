@@ -47,6 +47,7 @@ function fertilizerOrder(
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#fertilizer application history]]
 describe('fertilizer application history', () => {
   test('reports completed applications by calendar year in tick order', async () => {
     const run = await createRun({

@@ -10,6 +10,7 @@ import {
   poisson,
 } from '../../../src/farmbench/core/rng.ts';
 
+// @lat: [[unit-core#Core unit tests#counter RNG distributions]]
 describe('counter RNG distributions', () => {
   test('matches pinned v2 distribution vectors', () => {
     expect(

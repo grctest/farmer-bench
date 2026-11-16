@@ -10,6 +10,7 @@ import {
   weekdayForRunDay,
 } from '../../../src/farmbench/core/calendar.ts';
 
+// @lat: [[unit-core#Core unit tests#fixed crop-year calendar]]
 describe('fixed crop-year calendar', () => {
   test('maps every month to the frozen March-start run-day table', () => {
     const monthStarts = [

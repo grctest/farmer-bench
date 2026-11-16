@@ -38,6 +38,7 @@ function openRouterClient(
   };
 }
 
+// @lat: [[unit-providers#Provider unit tests#OpenRouter adapter contract]]
 describe('OpenRouter adapter contract', () => {
   test('normalizes text, nested tool calls, usage, context and preflight', async () => {
     const provider = new OpenRouterProvider('test-key', {
@@ -107,6 +108,7 @@ describe('OpenRouter adapter contract', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#Ollama adapter contract]]
 describe('Ollama adapter contract', () => {
   test('normalizes chat, tool calls, effective context, and preflight', async () => {
     let chatInput: Record<string, unknown> | undefined;
@@ -182,6 +184,7 @@ describe('Ollama adapter contract', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#scripted provider and preflight matrix]]
 describe('scripted provider and preflight matrix', () => {
   test('mock provider reports deterministic model and preflight metadata', async () => {
     const mock = new MockProvider([
@@ -303,6 +306,7 @@ describe('scripted provider and preflight matrix', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#provider session contracts]]
 describe('provider session contracts', () => {
   test('records telemetry, failure class and request identity', async () => {
     const run = await createRun({ seed: 'session-failure-contract' });

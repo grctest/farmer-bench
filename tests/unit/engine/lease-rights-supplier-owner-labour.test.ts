@@ -20,6 +20,7 @@ import {
   remainingContractedLeaseRentCents,
 } from '../../../src/farmbench/engine/lease-engine.ts';
 
+// @lat: [[unit-engine#Engine unit tests#recurring lease rights and contracted rent]]
 describe('recurring lease rights and contracted rent', () => {
   test('timely notice ends continuation without removing contracted rights', () => {
     const lease = createLeaseAgreement({
@@ -58,6 +59,7 @@ describe('recurring lease rights and contracted rent', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#supplier disruption and payment terms]]
 describe('supplier disruption and payment terms', () => {
   test('quotes combine index and shock multipliers', () => {
     expect(supplierQuotedUnitPriceCents(1000, 110, false, 0)).toBe(1100);
@@ -82,6 +84,7 @@ describe('supplier disruption and payment terms', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#owner labour remains unpriced]]
 describe('owner labour remains unpriced', () => {
   test('owner hours post no ledger cost and never terminate the owner', () => {
     expect(OWNER_LABOR_COST_CENTS_PER_HOUR).toBe(0);

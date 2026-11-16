@@ -31,6 +31,7 @@ function variance(values: readonly number[]): number {
   );
 }
 
+// @lat: [[property-core#Core property tests#RNG statistical calibration]]
 describe('RNG statistical calibration', () => {
   test('uniform coordinates are flat across all registered streams', () => {
     const bins = 10;

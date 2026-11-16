@@ -14,6 +14,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[property-engine#Engine property tests#seed-varied opening scenario pack (A2-03)]]
 describe('seed-varied opening scenario pack (A2-03)', () => {
   test('the canonical standard opening is byte-for-byte the fixed opening', () => {
     const standard = buildOpeningState(catalog, CANONICAL_OPENING_ID);

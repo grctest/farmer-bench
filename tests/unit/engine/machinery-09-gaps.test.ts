@@ -48,6 +48,7 @@ function equipment(id: string) {
   return found;
 }
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: acquisition lead times and used-market immediacy]]
 describe('09 gaps: acquisition lead times and used-market immediacy', () => {
   test('large/specialist kit carries multi-week lead times, small kit is immediate', () => {
     expect(equipmentLeadTimeDays(equipment('combine_class9'))).toBe(35);
@@ -105,6 +106,7 @@ describe('09 gaps: acquisition lead times and used-market immediacy', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: configure/attach power and header validation]]
 describe('09 gaps: configure/attach power and header validation', () => {
   test('16-row planter behind the 75 hp utility is incompatible', () => {
     const check = checkMachineConfigure({
@@ -144,6 +146,7 @@ describe('09 gaps: configure/attach power and header validation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: repair as scheduled downtime]]
 describe('09 gaps: repair as scheduled downtime', () => {
   test('minor repair takes 2 days, major takes 4, express saves a day at +50%', () => {
     const minor = {
@@ -224,6 +227,7 @@ describe('09 gaps: repair as scheduled downtime', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: calibration debits bite over time, not as cost-only]]
 describe('09 gaps: calibration debits bite over time, not as cost-only', () => {
   test('a missing calibration record is overdue from the first day', () => {
     expect(calibrationOverdue('sprayer', null, 1)).toBe(true);
@@ -363,6 +367,7 @@ describe('09 gaps: calibration debits bite over time, not as cost-only', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: fuel as logistics]]
 describe('09 gaps: fuel as logistics', () => {
   test('burn scales with calibration uplift and winter diesel removes cold-start risk', () => {
     expect(machineFuelBurnL(2, 14, 0)).toBe(28);
@@ -465,6 +470,7 @@ describe('09 gaps: fuel as logistics', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#09 gaps: combine settings and auction economics]]
 describe('09 gaps: combine settings and auction economics', () => {
   test('in-window settings lose only the base share; hot settings lose more', () => {
     expect(combineRotorLossPct({})).toBe(COMBINE_ROTOR_LOSS_BASE_PCT / 100);

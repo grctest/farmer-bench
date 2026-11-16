@@ -11,6 +11,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#invoke batch rollback]]
 describe('invoke batch rollback', () => {
   test('a failed batch restores state, transcript, day-logs, and snapshots', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-batch-rollback-'));

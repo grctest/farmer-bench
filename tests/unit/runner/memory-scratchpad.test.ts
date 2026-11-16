@@ -46,6 +46,7 @@ async function createMemorySession(
   return session;
 }
 
+// @lat: [[unit-runner#Runner unit tests#within-day memory scratchpad]]
 describe('within-day memory scratchpad', () => {
   test('clears notes at day close when Reflection is skipped', async () => {
     const persistedStates: FarmState[] = [];

@@ -17,6 +17,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#agronomy system]]
 describe('agronomy system', () => {
   test('updates soil and accrues GDD over a tick', () => {
     const state = buildStartingState(catalog);

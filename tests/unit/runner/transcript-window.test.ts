@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#current-day transcript window]]
 describe('current-day transcript window', () => {
   test('yesterday entries are excluded and today entries attach', async () => {
     const run = await createRun({ seed: 'transcript-window' });

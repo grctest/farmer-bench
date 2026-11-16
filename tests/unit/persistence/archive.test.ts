@@ -18,6 +18,7 @@ import {
   writeRunArchiveManifest,
 } from '../../../src/farmbench/persistence/archive.ts';
 
+// @lat: [[unit-persistence#Persistence unit tests#run archive]]
 describe('run archive', () => {
   test('builds and verifies an archive manifest', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'arch-'));

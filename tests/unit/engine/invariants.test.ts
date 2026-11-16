@@ -6,6 +6,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#state invariants]]
 describe('state invariants', () => {
   test('passing fixture: starting state', () => {
     const state = buildStartingState(catalog);

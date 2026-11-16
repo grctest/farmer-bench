@@ -19,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { terminalNavCents } from '../../../src/farmbench/engine/state/nav.ts';
 
+// @lat: [[unit-tools#Tool unit tests#observation leakage]]
 describe('observation leakage', () => {
   /** Completed order. */
   function completedOrder(id: string, tick: number) {

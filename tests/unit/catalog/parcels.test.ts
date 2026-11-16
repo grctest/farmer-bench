@@ -8,6 +8,7 @@ import {
 
 const catalogInput = await loadParcelCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#parcel catalog]]
 describe('parcel catalog', () => {
   test('loads the base listings and the canonical starting lease', () => {
     const catalog = parseParcelCatalog(catalogInput);

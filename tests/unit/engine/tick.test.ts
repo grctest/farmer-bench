@@ -11,6 +11,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#tick orchestrator]]
 describe('tick orchestrator', () => {
   test('advances the clock and runs systems in canonical order', () => {
     const visited: string[] = [];

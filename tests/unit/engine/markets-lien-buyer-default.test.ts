@@ -36,6 +36,7 @@ function eveningState(state: FarmState): FarmState {
   return { ...state, clock: { ...state.clock, phase: 'evening' } };
 }
 
+// @lat: [[unit-engine#Engine unit tests#SALE_REQUIRES_LIEN_RELEASE guard]]
 describe('SALE_REQUIRES_LIEN_RELEASE guard', () => {
   test('blocks pledged grain without consent and passes with release', async () => {
     const run = await createRun({ seed: 'lien-guard-spot' });
@@ -98,6 +99,7 @@ describe('SALE_REQUIRES_LIEN_RELEASE guard', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#sale friction]]
 describe('sale friction', () => {
   test('spread, fee and slippage reduce proceeds', () => {
     const friction = spotSaleFrictionCents({
@@ -166,6 +168,7 @@ describe('sale friction', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#buyer-side default on deferred_pay receivables]]
 describe('buyer-side default on deferred_pay receivables', () => {
   /** State with one deferred_pay receivable due on day 35 evening. */
   function receivableState(run: FarmState): FarmState {
@@ -260,6 +263,7 @@ describe('buyer-side default on deferred_pay receivables', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#market channels lien guard]]
 describe('market channels lien guard', () => {
   test('sell_direct refuses pledged collateral', async () => {
     const run = await createRun({ seed: 'lien-guard-direct' });

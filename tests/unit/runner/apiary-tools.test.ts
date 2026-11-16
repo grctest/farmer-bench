@@ -9,6 +9,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-runner#Runner unit tests#apiary tools]]
 describe('apiary tools', () => {
   test('harvests extracted honey in Evening and sells it at catalog price', () => {
     const initial = buildStartingState(catalog);

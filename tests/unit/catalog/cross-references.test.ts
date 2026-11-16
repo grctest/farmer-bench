@@ -12,6 +12,7 @@ function mutated(): typeof loaded {
   return structuredClone(loaded);
 }
 
+// @lat: [[unit-catalog#Catalog unit tests#catalog cross-reference matrix]]
 describe('catalog cross-reference matrix', () => {
   test('equipment, parcel, community, certification, sensor and variety references fail precisely', () => {
     const startingFleet = mutated();

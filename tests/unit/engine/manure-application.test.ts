@@ -7,6 +7,7 @@ import {
   manureProfileIdForSpecies,
 } from '../../../src/farmbench/engine/manure-application.ts';
 
+// @lat: [[unit-engine#Engine unit tests#manure application nutrient profiles]]
 describe('manure application nutrient profiles', () => {
   test('converts provisional liquid-manure units and accounts for first-year N loss', () => {
     const calculation = calculateManureNutrients({

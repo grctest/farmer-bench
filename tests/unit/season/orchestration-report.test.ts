@@ -43,6 +43,7 @@ function quietAdapter(): ScriptedProvider {
   return new ScriptedProvider(() => ({ calls: [] }));
 }
 
+// @lat: [[unit-season#Season unit tests#season orchestration and reporting]]
 describe('season orchestration and reporting', () => {
   test('executes the declared matrix and persists manifests, leaderboard and costs', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-'));

@@ -24,6 +24,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-persistence#Persistence unit tests#run store persistence]]
 describe('run store persistence', () => {
   test('migrates an unversioned store and backfills normalized snapshot rows', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-migrate-'));

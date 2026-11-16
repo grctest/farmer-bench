@@ -43,6 +43,7 @@ function marketAtCycle(multiplier: number): MarketState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#land auctions and rent renegotiation]]
 describe('land auctions and rent renegotiation', () => {
   test('auction reserve follows the commodity cycle and soil class', () => {
     const lowCycle = commodityCycleIndex(marketAtCycle(0.7));
@@ -223,6 +224,7 @@ describe('land auctions and rent renegotiation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ARC/PLC acreage spot checks]]
 describe('ARC/PLC acreage spot checks', () => {
   test('rejects a filed acreage report that exceeds planted acres', async () => {
     const session = createSession(await createRun({ seed: 'stream-e-spot' }));
@@ -296,6 +298,7 @@ describe('ARC/PLC acreage spot checks', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#calibration release gate]]
 describe('calibration release gate', () => {
   test('catalog provenance fails closed until reviewed', () => {
     const claims = collectCalibrationClaims('src/farmbench/catalog/data');

@@ -32,6 +32,7 @@ function termDebtCents(state: FarmState): number {
 }
 
 /** BM-8a: financed machine purchase must be cash-neutral (plus debt). */
+// @lat: [[unit-tools#Tool unit tests#financed purchases conserve cash]]
 describe('financed purchases conserve cash', () => {
   test('financed buy leaves cash unchanged and adds exactly cost in debt', async () => {
     const session = await sessionFor('econ-financed');
@@ -51,6 +52,7 @@ describe('financed purchases conserve cash', () => {
 });
 
 /** BM-8b: option settlement uses the engine market mark, not a caller mark. */
+// @lat: [[unit-tools#Tool unit tests#option settlement uses the engine mark]]
 describe('option settlement uses the engine mark', () => {
   async function settledCashDelta(
     seed: string,
@@ -95,6 +97,7 @@ describe('option settlement uses the engine mark', () => {
 });
 
 /** BM-8c: elevator lot settlement uses the market price. */
+// @lat: [[unit-tools#Tool unit tests#elevator settlement uses the market price]]
 describe('elevator settlement uses the market price', () => {
   function withElevatorLot(session: ToolSession): void {
     session.run = {
@@ -149,6 +152,7 @@ describe('elevator settlement uses the market price', () => {
 });
 
 /** BM-8d: specialty settlement requires a real lot and consumes it. */
+// @lat: [[unit-tools#Tool unit tests#specialty settlement consumes inventory]]
 describe('specialty settlement consumes inventory', () => {
   function withSpecialtyLot(session: ToolSession): void {
     session.run = {
@@ -215,6 +219,7 @@ describe('specialty settlement consumes inventory', () => {
  * Proceeds post to the ledger, so the comparison reads ledger cash (the
  * finance.cashCents field must mirror it — a second, quieter bug fixed here).
  */
+// @lat: [[unit-tools#Tool unit tests#livestock sale and cull use the engine cull value]]
 describe('livestock sale and cull use the engine cull value', () => {
   async function sellLedgerDelta(
     seed: string,
@@ -269,6 +274,7 @@ describe('livestock sale and cull use the engine cull value', () => {
 });
 
 /** EH-5: a rejected planting must not leak violation records. */
+// @lat: [[unit-tools#Tool unit tests#rejected plantings leave no diagnostic residue]]
 describe('rejected plantings leave no diagnostic residue', () => {
   test('CRP violation plus later validation failure keeps state hash', async () => {
     const session = await sessionFor('econ-planting');
@@ -296,6 +302,7 @@ describe('rejected plantings leave no diagnostic residue', () => {
 });
 
 /** EH-1: zone commit failures are loud, never silent skips. */
+// @lat: [[unit-tools#Tool unit tests#zone commit failures throw with order and zone context]]
 describe('zone commit failures throw with order and zone context', () => {
   test('acres mismatch throws instead of silently skipping', async () => {
     const run = await createRun({ seed: 'econ-zone' });
@@ -332,6 +339,7 @@ describe('zone commit failures throw with order and zone context', () => {
 });
 
 /** Market sanity: the fixture market actually prices corn. */
+// @lat: [[unit-tools#Tool unit tests#market fixture sanity]]
 describe('market fixture sanity', () => {
   test('fresh runs price corn above zero', async () => {
     const run = await createRun({ seed: 'econ-market' });

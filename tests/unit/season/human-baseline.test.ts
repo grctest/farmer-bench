@@ -8,6 +8,7 @@ import {
   runCurriculumAttempt,
 } from '../../../src/farmbench/season/human-baseline.ts';
 
+// @lat: [[unit-season#Season unit tests#human baseline and curriculum scenarios]]
 describe('human baseline and curriculum scenarios', () => {
   test('ships separate curriculum scenarios for core farm tasks', () => {
     expect(CURRICULUM_SCENARIOS.map((scenario) => scenario.id)).toEqual([

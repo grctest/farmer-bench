@@ -105,6 +105,7 @@ function fieldOp(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#soil-class table home]]
 describe('soil-class table home', () => {
   test('grading.json hosts the ceiling table and matches the engine', async () => {
     const raw: unknown = await Bun.file(
@@ -204,6 +205,7 @@ describe('soil-class table home', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#plough-flag lifecycle]]
 describe('plough-flag lifecycle', () => {
   test('skipped plough penalises the next planting exactly 0.85x', async () => {
     const catalog = await loadCatalogBundle();
@@ -243,6 +245,7 @@ describe('plough-flag lifecycle', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#compaction uplift properties]]
 describe('compaction uplift properties', () => {
   test('property: heavier irons and higher pressures uplift more on wet ground; lanes confine it', () => {
     fc.assert(
@@ -277,6 +280,7 @@ describe('compaction uplift properties', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#stone properties]]
 describe('stone properties', () => {
   test('property: dockage and damage risk rise monotonically with stone load 0-3', () => {
     fc.assert(
@@ -381,6 +385,7 @@ describe('stone properties', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#establishment bonus legs]]
 describe('establishment bonus legs', () => {
   test('property: bonus legs add +2.5% each and never exceed the +5% cap', () => {
     fc.assert(
@@ -511,6 +516,7 @@ describe('establishment bonus legs', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lime legacy path and stale status]]
 describe('lime legacy path and stale status', () => {
   test('omitted spreader keeps the provisional legacy path with a logged warning', async () => {
     const catalog = await loadCatalogBundle();
@@ -602,6 +608,7 @@ describe('lime legacy path and stale status', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#split-N growth-stage properties]]
 describe('split-N growth-stage properties', () => {
   test('property: efficacy is 0.67 / 0.75 / 1.0 and genuine exactly for two distinct stages', () => {
     const stages: SplitNStage[] = ['pre_plant', 'side_dress', 'top_dress'];
@@ -621,6 +628,7 @@ describe('split-N growth-stage properties', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#P/K response and MRTN calibration hooks]]
 describe('P/K response and MRTN calibration hooks', () => {
   test('hooks stay provisional while P/K response and MRTN bands stay live', () => {
     const hooks = nutrientCalibrationHooks();

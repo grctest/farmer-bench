@@ -43,6 +43,7 @@ function worker(overrides: Partial<WorkerState> = {}): WorkerState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#task instruction discipline ()]]
 describe('task instruction discipline ()', () => {
   test('precise wording passes; short, targetless or stop-rule-less wording is vague', () => {
     const precise = scoreTaskInstruction({
@@ -99,6 +100,7 @@ describe('task instruction discipline ()', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#planChore bindings ()]]
 describe('planChore bindings ()', () => {
   test('rejects unknown chores, unwritten orders, weak skill and unsupervised night stock work', () => {
     const state = buildStartingState(catalog);
@@ -207,6 +209,7 @@ describe('planChore bindings ()', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#reliability and no-shows ()]]
 describe('reliability and no-shows ()', () => {
   test('attendance rolls are deterministic on the reliability stream', () => {
     expect(
@@ -283,6 +286,7 @@ describe('reliability and no-shows ()', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contractor cancellation term ()]]
 describe('contractor cancellation term ()', () => {
   test('the documented penalty is 25% of the locked cost', () => {
     expect(CONTRACTOR_SPEC_CANCELLATION_PCT).toBe(0.25);
@@ -292,6 +296,7 @@ describe('contractor cancellation term ()', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#overhead reserve capacity ()]]
 describe('overhead reserve capacity ()', () => {
   test('the reserve is never zero by default and always holds a slot back', () => {
     const state = buildStartingState(catalog);
@@ -305,6 +310,7 @@ describe('overhead reserve capacity ()', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#behind-the-machine verification ()]]
 describe('behind-the-machine verification ()', () => {
   test('check kinds map to their operations', () => {
     expect(checkKindForOperation('plant')).toBe('dig_check');

@@ -115,6 +115,7 @@ function hotDay(seed: string): number {
   throw new Error(`no hot day for seed ${seed}`);
 }
 
+// @lat: [[unit-engine#Engine unit tests#T5 closed list: phased broiler SKUs agree four ways]]
 describe('T5 closed list: phased broiler SKUs agree four ways', () => {
   test('feed.json, RATION_PRODUCTS, broiler ration card and broiler feed[] match', async () => {
     const feedJson = (await Bun.file(
@@ -150,6 +151,7 @@ describe('T5 closed list: phased broiler SKUs agree four ways', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T5 herd-level phase feeding (one-cohort roll-up proof)]]
 describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
   test('phased broiler ration outperforms layer-ration feeding, all else equal', () => {
     // Confounder controls: same seed/day/clock, head, age (30 d -> grower),
@@ -215,6 +217,7 @@ describe('T5 herd-level phase feeding (one-cohort roll-up proof)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T5 shear-date seam]]
 describe('T5 shear-date seam', () => {
   test('husbandry shear stamps the relief seam the tick reads', () => {
     const initial = buildStartingState(catalog);
@@ -265,6 +268,7 @@ describe('T5 shear-date seam', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T5 shorn-vs-unshorn heat/fly divergence (sheep only)]]
 describe('T5 shorn-vs-unshorn heat/fly divergence (sheep only)', () => {
   const seed = 'chunk-t5-poultry';
   const day = hotDay(seed);
@@ -351,6 +355,7 @@ describe('T5 shorn-vs-unshorn heat/fly divergence (sheep only)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T5 non-sheep discipline is byte-identical with the seam present]]
 describe('T5 non-sheep discipline is byte-identical with the seam present', () => {
   const seed = 'chunk-t5-poultry';
   const day = hotDay(seed);

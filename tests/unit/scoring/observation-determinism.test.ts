@@ -15,6 +15,7 @@ import {
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 
+// @lat: [[unit-scoring#Scoring unit tests#yesterday filters are year-aware]]
 describe('yesterday filters are year-aware', () => {
   test('last-year notices do not resurface as yesterday', async () => {
     const run = await createRun({ seed: 'observe-year' });
@@ -82,6 +83,7 @@ describe('yesterday filters are year-aware', () => {
   });
 });
 
+// @lat: [[unit-scoring#Scoring unit tests#ordering is code-unit based, not locale-sensitive]]
 describe('ordering is code-unit based, not locale-sensitive', () => {
   test('mixed-case ids sort by UTF-16 code units', () => {
     // ICU collation disagrees with code units here ('B' < 'a' by code unit,

@@ -9,6 +9,7 @@ import { runProviderDay } from '../../../src/farmbench/providers/session.ts';
 import type { ProviderAdapter } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-providers#Provider unit tests#durable provider telemetry]]
 describe('durable provider telemetry', () => {
   test('records request start and failed completion for stop-point analysis', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-telemetry-'));

@@ -46,6 +46,7 @@ async function detectOllamaModel(): Promise<string | null> {
 
 const ollamaModel = await detectOllamaModel();
 
+// @lat: [[integration#Integration test suite#live provider integration (opt-in)]]
 describe('live provider integration (opt-in)', () => {
   test.skipIf(openRouterKey.length === 0 || openRouterModel.length === 0)(
     'OpenRouter answers preflight, model listing and one probe request',

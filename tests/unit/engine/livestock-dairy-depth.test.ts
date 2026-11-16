@@ -75,6 +75,7 @@ function stateWithDairy(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#— livestock and dairy depth]]
 describe('— livestock and dairy depth', () => {
   test('milk component pricing pays fat/protein and discounts SCC', () => {
     const rich = milkComponentPricing({

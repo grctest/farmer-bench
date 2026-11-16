@@ -16,6 +16,7 @@ const FORBIDDEN_KEYS = [
 const FORBIDDEN_PATTERNS = [/sk-or-[A-Za-z0-9]+/, /sk-ant-[A-Za-z0-9]+/];
 
 /** Prompts, schemas and payloads leak no secrets or hidden state. */
+// @lat: [[unit-tools#Tool unit tests#model payload secrecy boundary]]
 describe('model payload secrecy boundary', () => {
   test('tool schemas contain no secrets or hidden-state keys', () => {
     const encoded = JSON.stringify(exportToolSchemas());

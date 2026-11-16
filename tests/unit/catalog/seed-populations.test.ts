@@ -12,6 +12,7 @@ import {
 
 const bundle = await loadCatalogBundle();
 
+// @lat: [[unit-catalog#Catalog unit tests#lb/bu seed-count metadata and population acceptance (A2-02)]]
 describe('lb/bu seed-count metadata and population acceptance (A2-02)', () => {
   test('every crop resolves a planted population inside its acceptance band', () => {
     assertSeedPopulations(bundle.crops.crops);

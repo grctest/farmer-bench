@@ -27,6 +27,7 @@ function cropById(bundle: CatalogBundle, id: string) {
   return crop;
 }
 
+// @lat: [[unit-catalog#Catalog unit tests#catalog bundle loader]]
 describe('catalog bundle loader', () => {
   test('loads every catalog and returns a stable content hash', async () => {
     expect(loaded.calendar.checkpoints).toHaveLength(20);

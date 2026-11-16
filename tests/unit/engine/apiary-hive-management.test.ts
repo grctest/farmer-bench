@@ -56,6 +56,7 @@ function withHoney(state: FarmState, honeyKg: number): FarmState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#hive-move task shape]]
 describe('hive-move task shape', () => {
   test('briefed moves record field, stand plan and water check', () => {
     let state = establish(baseState(), 1);
@@ -149,6 +150,7 @@ describe('hive-move task shape', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#livestock-hive interaction]]
 describe('livestock-hive interaction', () => {
   test('hives dumped on the stock route cost colony and herd health', () => {
     const setup = (siteKind: string | undefined): FarmState => {
@@ -210,6 +212,7 @@ describe('livestock-hive interaction', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#extraction, storage and buyer capacity gates]]
 describe('extraction, storage and buyer capacity gates', () => {
   /** Scale state. */
   function scaleState(): FarmState {
@@ -331,6 +334,7 @@ describe('extraction, storage and buyer capacity gates', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#beekeeper and spray coordination fallout]]
 describe('beekeeper and spray coordination fallout', () => {
   /** Spray state. */
   function sprayState(): FarmState {
@@ -417,6 +421,7 @@ describe('beekeeper and spray coordination fallout', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#forage linkage]]
 describe('forage linkage', () => {
   /** Bloom stand. */
   function bloomStand(): CropStand {
@@ -468,6 +473,7 @@ describe('forage linkage', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#forage cuts change nectar flow through the forage factor]]
 describe('forage cuts change nectar flow through the forage factor', () => {
   test('a recent cut overrides the bloom bonus; old cuts regrow', () => {
     const clockOrdinal = 200;
@@ -550,6 +556,7 @@ describe('forage cuts change nectar flow through the forage factor', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#shearing is committable and rewarded]]
 describe('shearing is committable and rewarded', () => {
   test('shearing banks wool and summer shearing relieves heat', () => {
     const invoke = animalCareToolEntries[0]?.tool.invoke;

@@ -17,6 +17,7 @@ function cropById(id: string) {
   return crop;
 }
 
+// @lat: [[unit-catalog#Catalog unit tests#catalog economics]]
 describe('catalog economics', () => {
   test('computes gross revenue from matching yield and price units', () => {
     expect(grossRevenueCentsPerAcre(cropById('corn'))).toBe(220 * 460);

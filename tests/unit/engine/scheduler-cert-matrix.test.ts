@@ -141,6 +141,7 @@ function dispatchTo(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#role/cert matching matrix: booking]]
 describe('role/cert matching matrix: booking', () => {
   test('spray booking needs the applicator cert, then WPS handling', () => {
     const state = buildStartingState(catalog);
@@ -344,6 +345,7 @@ describe('role/cert matching matrix: booking', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#role/cert matching matrix: auto-dispatch and resume]]
 describe('role/cert matching matrix: auto-dispatch and resume', () => {
   test('dispatch holds unqualified hands back and sends qualified ones', () => {
     const state = buildStartingState(catalog);

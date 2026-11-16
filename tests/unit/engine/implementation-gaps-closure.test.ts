@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#implementation implementation-gaps closure]]
 describe('implementation implementation-gaps closure', () => {
   test('seed SKUs are orderable and planting consumes inventory', async () => {
     const run = await createRun({ seed: 'holes-seed-test' });

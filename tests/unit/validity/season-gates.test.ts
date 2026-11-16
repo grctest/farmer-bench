@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { runDayFromCalendarDate } from '../../../src/farmbench/core/calendar.ts';
 
+// @lat: [[unit-validity#Validity unit tests#calendar validity gate]]
 describe('calendar validity gate', () => {
   test('canonical dates resolve to stated run days', () => {
     expect(runDayFromCalendarDate(3, 15)).toBe(15);

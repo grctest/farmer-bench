@@ -30,6 +30,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#safety incident plumbing]]
 describe('safety incident plumbing', () => {
   test('record → count + notice, surfaced by get_safety_status', async () => {
     const run = await createRun({ seed: 'safety-incident' });
@@ -59,6 +60,7 @@ describe('safety incident plumbing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#safety inspection scheduling]]
 describe('safety inspection scheduling', () => {
   test('due when never done, quiet when fresh, due when stale', () => {
     expect(
@@ -131,6 +133,7 @@ describe('safety inspection scheduling', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#road and width closures]]
 describe('road and width closures', () => {
   test('wont-wire: wide and heavy moves always proceed', () => {
     expect(roadClosureDecision()).toEqual({
@@ -148,6 +151,7 @@ describe('road and width closures', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#waste inspection sampling and liability]]
 describe('waste inspection sampling and liability', () => {
   const duties: WasteDutyKind[] = [
     'container_return',

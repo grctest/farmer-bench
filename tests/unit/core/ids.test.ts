@@ -12,6 +12,7 @@ function consumeMachineId(id: MachineId): MachineId {
   return id;
 }
 
+// @lat: [[unit-core#Core unit tests#typed IDs]]
 describe('typed IDs', () => {
   test('generates and parses stable IDs with at least three digits', () => {
     expect(String(createId('field', 1))).toBe('F-001');

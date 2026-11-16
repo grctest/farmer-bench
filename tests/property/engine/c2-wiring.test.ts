@@ -16,6 +16,7 @@ const fraction = fc
   .integer({ min: 0, max: 1_000 })
   .map((value) => value / 1_000);
 
+// @lat: [[property-engine#Engine property tests#C2 wiring properties]]
 describe('C2 wiring properties', () => {
   test('storm blowout probabilities stay bounded and no lower than base risk', () => {
     fc.assert(

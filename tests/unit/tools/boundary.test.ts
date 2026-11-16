@@ -34,6 +34,7 @@ import {
   isKnownToolCode,
 } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-tools#Tool unit tests#exception classification]]
 describe('exception classification', () => {
   test('domain errors keep their stable code', () => {
     const classified = classifyToolError(
@@ -75,6 +76,7 @@ describe('exception classification', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#argument validation at the boundary]]
 describe('argument validation at the boundary', () => {
   test('non-object args are rejected without reaching a handler', async () => {
     const run = await createRun({ seed: 'boundary-shape' });
@@ -140,6 +142,7 @@ describe('argument validation at the boundary', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#registry-wide throw sweep]]
 describe('registry-wide throw sweep', () => {
   test('no handler exception rejects a call; every code is registered', async () => {
     const catalog = await loadCatalogBundle();
@@ -168,6 +171,7 @@ describe('registry-wide throw sweep', () => {
   }, 600_000);
 });
 
+// @lat: [[unit-tools#Tool unit tests#result-code inventory]]
 describe('result-code inventory', () => {
   test('every literal handler code is registered in the taxonomy', () => {
     const files = [
@@ -187,6 +191,7 @@ describe('result-code inventory', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#alias table and indexes]]
 describe('alias table and indexes', () => {
   test('every documented snake_case alias mirrors to its canonical key', () => {
     expect(Object.keys(TOOL_ARG_ALIASES).length).toBeGreaterThan(10);

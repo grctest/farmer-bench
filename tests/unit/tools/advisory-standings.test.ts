@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#advisor and standing tools]]
 describe('advisor and standing tools', () => {
   test('get_advice derives guidance from the settled cash position', async () => {
     const tool = findTool('get_advice');

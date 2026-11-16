@@ -15,6 +15,7 @@ const markdown = readFileSync(
   'utf8',
 );
 
+// @lat: [[unit-scripts#Script unit tests#Plan 14 farming-year checklist audit]]
 describe('Plan 14 farming-year checklist audit', () => {
   test('parses sectioned checklist items and rejects an empty/absent section', () => {
     const items = parseFarmingYearChecklist(markdown);

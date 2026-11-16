@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { compactionUplift } from '../../../src/farmbench/engine/soil.ts';
 
+// @lat: [[unit-engine#Engine unit tests#compaction]]
 describe('compaction', () => {
   test('heavy implement on saturated ground uplifts more; lanes confine it', () => {
     const heavyWet = compactionUplift({

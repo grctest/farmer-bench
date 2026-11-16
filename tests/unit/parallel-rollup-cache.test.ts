@@ -40,6 +40,7 @@ function fixture() {
   return { field, left, right };
 }
 
+// @lat: [[unit#Unit test suite#roll-up cache (dirty-version)]]
 describe('roll-up cache (dirty-version)', () => {
   test('cached zone mean equals recompute, then hits without rescan', () => {
     const { field, left } = fixture();
@@ -110,6 +111,7 @@ describe('roll-up cache (dirty-version)', () => {
   });
 });
 
+// @lat: [[unit#Unit test suite#LOD enforcement (briefing warning live)]]
 describe('LOD enforcement (briefing warning live)', () => {
   test('degraded decision always carries a briefing warning', () => {
     const { decision, briefingWarning, mustWarn } = enforceLOD({

@@ -18,6 +18,7 @@ import {
   scoreFarmRun,
 } from '../../../src/farmbench/engine/scoring.ts';
 
+// @lat: [[unit-engine#Engine unit tests#canonical starting farm]]
 describe('canonical starting farm', () => {
   test('builds the frozen balance sheet and opening NAV', async () => {
     const catalog = await loadCatalogBundle();

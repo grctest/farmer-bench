@@ -79,6 +79,7 @@ export const CEILING_POSITION_NOTES: Readonly<Record<string, string>> = {
   potato: 'ceiling 550 cwt above packet Strong 480 cwt',
 };
 
+// @lat: [[unit-engine#Engine unit tests#golden yield curves (M5-07)]]
 describe('golden yield curves (M5-07)', () => {
   test('per-crop stress weights sum to one and match the golden table', () => {
     const crops = Object.keys(GOLDEN_QUALITY_PRODUCTS);

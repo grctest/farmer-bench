@@ -16,6 +16,7 @@ import {
   terminalSettlementPayout,
 } from '../../../src/farmbench/engine/scoring.ts';
 
+// @lat: [[unit-engine#Engine unit tests#terminal-period NAV hardening]]
 describe('terminal-period NAV hardening', () => {
   test('deferred-sale settlement clawback prices contingent exposure', () => {
     expect(deferredSaleClawbackCents(100_000, 0.2)).toBe(20_000);

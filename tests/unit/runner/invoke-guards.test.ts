@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { isTerminatedCallBlocked } from '../../../src/farmbench/runner/invoke-guards.ts';
 
+// @lat: [[unit-runner#Runner unit tests#invoke guards]]
 describe('invoke guards', () => {
   test('terminated runs keep reflect and reads callable', () => {
     expect(isTerminatedCallBlocked('reflect')).toBe(false);

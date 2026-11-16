@@ -8,6 +8,7 @@ import {
 } from '../../../src/farmbench/catalog/parcels.ts';
 
 /** Parcel areas reconcile and soil classes validate. */
+// @lat: [[unit-catalog#Catalog unit tests#parcel areas and soils]]
 describe('parcel areas and soils', () => {
   test('starting-lease acres reconcile and total acres stay positive', async () => {
     const catalog = await loadParcelCatalog();

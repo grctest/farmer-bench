@@ -64,6 +64,7 @@ function paused(
   return pauseWorkOrder(active, kind, 'rain', day, yearIndex);
 }
 
+// @lat: [[unit-engine#Engine unit tests#paused-order carry-over]]
 describe('paused-order carry-over', () => {
   test('a weather pause keeps the machine and releases the operator', () => {
     const pausedOrder = paused('a', 'weather', 10);

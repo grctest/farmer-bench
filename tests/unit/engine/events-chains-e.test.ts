@@ -28,6 +28,7 @@ import { listTools } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#event breadth, staging and magnitude]]
 describe('event breadth, staging and magnitude', () => {
   test('catalog covers livestock, apiary, market, supply and community stresses', async () => {
     const events = await loadEventsCatalog();
@@ -130,6 +131,7 @@ describe('event breadth, staging and magnitude', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#event summary and water tool paths]]
 describe('event summary and water tool paths', () => {
   test('get_events exposes summary, stage and chain views', async () => {
     const session = createSession(await createRun({ seed: 'events-summary' }));
@@ -232,6 +234,7 @@ describe('event summary and water tool paths', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#/ chains data, walking and season orchestration]]
 describe('/ chains data, walking and season orchestration', () => {
   test('chains.json matches the engine chain definitions', async () => {
     const data = await loadChainsCatalog();
@@ -276,6 +279,7 @@ describe('/ chains data, walking and season orchestration', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#event ledger effects]]
 describe('event ledger effects', () => {
   test('theft posts a loss and fire repairs debit cash', () => {
     const initial = buildStartingState(catalog);

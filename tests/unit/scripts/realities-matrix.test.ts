@@ -35,6 +35,7 @@ const evidence = {
   },
 };
 
+// @lat: [[unit-scripts#Script unit tests#farming realities matrix]]
 describe('farming realities matrix', () => {
   test('parses canonical rows and keeps specification status distinct', () => {
     const rows = parseRealityRegister(register);

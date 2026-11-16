@@ -64,6 +64,7 @@ const CLEAN = {
   rateLbPerAcre: 1,
 };
 
+// @lat: [[unit-engine#Engine unit tests#lender engine]]
 describe('lender engine', () => {
   test('the review window, package completeness and line pricing', () => {
     expect(lenderReviewWindowOpen(15)).toBe(true);
@@ -196,6 +197,7 @@ describe('lender engine', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#cooperative equity and patronage]]
 describe('cooperative equity and patronage', () => {
   test('patronage reports its cash and equity parts separately', () => {
     const split = patronageSplitCents(1_000);
@@ -234,6 +236,7 @@ describe('cooperative equity and patronage', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#label and application constraints]]
 describe('label and application constraints', () => {
   test('a clean application passes with no violation code', () => {
     expect(checkApplicationLabel(LABEL, CLEAN)).toEqual({ allowed: true });
@@ -375,6 +378,7 @@ describe('label and application constraints', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lender and co-op tool wiring]]
 describe('lender and co-op tool wiring', () => {
   test('get_lender_status reports window, package, line limit and rollover', async () => {
     const { findTool } = await import(

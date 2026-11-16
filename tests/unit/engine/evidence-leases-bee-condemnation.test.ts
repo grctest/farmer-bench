@@ -25,6 +25,7 @@ import { manageBees } from '../../../src/farmbench/tools/livestock/registry-live
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#forced bee treatment condemnation]]
 describe('forced bee treatment condemnation', () => {
   test('condemns every stored kilogram when supers are on', () => {
     expect(forcedTreatmentCondemnedKg(40, true)).toBe(40);
@@ -105,6 +106,7 @@ describe('forced bee treatment condemnation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#crop-share lease settlement]]
 describe('crop-share lease settlement', () => {
   test('settles the published landlord share', () => {
     const settlement = cropShareSettlementCents(100_000, 25);
@@ -130,6 +132,7 @@ describe('crop-share lease settlement', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#exploit detection rules]]
 describe('exploit detection rules', () => {
   test('publishes detection rules and scans clean state', () => {
     expect(EXPLOIT_DETECTION_RULES.length).toBeGreaterThanOrEqual(2);

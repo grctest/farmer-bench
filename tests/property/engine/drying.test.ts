@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import fc from 'fast-check';
 import { estimateDrying } from '../../../src/farmbench/engine/drying.ts';
 
+// @lat: [[property-engine#Engine property tests#grain drying properties]]
 describe('grain drying properties', () => {
   test('dry matter is conserved and drying never increases bushels', () => {
     fc.assert(

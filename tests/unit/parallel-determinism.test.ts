@@ -46,6 +46,7 @@ function fixtures() {
   return { rasters, herd, cells, layers };
 }
 
+// @lat: [[unit#Unit test suite#H determinism across worker counts]]
 describe('H determinism across worker counts', () => {
   test('0/1/2/4/8 workers agree (1 vs 2 vs 4 vs 8 + fallback)', async () => {
     const { rasters, herd, cells, layers } = fixtures();

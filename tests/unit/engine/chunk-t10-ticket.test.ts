@@ -62,6 +62,7 @@ function specifiedArgs(fieldId: string) {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#ticket booking: specified persists, blank books and runs]]
 describe('ticket booking: specified persists, blank books and runs', () => {
   test('specified ticket persists every field on the effect', async () => {
     const { catalog, state, field } = await stocked();
@@ -144,6 +145,7 @@ describe('ticket booking: specified persists, blank books and runs', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#precision pays, vagueness costs (chore mirror, no second grader)]]
 describe('precision pays, vagueness costs (chore mirror, no second grader)', () => {
   test('specified + read-back beats blank on drift odds', () => {
     const specified = specifiedArgs('F-001');
@@ -259,6 +261,7 @@ describe('precision pays, vagueness costs (chore mirror, no second grader)', () 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#stop rules bite via the existing complaint path]]
 describe('stop rules bite via the existing complaint path', () => {
   test('worked-through wind breach records spray_drift and a complaint', async () => {
     const { catalog, state, field } = await stocked();
@@ -348,6 +351,7 @@ describe('stop rules bite via the existing complaint path', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#audit linkage: complete lifts, blank drags, cert core untouched]]
 describe('audit linkage: complete lifts, blank drags, cert core untouched', () => {
   test('packet spray summary orders tickets; entries and ready never move', async () => {
     const { catalog, state } = await stocked();

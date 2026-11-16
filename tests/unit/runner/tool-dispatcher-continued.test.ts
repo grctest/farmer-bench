@@ -22,6 +22,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#tool dispatcher (tool-dispatcher-continued)]]
 describe('tool dispatcher', () => {
   test('bankruptcy stops ticks and blocks further actions', async () => {
     const run = await createRun({ seed: 'terminal-bankruptcy-test' });

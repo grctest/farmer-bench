@@ -119,6 +119,7 @@ function wateredState(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#growth-stage irrigation weighting]]
 describe('growth-stage irrigation weighting', () => {
   test('peak windows outrank ordinary stages', () => {
     expect(irrigationStageWeight('corn', 'flowering')).toBe(1.5);
@@ -170,6 +171,7 @@ describe('growth-stage irrigation weighting', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#pivot uniformity failures]]
 describe('pivot uniformity failures', () => {
   test('clogged nozzles water half the circle', () => {
     expect(pivotUniformityFactor(undefined)).toMatchObject({
@@ -233,6 +235,7 @@ describe('pivot uniformity failures', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#irrigation winterisation deadlines]]
 describe('irrigation winterisation deadlines', () => {
   test('deadline and burst-pipe consequence', () => {
     expect(WINTERISATION_DEADLINE_DAY).toBe(280);
@@ -265,6 +268,7 @@ describe('irrigation winterisation deadlines', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#frost planting gates]]
 describe('frost planting gates', () => {
   test('tender crops gate on forecast frost; others pass', () => {
     const gated = frostPlantingGate({ cropId: 'pumpkin', forecastMinC: -1 });

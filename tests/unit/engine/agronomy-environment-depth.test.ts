@@ -95,6 +95,7 @@ const fieldDrainage = {
   waterwayFraction: 0.08,
 };
 
+// @lat: [[unit-engine#Engine unit tests#spatial weather and climate regimes]]
 describe('spatial weather and climate regimes', () => {
   test('field microclimate makes low pockets colder and wetter than ridges', () => {
     const regional = dailyWeather('spatial-profile', 120);
@@ -192,6 +193,7 @@ describe('spatial weather and climate regimes', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#pest and disease epidemiology]]
 describe('pest and disease epidemiology', () => {
   test('degree days cap at the upper temperature and wetness follows rain', () => {
     const hot = pestDegreeDaysForDay(10, 30, 25, 40);
@@ -257,6 +259,7 @@ describe('pest and disease epidemiology', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#planter depth, population and replant economics]]
 describe('planter depth, population and replant economics', () => {
   test('planter depth and population respond around their optima', () => {
     expect(planterDepthFactor('corn', 2)).toBeGreaterThan(
@@ -314,6 +317,7 @@ describe('planter depth, population and replant economics', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#tile drainage, blowouts and waterways]]
 describe('tile drainage, blowouts and waterways', () => {
   test('degraded and blown tile drains less than healthy tile', () => {
     const healthy = effectiveDrainageCoefficientMmPerDay(fieldDrainage);
@@ -381,6 +385,7 @@ describe('tile drainage, blowouts and waterways', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#rotation, field history and specialty quality]]
 describe('rotation, field history and specialty quality', () => {
   const history = [
     { cropId: 'corn', yearIndex: 0 },
@@ -467,6 +472,7 @@ describe('rotation, field history and specialty quality', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#management zones and variable-rate prescriptions]]
 describe('management zones and variable-rate prescriptions', () => {
   const samples = [
     { id: 'S1', phosphorusKgHa: 8, potassiumKgHa: 80, ph: 6.1 },
@@ -516,6 +522,7 @@ describe('management zones and variable-rate prescriptions', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#crop, variety and water catalogs]]
 describe('crop, variety and water catalogs', () => {
   test('catalog crops expose windows, specialty flags and yield bands', async () => {
     const crops = await loadCropCatalog();

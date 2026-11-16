@@ -41,6 +41,7 @@ function invokeInsurance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+// @lat: [[unit-engine#Engine unit tests#prevented-planting tool and Night settlement]]
 describe('prevented-planting tool and Night settlement', () => {
   test('schedules the indemnity and settles it as other_income at Night', async () => {
     const run = await createRun({ seed: 'prevented-planting' });
@@ -80,6 +81,7 @@ describe('prevented-planting tool and Night settlement', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#premium subsidy split]]
 describe('premium subsidy split', () => {
   test('Night posts only the farmer-paid share on the due day', async () => {
     const run = await createRun({ seed: 'premium-split' });
@@ -109,6 +111,7 @@ describe('premium subsidy split', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#insurance appeal with the 60-day window]]
 describe('insurance appeal with the 60-day window', () => {
   test('overturns inside the window and pays immediately', async () => {
     const run = await createRun({ seed: 'insurance-appeal' });
@@ -161,6 +164,7 @@ describe('insurance appeal with the 60-day window', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#non-crop asset-policy registry and Night postings]]
 describe('non-crop asset-policy registry and Night postings', () => {
   test('enrolls a policy on the additive applications seam', async () => {
     const run = await createRun({ seed: 'noncrop-enroll' });

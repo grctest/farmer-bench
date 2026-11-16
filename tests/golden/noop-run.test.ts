@@ -33,6 +33,7 @@ function isHashChunk(value: unknown): value is string[] {
   );
 }
 
+// @lat: [[golden#Golden test suite#no-op crop-year replay]]
 describe('no-op crop-year replay', () => {
   test('reproduces all 1,460 phase hashes', async () => {
     const hashChunks = await Promise.all(

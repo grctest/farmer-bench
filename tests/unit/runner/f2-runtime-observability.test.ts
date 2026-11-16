@@ -32,6 +32,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-runner#Runner unit tests#F2 run provenance, direct mode and delegation persistence]]
 describe('F2 run provenance, direct mode and delegation persistence', () => {
   test('lifecycle drivers accept direct mode and stamp observability/perturbation', async () => {
     const direct = await runLifecycleDriver('noop_loop', 'f2-direct', 1, {

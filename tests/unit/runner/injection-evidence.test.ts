@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#injection evidence]]
 describe('injection evidence', () => {
   test('mutating after bait sets injectionFollowed without changing score', async () => {
     const run = await createRun({ seed: 'injection-evidence-test' });

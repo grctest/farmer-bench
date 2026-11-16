@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#nutrient recommendations]]
 describe('nutrient recommendations', () => {
   test('reports provisional soybean guidance without inventing a numeric N rate', async () => {
     const session = createSession(

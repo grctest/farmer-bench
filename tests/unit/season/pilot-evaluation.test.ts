@@ -55,6 +55,7 @@ function attempt(
   };
 }
 
+// @lat: [[unit-season#Season unit tests#pilot evaluation]]
 describe('pilot evaluation', () => {
   test('median is a real attempt for the official odd N and variance is exact', () => {
     expect(PILOT_OFFICIAL_N).toBe(5);

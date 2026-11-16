@@ -31,6 +31,7 @@ function setState(
 }
 
 /** Agent I acceptance: paginated zone/grid/herd surface over A–G truth. */
+// @lat: [[unit-runner#Runner unit tests#agent I observability + scoring]]
 describe('agent I observability + scoring', () => {
   test('2-zone intercrop -> VRA -> 2 lots -> separate sales within round budgets', async () => {
     const run = await createRun({ seed: 'agent-i-intercrop' });

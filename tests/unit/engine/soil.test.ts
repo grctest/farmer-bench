@@ -17,6 +17,7 @@ import {
   waterStress,
 } from '../../../src/farmbench/engine/soil.ts';
 
+// @lat: [[unit-engine#Engine unit tests#soil model]]
 describe('soil model', () => {
   test('creates a profile with sane defaults', () => {
     const soil = createSoil('loam');
@@ -221,6 +222,7 @@ describe('soil model', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#weed seedbank projection (M5-08)]]
 describe('weed seedbank projection (M5-08)', () => {
   test('escapes build the bank, control draws it down', () => {
     // 0.15 + 0.06 escape + 0.01 base growth - 0.18 control = 0.04;

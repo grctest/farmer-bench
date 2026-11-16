@@ -36,6 +36,7 @@ function funded(run: Awaited<ReturnType<typeof createRun>>) {
   });
 }
 
+// @lat: [[unit-engine#Engine unit tests#specialty programme catalogue docs]]
 describe('specialty programme catalogue docs', () => {
   test('every programme has full terms text', () => {
     expect(SPECIALTY_PROGRAMME_TERMS.length).toBeGreaterThan(0);
@@ -115,6 +116,7 @@ function stageLot(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#processor slot reservation and consumption]]
 describe('processor slot reservation and consumption', () => {
   test('reservation books intent; settle consumes it', async () => {
     const session = funded(await createRun({ seed: 'slot-reserve' }));
@@ -177,6 +179,7 @@ describe('processor slot reservation and consumption', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#seed-order deposit, cancellation and refuge]]
 describe('seed-order deposit, cancellation and refuge', () => {
   test('deposit is the non-refundable share of seed orders only', () => {
     expect(seedOrderDepositCents(10_000, 'seed')).toBe(

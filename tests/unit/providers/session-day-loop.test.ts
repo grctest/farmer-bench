@@ -25,6 +25,7 @@ function recordedDayScript() {
 }
 
 /** Session loop and prompt assembly over full recorded days. */
+// @lat: [[unit-providers#Provider unit tests#provider session day loop]]
 describe('provider session day loop', () => {
   test('scripted adapters replay the same recorded day identically', async () => {
     const firstRun = await createRun({ seed: 'session-parity-day' });

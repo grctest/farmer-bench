@@ -65,6 +65,7 @@ function cropById(id: string) {
   return crop;
 }
 
+// @lat: [[unit-catalog#Catalog unit tests#crop catalog acceptance]]
 describe('crop catalog acceptance', () => {
   test('canola planting window contains its optimal sub-window', () => {
     const canola = cropById('canola');
@@ -188,6 +189,7 @@ describe('crop catalog acceptance', () => {
   });
 });
 
+// @lat: [[unit-catalog#Catalog unit tests#catalog margin and break-even indicators]]
 describe('catalog margin and break-even indicators', () => {
   test('computes corn seed, nitrogen, margin, break-even and seed share', () => {
     const corn = cropById('corn');

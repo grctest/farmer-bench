@@ -24,6 +24,7 @@ async function createTemporaryRoot(): Promise<string> {
   return root;
 }
 
+// @lat: [[unit-persistence#Persistence unit tests#run directories]]
 describe('run directories', () => {
   test('encodes provider-controlled identifiers into safe path segments', async () => {
     const root = await createTemporaryRoot();

@@ -26,6 +26,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 /** A realism_v1 run carries zones, grid refs, and an allocating grid tick. */
+// @lat: [[unit-engine#Engine unit tests#realism config materializes spatial truth]]
 describe('realism config materializes spatial truth', () => {
   test('createRun with realism_v1 attaches zones and gridRef', async () => {
     resetGridTickStore();
@@ -51,6 +52,7 @@ describe('realism config materializes spatial truth', () => {
 });
 
 /** Grid rasters belong to their run, not to the process. */
+// @lat: [[unit-engine#Engine unit tests#grid truth is run-scoped]]
 describe('grid truth is run-scoped', () => {
   test('same seed in two sessions allocates independent rasters', async () => {
     resetGridTickStore();
@@ -121,6 +123,7 @@ describe('grid truth is run-scoped', () => {
 });
 
 /** Weather has one explicit policy: no silent mild-default fallbacks. */
+// @lat: [[unit-engine#Engine unit tests#weather failures are loud, not mild]]
 describe('weather failures are loud, not mild', () => {
   test('thermal bands propagate caller weather errors', () => {
     expect(() =>

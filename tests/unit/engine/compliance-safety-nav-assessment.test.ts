@@ -29,6 +29,7 @@ function requirement(id: string) {
   return found;
 }
 
+// @lat: [[unit-engine#Engine unit tests#compliance filings]]
 describe('compliance filings', () => {
   test('static schedules evaluate upcoming, late and missing filings', () => {
     const acreage = requirement('acreage_report');
@@ -86,6 +87,7 @@ describe('compliance filings', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#safety and legal constraints]]
 describe('safety and legal constraints', () => {
   test('certification gates use explicit enforcement codes', () => {
     expect(
@@ -135,6 +137,7 @@ describe('safety and legal constraints', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#canonical NAV assessment]]
 describe('canonical NAV assessment', () => {
   test('identical opening and closing states reconcile exactly', () => {
     const state = buildStartingState(catalog);

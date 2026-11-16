@@ -12,6 +12,7 @@ const FORBIDDEN = [
   /performance\.now\s*\(/,
 ];
 
+// @lat: [[unit#Unit test suite#no wall-clock in engine paths]]
 describe('no wall-clock in engine paths', () => {
   test('spatial/parallel + engine grid paths are clock/random free', async () => {
     const files = [

@@ -8,6 +8,7 @@ import {
   roundTripNetCents,
 } from '../../../src/farmbench/engine/transaction-friction.ts';
 
+// @lat: [[property-engine#Engine property tests#transaction friction properties]]
 describe('transaction friction properties', () => {
   test('every buy/sell round trip has a non-positive net result', () => {
     fc.assert(

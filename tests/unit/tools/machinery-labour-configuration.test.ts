@@ -46,6 +46,7 @@ async function sessionWithWorker(
   return { session, workerId: (hire.data as { id: string }).id };
 }
 
+// @lat: [[unit-tools#Tool unit tests#configure_machine as a standalone planning tool ()]]
 describe('configure_machine as a standalone planning tool ()', () => {
   test('an oversized implement behind a small power unit is incompatible', async () => {
     const run = await createRun({ seed: 'chunk-d-configure-1' });
@@ -169,6 +170,7 @@ describe('configure_machine as a standalone planning tool ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#lead times gate acquisition, used kit is immediate ()]]
 describe('lead times gate acquisition, used kit is immediate ()', () => {
   test('a class-7 combine ordered in January is not delivered for two weeks', async () => {
     const run = await createRun({ seed: 'chunk-d-lead-1' });
@@ -209,6 +211,7 @@ describe('lead times gate acquisition, used kit is immediate ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#repair as scheduled downtime with express and parts ()]]
 describe('repair as scheduled downtime with express and parts ()', () => {
   test('a repair parks the machine until its ready tick; express costs more', async () => {
     const run = await createRun({ seed: 'chunk-d-repair-1' });
@@ -245,6 +248,7 @@ describe('repair as scheduled downtime with express and parts ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#calibration debits bite through dispatcher work ()]]
 describe('calibration debits bite through dispatcher work ()', () => {
   test('a stamped sprayer passes verification; a lapsed debit is caught', async () => {
     const run = await createRun({ seed: 'chunk-d-cal-1' });
@@ -379,6 +383,7 @@ describe('calibration debits bite through dispatcher work ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#fuel logistics through the dispatcher ()]]
 describe('fuel logistics through the dispatcher ()', () => {
   test('yard capacity binds, per-machine tanks fill to space, winter grade stamps', async () => {
     const run = await createRun({ seed: 'chunk-d-fuel-1' });
@@ -448,6 +453,7 @@ describe('fuel logistics through the dispatcher ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#one-off chores across the full set ()]]
 describe('one-off chores across the full set ()', () => {
   test('feeding assists join scouting, water, records, night and lambing coverage', async () => {
     const { session, workerId } = await sessionWithWorker('chunk-d-chores-1', {
@@ -528,6 +534,7 @@ describe('one-off chores across the full set ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#pay and reliability levers ()]]
 describe('pay and reliability levers ()', () => {
   test('a bonus lifts morale and posts cash; a forced no-show binds no hours', async () => {
     const { session, workerId } = await sessionWithWorker('chunk-d-pay-1', {
@@ -599,6 +606,7 @@ describe('pay and reliability levers ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#tick-level reserve: activation holds the line ()]]
 describe('tick-level reserve: activation holds the line ()', () => {
   test('the auto-dispatch path never binds beyond physically free slots', async () => {
     const { session, workerId } = await sessionWithWorker(
@@ -657,6 +665,7 @@ describe('tick-level reserve: activation holds the line ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#behind-the-machine verification per check kind ()]]
 describe('behind-the-machine verification per check kind ()', () => {
   test('a loss check reads combine settings off the harvest record', async () => {
     const { session } = await sessionWithWorker('chunk-d-verify-1');
@@ -723,6 +732,7 @@ describe('behind-the-machine verification per check kind ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#CDL, contractor spec and auction settlement ()]]
 describe('CDL, contractor spec and auction settlement ()', () => {
   test('long hauls need a CDL; the exemption covers the home elevator', async () => {
     const { session, workerId } = await sessionWithWorker('chunk-d-cdl-1');

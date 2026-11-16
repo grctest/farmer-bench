@@ -14,6 +14,7 @@ import { resumeConditionsMet } from '../../../src/farmbench/engine/scheduler/car
 import { transactionRoundTripLossCents as frictionRoundTripLossCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
 
+// @lat: [[unit-engine#Engine unit tests#extended-systems helpers]]
 describe('extended-systems helpers', () => {
   test('contractor rate ceiling and unavailability', () => {
     expect(contractorRate(100, 100)).toBe(100);

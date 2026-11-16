@@ -28,6 +28,7 @@ function collectKeys(value: unknown, keys: string[] = []): string[] {
   return keys;
 }
 
+// @lat: [[unit-tools#Tool unit tests#information tools leak only agent-visible data]]
 describe('information tools leak only agent-visible data', () => {
   test('read-only information tools never expose seeds, RNG or hidden state', async () => {
     const seed = 'agent-only-info-leak-seed';

@@ -68,6 +68,7 @@ const samples = [
   { phosphorusKgHa: 30, potassiumKgHa: 150, ph: 6.8 },
 ];
 
+// @lat: [[unit-engine#Engine unit tests#scenario zone attach]]
 describe('scenario zone attach', () => {
   test('standard emits no zones key (implicit 1-zone mapping preserved)', () => {
     const state = buildStartingState(catalog);
@@ -99,6 +100,7 @@ describe('scenario zone attach', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#clone-half two-zone split]]
 describe('clone-half two-zone split', () => {
   test('clone-half covers the same acres in one field', () => {
     const zones = buildCloneHalfZonesForField({
@@ -151,6 +153,7 @@ describe('clone-half two-zone split', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#zone-keyed history]]
 describe('zone-keyed history', () => {
   test('per-zone series isolate; legacy field history is the merge', () => {
     expect(zoneHistoryKey('F-001', 'Z-01')).toBe('F-001:Z-01');
@@ -219,6 +222,7 @@ describe('zone-keyed history', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#VRA persist + per-zone rates]]
 describe('VRA persist + per-zone rates', () => {
   test('realism persist writes zones keyed to prescriptions', () => {
     const base = requireField(buildStartingState(catalog));

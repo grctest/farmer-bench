@@ -20,6 +20,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#machinery system operating hours]]
 describe('machinery system operating hours', () => {
   test('does not wear or break machines when active work has not progressed', () => {
     const state = buildStartingState(catalog);

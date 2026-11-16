@@ -6,6 +6,7 @@ import {
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
 
+// @lat: [[unit-core#Core unit tests#counter-based RNG]]
 describe('counter-based RNG', () => {
   test('is stable for the same coordinates and bounded in [0, 1)', () => {
     const first = uniform('seed-1', 'weather', 12, 'morning', 0);

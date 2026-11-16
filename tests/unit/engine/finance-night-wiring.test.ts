@@ -79,6 +79,7 @@ function invokeFinance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+// @lat: [[unit-engine#Engine unit tests#emergency micro-loan tool and Night accrual]]
 describe('emergency micro-loan tool and Night accrual', () => {
   test('caps the draw at $5k and issues a zero-rate term loan', async () => {
     const run = await createRun({ seed: 'emergency-micro-tool' });
@@ -125,6 +126,7 @@ describe('emergency micro-loan tool and Night accrual', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#overdraft-to-distress gate]]
 describe('overdraft-to-distress gate', () => {
   test('posts a distress fee and downgrades the rating after N days', async () => {
     const run = await createRun({ seed: 'overdraft-distress' });
@@ -172,6 +174,7 @@ describe('overdraft-to-distress gate', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lender covenant check and rollover]]
 describe('lender covenant check and rollover', () => {
   test('waives a first breach with a fee, spread step-up and cure deadline', async () => {
     const run = await createRun({ seed: 'covenant-waiver' });
@@ -254,6 +257,7 @@ describe('lender covenant check and rollover', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#tax underpayment penalty at Night]]
 describe('tax underpayment penalty at Night', () => {
   test('posts the penalty for a filed return with an estimated shortfall', async () => {
     const run = await createRun({ seed: 'underpayment-tool' });
@@ -285,6 +289,7 @@ describe('tax underpayment penalty at Night', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lender seam codecs]]
 describe('lender seam codecs', () => {
   test('lien guard allows unpledged sales and blocks pledged ones', () => {
     expect(lienSaleGuard([], 'LOT-1').allowed).toBe(true);

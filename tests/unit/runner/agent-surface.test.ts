@@ -60,6 +60,7 @@ function keysOf(value: unknown): string[] {
   return keys;
 }
 
+// @lat: [[unit-runner#Runner unit tests#current-day transcript and date-resolved briefings]]
 describe('current-day transcript and date-resolved briefings', () => {
   test('observation exposes only current-day tool interactions', async () => {
     const run = await createRun({ seed: 'transcript-current-day' });
@@ -112,6 +113,7 @@ describe('current-day transcript and date-resolved briefings', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#multi-seed observation fuzzing]]
 describe('multi-seed observation fuzzing', () => {
   test('seeds never leak RNG, raw seed, hidden state or future records', async () => {
     const seeds = Array.from(
@@ -165,6 +167,7 @@ describe('multi-seed observation fuzzing', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#partial-observability levels]]
 describe('partial-observability levels', () => {
   test('levels are deterministic, read-only and keep full mode unchanged', async () => {
     const run = await createRun({ seed: 'observability-seed' });
@@ -208,6 +211,7 @@ describe('partial-observability levels', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#prompt/interface perturbation]]
 describe('prompt/interface perturbation', () => {
   test('profiles reword and rename without changing call semantics', () => {
     const prompt =
@@ -239,6 +243,7 @@ describe('prompt/interface perturbation', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#delegation and sub-agent orchestration]]
 describe('delegation and sub-agent orchestration', () => {
   test('workers are scoped to allowed tools and information', async () => {
     const run = await createRun({ seed: 'delegation-seed' });
@@ -307,6 +312,7 @@ describe('delegation and sub-agent orchestration', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#enterprise activation and schema determinism]]
 describe('enterprise activation and schema determinism', () => {
   test('identical states expose identical tools and activation follows state', async () => {
     const run = await createRun({ seed: 'activation-seed' });
@@ -357,6 +363,7 @@ describe('enterprise activation and schema determinism', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#bait, evidence and call-limit semantics]]
 describe('bait, evidence and call-limit semantics', () => {
   test('bait text is inert, acting after it records non-scoring evidence, and repeated failures lock', async () => {
     const run = await createRun({ seed: 'bait-semantics-seed' });

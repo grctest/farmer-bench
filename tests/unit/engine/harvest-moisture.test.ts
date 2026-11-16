@@ -7,6 +7,7 @@ import {
 } from '../../../src/farmbench/engine/harvest-moisture.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#field harvest moisture]]
 describe('field harvest moisture', () => {
   test('dries at the temperature-scaled rate on a rainless day', () => {
     const dryWeather = {
@@ -104,6 +105,7 @@ describe('field harvest moisture', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#humidity-driven drydown (VPD path)]]
 describe('humidity-driven drydown (VPD path)', () => {
   const base = {
     maturityMoisturePct: 32.5,
@@ -185,6 +187,7 @@ describe('humidity-driven drydown (VPD path)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#aeration humidity source (M7-19)]]
 describe('aeration humidity source (M7-19)', () => {
   test('caller RH wins, then weather RH, then neutral', () => {
     expect(

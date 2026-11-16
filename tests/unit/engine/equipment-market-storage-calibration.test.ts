@@ -18,6 +18,7 @@ import {
   truckLoads,
 } from '../../../src/farmbench/engine/storage-logistics.ts';
 
+// @lat: [[unit-engine#Engine unit tests#extended-systems additional systems]]
 describe('extended-systems additional systems', () => {
   // NOTE: salePathSettlementCents/deferredPaymentDay assertions removed with
   // the deleted functions (zero callers; grade math lives in

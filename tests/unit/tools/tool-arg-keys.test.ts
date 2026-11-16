@@ -7,6 +7,7 @@ import {
   stringArgAny,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-tools#Tool unit tests#tool arg keys]]
 describe('tool arg keys', () => {
   test('leaves non-objects alone', () => {
     expect(normalizeToolArgKeys(null)).toBeNull();

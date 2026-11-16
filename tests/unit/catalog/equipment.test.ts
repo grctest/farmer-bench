@@ -8,6 +8,7 @@ import {
 
 const catalogInput = await loadEquipmentCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#equipment catalog]]
 describe('equipment catalog', () => {
   test('loads the machine catalog and canonical starting fleet', () => {
     const catalog = parseEquipmentCatalog(catalogInput);

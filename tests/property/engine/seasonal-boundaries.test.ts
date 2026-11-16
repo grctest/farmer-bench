@@ -17,6 +17,7 @@ import {
 
 const TICKS_PER_YEAR = 365 * PHASES.length;
 
+// @lat: [[property-engine#Engine property tests#seasonal and clock boundaries]]
 describe('seasonal and clock boundaries', () => {
   test('clockAtTick agrees with iterative phase advancement for a full year', () => {
     let clock = initialClock();

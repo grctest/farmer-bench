@@ -48,6 +48,7 @@ function annualStand(): CropStand {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#realism legacy contract]]
 describe('realism legacy contract', () => {
   test('standard fields and orders carry no zone truth', async () => {
     const run = await createRun({ seed: 'realism-legacy' });

@@ -20,6 +20,7 @@ import {
   updateSoilWithFlux,
 } from '../../../src/farmbench/engine/soil.ts';
 
+// @lat: [[unit-engine#Engine unit tests#perennial crop lifecycle]]
 describe('perennial crop lifecycle', () => {
   test('keeps an alfalfa stand after a cut and records only that cut in inventory', async () => {
     const catalog = await loadCatalogBundle();

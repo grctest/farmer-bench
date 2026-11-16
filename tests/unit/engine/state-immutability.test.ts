@@ -16,6 +16,7 @@ function deepFreeze(value: unknown, seen = new Set<unknown>()): void {
   Object.freeze(value);
 }
 
+// @lat: [[unit-engine#Engine unit tests#state immutability]]
 describe('state immutability', () => {
   test('phase ticks never mutate their input state', async () => {
     const run = await createRun({ seed: 'immutable-tick' });

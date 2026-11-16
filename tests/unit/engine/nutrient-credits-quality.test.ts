@@ -20,6 +20,7 @@ import {
   createSoil,
 } from '../../../src/farmbench/engine/soil.ts';
 
+// @lat: [[unit-engine#Engine unit tests#soybean/cover N credits and corn-on-corn uplift]]
 describe('soybean/cover N credits and corn-on-corn uplift', () => {
   test('plan-table credits match the rotation budget', () => {
     expect(SOYBEAN_NITROGEN_CREDIT_LB_AC).toBe(23);
@@ -188,6 +189,7 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#N-to-protein link for malting barley]]
 describe('N-to-protein link for malting barley', () => {
   test('restrained N holds the malting band; excess blows it', () => {
     const restrained = barleyProteinPctFromNitrogen({ nitrogenRateLbAc: 40 });
@@ -229,6 +231,7 @@ describe('N-to-protein link for malting barley', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#N-to-fruit-set link for pumpkins and dry beans]]
 describe('N-to-fruit-set link for pumpkins and dry beans', () => {
   test('excess N cuts fruit set instead of only changing quality', () => {
     expect(nitrogenFruitSetFactor('pumpkin', 100, 100)).toBe(1);

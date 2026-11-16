@@ -32,6 +32,7 @@ import {
   wasteStandingHit,
 } from '../../../src/farmbench/engine/waste-system.ts';
 
+// @lat: [[unit-engine#Engine unit tests#farm waste and housekeeping duties]]
 describe('farm waste and housekeeping duties', () => {
   test('collection schedules report due, missed and next dates', () => {
     expect(wasteCollectionDue(30, 30)).toBe(true);
@@ -98,6 +99,7 @@ describe('farm waste and housekeeping duties', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ancillary income trade-offs]]
 describe('ancillary income trade-offs', () => {
   test('the phase cap keeps ancillary income from dominating', () => {
     expect(phaseAncillaryCapCents('morning')).toBe(6000);

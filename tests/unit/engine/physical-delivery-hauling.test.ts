@@ -44,6 +44,7 @@ function eveningState(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#physical delivery and hauling]]
 describe('physical delivery and hauling', () => {
   test('a spot sale without a delivered lot cannot post cash', async () => {
     const session = createSession(

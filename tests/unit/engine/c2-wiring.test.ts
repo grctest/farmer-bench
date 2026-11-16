@@ -62,6 +62,7 @@ function baseOrder(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#C2-01 storm tile blowouts and repair]]
 describe('C2-01 storm tile blowouts and repair', () => {
   test('a storm blows out a poor tile run, queues repair, and repair posts cash', async () => {
     const run = await createRun({ seed: 'c2-tile' });
@@ -129,6 +130,7 @@ describe('C2-01 storm tile blowouts and repair', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#C2-02 planter depth, target population and replant]]
 describe('C2-02 planter depth, target population and replant', () => {
   /** Planted yield. */
   async function plantedYield(effect: {
@@ -241,6 +243,7 @@ describe('C2-02 planter depth, target population and replant', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#C2-03 spray drift complaints from actual execution]]
 describe('C2-03 spray drift complaints from actual execution', () => {
   /** Sprayed. */
   async function sprayed(neighbourBearing: 'east' | 'west') {
@@ -298,6 +301,7 @@ describe('C2-03 spray drift complaints from actual execution', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#C2-05 zone prescriptions feed fertilise_field]]
 describe('C2-05 zone prescriptions feed fertilise_field', () => {
   test('omitted rate uses the acre-weighted prescription and marks lines applied', async () => {
     const run = await createRun({ seed: 'c2-prescription' });
@@ -372,6 +376,7 @@ describe('C2-05 zone prescriptions feed fertilise_field', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#C2-06 climate regimes persist and roll into history]]
 describe('C2-06 climate regimes persist and roll into history', () => {
   test('year one writes a regime, is stable within the year, and archives expiry', () => {
     const clock = {
@@ -424,6 +429,7 @@ describe('C2-06 climate regimes persist and roll into history', () => {
 
 void fieldLocationFromId;
 
+// @lat: [[unit-engine#Engine unit tests#C2-04 variety ordering and strip-trial linkage]]
 describe('C2-04 variety ordering and strip-trial linkage', () => {
   /** Invoke. */
   function invoke(

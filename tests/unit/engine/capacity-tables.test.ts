@@ -19,6 +19,7 @@ function at(day: number, phase: SimClock['phase']): SimClock {
   return { ...initialClock(), day, phase };
 }
 
+// @lat: [[unit-engine#Engine unit tests#phase capacity tables against Plan 01 and 09]]
 describe('phase capacity tables against Plan 01 and 09', () => {
   test('published phase windows and hours match the canonical table', () => {
     const expected = {

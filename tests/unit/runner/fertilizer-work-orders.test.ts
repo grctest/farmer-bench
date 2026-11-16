@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#fertilizer work orders]]
 describe('fertilizer work orders', () => {
   test('require inventory and reserve it across field-work tools', async () => {
     const run = await createRun({ seed: 'fertilizer-order-reservation-test' });

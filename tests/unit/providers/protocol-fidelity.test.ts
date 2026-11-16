@@ -43,6 +43,7 @@ function okResponse(
 }
 
 /** Native tool calls execute even when the text parses to nothing. */
+// @lat: [[unit-providers#Provider unit tests#native provider tool calls are preferred over text]]
 describe('native provider tool calls are preferred over text', () => {
   test('native get_observation executes with a native channel label', async () => {
     const run = await createRun({ seed: 'proto-native' });
@@ -71,6 +72,7 @@ describe('native provider tool calls are preferred over text', () => {
 });
 
 /** Round-budget exhaustion classifies as round_budget everywhere. */
+// @lat: [[unit-providers#Provider unit tests#round_budget is a distinct failure class]]
 describe('round_budget is a distinct failure class', () => {
   test('season mapping preserves round_budget instead of no_action_response', () => {
     expect(seasonFailureClass('round_budget', 'round_budget')).toBe(
@@ -87,6 +89,7 @@ describe('round_budget is a distinct failure class', () => {
 });
 
 /** Observation budgets convert chars to tokens, not the reverse. */
+// @lat: [[unit-providers#Provider unit tests#explicit observation budgets report tokens correctly]]
 describe('explicit observation budgets report tokens correctly', () => {
   test('12_000 chars is ~3_000 tokens, not 48_000', async () => {
     const stub: ProviderAdapter = {
@@ -102,6 +105,7 @@ describe('explicit observation budgets report tokens correctly', () => {
 });
 
 /** Cancellation reaches the transport; timeouts abort in-flight work. */
+// @lat: [[unit-providers#Provider unit tests#abort and timeout propagate to provider requests]]
 describe('abort and timeout propagate to provider requests', () => {
   test('adapter receives an AbortSignal for every request', async () => {
     const run = await createRun({ seed: 'proto-signal' });
@@ -144,6 +148,7 @@ describe('abort and timeout propagate to provider requests', () => {
 });
 
 /** Observer events bracket real outcomes: no premature completed. */
+// @lat: [[unit-providers#Provider unit tests#provider observer events match batch outcomes]]
 describe('provider observer events match batch outcomes', () => {
   test('batch throw emits failed, never a premature completed', async () => {
     const run = await createRun({ seed: 'proto-observer' });
@@ -188,6 +193,7 @@ describe('provider observer events match batch outcomes', () => {
 });
 
 /** Model-listing failures fail preflight and degrade discovery honestly. */
+// @lat: [[unit-providers#Provider unit tests#model listing failures are errors, not silent defaults]]
 describe('model listing failures are errors, not silent defaults', () => {
   function failingListAdapter(): ProviderAdapter {
     return {
@@ -215,6 +221,7 @@ describe('model listing failures are errors, not silent defaults', () => {
 });
 
 /** Prompt windows never claim truncation that did not happen. */
+// @lat: [[unit-providers#Provider unit tests#prompt windows are honest about truncation]]
 describe('prompt windows are honest about truncation', () => {
   test('buildDayPrompt carries no always-false truncated flag', async () => {
     const run = await createRun({ seed: 'proto-window' });
@@ -232,6 +239,7 @@ describe('prompt windows are honest about truncation', () => {
 });
 
 /** Prompt parity helper stays total over transcripts. */
+// @lat: [[unit-providers#Provider unit tests#prompt parity ignores channel-neutral fields]]
 describe('prompt parity ignores channel-neutral fields', () => {
   test('parity holds across identical recorded days', async () => {
     const first = await createRun({ seed: 'proto-parity' });

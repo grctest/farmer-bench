@@ -74,6 +74,7 @@ async function zonedRealismState(seed: string): Promise<{
   return { state, fieldId: zoned.id, day: state.clock.day };
 }
 
+// @lat: [[unit-tools#Tool unit tests#§E blocking partition]]
 describe('§E blocking partition', () => {
   test('only PHI/REI/PLANT_BACK/BUFFER block; rates never do', () => {
     expect(isBlockingLabelReason('PHI')).toBe(true);
@@ -88,6 +89,7 @@ describe('§E blocking partition', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#§E spray create: off-label rate books per zone, never blocks]]
 describe('§E spray create: off-label rate books per zone, never blocks', () => {
   test('2x label on one zone creates the order with over-rate warnings', async () => {
     const { state, fieldId } = await zonedRealismState('e-rate-books');
@@ -131,6 +133,7 @@ describe('§E spray create: off-label rate books per zone, never blocks', () => 
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#§E spray create: setback blocks per zone in realism_v1]]
 describe('§E spray create: setback blocks per zone in realism_v1', () => {
   test('riparian zone refuses while the far zone is evaluated independently', async () => {
     const { state, fieldId, day } = await zonedRealismState('e-setback-block');
@@ -225,6 +228,7 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#§E spray create: PHI/REI refuse per zone, only where targeted]]
 describe('§E spray create: PHI/REI refuse per zone, only where targeted', () => {
   test('PHI breach blocks the sprayed zone; neighbor zones are not evaluated', async () => {
     const { state, fieldId, day } = await zonedRealismState('e-phi-block');
@@ -288,6 +292,7 @@ describe('§E spray create: PHI/REI refuse per zone, only where targeted', () =>
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#§E fertilize create: top-dress cut-off carries per-zone lines]]
 describe('§E fertilize create: top-dress cut-off carries per-zone lines', () => {
   test('late top-dress on a zoned order blocks with zone detail', async () => {
     const run = await createRun({ seed: 'e-fert-zone-cutoff' });

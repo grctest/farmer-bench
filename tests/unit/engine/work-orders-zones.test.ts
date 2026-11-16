@@ -74,6 +74,7 @@ function zonedOrder(id: string, zoneAcres: readonly number[]) {
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#work-order zones & coverage (Agent C)]]
 describe('work-order zones & coverage (Agent C)', () => {
   test('create stores zones, coverage, and zeroed zoneProgress', () => {
     const order = zonedOrder('WO-Z-001', [20, 20]);
@@ -371,6 +372,7 @@ function buildStartingStateForZones() {
   return buildStartingState(catalog);
 }
 
+// @lat: [[unit-engine#Engine unit tests#zone tools & scheduler integration (Agent C)]]
 describe('zone tools & scheduler integration (Agent C)', () => {
   test('createOperationWorkOrder accepts zones[] and validates sums', () => {
     const state = buildStartingState(catalog);
@@ -458,6 +460,7 @@ describe('zone tools & scheduler integration (Agent C)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#work-order cell masks (Phase 2 §C)]]
 describe('work-order cell masks (Phase 2 §C)', () => {
   test('50%-kill resume exact: done cells equal rasterized coverage, no redo', () => {
     const rate = legacyPlan.areaRateAcH;

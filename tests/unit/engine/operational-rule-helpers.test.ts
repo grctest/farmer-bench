@@ -9,6 +9,7 @@ import {
   workOrderResumePriority,
 } from '../../../src/farmbench/engine/operational-rule-helpers.ts';
 
+// @lat: [[unit-engine#Engine unit tests#operational rule helpers]]
 describe('operational rule helpers', () => {
   test('helpers', () => {
     expect(workOrderResumePriority([1, 3, 2])).toBe(3);

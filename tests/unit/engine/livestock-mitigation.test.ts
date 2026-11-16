@@ -27,6 +27,7 @@ import type {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#thermal shelter mitigation]]
 describe('thermal shelter mitigation', () => {
   test('open ground passes the load through; shelter cuts its leg', () => {
     expect(shelterThermalRelief(undefined).applied).toBe(false);
@@ -114,6 +115,7 @@ describe('thermal shelter mitigation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#mineral balancing consumption]]
 describe('mineral balancing consumption', () => {
   test('balancing dose clears the oldest real flag when covered', () => {
     const none = mineralBalancingDose({ head: 60 });
@@ -206,6 +208,7 @@ describe('mineral balancing consumption', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#BCS trend tracking]]
 describe('BCS trend tracking', () => {
   test('bcsTrend calls the direction off the least-squares slope', () => {
     expect(bcsTrend([]).direction).toBe('steady');
@@ -289,6 +292,7 @@ describe('BCS trend tracking', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#feed-hazard lot trigger]]
 describe('feed-hazard lot trigger', () => {
   test('hazardous lots trigger; calm lots stay quiet', () => {
     expect(feedHazardTrigger('hay', 10).triggered).toBe(false);

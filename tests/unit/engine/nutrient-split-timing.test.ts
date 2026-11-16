@@ -17,6 +17,7 @@ import { createFertilizerWorkOrder } from '../../../src/farmbench/tools/registry
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#split-N growth-stage efficacy]]
 describe('split-N growth-stage efficacy', () => {
   test('single upfront pass leaches before peak demand', () => {
     const single = splitNitrogenEfficacy(['pre_plant']);
@@ -46,6 +47,7 @@ describe('split-N growth-stage efficacy', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#top-dress cut-off gate]]
 describe('top-dress cut-off gate', () => {
   test('top-dress past flowering is past the cut-off', () => {
     expect(isTopDressPastCutoff('corn', 'top_dress', 'flowering')).toBe(true);
@@ -113,6 +115,7 @@ describe('top-dress cut-off gate', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#urea incorporation timing]]
 describe('urea incorporation timing', () => {
   test('unincorporated urea ahead of rain loses N', () => {
     const lost = ureaIncorporationEfficacy({
@@ -139,6 +142,7 @@ describe('urea incorporation timing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#spreader uniformity and product handling]]
 describe('spreader uniformity and product handling', () => {
   test('worn spreader delivers below plan and records actual', () => {
     const worn = spreaderUniformityOutcome({
@@ -218,6 +222,7 @@ describe('spreader uniformity and product handling', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#split-vs-upfront settling]]
 describe('split-vs-upfront settling', () => {
   /** Nitrogen order. */
   function nitrogenOrder(

@@ -16,6 +16,7 @@ import {
   summarizeCalibrationSourceCoverage,
 } from '../../../src/farmbench/validity/calibration.ts';
 
+// @lat: [[unit-validity#Validity unit tests#calibration acceptance bands]]
 describe('calibration acceptance bands', () => {
   test('cover every required domain with source-bound metadata', () => {
     expect(() => assertCalibrationBands(CALIBRATION_BANDS)).not.toThrow();

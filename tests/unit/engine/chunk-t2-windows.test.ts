@@ -54,6 +54,7 @@ function plantInZone(
   return planted.find((zone) => zone.id === 'Z-01');
 }
 
+// @lat: [[unit-engine#Engine unit tests#T2 slope coverage: no neutral fallback]]
 describe('T2 slope coverage: no neutral fallback', () => {
   test('all 15 catalog crops resolve a timing slope', () => {
     expect(FIFTEEN).toHaveLength(15);
@@ -83,6 +84,7 @@ describe('T2 slope coverage: no neutral fallback', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T2 zone path: per-day pricing + warn-and-book]]
 describe('T2 zone path: per-day pricing + warn-and-book', () => {
   test('all 15 crops price early/late through plantZone at neutral zone factor', () => {
     for (const cropId of FIFTEEN) {
@@ -180,6 +182,7 @@ describe('T2 zone path: per-day pricing + warn-and-book', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T2 field path: per-day pricing + per-crop cold warning]]
 describe('T2 field path: per-day pricing + per-crop cold warning', () => {
   test('off-optimum planting yields less via the shared completion path', async () => {
     const catalog = await loadCatalogBundle();
@@ -318,6 +321,7 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T2 vernalization throttle (pinned, no refusal)]]
 describe('T2 vernalization throttle (pinned, no refusal)', () => {
   test('spring-planted winter wheat accrues less daily GDD than autumn-planted', () => {
     const thermal = 20;

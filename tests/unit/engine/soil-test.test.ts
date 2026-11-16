@@ -15,6 +15,7 @@ import {
   soilTestTurnaroundDays,
 } from '../../../src/farmbench/engine/soil-test.ts';
 
+// @lat: [[unit-engine#Engine unit tests#soil-test model]]
 describe('soil-test model', () => {
   test('scales standard composites at the 20-acre boundary', () => {
     expect(soilTestCompositeCount(0.1)).toBe(1);

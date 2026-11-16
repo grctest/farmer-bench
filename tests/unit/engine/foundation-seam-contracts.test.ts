@@ -23,6 +23,7 @@ import {
 const catalog = await loadCatalogBundle();
 const streams = RNG_STREAMS as readonly string[];
 
+// @lat: [[unit-engine#Engine unit tests#foundation seam contracts]]
 describe('foundation seam contracts', () => {
   test('starting state passes with all new seams absent', () => {
     const state = buildStartingState(catalog);

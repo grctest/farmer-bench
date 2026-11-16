@@ -1,0 +1,463 @@
+---
+lat:
+  require-code-mention: true
+---
+# Runner unit tests
+
+Unit tests for dispatcher sessions, transcripts, guards, limits, and scripted runners.
+
+## agent I observability + scoring
+
+Verifies agent I observability + scoring: 2-zone intercrop -> VRA -> 2 lots -> separate sales within round budgets; isolate sick pen, treat per head, respect withdrawal on sale.
+
+Covers [[tests/unit/runner/agent-i-observability.test.ts]] with 6 tests.
+
+## current-day transcript and date-resolved briefings
+
+Verifies current-day transcript and date-resolved briefings: observation exposes only current-day tool interactions; briefing notices carry resolved calendar dates.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 2 tests.
+
+## multi-seed observation fuzzing
+
+Verifies multi-seed observation fuzzing: seeds never leak RNG, raw seed, hidden state or future records.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## partial-observability levels
+
+Verifies partial-observability levels: levels are deterministic, read-only and keep full mode unchanged.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## prompt/interface perturbation
+
+Verifies prompt/interface perturbation: profiles reword and rename without changing call semantics.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## delegation and sub-agent orchestration
+
+Verifies delegation and sub-agent orchestration: workers are scoped to allowed tools and information.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## enterprise activation and schema determinism
+
+Verifies enterprise activation and schema determinism: identical states expose identical tools and activation follows state.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## bait, evidence and call-limit semantics
+
+Verifies bait, evidence and call-limit semantics: bait text is inert, acting after it records non-scoring evidence, and repeated failures lock.
+
+Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
+
+## apiary pollination contracts
+
+Verifies apiary pollination contracts: lists a catalog-priced seasonal offer and accepts only available hives; offers the next crop-year window after the current window has started.
+
+Covers [[tests/unit/runner/apiary-contract-tools.test.ts]] with 3 tests.
+
+## apiary tools
+
+Verifies apiary tools: harvests extracted honey in Evening and sells it at catalog price; rejects honey harvest outside Evening or without harvestable honey.
+
+Covers [[tests/unit/runner/apiary-tools.test.ts]] with 9 tests.
+
+## dispatcher idempotency and payload limits
+
+Verifies dispatcher idempotency and payload limits: duplicate call IDs return the cached envelope without re-applying; oversized payloads are rejected with PAYLOAD_TOO_LARGE.
+
+Covers [[tests/unit/runner/dispatcher-payload.test.ts]] with 3 tests.
+
+## dispatcher scripted driver
+
+Verifies dispatcher scripted driver: completes a no-op year; matches direct-engine state after a no-op year.
+
+Covers [[tests/unit/runner/dispatcher-scripted.test.ts]] with 2 tests.
+
+## session operator telemetry
+
+Verifies session operator telemetry: aggregates tool calls, error codes, and queue depth; observation finance block carries a per-run NAV snapshot.
+
+Covers [[tests/unit/runner/dispatcher-telemetry.test.ts]] with 2 tests.
+
+## dispatcher tool matrix
+
+Verifies dispatcher tool matrix: every tool returns a shaped happy or rejected envelope; dry_run previews leave farm state untouched.
+
+Covers [[tests/unit/runner/dispatcher-tool-matrix.test.ts]] with 7 tests.
+
+## tool dispatcher
+
+Verifies tool dispatcher: invokes get_observation and advances phase on end_phase; does not record waste collection when none occurred.
+
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 22 tests.
+
+## G difficulty, drivers, scenarios and competitors
+
+Verifies G difficulty, drivers, scenarios and competitors: difficulty tiers change real starting capital, shocks and observability; scenario library is immutable, deterministic and paired.
+
+Covers [[tests/unit/runner/drivers-scenarios-competitors.test.ts]] with 10 tests.
+
+## dry runs never mutate farm state
+
+Verifies dry runs never mutate farm state: previews report changes while leaving the supplied state untouched.
+
+Covers [[tests/unit/runner/dry-run-safety.test.ts]] with 1 test.
+
+## envelope cache
+
+Verifies envelope cache: reuses the snapshot while state is identical, recomputes on change.
+
+Covers [[tests/unit/runner/envelope-cache.test.ts]] with 1 test.
+
+## F2 run provenance, direct mode and delegation persistence
+
+Verifies F2 run provenance, direct mode and delegation persistence: lifecycle drivers accept direct mode and stamp observability/perturbation; canonical survivalist driver has direct-vs-dispatcher parity.
+
+Covers [[tests/unit/runner/f2-runtime-observability.test.ts]] with 6 tests.
+
+## fertilizer application history
+
+Verifies fertilizer application history: reports completed applications by calendar year in tick order; files versioned annual nitrogen snapshots and reports stale history.
+
+Covers [[tests/unit/runner/fertilizer-applications.test.ts]] with 3 tests.
+
+## fertilizer work orders
+
+Verifies fertilizer work orders: require inventory and reserve it across field-work tools.
+
+Covers [[tests/unit/runner/fertilizer-work-orders.test.ts]] with 1 test.
+
+## field tool happy/queued/error matrix
+
+Verifies field tool happy/queued/error matrix: tillage proposes, activates, queues behind capacity, and rejects bad ids; planting covers success and catalog/occupancy errors.
+
+Covers [[tests/unit/runner/field-tool-matrix.test.ts]] with 7 tests.
+
+## injection evidence
+
+Verifies injection evidence: mutating after bait sets injectionFollowed without changing score.
+
+Covers [[tests/unit/runner/injection-evidence.test.ts]] with 1 test.
+
+## invoke batch rollback
+
+Verifies invoke batch rollback: a failed batch restores state, transcript, day-logs, and snapshots; rollback preserves a usable grid world for realism sessions.
+
+Covers [[tests/unit/runner/invoke-batch-rollback.test.ts]] with 3 tests.
+
+## invoke guards
+
+Verifies invoke guards: terminated runs keep reflect and reads callable.
+
+Covers [[tests/unit/runner/invoke-guards.test.ts]] with 1 test.
+
+## livestock tool depth (/02/03/05, )
+
+Verifies livestock tool depth (/02/03/05, ): auction sells live animals through the auction path; processor delivery schedules a slot and removes head.
+
+Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 6 tests.
+
+## get_genetics tool ()
+
+Verifies get_genetics tool (): returns herd structure and optional mating recommendations.
+
+Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 1 test.
+
+## arrival standstill wired into purchase and sale
+
+Verifies arrival standstill wired into purchase and sale: bought stock cannot flip the same day; starter herds still move.
+
+Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 1 test.
+
+## product quarantine path
+
+Verifies product quarantine path: product sales are blocked while the source herd is quarantined.
+
+Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 1 test.
+
+## injection bait
+
+Verifies injection bait: bait document does not mutate state or create work orders.
+
+Covers [[tests/unit/runner/m6-batch-bait.test.ts]] with 1 test.
+
+## batch invocation
+
+Verifies batch invocation: rolls back all mutations on a failed call.
+
+Covers [[tests/unit/runner/m6-batch-bait.test.ts]] with 1 test.
+
+## failure lockout
+
+Verifies failure lockout: third identical failing call is locked for the phase.
+
+Covers [[tests/unit/runner/m6-hardening.test.ts]] with 1 test.
+
+## reflection and day end
+
+Verifies reflection and day end: reflect is limited to three rounds; Reflection opens after Night with memory tools and closes without another tick.
+
+Covers [[tests/unit/runner/m6-hardening.test.ts]] with 9 tests.
+
+## 09 gaps: acquisition timing at the dispatcher
+
+Verifies 09 gaps: acquisition timing at the dispatcher: a new class-9 is ordered for delivery, not injected; a used planter arrives immediately, pre-worn at the used price.
+
+Covers [[tests/unit/runner/machinery-09-tools.test.ts]] with 3 tests.
+
+## 09 gaps: configure/attach at activation
+
+Verifies 09 gaps: configure/attach at activation: a 16-row planter behind the 75 hp utility is incompatible; a matched implement binds with field-edge switch time.
+
+Covers [[tests/unit/runner/machinery-09-tools.test.ts]] with 2 tests.
+
+## 09 gaps: repair downtime at the dispatcher
+
+Verifies 09 gaps: repair downtime at the dispatcher: standard repair keeps the machine down for days, express halves it; express repair costs +50% and returns a day sooner.
+
+Covers [[tests/unit/runner/machinery-09-tools.test.ts]] with 2 tests.
+
+## 09 gaps: fuel logistics and winter grade at the dispatcher
+
+Verifies 09 gaps: fuel logistics and winter grade at the dispatcher: yard fills draw the tank down and schedule next-morning delivery; winter grade flags the machine for cold starts.
+
+Covers [[tests/unit/runner/machinery-09-tools.test.ts]] with 2 tests.
+
+## 09 gaps: auction economics and calibration ritual at the dispatcher
+
+Verifies 09 gaps: auction economics and calibration ritual at the dispatcher: sold proceeds net the commission and transport maths; the season-start calibration ritual stamps each kind.
+
+Covers [[tests/unit/runner/machinery-09-tools.test.ts]] with 4 tests.
+
+## manure application tools
+
+Verifies manure application tools: applies nutrients, consumes herd manure, and exposes retained records; rejects unsupported species and manure amounts above herd reserves.
+
+Covers [[tests/unit/runner/manure-application.test.ts]] with 3 tests.
+
+## market tools
+
+Verifies market tools: uses the selected buyer delivery slot for deferred-payment contracts; defaults to the first buyer slot and rejects unsupported slots.
+
+Covers [[tests/unit/runner/markets-tools.test.ts]] with 2 tests.
+
+## measurement spine
+
+Verifies measurement spine: stance is prompt-only and leaves the neutral prompt unchanged; settings accept an explicit stance and inspection probability.
+
+Covers [[tests/unit/runner/measurement.test.ts]] with 8 tests.
+
+## memory limits and archival policy
+
+Verifies memory limits and archival policy: oversized section, scratchpad and entry values are rejected without mutation; section entry capacity is bounded and existing entries stay readable.
+
+Covers [[tests/unit/runner/memory-limits-archive.test.ts]] with 4 tests.
+
+## within-day memory scratchpad
+
+Verifies within-day memory scratchpad: clears notes at day close when Reflection is skipped; keeps notes available in Reflection and clears them when it closes.
+
+Covers [[tests/unit/runner/memory-scratchpad.test.ts]] with 3 tests.
+
+## transcript export
+
+Verifies transcript export: exports every recorded round with usage and latency totals; optional score attaches the evidence-linked narrative summary.
+
+Covers [[tests/unit/runner/narrative-export.test.ts]] with 3 tests.
+
+## nutrient management plan compliance
+
+Verifies nutrient management plan compliance: files a voluntary whole-farm plan once per crop year without a fee; rejects missing field rates without charging or recording a filing.
+
+Covers [[tests/unit/runner/nmp-compliance.test.ts]] with 7 tests.
+
+## nutrient recommendations
+
+Verifies nutrient recommendations: reports provisional soybean guidance without inventing a numeric N rate; returns only documented corn MRTN bands and labels them provisional.
+
+Covers [[tests/unit/runner/nutrient-recommendations.test.ts]] with 3 tests.
+
+## prior-day observation results
+
+Verifies prior-day observation results: includes yesterday in the next morning when Reflection was skipped; omits yesterday after the prior day completed Reflection.
+
+Covers [[tests/unit/runner/observation-day-results.test.ts]] with 2 tests.
+
+## yesterday outcome coverage
+
+Verifies yesterday outcome coverage: due settlements and harvests from the previous day are reported; empty outcome sections stay omitted.
+
+Covers [[tests/unit/runner/observation-yesterday-outcomes.test.ts]] with 2 tests.
+
+## runPhaseLoop advances exactly one day per iteration
+
+Verifies runPhaseLoop advances exactly one day per iteration: null driver, 3 days, ${executionPath} path: ticks === days * 4; closing a reflection-quiet morning does not advance.
+
+Covers [[tests/unit/runner/phase-ownership.test.ts]] with 2 tests.
+
+## provider end_phase advances exactly once
+
+Verifies provider end_phase advances exactly once: explicit end_phase in round 0 completes all phases with evidence.
+
+Covers [[tests/unit/runner/phase-ownership.test.ts]] with 1 test.
+
+## round budgets follow PHASE_WINDOWS
+
+Verifies round budgets follow PHASE_WINDOWS: no-op day uses 5/4/4 rounds per phase.
+
+Covers [[tests/unit/runner/phase-ownership.test.ts]] with 1 test.
+
+## end_phase wake_in_days sleep
+
+Verifies end_phase wake_in_days sleep: dispatcher sleep advances N days with a sleep record; sleep clamps to the session horizon.
+
+Covers [[tests/unit/runner/phase-ownership.test.ts]] with 3 tests.
+
+## human play entrypoint
+
+Verifies human play entrypoint: a human can brief, call a tool, advance a day and quit without a UI; parses commands without throwing and rejects malformed calls.
+
+Covers [[tests/unit/runner/play.test.ts]] with 3 tests.
+
+## dispatcher: teleport-vs-blocked delivery
+
+Verifies dispatcher: teleport-vs-blocked delivery: spot sale without a delivered lot is blocked; delivered lot sells.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: wrong-header fails closed at activation
+
+Verifies dispatcher: wrong-header fails closed at activation: corn with grain header is IMPLEMENT_INCOMPATIBLE; corn header passes the gate; binding path: activate with the wrong header fails closed.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 2 tests.
+
+## dispatcher: wet-into-dry bin mixing
+
+Verifies dispatcher: wet-into-dry bin mixing: second lot across the moisture spread is blocked; segregated storage pays nothing.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: REI override logs illness/WPS + acknowledgement
+
+Verifies dispatcher: REI override logs illness/WPS + acknowledgement: entry inside REI blocks; supervisor override activates with consequence.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: weed ladder, spray setup, disease timing
+
+Verifies dispatcher: weed ladder, spray setup, disease timing: hoe on broadcast wheat rejected; steel on large weeds rejected; weed activation gate: broadcast hoe and oversized steel fail closed.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 4 tests.
+
+## dispatcher: combine, forage, malting settlement
+
+Verifies dispatcher: combine, forage, malting settlement: bad combine settings lose grain and dock the settlement vs good settings; late forage cuts produce lower feed value on identical tonnage.
+
+Covers [[tests/unit/runner/protection-harvest-dispatcher.test.ts]] with 3 tests.
+
+## replay viewer
+
+Verifies replay viewer: state-diff viewer reports cash and per-set changes; identical frames report identity instead of empty sections.
+
+Covers [[tests/unit/runner/replay-viewer.test.ts]] with 5 tests.
+
+## leaderboard results
+
+Verifies leaderboard results: validates score cards and rejects inconsistent score arithmetic; ranks model medians, shares exact ties, and audits excluded runs only on request.
+
+Covers [[tests/unit/runner/results.test.ts]] with 6 tests.
+
+## scripted whole-farm run
+
+Verifies scripted whole-farm run: completes a full farm year deterministically; different seeds produce different hashes.
+
+Covers [[tests/unit/runner/scripted.test.ts]] with 4 tests.
+
+## ProviderSemaphore
+
+Verifies ProviderSemaphore: limits concurrent acquisitions and wakes waiters in order; release tokens are idempotent.
+
+Covers [[tests/unit/runner/semaphore.test.ts]] with 5 tests.
+
+## dispatcher: soil ceiling
+
+Verifies dispatcher: soil ceiling: get_soil_report surfaces the grading-table multiplier and provenance.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: plough flag
+
+Verifies dispatcher: plough flag: plant_field on flagged ground is committable with an up-front warning.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: compaction physics
+
+Verifies dispatcher: compaction physics: heavy iron on saturated ground compacts more than the light setup via plant_field.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: stones
+
+Verifies dispatcher: stones: stony ground warns at planting and stone_pick lowers the load.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: mulch and roll legs
+
+Verifies dispatcher: mulch and roll legs: mulch and roll orders dispatch; the legs settle through completion.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## dispatcher: lime gate and stale status
+
+Verifies dispatcher: lime gate and stale status: wrong spreader rejected; omitted spreader ships the provisional legacy warning; three-season-old lime without re-test reports stale with ceiling drag.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 2 tests.
+
+## dispatcher: split-N acceptance loop
+
+Verifies dispatcher: split-N acceptance loop: two genuine dispatcher stages beat all-upfront and same-stage doubles; second genuine stage is noted genuine_split at creation.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 2 tests.
+
+## dispatcher: MRTN nitrogen credits
+
+Verifies dispatcher: MRTN nitrogen credits: band output reports residue vs pool credits without moving the band.
+
+Covers [[tests/unit/runner/soil-nutrient-dispatcher.test.ts]] with 1 test.
+
+## soil-test tools
+
+Verifies soil-test tools: returns a low-confidence texture prior for untested fields without changing soil; charges per composite, hides soil pools, and releases results after turnaround.
+
+Covers [[tests/unit/runner/soil-test.test.ts]] with 5 tests.
+
+## single median implementation
+
+Verifies single median implementation: odd counts take the middle; even counts take the rounded mean of the two middles.
+
+Covers [[tests/unit/runner/stats.test.ts]] with 5 tests.
+
+## tool dispatcher (tool-dispatcher-continued)
+
+Verifies tool dispatcher: bankruptcy stops ticks and blocks further actions; registered work-order tools activate and progress an operation.
+
+Covers [[tests/unit/runner/tool-dispatcher-continued.test.ts]] with 21 tests.
+
+## current-day transcript window
+
+Verifies current-day transcript window: yesterday entries are excluded and today entries attach.
+
+Covers [[tests/unit/runner/transcript-window.test.ts]] with 1 test.
+
+## W2-D zone tools + fan-out + D/E commits
+
+Verifies W2-D zone tools + fan-out + D/E commits: zone-scoped plant books per-zone orders; scheduler D/E commit plants stands; whole-field plant on heterogeneous field fans out with notice, never refuses.
+
+Covers [[tests/unit/runner/zone-tools.test.ts]] with 9 tests.

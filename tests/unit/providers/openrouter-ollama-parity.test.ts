@@ -26,6 +26,7 @@ const REQUEST: ProviderRequest = {
 };
 
 /** Equivalent SDK payloads: same logical content in each SDK's native shape. */
+// @lat: [[unit-providers#Provider unit tests#OpenRouter/Ollama SDK-behavior parity]]
 describe('OpenRouter/Ollama SDK-behavior parity', () => {
   test('same request normalizes to the same contract', async () => {
     const openRouter = new OpenRouterProvider('test-key', {

@@ -28,6 +28,7 @@ function v1Model(
   };
 }
 
+// @lat: [[unit-validity#Validity unit tests#validity gates]]
 describe('validity gates', () => {
   test('V1: scripted runs complete without engine errors across seeds', async () => {
     for (const seed of ['v1', 'v2', 'v3']) {

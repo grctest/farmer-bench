@@ -106,6 +106,7 @@ function findInjuryNight(
   throw new Error('no injury night found in the scan grid');
 }
 
+// @lat: [[unit-engine#Engine unit tests#T11 hiring market: surge bands and pool sizes]]
 describe('T11 hiring market: surge bands and pool sizes', () => {
   test('surge bands match the published crunch windows', () => {
     expect(hireSurgeMultiplier('planting')).toBe(1.35);
@@ -170,6 +171,7 @@ describe('T11 hiring market: surge bands and pool sizes', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T11 hire_worker: caps, bands and comp flag preserved]]
 describe('T11 hire_worker: caps, bands and comp flag preserved', () => {
   test('default hire keeps the $50 base and covers comp', () => {
     const hired = invokeLabor(baseState(), 'hire_worker', {
@@ -290,6 +292,7 @@ describe('T11 hire_worker: caps, bands and comp flag preserved', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T11 payroll deadline: late payroll compounds at Night]]
 describe('T11 payroll deadline: late payroll compounds at Night', () => {
   test('penalty is zero on time and convex once overdue', () => {
     expect(PAYROLL_DEADLINE_DAYS).toBe(7);
@@ -385,6 +388,7 @@ describe('T11 payroll deadline: late payroll compounds at Night', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T11 workers-comp: uncovered claims exceed premium on average]]
 describe('T11 workers-comp: uncovered claims exceed premium on average', () => {
   test('claim schedule prices above a week of premium at every band', () => {
     const dailyWages = [12000, 16000, 20000, 25600];
@@ -529,6 +533,7 @@ describe('T11 workers-comp: uncovered claims exceed premium on average', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T11 four-posting separation with the reserve overtime line]]
 describe('T11 four-posting separation with the reserve overtime line', () => {
   test('wages, penalties, comp claims and overtime are distinct lines', () => {
     const workerId = 'W-1';

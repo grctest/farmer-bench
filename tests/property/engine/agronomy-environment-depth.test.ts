@@ -48,6 +48,7 @@ const drainageField = (condition: number, blowout: boolean) => ({
   tileBlowout: blowout,
 });
 
+// @lat: [[property-engine#Engine property tests#agronomy and environment properties]]
 describe('agronomy and environment properties', () => {
   test('drained fields never score worse than the same undrained field', () => {
     fc.assert(

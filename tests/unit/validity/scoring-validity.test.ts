@@ -114,6 +114,7 @@ function record(runId: string, total: number) {
   );
 }
 
+// @lat: [[unit-validity#Validity unit tests#G scoring and validity acceptance]]
 describe('G scoring and validity acceptance', () => {
   test('NAV components reconcile and forced liquidation applies published haircuts', async () => {
     const run = await createRun({ seed: 'g-nav' });

@@ -41,6 +41,7 @@ function withCash(state: FarmState, cashCents: number): FarmState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#finance system lease obligations]]
 describe('finance system lease obligations', () => {
   test('posts each starting lease installment once and renews annually', async () => {
     let run = await createRun({ seed: 'starting-lease-finance' });

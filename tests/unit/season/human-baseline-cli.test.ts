@@ -24,6 +24,7 @@ const grade: CurriculumGrade = {
   terminalNavCents: 100,
 };
 
+// @lat: [[unit-season#Season unit tests#human baseline persistence and CLI capture]]
 describe('human baseline persistence and CLI capture', () => {
   test('appends records, keeps them ordered and rejects relative data roots', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-human-store-'));

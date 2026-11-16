@@ -37,6 +37,7 @@ function withEggLot(state: FarmState, quantity = 24): FarmState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#implementation gaps: wiring, chains and stewardship]]
 describe('implementation gaps: wiring, chains and stewardship', () => {
   test('owner wellbeing advances and resets daily hours without hired labour', async () => {
     const session = createSession(await createRun({ seed: 'r5-wellbeing' }));

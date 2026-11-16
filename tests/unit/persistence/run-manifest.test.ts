@@ -12,6 +12,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-persistence#Persistence unit tests#run manifest]]
 describe('run manifest', () => {
   test('verifies an untampered run and fails on tampering', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'manifest-'));

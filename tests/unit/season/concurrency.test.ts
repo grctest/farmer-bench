@@ -32,6 +32,7 @@ function quiet(): ProviderAdapter {
   return new ScriptedProvider(() => ({ calls: [] }));
 }
 
+// @lat: [[unit-season#Season unit tests#season robustness]]
 describe('season robustness', () => {
   test('a harness exception is recorded once and never rejects the season', async () => {
     const planned = attempts(['model-ok', 'model-crash']);

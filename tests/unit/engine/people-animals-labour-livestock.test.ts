@@ -30,6 +30,7 @@ function requireTool(name: string) {
   return tool;
 }
 
+// @lat: [[unit-engine#Engine unit tests#— people and animals]]
 describe('— people and animals', () => {
   test('the opening farm seeds neighbours and a neutral reputation graph', async () => {
     const run = await createRun({ seed: 'stream-a-seed' });

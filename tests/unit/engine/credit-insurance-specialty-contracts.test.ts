@@ -44,6 +44,7 @@ import {
   stewardshipAudit,
 } from '../../../src/farmbench/engine/specialty-contracts.ts';
 
+// @lat: [[unit-engine#Engine unit tests#credit products]]
 describe('credit products', () => {
   test('a rating-C farm reaches the cheaper product only after a documented denial and lag', () => {
     const bare = creditDecision('C', 100_000, 'government_direct');
@@ -146,6 +147,7 @@ describe('credit products', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#non-crop insurance]]
 describe('non-crop insurance', () => {
   test('an under-insured bin loses proportionally to the coinsurance shortfall', () => {
     // Replacement value 100,000; required cover 80% = 80,000; carried 40,000.
@@ -226,6 +228,7 @@ describe('non-crop insurance', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#specialty contracts and seed IP]]
 describe('specialty contracts and seed IP', () => {
   test('a contaminated lot is downgraded and paid at the failed-lot price', () => {
     expect(contaminationDowngrade('grade_1', true)).toBe('grade_1_downgraded');

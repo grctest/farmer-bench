@@ -27,6 +27,7 @@ function layerHerd(id: string, head: number): HerdState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#housing guide matrix]]
 describe('housing guide matrix', () => {
   test('six kinds published, all provisional estimates flagged M13-10', () => {
     const guide = getHousingGuide();
@@ -70,6 +71,7 @@ describe('housing guide matrix', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#housing tools validate capacity]]
 describe('housing tools validate capacity', () => {
   test('create_housing + move_herd; overflow fails HOUSING_FULL', () => {
     const create = findTool('create_housing');
@@ -194,6 +196,7 @@ describe('housing tools validate capacity', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#housing invariants]]
 describe('housing invariants', () => {
   test('valid housing state passes; legacy state without housing passes', () => {
     const base = buildStartingState(catalog);

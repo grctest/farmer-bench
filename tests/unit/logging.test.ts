@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createLogger } from '../../src/farmbench/logging.ts';
 
+// @lat: [[unit#Unit test suite#structured logger]]
 describe('structured logger', () => {
   test('writes structured JSONL, filters by level, and redacts secrets', () => {
     const lines: string[] = [];

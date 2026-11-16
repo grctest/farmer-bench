@@ -11,6 +11,7 @@ import {
   MAX_HARNESS_FAULTS,
 } from '../../../src/farmbench/core/errors.ts';
 
+// @lat: [[unit-core#Core unit tests#typed errors]]
 describe('typed errors', () => {
   test('keeps protocol codes, hints, and causes available as fields', () => {
     const cause = new Error('underlying failure');
@@ -52,6 +53,7 @@ describe('typed errors', () => {
   });
 });
 
+// @lat: [[unit-core#Core unit tests#harness fault evidence]]
 describe('harness fault evidence', () => {
   test('normalizes thrown values and bounds the retained list', () => {
     const fault = harnessFaultFrom(new Error('boom'), 'tool:test');

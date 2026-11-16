@@ -91,6 +91,7 @@ function tickOnce(state: FarmState, seed = 'chunk-e'): FarmState {
   return next as FarmState;
 }
 
+// @lat: [[unit-engine#Engine unit tests#complete rations price the forgotten input]]
 describe('complete rations price the forgotten input', () => {
   test('swine fed grain alone stall while the full ration grows', () => {
     const base = buySpecies('swine', 10);
@@ -269,6 +270,7 @@ describe('complete rations price the forgotten input', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ration cards stay sheep-safe by construction]]
 describe('ration cards stay sheep-safe by construction', () => {
   test('sheep list the copper-free mineral and still exclude the cattle bag', () => {
     const sheep = catalog.animals.animals.find(
@@ -302,6 +304,7 @@ describe('ration cards stay sheep-safe by construction', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#feed hazards and switches have health consequences]]
 describe('feed hazards and switches have health consequences', () => {
   test('moldy feed is priced: health down and dairy milk dumped', () => {
     const base = buySpecies('dairy_cow', 2);
@@ -427,6 +430,7 @@ describe('feed hazards and switches have health consequences', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#water sizing and freeze discipline]]
 describe('water sizing and freeze discipline', () => {
   test('undersized troughs discount drinkability; sized troughs persist', () => {
     const base = buySpecies('sheep', 60);
@@ -526,6 +530,7 @@ describe('water sizing and freeze discipline', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#thermal micro-environments]]
 describe('thermal micro-environments', () => {
   test('cold brooders smother chicks; correct brooders hold the batch', () => {
     const setup = (tempC: number): FarmState => {

@@ -51,6 +51,7 @@ function layerHerd(head: number): HerdState {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#livestock cohorts & individuals]]
 describe('livestock cohorts & individuals', () => {
   test('1-cohort roll-up is legacy-identical', () => {
     const herd = layerHerd(120);

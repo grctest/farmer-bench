@@ -25,6 +25,7 @@ import {
 } from '../../../src/farmbench/runner/results.ts';
 import { loadSettings } from '../../../src/farmbench/settings.ts';
 
+// @lat: [[unit-runner#Runner unit tests#measurement spine]]
 describe('measurement spine', () => {
   test('stance is prompt-only and leaves the neutral prompt unchanged', async () => {
     const run = await createRun({ seed: 'stance-prompt' });

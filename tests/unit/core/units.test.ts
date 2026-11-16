@@ -28,6 +28,7 @@ import {
   usGallonsToLitres,
 } from '../../../src/farmbench/core/units.ts';
 
+// @lat: [[unit-core#Core unit tests#canonical unit conversions]]
 describe('canonical unit conversions', () => {
   test('matches frozen area, liquid, mass, and crop bushel anchors', () => {
     expect(acresToSquareMetres(1)).toBe(4046.8564224);

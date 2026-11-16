@@ -8,6 +8,7 @@ import {
 
 const productCatalogInput = await loadProductCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#input product catalog]]
 describe('input product catalog', () => {
   test('loads the explicitly priced products and input-index relationships', () => {
     const catalog = parseProductCatalog(productCatalogInput);

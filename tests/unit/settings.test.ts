@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { loadSettings } from '../../src/farmbench/settings.ts';
 
+// @lat: [[unit#Unit test suite#settings]]
 describe('settings', () => {
   test('loads defaults without requiring provider credentials', () => {
     const settings = loadSettings({});

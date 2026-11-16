@@ -77,6 +77,7 @@ function zone(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#threshold table (V1 locked, identical to legacy)]]
 describe('threshold table (V1 locked, identical to legacy)', () => {
   test('publishes every scoped threshold with legacy provenance', () => {
     const table = spatialNutrientSprayThresholdTable();
@@ -99,6 +100,7 @@ describe('threshold table (V1 locked, identical to legacy)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#half-burn fixture: 3xN half / 1x half]]
 describe('half-burn fixture: 3xN half / 1x half', () => {
   test('burnt half degrades, clean half matches legacy scalar', () => {
     const stand = cornStand();
@@ -128,6 +130,7 @@ describe('half-burn fixture: 3xN half / 1x half', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#partial fertilize no longer dilutes the clean half]]
 describe('partial fertilize no longer dilutes the clean half', () => {
   test('full rate lands on covered zones only', () => {
     const zones = [zone('Z-01', 20), zone('Z-02', 20)];
@@ -172,6 +175,7 @@ describe('partial fertilize no longer dilutes the clean half', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#half-spray fixture: 2x label on one half]]
 describe('half-spray fixture: 2x label on one half', () => {
   test('damage isolates to the sprayed half', () => {
     const zones = [zone('Z-01', 20), zone('Z-02', 20)];
@@ -227,6 +231,7 @@ describe('half-spray fixture: 2x label on one half', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#missed-window half: weed-stage efficacy per cell]]
 describe('missed-window half: weed-stage efficacy per cell', () => {
   test('small weeds suit steel, large weeds force herbicide', () => {
     const small = sprayOutcomeForCell({
@@ -258,6 +263,7 @@ describe('missed-window half: weed-stage efficacy per cell', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#REI/PHI/buffers/MOA per zone]]
 describe('REI/PHI/buffers/MOA per zone', () => {
   test('annual-rate ceiling binds the sprayed zone only', () => {
     // herbicide-broadleaf annual max 5.0 L/ac; Z-01 already at 5.0.
@@ -312,6 +318,7 @@ describe('REI/PHI/buffers/MOA per zone', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#manure/lime per zone with setbacks and winter ban]]
 describe('manure/lime per zone with setbacks and winter ban', () => {
   test('manure N-P-K lands on covered zones; breach and ban cut efficacy', () => {
     const zones = [zone('Z-01', 20), zone('Z-02', 20)];
@@ -383,6 +390,7 @@ describe('manure/lime per zone with setbacks and winter ban', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#health per cell/zone (24 Section 7)]]
 describe('health per cell/zone (24 Section 7)', () => {
   test('zone q_day is the cell mean; field is zone-weighted', () => {
     const qualityForValue = (cellValue: number) =>
@@ -422,6 +430,7 @@ describe('health per cell/zone (24 Section 7)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#1-zone equivalence with legacy]]
 describe('1-zone equivalence with legacy', () => {
   test('single uniform zone reproduces the scalar within tolerance', () => {
     const stand = cornStand();

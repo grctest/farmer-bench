@@ -6,6 +6,7 @@ import {
   moistureDiscountCents,
 } from '../../../src/farmbench/engine/harvest.ts';
 
+// @lat: [[property-engine#Engine property tests#harvest quality properties]]
 describe('harvest quality properties', () => {
   test('drydown never adds moisture and respects its lower bound', () => {
     fc.assert(

@@ -9,6 +9,7 @@ import {
 } from '../../../src/farmbench/catalog/documents.ts';
 
 /** Retrieval and word-count limits work. */
+// @lat: [[unit-catalog#Catalog unit tests#documents catalog retrieval]]
 describe('documents catalog retrieval', () => {
   test('retrieves shipped documents by id within the word-count limit', async () => {
     const catalog = await loadDocumentsCatalog();

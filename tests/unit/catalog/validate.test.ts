@@ -21,6 +21,7 @@ interface Widget {
   readonly count: number;
 }
 
+// @lat: [[unit-catalog#Catalog unit tests#validateCatalogValue]]
 describe('validateCatalogValue', () => {
   test('returns the typed value when the schema matches', () => {
     const value: unknown = { id: 'w-1', count: 3 };

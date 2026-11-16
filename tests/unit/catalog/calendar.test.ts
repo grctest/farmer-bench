@@ -8,6 +8,7 @@ import { runDayFromCalendarDate } from '../../../src/farmbench/core/calendar.ts'
 
 const calendarCatalogInput = await loadCalendarCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#calendar catalog]]
 describe('calendar catalog', () => {
   test('loads all fixed dates and ranges with matching crop-year run days', () => {
     const catalog = parseCalendarCatalog(calendarCatalogInput);

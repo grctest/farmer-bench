@@ -8,6 +8,7 @@ import { manageBees } from '../../../src/farmbench/tools/livestock/registry-live
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-runner#Runner unit tests#apiary pollination contracts]]
 describe('apiary pollination contracts', () => {
   test('lists a catalog-priced seasonal offer and accepts only available hives', () => {
     const initial = buildStartingState(catalog);

@@ -105,6 +105,7 @@ function withInventory(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#E2-01 persisted herd condition, feed/water and movement state]]
 describe('E2-01 persisted herd condition, feed/water and movement state', () => {
   test('feeding and water tests persist quality while purchases record movements', () => {
     const initial = buildStartingState(catalog);
@@ -213,6 +214,7 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#E2-02 reportable orders, minerals and colostrum]]
 describe('E2-02 reportable orders, minerals and colostrum', () => {
   test('reportable disease issues a standstill, blocks movement and depopulation removes head', () => {
     const initial = buildStartingState(catalog);
@@ -392,6 +394,7 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#E2-03 apiary extraction labour and persisted standing]]
 describe('E2-03 apiary extraction labour and persisted standing', () => {
   test('harvest charges labour, grades honey and persists buyer/chain state', () => {
     const initial = buildStartingState(catalog);
@@ -471,6 +474,7 @@ describe('E2-03 apiary extraction labour and persisted standing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#E2-04 calibrated events, auctions, slots, forage and genetics]]
 describe('E2-04 calibrated events, auctions, slots, forage and genetics', () => {
   test('every catalogued event has a bounded magnitude band', () => {
     for (const event of catalog.events.events) {
@@ -538,6 +542,7 @@ describe('E2-04 calibrated events, auctions, slots, forage and genetics', () => 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#E2 chain audit state]]
 describe('E2 chain audit state', () => {
   test('persisted audit rows expose complete and missing duties', () => {
     const initial = buildStartingState(catalog);

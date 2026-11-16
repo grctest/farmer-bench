@@ -7,6 +7,7 @@ import {
 } from '../../../src/farmbench/catalog/events.ts';
 
 /** Events reference valid systems and IDs; probability tables normalize. */
+// @lat: [[unit-catalog#Catalog unit tests#event catalog references]]
 describe('event catalog references', () => {
   test('shipped events have unique ids, valid systems, and normalized probabilities', async () => {
     const catalog = await loadEventsCatalog();

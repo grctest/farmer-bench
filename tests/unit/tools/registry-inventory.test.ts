@@ -251,6 +251,7 @@ const EXPECTED_TOOL_NAMES = [
   'winterise_irrigation',
 ];
 
+// @lat: [[unit-tools#Tool unit tests#tool registry inventory]]
 describe('tool registry inventory', () => {
   test('the agent tool set is exactly the canonical union', () => {
     const names = listTools().map((tool) => tool.name);

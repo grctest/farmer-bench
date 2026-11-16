@@ -42,6 +42,7 @@ const sensitivityWeights = fc
     ] as const;
   });
 
+// @lat: [[property-engine#Engine property tests#phenology properties]]
 describe('phenology properties', () => {
   test('warmer days never accrue less GDD and crop stages never regress', () => {
     fc.assert(

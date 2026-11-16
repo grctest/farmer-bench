@@ -7,6 +7,7 @@ import { RNG_STREAMS, uniform } from '../../src/farmbench/core/rng.ts';
  * Reserved realism streams are unwired — this test locks the isolation
  * property before spatial and livestock systems wire behavior.
  */
+// @lat: [[unit#Unit test suite#RNG isolation]]
 describe('RNG isolation', () => {
   test('reserved realism streams are registered', () => {
     for (const stream of [

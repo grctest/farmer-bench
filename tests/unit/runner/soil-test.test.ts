@@ -40,6 +40,7 @@ function completedFertilizerOrder(): WorkOrderState {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#soil-test tools]]
 describe('soil-test tools', () => {
   test('returns a low-confidence texture prior for untested fields without changing soil', async () => {
     const run = await createRun({ seed: 'soil-class-prior-test' });

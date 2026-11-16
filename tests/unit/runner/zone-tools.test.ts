@@ -169,6 +169,7 @@ function matureStands(
   });
 }
 
+// @lat: [[unit-runner#Runner unit tests#W2-D zone tools + fan-out + D/E commits]]
 describe('W2-D zone tools + fan-out + D/E commits', () => {
   test('zone-scoped plant books per-zone orders; scheduler D/E commit plants stands', async () => {
     const run = await createRun({ seed: 'zone-tools-plant' });

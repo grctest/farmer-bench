@@ -17,6 +17,7 @@ import {
   summarizeProvenance,
 } from '../../../src/farmbench/catalog/source-register.ts';
 
+// @lat: [[unit-catalog#Catalog unit tests#source register]]
 describe('source register', () => {
   test('registers unique, complete provenance rows', () => {
     expect(() => assertSourceRegister(SOURCE_REGISTER)).not.toThrow();
@@ -93,6 +94,7 @@ describe('source register', () => {
   });
 });
 
+// @lat: [[unit-catalog#Catalog unit tests#provisional register]]
 describe('provisional register', () => {
   test('tags every low-confidence source row with an owner and issue', () => {
     expect(() => assertProvisionalRegister(PROVISIONAL_REGISTER)).not.toThrow();

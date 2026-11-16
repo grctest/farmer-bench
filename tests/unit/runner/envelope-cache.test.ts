@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#envelope cache]]
 describe('envelope cache', () => {
   test('reuses the snapshot while state is identical, recomputes on change', async () => {
     const run = await createRun({ seed: 'envelope-cache' });

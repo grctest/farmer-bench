@@ -65,6 +65,7 @@ function hireUnreliable(
   return hired.state;
 }
 
+// @lat: [[unit-engine#Engine unit tests#pay, reliability and season discipline]]
 describe('pay, reliability and season discipline', () => {
   test('a trained reliable crew beats day-hire churn on error rate', () => {
     const steady = expectedSeasonErrors(

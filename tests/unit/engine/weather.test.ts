@@ -13,6 +13,7 @@ import {
   weatherYear,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#weather generator]]
 describe('weather generator', () => {
   test('maps run days to March-through-February weather normals', () => {
     expect([1, 32, 276, 307, 338, 365].map(weatherMonthForRunDay)).toEqual([

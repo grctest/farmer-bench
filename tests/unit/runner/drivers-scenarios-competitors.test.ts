@@ -53,6 +53,7 @@ function driverResult(
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#G difficulty, drivers, scenarios and competitors]]
 describe('G difficulty, drivers, scenarios and competitors', () => {
   test('difficulty tiers change real starting capital, shocks and observability', async () => {
     expect(DIFFICULTY_TIER_CONFIGS.hard.startingCapitalMultiplier).toBeLessThan(

@@ -10,6 +10,12 @@ Unit, integration, property, and golden suites each guard a different contract.
 
 [[tests/unit]] covers engine, runner, tools, catalog, persistence, providers, season, scoring, validity, and CLI modules. [[tests/integration]] holds opt-in live-provider checks. [[tests/property]] uses generated inputs for engine and core invariants, and [[tests/golden]] pins whole-run hashes.
 
+## Test specifications
+
+Every test file has an enforced spec section under [[tests]] with `require-code-mention: true`.
+
+Each top-level `describe` carries a `// @lat:` backlink to its spec, and each spec links back to its test file. `lat check` fails on an unreferenced spec or a dangling code reference, so adding a test group without its spec is visible in review.
+
 ## Golden runs
 
 Golden no-op run hashes pin full-run identity so any physics or ordering drift fails loudly.

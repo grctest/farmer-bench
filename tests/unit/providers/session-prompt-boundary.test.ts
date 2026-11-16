@@ -18,6 +18,7 @@ const SECRET_PATTERNS = [
 ];
 
 /** Prompts and native tool schemas sent to models carry no credentials. */
+// @lat: [[unit-providers#Provider unit tests#session prompt model boundary]]
 describe('session prompt model boundary', () => {
   test('day prompts contain no seed, secret, or hidden-state markers', async () => {
     const run = await createRun({ seed: 'boundary-seed-marker' });

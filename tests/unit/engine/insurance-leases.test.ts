@@ -9,6 +9,7 @@ import {
   leaseRenews,
 } from '../../../src/farmbench/engine/leases.ts';
 
+// @lat: [[unit-engine#Engine unit tests#insurance]]
 describe('insurance', () => {
   test('premium arithmetic matches canonical table', () => {
     const result = insurancePremium(0.8, 180, 50000, 20);
@@ -22,6 +23,7 @@ describe('insurance', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#leases]]
 describe('leases', () => {
   test('installments split rent equally', () => {
     expect(

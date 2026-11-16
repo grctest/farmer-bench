@@ -12,6 +12,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#nutrient management plan compliance]]
 describe('nutrient management plan compliance', () => {
   test('files a voluntary whole-farm plan once per crop year without a fee', async () => {
     const run = await createRun({ seed: 'nmp-filing-test' });

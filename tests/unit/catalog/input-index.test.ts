@@ -5,6 +5,7 @@ import {
   supplierQuotedUnitPriceCents,
 } from '../../../src/farmbench/engine/input-market.ts';
 
+// @lat: [[unit-catalog#Catalog unit tests#input price index dynamics]]
 describe('input price index dynamics', () => {
   test('quotes scale with the published index and active shocks', () => {
     const base = 100;

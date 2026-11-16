@@ -6,6 +6,7 @@ import {
   sha256HexUtf8,
 } from '../../../src/farmbench/core/canonical.ts';
 
+// @lat: [[unit-core#Core unit tests#canonicalStringify]]
 describe('canonicalStringify', () => {
   test('sorts object keys and normalizes negative zero', () => {
     expect(canonicalStringify({ z: -0, b: 2, a: 1 })).toBe(

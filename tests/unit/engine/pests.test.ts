@@ -11,6 +11,7 @@ import {
   projectResistanceTrajectory,
 } from '../../../src/farmbench/engine/pests.ts';
 
+// @lat: [[unit-engine#Engine unit tests#pest pressure]]
 describe('pest pressure', () => {
   test('untreated pressure grows', () => {
     const next = advancePestPressure(
@@ -44,6 +45,7 @@ describe('pest pressure', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#untreated-vs-treated loss bands (M5-08)]]
 describe('untreated-vs-treated loss bands (M5-08)', () => {
   /** Reference crop values (ceiling x packet gate price), cents/acre. */
   const CROP_VALUES: Readonly<Record<string, number>> = {

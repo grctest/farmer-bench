@@ -68,6 +68,7 @@ function clockAt(yearIndex: number, day = 100) {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#label wiring]]
 describe('label wiring', () => {
   test('the full label checker reports every cut, not just the first', () => {
     const label = protectionProductLabel(
@@ -140,6 +141,7 @@ describe('label wiring', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#certification transition, premium and anti-greenwash]]
 describe('certification transition, premium and anti-greenwash', () => {
   test('transition gates the premium and records gate audit expectations', () => {
     const start = createCertificationApplication({
@@ -214,6 +216,7 @@ describe('certification transition, premium and anti-greenwash', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#direct channels and residues]]
 describe('direct channels and residues', () => {
   test('direct pricing scales with standing and labour costs by minutes', () => {
     expect(directSalePriceCents(1000, 20, 100)).toBe(1200);
@@ -311,6 +314,7 @@ describe('direct channels and residues', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contract default standing and appeal gate]]
 describe('contract default standing and appeal gate', () => {
   test('a shortfall blacklists the buyer and blocks new contracts', async () => {
     const run = await createRun({ seed: 'stream-b-default' });
@@ -363,6 +367,7 @@ describe('contract default standing and appeal gate', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#soil memory helpers]]
 describe('soil memory helpers', () => {
   test('cover and residue cut erosion; escapes raise and control lowers seedbank', () => {
     const bare = erosionLossKgHaPerYear({

@@ -7,6 +7,7 @@ import {
 
 const cropCatalogInput = await loadCropCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#crop catalog]]
 describe('crop catalog', () => {
   test('validates all 15 explicit crop definitions and preserves special cases', () => {
     const catalog = parseCropCatalog(cropCatalogInput);

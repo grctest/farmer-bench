@@ -44,6 +44,7 @@ function invokeCompliance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+// @lat: [[unit-engine#Engine unit tests#tax maths helpers]]
 describe('tax maths helpers', () => {
   test('depreciation and expensing feed the filed deductions', () => {
     expect(depreciationExpenseCents(120_000, 10)).toBe(12_000);
@@ -52,6 +53,7 @@ describe('tax maths helpers', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#file_report per requirement id]]
 describe('file_report per requirement id', () => {
   test('records the filed day and previews the evaluation', async () => {
     const run = await createRun({ seed: 'file-report-acreage' });
@@ -92,6 +94,7 @@ describe('file_report per requirement id', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#compliance Night sweeper]]
 describe('compliance Night sweeper', () => {
   test('posts penalty and reputation for a filed-late report', async () => {
     const run = await createRun({ seed: 'compliance-sweep' });
@@ -143,6 +146,7 @@ describe('compliance Night sweeper', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#compliance seam codecs]]
 describe('compliance seam codecs', () => {
   test('reads filed and applied days from the applications seam', () => {
     const apps = ['filed:acreage_report:140', 'applied:movement_records:12'];

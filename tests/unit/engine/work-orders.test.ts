@@ -35,6 +35,7 @@ function newOrder(id = 'WO-001', priority = 0, createdTick = 0) {
   });
 }
 
+// @lat: [[unit-engine#Engine unit tests#work orders]]
 describe('work orders', () => {
   test('follows the proposed → reserved → active → complete lifecycle', () => {
     const proposed = newOrder();

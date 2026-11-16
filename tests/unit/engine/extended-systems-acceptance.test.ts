@@ -169,6 +169,7 @@ function hhmmssYields(): readonly number[] {
   return [180, 170, 190, 160, 200];
 }
 
+// @lat: [[unit-engine#Engine unit tests#calibrated failure, resale and contractor behaviour]]
 describe('calibrated failure, resale and contractor behaviour', () => {
   test('wear, breakdowns, repair and resale all move with condition', () => {
     const machine = {
@@ -255,6 +256,7 @@ describe('calibrated failure, resale and contractor behaviour', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#labour, household and owner integration]]
 describe('labour, household and owner integration', () => {
   test('overtime refusal removes premium pay and injury removes availability', () => {
     const worker = {
@@ -322,6 +324,7 @@ describe('labour, household and owner integration', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#markets, contracts, storage and queues]]
 describe('markets, contracts, storage and queues', () => {
   test('market closes stay in bounded bands and no pure arbitrage exists', () => {
     let market = createMarketState();
@@ -414,6 +417,7 @@ describe('markets, contracts, storage and queues', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#finance, tax, programmes and bankruptcy triggers]]
 describe('finance, tax, programmes and bankruptcy triggers', () => {
   test('ledger-balanced credit paperwork and government fallback', async () => {
     const run = await createRun({ seed: 'extended-credit' });
@@ -719,6 +723,7 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#grading, storage, safety, calibration and upkeep]]
 describe('grading, storage, safety, calibration and upkeep', () => {
   test('grading catalog is consumable and engine examples reconcile', async () => {
     const grading: unknown = await Bun.file(

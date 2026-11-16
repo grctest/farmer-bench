@@ -7,6 +7,7 @@ import {
   startPlayDay,
 } from '../../../src/farmbench/runner/play.ts';
 
+// @lat: [[unit-runner#Runner unit tests#human play entrypoint]]
 describe('human play entrypoint', () => {
   test('a human can brief, call a tool, advance a day and quit without a UI', async () => {
     const output: string[] = [];

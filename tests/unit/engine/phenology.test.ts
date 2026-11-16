@@ -15,6 +15,7 @@ import {
   yieldPotential,
 } from '../../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit-engine#Engine unit tests#phenology]]
 describe('phenology', () => {
   test('gdd uses crop base temperature', () => {
     expect(gddForDay(10, 12, 24)).toBe(8);
@@ -251,6 +252,7 @@ describe('phenology', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#yield and harvest]]
 describe('yield and harvest', () => {
   test('yield potential and biological yield', () => {
     const potential = yieldPotential({

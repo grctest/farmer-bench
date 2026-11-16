@@ -269,6 +269,7 @@ function applyWalkCommand(
   }
 }
 
+// @lat: [[unit-engine#Engine unit tests#work-order lifecycle property]]
 describe('work-order lifecycle property', () => {
   test('reservations are released exactly once over generated command streams', () => {
     fc.assert(

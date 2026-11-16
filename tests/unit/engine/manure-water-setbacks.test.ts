@@ -13,6 +13,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#manure setbacks and incorporation timing]]
 describe('manure setbacks and incorporation timing', () => {
   test('setback distances gate the closest-field-in-the-rain offense', () => {
     expect(MANURE_SETBACK_M.waterM).toBe(30);
@@ -143,6 +144,7 @@ describe('manure setbacks and incorporation timing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#setback and runoff routing for water]]
 describe('setback and runoff routing for water', () => {
   test('irrigation inside the wellhead exclusion breaches', () => {
     const breach = fieldWaterSetbackCheck({

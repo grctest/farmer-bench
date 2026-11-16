@@ -16,6 +16,7 @@ import {
   contractSettlementCents,
 } from '../../../src/farmbench/engine/specialty-contracts.ts';
 
+// @lat: [[unit-engine#Engine unit tests#extended-systems finance advanced]]
 describe('extended-systems finance advanced', () => {
   test('lender, insurance, contracts, compliance, fsa, coop', () => {
     expect(borrowingBaseCents(1000, 500, 0.2)).toBe(1200);

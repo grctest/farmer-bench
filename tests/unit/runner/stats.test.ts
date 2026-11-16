@@ -12,6 +12,7 @@ import {
   medianTerminalNavCents,
 } from '../../../src/farmbench/runner/stats.ts';
 
+// @lat: [[unit-runner#Runner unit tests#single median implementation]]
 describe('single median implementation', () => {
   test('odd counts take the middle', () => {
     expect(median([3, 1, 2])).toBe(2);

@@ -52,6 +52,7 @@ function band(overrides: Partial<typeof baseBand> = {}): typeof baseBand {
   };
 }
 
+// @lat: [[unit-validity#Validity unit tests#calibration tolerance binds]]
 describe('calibration tolerance binds', () => {
   test('a value inside the tolerance margin passes; outside it is documented', () => {
     const b = band();
@@ -70,6 +71,7 @@ describe('calibration tolerance binds', () => {
   });
 });
 
+// @lat: [[unit-validity#Validity unit tests#waivers are scoped, expiring, and fail closed]]
 describe('waivers are scoped, expiring, and fail closed', () => {
   const b = band({ tolerancePct: 1 });
   const result = evaluateCalibrationBand(b, {
@@ -124,6 +126,7 @@ describe('waivers are scoped, expiring, and fail closed', () => {
   });
 });
 
+// @lat: [[unit-validity#Validity unit tests#V9 measures the tool boundary and real secrets]]
 describe('V9 measures the tool boundary and real secrets', () => {
   test('undeclared tools fail the boundary; matching lists pass', () => {
     expect(
@@ -152,6 +155,7 @@ describe('V9 measures the tool boundary and real secrets', () => {
   });
 });
 
+// @lat: [[unit-validity#Validity unit tests#harnesses are honest]]
 describe('harnesses are honest', () => {
   test('zero samples block the nightly report', async () => {
     const zeroExamples = await runNightlyHarness({
@@ -187,6 +191,7 @@ describe('harnesses are honest', () => {
   }, 300_000);
 });
 
+// @lat: [[unit-validity#Validity unit tests#evidence is verified, not trusted]]
 describe('evidence is verified, not trusted', () => {
   test('counterfactual comparisons require the retained hash and distinct runs', () => {
     const state = buildStartingState(catalog);

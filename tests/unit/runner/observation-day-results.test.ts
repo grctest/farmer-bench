@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#prior-day observation results]]
 describe('prior-day observation results', () => {
   test('includes yesterday in the next morning when Reflection was skipped', async () => {
     const run = await createRun({

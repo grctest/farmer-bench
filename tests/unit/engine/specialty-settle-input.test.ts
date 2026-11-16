@@ -36,6 +36,7 @@ function stageLot(session: ReturnType<typeof createSession>): void {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#specialty settlement wiring]]
 describe('specialty settlement wiring', () => {
   test('posts a cash/crop_sales ledger memo on settle', async () => {
     const session = eveningSession(await createRun({ seed: 'specialty-memo' }));
@@ -127,6 +128,7 @@ describe('specialty settlement wiring', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#input COD and ETA revision]]
 describe('input COD and ETA revision', () => {
   test('COD-required suppliers return COD_REQUIRED instead of INSUFFICIENT_FUNDS', async () => {
     const base = eveningSession(await createRun({ seed: 'input-cod' }));

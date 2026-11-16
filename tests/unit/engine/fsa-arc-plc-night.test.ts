@@ -30,6 +30,7 @@ function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#FSA ARC/PLC Night posting]]
 describe('FSA ARC/PLC Night posting', () => {
   test('posts PLC on day 215 with election, report and a clean spot check', async () => {
     const run = await createRun({ seed: 'fsa-plc-night' });

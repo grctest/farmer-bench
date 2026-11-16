@@ -42,6 +42,7 @@ import {
   binMixingSpoilageShare,
 } from '../../../src/farmbench/engine/storage-logistics.ts';
 
+// @lat: [[unit-engine#Engine unit tests#skipped scouting]]
 describe('skipped scouting', () => {
   test('blind sprays lose efficacy until a recent scouting read exists', () => {
     expect(hasRecentScouting(undefined, 0, 100)).toBe(false);
@@ -53,6 +54,7 @@ describe('skipped scouting', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#weed-stage economics and tool selection]]
 describe('weed-stage economics and tool selection', () => {
   test('weed ladder maps seedbank to small/medium/large', () => {
     expect(weedStageFromSeedbank(0.1)).toBe('small');
@@ -95,6 +97,7 @@ describe('weed-stage economics and tool selection', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#sub-label and over-rate dosing]]
 describe('sub-label and over-rate dosing', () => {
   test('shaving the rate trains resistance and forces retreatment', () => {
     const under = subLabelRateOutcome(1.0, 2.5);
@@ -115,6 +118,7 @@ describe('sub-label and over-rate dosing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#sprayer setup, tank mixes and expired stock]]
 describe('sprayer setup, tank mixes and expired stock', () => {
   test('out-of-bounds setup is rejected; streaky setup loses coverage', () => {
     expect(sprayerSetupOutOfBounds({ pressurePsi: 200 })).toBe(true);
@@ -144,6 +148,7 @@ describe('sprayer setup, tank mixes and expired stock', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#REI-gated people entry]]
 describe('REI-gated people entry', () => {
   test('entry inside the REI window is blocked until ticks elapse', () => {
     const until = reiUntilTickFromHours(100, 12);
@@ -155,6 +160,7 @@ describe('REI-gated people entry', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#disease-timing economics and bee hazard]]
 describe('disease-timing economics and bee hazard', () => {
   test('missed Fusarium head timing downgrades wheat to sample', () => {
     const missed = fusariumTimingAdjustment({
@@ -193,6 +199,7 @@ describe('disease-timing economics and bee hazard', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#header and implement compatibility]]
 describe('header and implement compatibility', () => {
   test('corn header runs on corn but grain header fails on corn', () => {
     const cornHeader = headerCompatibilityForCrop(
@@ -219,6 +226,7 @@ describe('header and implement compatibility', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#bin-mixing penalties]]
 describe('bin-mixing penalties', () => {
   test('wet-into-dry averaging above the spread is blocked', () => {
     const blocked = binMixingDecision(22, [14]);
@@ -235,6 +243,7 @@ describe('bin-mixing penalties', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#combine settings]]
 describe('combine settings', () => {
   test('fast ground speed causes rotor loss; tight concave cracks grain', () => {
     const fast = combineLossFromSettings({ groundSpeedKph: 11 });
@@ -259,6 +268,7 @@ describe('combine settings', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#forage maturity to feed value]]
 describe('forage maturity to feed value', () => {
   test('late cuts with identical tonnage produce lower feed value', () => {
     const early = forageMaturityFeedFactor({
@@ -278,6 +288,7 @@ describe('forage maturity to feed value', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#malting contract spec and settlement]]
 describe('malting contract spec and settlement', () => {
   test('in-spec barley earns malting; failed spec falls back to feed', () => {
     const good = maltingBarleyQuality({

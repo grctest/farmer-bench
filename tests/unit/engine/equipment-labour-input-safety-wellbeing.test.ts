@@ -32,6 +32,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#extended-systems remaining systems]]
 describe('extended-systems remaining systems', () => {
   test('equipment, labour, input market, compliance, safety, wellbeing', async () => {
     const run = await createRun({ seed: 'extended-remaining' });

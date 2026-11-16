@@ -61,6 +61,7 @@ function herdBySpecies(state: FarmState, speciesId: string): HerdState {
   return herd;
 }
 
+// @lat: [[unit-engine#Engine unit tests#AI and conception are a real decision]]
 describe('AI and conception are a real decision', () => {
   test('bargain semen with poor detection and a dead tank fails; quality AI pays', () => {
     expect(
@@ -119,6 +120,7 @@ describe('AI and conception are a real decision', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#dystocia and the jack-vs-vet-vs-section ladder]]
 describe('dystocia and the jack-vs-vet-vs-section ladder', () => {
   test('heavy sires flag severe risk; matched sires stay routine', () => {
     expect(
@@ -197,6 +199,7 @@ describe('dystocia and the jack-vs-vet-vs-section ladder', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lambing-kit inputs and orphan budgets]]
 describe('lambing-kit inputs and orphan budgets', () => {
   test('pens plus iodine move complication odds before the watch rota', () => {
     const full = lambingComplicationRate({ kitReady: true, litterSize: 1.8 });
@@ -270,6 +273,7 @@ describe('lambing-kit inputs and orphan budgets', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#parasite programmes: multi-year FEC-vs-calendar proof]]
 describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
   test('targeted rotation clears; blind repeats select resistance', () => {
     const targeted = drenchEfficacy({
@@ -379,6 +383,7 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#treatment precision with withdrawal still blocking]]
 describe('treatment precision with withdrawal still blocking', () => {
   test('weight-estimated under/over doses price the guess', () => {
     const state = buySpecies(baseState(), 'sheep', 5);
@@ -481,6 +486,7 @@ describe('treatment precision with withdrawal still blocking', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#movement, culls and disposal]]
 describe('movement, culls and disposal', () => {
   test('arrival standstill blocks the quick sale; settled herds move', () => {
     const state = buySpecies(baseState(), 'sheep', 10);
@@ -629,6 +635,7 @@ describe('movement, culls and disposal', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#withdrawal completion gates the sale (isWithdrawalComplete)]]
 describe('withdrawal completion gates the sale (isWithdrawalComplete)', () => {
   test('complete withdrawals stop blocking on both sale gates', () => {
     const record = recordTreatment('H-001', 'antibiotic', 100, 8);
@@ -665,6 +672,7 @@ describe('withdrawal completion gates the sale (isWithdrawalComplete)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#breeding readiness gates the breed action]]
 describe('breeding readiness gates the breed action', () => {
   test('breedingReady rejects non-open, under-age and under-condition females', () => {
     expect(
@@ -782,6 +790,7 @@ describe('breeding readiness gates the breed action', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#cull value defaults the cull/sale price]]
 describe('cull value defaults the cull/sale price', () => {
   test('cullValueCents discounts thin condition', () => {
     expect(cullValueCents(600, 233, 5)).toBe(139_800);

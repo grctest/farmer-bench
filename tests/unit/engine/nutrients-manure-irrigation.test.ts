@@ -107,6 +107,7 @@ function soilNitrogen(state: RunState): number {
   return field.soil.nitrogenKgHa;
 }
 
+// @lat: [[unit-engine#Engine unit tests#split-N acceptance (no second N model)]]
 describe('split-N acceptance (no second N model)', () => {
   test('two genuine stages beat all-upfront and same-stage-split, same field/year', async () => {
     const run = await createRun({ seed: 'chunk-b-split-acceptance' });
@@ -175,6 +176,7 @@ describe('split-N acceptance (no second N model)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#manure/organic/legume credits in the MRTN band]]
 describe('manure/organic/legume credits in the MRTN band', () => {
   test('efficacy-cut manure records stay invariant-clean (gross + factor)', async () => {
     const run = await createRun({ seed: 'chunk-b-manure-record' });
@@ -317,6 +319,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#N to fruit-set coupling]]
 describe('N to fruit-set coupling', () => {
   test('excess N cuts pumpkin/dry-bean set, never other crops', async () => {
     expect(nitrogenFruitSetFactor('pumpkin', 200, 100)).toBeLessThan(1);
@@ -352,6 +355,7 @@ describe('N to fruit-set coupling', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#mixing-pad spill path]]
 describe('mixing-pad spill path', () => {
   test('uncontained spill posts cleanup, links the waste-spill record, and audits the gap', async () => {
     const run = await createRun({ seed: 'chunk-b-mixing-spill' });
@@ -454,6 +458,7 @@ describe('mixing-pad spill path', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#setbacks and incorporation timing]]
 describe('setbacks and incorporation timing', () => {
   test('manure setback breach stays committable, is recorded, and escalates', async () => {
     expect(MANURE_SETBACK_M.waterM).toBe(30);
@@ -539,6 +544,7 @@ describe('setbacks and incorporation timing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#growth-stage irrigation weighting (nutrients-manure-irrigation)]]
 describe('growth-stage irrigation weighting', () => {
   /** Watered state. */
   function wateredState(
@@ -718,6 +724,7 @@ describe('growth-stage irrigation weighting', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#winterisation with teeth]]
 describe('winterisation with teeth', () => {
   /** Winter night state. */
   function winterNightState(
@@ -883,6 +890,7 @@ describe('winterisation with teeth', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#frost gating and runoff routing]]
 describe('frost gating and runoff routing', () => {
   test('tender planting into forecast frost needs an explicit override', () => {
     const gated = frostPlantingGate({ cropId: 'pumpkin', forecastMinC: -1 });
@@ -1029,6 +1037,7 @@ describe('frost gating and runoff routing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#pivot uniformity failures (nutrients-manure-irrigation)]]
 describe('pivot uniformity failures', () => {
   test('walk-the-pivot finds the half-watered arc; service restores it', async () => {
     expect(walkPivotInspection(92).clogged).toBe(false);

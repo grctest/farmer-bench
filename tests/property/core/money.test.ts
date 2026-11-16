@@ -6,6 +6,7 @@ import {
   moneyFromCents,
 } from '../../../src/farmbench/core/money.ts';
 
+// @lat: [[property-core#Core property tests#money allocation properties]]
 describe('money allocation properties', () => {
   test('allocations preserve the exact signed total for non-negative weights', () => {
     fc.assert(

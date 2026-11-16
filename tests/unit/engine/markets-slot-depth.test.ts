@@ -60,6 +60,7 @@ function buyerTerms(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#harvest intake ceiling pauses combines]]
 describe('harvest intake ceiling pauses combines', () => {
   test('inflow inside the ceiling stores without a pause', () => {
     const ceiling = harvestIntakeCeiling({
@@ -104,6 +105,7 @@ describe('harvest intake ceiling pauses combines', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contract capacity and quality specs]]
 describe('contract capacity and quality specs', () => {
   test('over-capacity contracts are refused with CAPACITY_EXCEEDED', async () => {
     const run = await createRun({ seed: 'contract-capacity' });
@@ -205,6 +207,7 @@ describe('contract capacity and quality specs', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#buyer-default appeal mirror and collection delay]]
 describe('buyer-default appeal mirror and collection delay', () => {
   /** State with one deferred_pay receivable due on day 35 evening. */
   function receivableState(run: FarmState): FarmState {
@@ -383,6 +386,7 @@ describe('buyer-default appeal mirror and collection delay', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#regional bids, basis and buyer premiums]]
 describe('regional bids, basis and buyer premiums', () => {
   test('basis and premium lift a buyer above an identical quote', () => {
     const base = buyerTerms({ buyerId: 'elevator' });

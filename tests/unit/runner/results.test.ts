@@ -81,6 +81,7 @@ function nav(total: number) {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#leaderboard results]]
 describe('leaderboard results', () => {
   test('validates score cards and rejects inconsistent score arithmetic', () => {
     const record = result('model', 'run-1', 100);

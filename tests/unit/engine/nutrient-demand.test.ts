@@ -11,6 +11,7 @@ import {
   nutrientDemandForGddInterval,
 } from '../../../src/farmbench/engine/nutrient-demand.ts';
 
+// @lat: [[unit-engine#Engine unit tests#nutrient demand curves]]
 describe('nutrient demand curves', () => {
   test('computes a normalized beta cumulative distribution', () => {
     const shape = { alpha: 2, beta: 3 };

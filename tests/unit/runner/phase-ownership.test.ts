@@ -23,6 +23,7 @@ function emptyScript() {
 }
 
 /** Day-count invariant for the day-granularity drivers on both paths. */
+// @lat: [[unit-runner#Runner unit tests#runPhaseLoop advances exactly one day per iteration]]
 describe('runPhaseLoop advances exactly one day per iteration', () => {
   for (const executionPath of ['dispatcher', 'direct'] as const) {
     test(`null driver, 3 days, ${executionPath} path: ticks === days * 4`, async () => {
@@ -63,6 +64,7 @@ describe('runPhaseLoop advances exactly one day per iteration', () => {
 });
 
 /** A model-called end_phase must end the phase once — never skip phases. */
+// @lat: [[unit-runner#Runner unit tests#provider end_phase advances exactly once]]
 describe('provider end_phase advances exactly once', () => {
   test('explicit end_phase in round 0 completes all phases with evidence', async () => {
     const run = await createRun({ seed: 'phase-double-advance' });
@@ -91,6 +93,7 @@ describe('provider end_phase advances exactly once', () => {
 });
 
 /** Provider and dispatcher budgets must agree per phase. */
+// @lat: [[unit-runner#Runner unit tests#round budgets follow PHASE_WINDOWS]]
 describe('round budgets follow PHASE_WINDOWS', () => {
   test('no-op day uses 5/4/4 rounds per phase', async () => {
     const run = await createRun({ seed: 'phase-budget' });
@@ -110,6 +113,7 @@ describe('round budgets follow PHASE_WINDOWS', () => {
 });
 
 /** Advertised multi-day sleep must simulate days and record evidence. */
+// @lat: [[unit-runner#Runner unit tests#end_phase wake_in_days sleep]]
 describe('end_phase wake_in_days sleep', () => {
   test('dispatcher sleep advances N days with a sleep record', async () => {
     const run = await createRun({ seed: 'phase-wake' });

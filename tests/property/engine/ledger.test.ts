@@ -62,6 +62,7 @@ function assertReconciled(ledger: LedgerState): void {
   expect(assets).toBe(liabilities + equity + profitAndLossCents(ledger));
 }
 
+// @lat: [[property-engine#Engine property tests#ledger posting and report properties]]
 describe('ledger posting and report properties', () => {
   test('every accepted posting stream balances and reconciles', () => {
     fc.assert(

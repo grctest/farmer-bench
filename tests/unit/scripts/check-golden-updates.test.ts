@@ -12,6 +12,7 @@ const validChangelog = `# Changelog
 ## 0.1.0
 `;
 
+// @lat: [[unit-scripts#Script unit tests#golden update gate]]
 describe('golden update gate', () => {
   test('does not require a flag when no golden fixture changed', () => {
     expect(

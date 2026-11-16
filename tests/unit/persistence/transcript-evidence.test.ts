@@ -52,6 +52,7 @@ function entry(
   };
 }
 
+// @lat: [[unit-persistence#Persistence unit tests#transcript evidence]]
 describe('transcript evidence', () => {
   test('commitPhase persists the transcript slice atomically; reopening reproduces it', () => {
     const { dir, store, state } = setup('transcript-atomic');

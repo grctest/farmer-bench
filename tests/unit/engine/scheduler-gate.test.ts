@@ -24,6 +24,7 @@ import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registr
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#scripted capacity gate]]
 describe('scripted capacity gate', () => {
   test('a tillage work order consumes capacity and posts balanced fuel costs', () => {
     const state = buildStartingState(catalog);
@@ -328,6 +329,7 @@ describe('scripted capacity gate', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#scheduler activation and status gates]]
 describe('scheduler activation and status gates', () => {
   test('spray activation needs WPS handling on top of the applicator cert', () => {
     const state = buildStartingState(catalog);

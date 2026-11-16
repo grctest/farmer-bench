@@ -146,6 +146,7 @@ const effect: fc.Arbitrary<Effect> = fc.oneof(
   }),
 );
 
+// @lat: [[property-engine#Engine property tests#effect stream fuzz harness]]
 describe('effect stream fuzz harness', () => {
   test('generated streams either apply cleanly or reject without mutating input', () => {
     fc.assert(

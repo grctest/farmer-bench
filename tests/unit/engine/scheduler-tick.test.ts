@@ -21,6 +21,7 @@ import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#scheduler wired into tick]]
 describe('scheduler wired into tick', () => {
   test('advances a work order and posts costs on completion', () => {
     const state = buildStartingState(catalog);
@@ -280,6 +281,7 @@ describe('scheduler wired into tick', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#scheduler wiring: slip, reserve, trucks, skills, handover, overdue]]
 describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', () => {
   test('fatigue/sleep/stress slip slows the hero schedule', () => {
     const state = buildStartingState(catalog);

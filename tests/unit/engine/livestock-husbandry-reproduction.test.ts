@@ -65,6 +65,7 @@ function summerDay(): number {
   throw new Error('no summer day in test weather');
 }
 
+// @lat: [[unit-engine#Engine unit tests#AI and conception are a real decision (livestock-husbandry-reproduction)]]
 describe('AI and conception are a real decision', () => {
   test('bargain semen with poor detection and a dead tank fails; quality AI pays', () => {
     expect(
@@ -207,6 +208,7 @@ describe('AI and conception are a real decision', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#dystocia and the calving-jack-vs-vet branch]]
 describe('dystocia and the calving-jack-vs-vet branch', () => {
   test('heavy sires flag severe risk; the vet is priced but safe', () => {
     expect(
@@ -295,6 +297,7 @@ describe('dystocia and the calving-jack-vs-vet branch', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#farrowing creep discipline]]
 describe('farrowing creep discipline', () => {
   test('unwarmed creep zones lose piglets at farrowing', () => {
     const setup = (warmed: boolean): FarmState => {
@@ -346,6 +349,7 @@ describe('farrowing creep discipline', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#parasite and chronic-care programmes]]
 describe('parasite and chronic-care programmes', () => {
   test('FEC testing reports the burden; targeted rotation clears it', () => {
     const state = buySpecies(baseState(), 'sheep', 20);
@@ -476,6 +480,7 @@ describe('parasite and chronic-care programmes', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#treatment precision]]
 describe('treatment precision', () => {
   /** Dairy with mastitis. */
   function dairyWithMastitis(): { state: FarmState; herd: HerdState } {
@@ -564,6 +569,7 @@ describe('treatment precision', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#movement and disposal discipline]]
 describe('movement and disposal discipline', () => {
   test('arrival standstill blocks the quick sale; settled herds move', () => {
     const state = buySpecies(baseState(), 'sheep', 10);
@@ -629,6 +635,7 @@ describe('movement and disposal discipline', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#chore delegation through assign_task]]
 describe('chore delegation through assign_task', () => {
   /** Hired. */
   function hired(): { state: FarmState; workerId: string } {

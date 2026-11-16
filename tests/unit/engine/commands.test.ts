@@ -53,6 +53,7 @@ function makeCommand(order: string[]): CommandDefinition<number, string> {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#command pipeline]]
 describe('command pipeline', () => {
   test('runs every stage in order and applies effects', () => {
     const order: string[] = [];

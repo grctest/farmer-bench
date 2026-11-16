@@ -15,6 +15,7 @@ import {
   createSoil,
 } from '../../../src/farmbench/engine/soil.ts';
 
+// @lat: [[unit-engine#Engine unit tests#crop nutrient lifecycle]]
 describe('crop nutrient lifecycle', () => {
   test('scales uptake across the catalog yield units and perennial cuts', () => {
     expect(

@@ -6,6 +6,7 @@ import {
 } from '../../../src/farmbench/catalog/finance.ts';
 
 /** Filing deadlines fall within the calendar. */
+// @lat: [[unit-catalog#Catalog unit tests#finance catalog deadlines]]
 describe('finance catalog deadlines', () => {
   test('shipped programme deadlines fall within the 1-365 calendar', async () => {
     const catalog = await loadFinanceCatalog();

@@ -10,6 +10,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#upkeep reserve]]
 describe('upkeep reserve', () => {
   test('calculates reserve and deferred debt', () => {
     expect(upkeepReserve(1_000, 0.05, false)).toEqual({

@@ -106,6 +106,7 @@ function reverseKeys<T>(value: T): T {
   return value;
 }
 
+// @lat: [[property-engine#Engine property tests#per-model canonical round trips]]
 describe('per-model canonical round trips', () => {
   test('every domain model survives canonical encode/decode and hashes stably', () => {
     for (const kind of Object.keys(models) as StateModelKind[]) {
@@ -125,6 +126,7 @@ describe('per-model canonical round trips', () => {
   });
 });
 
+// @lat: [[property-engine#Engine property tests#catalog reference discipline]]
 describe('catalog reference discipline', () => {
   test('opening state holds IDs and values but no catalog object references', () => {
     expect(sharedCatalogReferences(state, loaded)).toEqual([]);

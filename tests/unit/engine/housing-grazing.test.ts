@@ -56,6 +56,7 @@ function zone(id: string, acres: number): ZonePlot {
   return { id, acres, soil: createSoil('silt_loam') };
 }
 
+// @lat: [[unit-engine#Engine unit tests#rotation: overgraze degrades, rest recovers]]
 describe('rotation: overgraze degrades, rest recovers', () => {
   test('continuous heavy grazing degrades the ceiling; long rest restores it', () => {
     const demand = {
@@ -119,6 +120,7 @@ describe('rotation: overgraze degrades, rest recovers', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#rotation blocks: fence, frozen water, rest]]
 describe('rotation blocks: fence, frozen water, rest', () => {
   test('fence down, frozen water, and short rest each refuse with its code', () => {
     expect(
@@ -147,6 +149,7 @@ describe('rotation blocks: fence, frozen water, rest', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#winter switchover per housing]]
 describe('winter switchover per housing', () => {
   test('winter moves ruminants to hay/silage and peaks bedding; summer needs none', () => {
     const winter = winterRationForHousing({
@@ -196,6 +199,7 @@ describe('winter switchover per housing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#per-pen manure volumes into E zone spread]]
 describe('per-pen manure volumes into E zone spread', () => {
   test('confined pens capture nearly all manure; range drops most on pasture', () => {
     expect(
@@ -277,6 +281,7 @@ describe('per-pen manure volumes into E zone spread', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#catalog SKUs: housing, fence, heaters, bedding]]
 describe('catalog SKUs: housing, fence, heaters, bedding', () => {
   test('housing product category loads with costs and capacities', async () => {
     const catalog = await loadCatalogBundle();
@@ -301,6 +306,7 @@ describe('catalog SKUs: housing, fence, heaters, bedding', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#acceptance gate: 60 free-range + 60 indoor pair fixture]]
 describe('acceptance gate: 60 free-range + 60 indoor pair fixture', () => {
   test('same feed diverges in mortality, cost, and egg grade', () => {
     const fixture = runHousingPairFixture({
@@ -403,6 +409,7 @@ describe('acceptance gate: 60 free-range + 60 indoor pair fixture', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#winter tick eats stored forage (baseline shift)]]
 describe('winter tick eats stored forage (baseline shift)', () => {
   test('a winter dairy tick debits hay/silage and milks from stores', async () => {
     const { createLivestockSystem } = await import(

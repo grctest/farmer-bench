@@ -102,6 +102,7 @@ function sell(
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#T6 closed list: sheep-mineral agrees four ways]]
 describe('T6 closed list: sheep-mineral agrees four ways', () => {
   test('feed.json, RATION_PRODUCTS, sheep feed[] and the ration card match', () => {
     expect(
@@ -124,6 +125,7 @@ describe('T6 closed list: sheep-mineral agrees four ways', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T6 happy path first: sheep mineral doses clean]]
 describe('T6 happy path first: sheep mineral doses clean', () => {
   test('sheep on sheep-mineral clear deficiency with zero copper risk', () => {
     const base = buySheep(10);
@@ -160,6 +162,7 @@ describe('T6 happy path first: sheep mineral doses clean', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T6 committable poisoning (detail: herd, no individuals)]]
 describe('T6 committable poisoning (detail: herd, no individuals)', () => {
   test('books + clears + poisons: deaths and vet bill beat the old flat dock', () => {
     const base = buySheep(10);
@@ -214,6 +217,7 @@ describe('T6 committable poisoning (detail: herd, no individuals)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T6 committable poisoning (detail: individual, per-head table)]]
 describe('T6 committable poisoning (detail: individual, per-head table)', () => {
   test('dosed animals seed exposed/infected with withdrawal; sale is blocked', () => {
     const base = buySheep(10);
@@ -271,6 +275,7 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T6 cap boundary: 100 head batched per-head, 101 falls back to mixed]]
 describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', () => {
   function bigFlock(head: number): FarmState {
     const base = buySheep(70);
@@ -394,6 +399,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T6 two curves side by side (feed path untouched)]]
 describe('T6 two curves side by side (feed path untouched)', () => {
   test('feed path stays flat while the minerals path progresses with dose', () => {
     // Feed path (assessFeedHazard): flat hazard, never touched by this chunk.

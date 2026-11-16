@@ -10,6 +10,7 @@ import {
 } from '../../../src/farmbench/persistence/archive.ts';
 
 /** The verify-bundle CLI path validates checksums without a run store. */
+// @lat: [[unit-persistence#Persistence unit tests#verify_run_bundle entrypoint]]
 describe('verify_run_bundle entrypoint', () => {
   test('returns the manifest for an untampered portable bundle', async () => {
     const root = mkdtempSync(join(tmpdir(), 'verify-bundle-'));

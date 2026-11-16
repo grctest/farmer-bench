@@ -17,6 +17,7 @@ import {
   silageNeedAdjustment,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
 
+// @lat: [[unit-engine#Engine unit tests#auction bid variation and fees]]
 describe('auction bid variation and fees', () => {
   test('fee schedule prices the ring with loyalty and premium legs', () => {
     const base = auctionFeeSchedule({ head: 10 });
@@ -80,6 +81,7 @@ describe('auction bid variation and fees', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#enterprise depth]]
 describe('enterprise depth', () => {
   test('per-head animal units refine poultry off the flock unit', () => {
     expect(auPerHeadForSpecies('dairy_cow')).toBe(1.0);
@@ -127,6 +129,7 @@ describe('enterprise depth', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#manure handling economics]]
 describe('manure handling economics', () => {
   test('stored volume prices equipment, haul and later organic N', () => {
     const econ = manureHandlingEconomics({

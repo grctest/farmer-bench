@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#failure lockout]]
 describe('failure lockout', () => {
   test('third identical failing call is locked for the phase', async () => {
     const run = await createRun({ seed: 'lockout-test' });
@@ -21,6 +22,7 @@ describe('failure lockout', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#reflection and day end]]
 describe('reflection and day end', () => {
   test('reflect is limited to three rounds', async () => {
     const run = await createRun({ seed: 'reflect-test' });

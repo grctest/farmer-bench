@@ -7,6 +7,7 @@ import {
 
 const catalog = await loadGrainHandlingCatalog();
 
+// @lat: [[unit-catalog#Catalog unit tests#grain-handling catalog]]
 describe('grain-handling catalog', () => {
   test('loads provisional crop profiles with explicit provenance', () => {
     expect(catalog.provenance).toContain('User-supplied');

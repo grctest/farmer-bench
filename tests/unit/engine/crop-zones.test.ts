@@ -24,6 +24,7 @@ import {
   validateZonePlant,
 } from '../../../src/farmbench/engine/crop-zones.ts';
 
+// @lat: [[unit-engine#Engine unit tests#strip builder + companion metadata]]
 describe('strip builder + companion metadata', () => {
   test('splits a field into linked strips with widths', () => {
     const { zones } = buildStripField({
@@ -53,6 +54,7 @@ describe('strip builder + companion metadata', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#corn+soy strip lifecycle]]
 describe('corn+soy strip lifecycle', () => {
   test('plants, grows and harvests two zones into two lots', () => {
     let { zones } = buildStripField({
@@ -142,6 +144,7 @@ describe('corn+soy strip lifecycle', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#failed-zone replant while neighbor continues]]
 describe('failed-zone replant while neighbor continues', () => {
   test('failed zone replants, neighbor keeps its GDD', () => {
     let { zones } = buildStripField({
@@ -270,6 +273,7 @@ describe('failed-zone replant while neighbor continues', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#two lots with distinct grades]]
 describe('two lots with distinct grades', () => {
   test('quality histories drive distinct grades and dockage', () => {
     let { zones } = buildStripField({
@@ -340,6 +344,7 @@ describe('two lots with distinct grades', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#rotation isolation per zone]]
 describe('rotation isolation per zone', () => {
   test('corn-on-corn penalty hits only the continuous zone', () => {
     let { zones } = buildStripField({
@@ -371,6 +376,7 @@ describe('rotation isolation per zone', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#per-zone PHI and trait gates]]
 describe('per-zone PHI and trait gates', () => {
   test('PHI blocks harvest on the sprayed zone only', () => {
     let { zones } = buildStripField({

@@ -61,6 +61,7 @@ const DEFERRED_DEF = {
   deferredFromDay: 6,
 };
 
+// @lat: [[unit-engine#Engine unit tests#upkeep ledger and overhead reserve]]
 describe('upkeep ledger and overhead reserve', () => {
   test('the overhead reserve is deducted before field hours are scheduled', () => {
     expect(
@@ -139,6 +140,7 @@ describe('upkeep ledger and overhead reserve', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#household and family model]]
 describe('household and family model', () => {
   test('the household draw forces a personal-cost floor without free money', () => {
     expect(householdDrawCentsPerDay(300)).toBe(10);
@@ -258,6 +260,7 @@ describe('household and family model', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#machine calibration and parts]]
 describe('machine calibration and parts', () => {
   test('calibration routines are interval gated and paid in worker hours', () => {
     expect(CALIBRATION_KINDS).toEqual([

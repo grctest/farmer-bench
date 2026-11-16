@@ -51,6 +51,7 @@ function matureStand(cropId: string, yieldUnit = 'bu') {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#winterise completion dispatch]]
 describe('winterise completion dispatch', () => {
   test('book → complete stamps winterised flags without throwing', async () => {
     const run = await createRun({ seed: 'remainder-winterise' });
@@ -131,6 +132,7 @@ describe('winterise completion dispatch', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#frost harvest gate wiring]]
 describe('frost harvest gate wiring', () => {
   test('tender crop + frost forecast blocked without override, flagged with it', async () => {
     const run = await createRun({ seed: 'remainder-frost-harvest' });
@@ -179,6 +181,7 @@ describe('frost harvest gate wiring', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#irrigation allocation violation]]
 describe('irrigation allocation violation', () => {
   test('requesting more than the remaining allocation records a violation', async () => {
     const run = await createRun({ seed: 'remainder-irrigation' });
@@ -244,6 +247,7 @@ describe('irrigation allocation violation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#task-kind odds coupling]]
 describe('task-kind odds coupling', () => {
   test('night/lambing cover halves unattended-loss odds', () => {
     const bare = { taskAssignments: [] };
@@ -277,6 +281,7 @@ describe('task-kind odds coupling', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#settlement ticket lines in settle response]]
 describe('settlement ticket lines in settle response', () => {
   test('settle_elevator response carries the visible ticket lines', async () => {
     const { invokeTool, createSession } = await import(
@@ -324,6 +329,7 @@ describe('settlement ticket lines in settle response', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contractor till/plant/drill bookings]]
 describe('contractor till/plant/drill bookings', () => {
   test('till booking succeeds with deposit accounting', async () => {
     const { invokeTool, createSession } = await import(

@@ -13,6 +13,7 @@ import {
   rollBreakdown,
 } from '../../../src/farmbench/engine/machinery.ts';
 
+// @lat: [[unit-engine#Engine unit tests#machinery]]
 describe('machinery', () => {
   test('wear reduces condition and accumulates hours', () => {
     const machine = {
@@ -101,6 +102,7 @@ describe('machinery', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#labor]]
 describe('labor', () => {
   test('worker accrues pay and fatigue', () => {
     const worker = {

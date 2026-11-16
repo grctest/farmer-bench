@@ -56,6 +56,7 @@ function coolerEvent(state: FarmState) {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#graded tank-temperature gate]]
 describe('graded tank-temperature gate', () => {
   test('failure warms the tank toward ambient; recovery cools to target', () => {
     expect(nextTankTempC(3, { coolerFailure: true })).toBe(6);

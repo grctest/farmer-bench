@@ -55,6 +55,7 @@ function count(db: Database, sql: string, runId: string): number {
   }
 }
 
+// @lat: [[unit-persistence#Persistence unit tests#stored state hashes detect tampering]]
 describe('stored state hashes detect tampering', () => {
   test('a modified state_json fails its stored hash on read', () => {
     const dir = tempDir('tamper');
@@ -123,6 +124,7 @@ describe('stored state hashes detect tampering', () => {
   });
 });
 
+// @lat: [[unit-persistence#Persistence unit tests#incremental phase commits]]
 describe('incremental phase commits', () => {
   test('commits append only new ledger/event rows and track watermarks', () => {
     const dir = tempDir('watermark');
@@ -183,6 +185,7 @@ describe('incremental phase commits', () => {
   });
 });
 
+// @lat: [[unit-persistence#Persistence unit tests#archives are complete and bounded]]
 describe('archives are complete and bounded', () => {
   test('archiving a warm store checkpoints WAL so no committed rows are lost', async () => {
     const dir = tempDir('wal');
@@ -251,6 +254,7 @@ describe('archives are complete and bounded', () => {
   });
 });
 
+// @lat: [[unit-persistence#Persistence unit tests#locks reclaim only provably stale owners]]
 describe('locks reclaim only provably stale owners', () => {
   test('dead same-host owner is reclaimed; live owner refuses', async () => {
     const dir = tempDir('lock');
@@ -287,6 +291,7 @@ describe('locks reclaim only provably stale owners', () => {
   });
 });
 
+// @lat: [[unit-persistence#Persistence unit tests#atomic manifests and paged replay]]
 describe('atomic manifests and paged replay', () => {
   test('manifest writes leave no temp files behind', async () => {
     const dir = tempDir('manifest');

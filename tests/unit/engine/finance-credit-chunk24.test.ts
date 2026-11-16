@@ -64,6 +64,7 @@ function invokeFinance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+// @lat: [[unit-engine#Engine unit tests#government product ledgers]]
 describe('government product ledgers', () => {
   test('equipment_term approves, schedules, and disburses at the per-product rate', async () => {
     const run = await createRun({ seed: 'credit-equipment' });
@@ -178,6 +179,7 @@ describe('government product ledgers', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#pledge writer and lien guard]]
 describe('pledge writer and lien guard', () => {
   test('pledge blocks the guard until a lien release', async () => {
     const run = await createRun({ seed: 'pledge-guard' });
@@ -235,6 +237,7 @@ describe('pledge writer and lien guard', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#standing band, guarantees, returned payments and holds]]
 describe('standing band, guarantees, returned payments and holds', () => {
   test('lenderStandingBand derives the counterparty band', () => {
     expect(
@@ -356,6 +359,7 @@ describe('standing band, guarantees, returned payments and holds', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#tax depth]]
 describe('tax depth', () => {
   test('depreciation schedule sums to cost with the remainder last', () => {
     const schedule = depreciationScheduleCents(100_000, 3);
@@ -445,6 +449,7 @@ describe('tax depth', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#MMP enforcement]]
 describe('MMP enforcement', () => {
   /** State with a recorded initial MMP filing at 1200 AU, anniversary day 100. */
   function withMmpPlan(state: FarmState): FarmState {
@@ -556,6 +561,7 @@ describe('MMP enforcement', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ARC benchmark writer]]
 describe('ARC benchmark writer', () => {
   test('olympic average drops the high and low with 3+ years', () => {
     expect(olympicAverageYield([150, 170, 190])).toBe(170);
@@ -624,6 +630,7 @@ describe('ARC benchmark writer', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#filing audit and counterparty scores]]
 describe('filing audit and counterparty scores', () => {
   test('the sweeper applies the schedule hit to the regulator score', async () => {
     const run = await createRun({ seed: 'sweep-score' });

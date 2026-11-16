@@ -39,6 +39,7 @@ import {
   forceMajeureClaimStatus,
 } from '../../../src/farmbench/engine/marketing-contracts.ts';
 
+// @lat: [[unit-engine#Engine unit tests#weed ladder economics]]
 describe('weed ladder economics', () => {
   test('ladder is a priced cost ordering: steel before chemistry', () => {
     expect(weedLadderCostOrdering()).toEqual(['weeder', 'hoe', 'herbicide']);
@@ -81,6 +82,7 @@ describe('weed ladder economics', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#under-dose resistance growth]]
 describe('under-dose resistance growth', () => {
   test('shaved rates and repeat modes grow a visible field factor', () => {
     const under = subLabelRateOutcome(1.0, 2.5);
@@ -103,6 +105,7 @@ describe('under-dose resistance growth', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#spray-setup drift and efficacy]]
 describe('spray-setup drift and efficacy', () => {
   test('in-range setup holds coverage; streaky setup loses it', () => {
     expect(sprayerCoverageFactor({ pressurePsi: 40 })).toBe(1);
@@ -143,6 +146,7 @@ describe('spray-setup drift and efficacy', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#REI poisoning gate]]
 describe('REI poisoning gate', () => {
   test('quiet field needs nothing; early entry carries illness + record', () => {
     const quiet = reiEntryOutcome({
@@ -177,6 +181,7 @@ describe('REI poisoning gate', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#disease timing window]]
 describe('disease timing window', () => {
   test('fungicide pays inside the window, wastes outside, stacks with variety', () => {
     const control = diseaseWindowSprayValue({
@@ -211,6 +216,7 @@ describe('disease timing window', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#header mismatch dockage]]
 describe('header mismatch dockage', () => {
   test('wrong header fails the scope gate and pays loss plus dockage', () => {
     const wrong = headerCompatibilityForCrop(
@@ -229,6 +235,7 @@ describe('header mismatch dockage', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#combine tradeoff and rock trap]]
 describe('combine tradeoff and rock trap', () => {
   test('speed loses grain, tight concave cracks it, aliases agree', () => {
     const fast = combineLossFromSettings({ groundSpeedKph: 11 });
@@ -254,6 +261,7 @@ describe('combine tradeoff and rock trap', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#bin-mixing downgrade persists]]
 describe('bin-mixing downgrade persists', () => {
   test('segregated bins hold grade; averaged bins downgrade and dock', () => {
     expect(binGradeAfterMixing('US No. 1', 1)).toBe('US No. 1');
@@ -264,6 +272,7 @@ describe('bin-mixing downgrade persists', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#forage timing value]]
 describe('forage timing value', () => {
   test('early cut earns premium, late takes discount, rain loses grade', () => {
     const early = foragePriceFactor({ daysDelayed: 0, rainedOn: false });
@@ -277,6 +286,7 @@ describe('forage timing value', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contract roll and cancel math]]
 describe('contract roll and cancel math', () => {
   test('roll captures spread minus carry; cancel buys back at spot', () => {
     const roll = contractRollOutcome({
@@ -327,6 +337,7 @@ describe('contract roll and cancel math', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#visible settlement ticket]]
 describe('visible settlement ticket', () => {
   test('every deduction is a named line and the lines sum to the net', () => {
     const ticket = buildSettlementTicket({

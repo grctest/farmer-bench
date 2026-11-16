@@ -23,6 +23,7 @@ const WORKER: WorkerState = {
   employed: true,
 };
 
+// @lat: [[unit-engine#Engine unit tests#hired-labour management]]
 describe('hired-labour management', () => {
   test('onboarding ramps new workers through a published window', () => {
     expect(onboardingRampDays(WORKER, 'spring')).toBe(14);

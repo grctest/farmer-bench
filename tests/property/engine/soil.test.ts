@@ -75,6 +75,7 @@ function withMineralNitrogen<T extends ReturnType<typeof createSoil>>(
   };
 }
 
+// @lat: [[property-engine#Engine property tests#soil nutrient properties]]
 describe('soil nutrient properties', () => {
   test('application, uptake, and losses conserve each tracked nutrient pool', () => {
     fc.assert(
@@ -138,6 +139,7 @@ describe('soil nutrient properties', () => {
   });
 });
 
+// @lat: [[property-engine#Engine property tests#soil water properties]]
 describe('soil water properties', () => {
   test('water inputs, runoff, drainage, ET, and storage conserve water', () => {
     fc.assert(

@@ -97,6 +97,7 @@ function tickOnce(state: FarmState, seed = SEED): FarmState {
   }) as FarmState;
 }
 
+// @lat: [[unit-engine#Engine unit tests#complete rations degrade on a curve, not a cliff]]
 describe('complete rations degrade on a curve, not a cliff', () => {
   test('swine completeness slides 1 to 0.75 to 0.5 instead of passing/failing', () => {
     expect(
@@ -182,6 +183,7 @@ describe('complete rations degrade on a curve, not a cliff', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#bunk space and sorting waste]]
 describe('bunk space and sorting waste', () => {
   test('crowded bunks discount intake on a curve', () => {
     const ok = assessBunkSpace('dairy_cow', 40, 60);
@@ -216,6 +218,7 @@ describe('bunk space and sorting waste', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#abrupt-vs-stepped transition proof]]
 describe('abrupt-vs-stepped transition proof', () => {
   test('abrupt grain shifts scour; 7-day step-ups do not', () => {
     const base = buySpecies('beef_cow_calf', 6);
@@ -280,6 +283,7 @@ describe('abrupt-vs-stepped transition proof', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#water sizing and the shared freeze model]]
 describe('water sizing and the shared freeze model', () => {
   test('undersized troughs discount drinkability; sized troughs persist', () => {
     const base = buySpecies('sheep', 60);
@@ -391,6 +395,7 @@ describe('water sizing and the shared freeze model', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#thermal micro-environments (livestock-nutrition-water)]]
 describe('thermal micro-environments', () => {
   /** Cold wet day. */
   function coldWetDay(): number {
@@ -479,6 +484,7 @@ describe('thermal micro-environments', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#winter stored-forage switchover]]
 describe('winter stored-forage switchover', () => {
   /** Winter clock (day 300: pasture stalled). */
   function winterClock(): FarmState['clock'] {
@@ -569,6 +575,7 @@ describe('winter stored-forage switchover', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#hazard lots scale ration quality in the tick]]
 describe('hazard lots scale ration quality in the tick', () => {
   test('a urea lot zeroes the usable ration while a clean lot feeds milk', () => {
     const base = buySpecies('dairy_cow', 2);

@@ -9,6 +9,7 @@ import {
   seasonProgressPath,
 } from '../../../src/farmbench/season/progress.ts';
 
+// @lat: [[unit-season#Season unit tests#season progress journal]]
 describe('season progress journal', () => {
   test('appends and reads ordered attempt events', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-progress-'));

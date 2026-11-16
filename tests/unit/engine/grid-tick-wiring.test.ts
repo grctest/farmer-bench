@@ -146,6 +146,7 @@ beforeEach(() => {
   resetGridTickStore();
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B gate: standard stays bit-identical]]
 describe('§B gate: standard stays bit-identical', () => {
   test('standard state returns by reference, allocates nothing, warns nothing', () => {
     const state = buildStartingState(catalog);
@@ -174,6 +175,7 @@ describe('§B gate: standard stays bit-identical', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B/B1 alloc: determinism + LOD guard]]
 describe('§B/B1 alloc: determinism + LOD guard', () => {
   test('same seed allocates identical rasters; different seed differs', () => {
     const soils = {
@@ -297,6 +299,7 @@ describe('§B/B1 alloc: determinism + LOD guard', () => {
   }, 60_000);
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B/B2 Night close: dirty chunks only, equals full close]]
 describe('§B/B2 Night close: dirty chunks only, equals full close', () => {
   test('clean chunks are skipped; closed chunks equal the full-close values', () => {
     // 128×64m at 1m → 2 chunks (chunk 0: cols 0–63, chunk 1: cols 64–127).
@@ -369,6 +372,7 @@ describe('§B/B2 Night close: dirty chunks only, equals full close', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B/B3 snapshot: chunks + dirty bits + archive checksum]]
 describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
   test('snapshot round-trips hash-identical; tampering throws', () => {
     const state = realismState(
@@ -437,6 +441,7 @@ describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B/B4 weather deltas: cell-keyed, worker-count stable]]
 describe('§B/B4 weather deltas: cell-keyed, worker-count stable', () => {
   test('per-cell deltas are identical under 1-vs-4-worker shardings', () => {
     const state = realismState(
@@ -499,6 +504,7 @@ describe('§B/B4 weather deltas: cell-keyed, worker-count stable', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B acceptance: half-field burn diverges in-tick]]
 describe('§B acceptance: half-field burn diverges in-tick', () => {
   test('burnt half collapses, clean half matches the legacy scalar', () => {
     const state = realismState(
@@ -557,6 +563,7 @@ describe('§B acceptance: half-field burn diverges in-tick', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B acceptance: 1-zone uniform ≡ legacy scalar]]
 describe('§B acceptance: 1-zone uniform ≡ legacy scalar', () => {
   test('nutrient within 1e-6, moisture within weather-noise epsilon', () => {
     let state = realismState('F-EQ', 64, 64, [{ id: 'Z-01', acres: 1 }], true);
@@ -594,6 +601,7 @@ describe('§B acceptance: 1-zone uniform ≡ legacy scalar', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B acceptance: Night-close p95 ≤ 500ms in-tick]]
 describe('§B acceptance: Night-close p95 ≤ 500ms in-tick', () => {
   test('21 full-field Night closes stay within budget', () => {
     let state = scenarioState();
@@ -622,6 +630,7 @@ describe('§B acceptance: Night-close p95 ≤ 500ms in-tick', () => {
   }, 60_000);
 });
 
+// @lat: [[unit-engine#Engine unit tests#§B slot order: after scheduler, before livestock]]
 describe('§B slot order: after scheduler, before livestock', () => {
   test('[scheduler, agronomy, livestock] runs the grid step in position', () => {
     const state = realismState(

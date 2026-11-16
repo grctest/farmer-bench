@@ -18,6 +18,7 @@ const products = await loadProductCatalog();
 const productIds = new Set(products.products.map((product) => product.id));
 const serviceProducts = new Set(['pollination']);
 
+// @lat: [[unit-catalog#Catalog unit tests#livestock ration and commodity references]]
 describe('livestock ration and commodity references', () => {
   test('every ration line resolves to a priced feed product', () => {
     const feedIds = new Set(

@@ -49,6 +49,7 @@ function invoke(
   return entry.tool.invoke(state, args, undefined);
 }
 
+// @lat: [[unit-engine#Engine unit tests#co-op capital calls, departure and failure]]
 describe('co-op capital calls, departure and failure', () => {
   test('capital call posts cash into co-op equity', async () => {
     const run = await createRun({ seed: 'coop-capital-tool' });
@@ -120,6 +121,7 @@ describe('co-op capital calls, departure and failure', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#crop-share and flex lease settlement]]
 describe('crop-share and flex lease settlement', () => {
   test('tool schedules and Night settles the crop_sales split', async () => {
     const run = await createRun({ seed: 'crop-share-settle' });
@@ -178,6 +180,7 @@ describe('crop-share and flex lease settlement', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lease renewal on notice day]]
 describe('lease renewal on notice day', () => {
   test('missed notice auto-renews +1yr and posts landlord standing', async () => {
     const run = await createRun({ seed: 'lease-renew' });

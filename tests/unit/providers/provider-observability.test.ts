@@ -37,6 +37,7 @@ function respondingAdapter(
   };
 }
 
+// @lat: [[unit-providers#Provider unit tests#provider-day observability and perturbation]]
 describe('provider-day observability and perturbation', () => {
   test('renamed tool aliases translate back without changing state parity', async () => {
     const seed = 'provider-perturbation-parity';

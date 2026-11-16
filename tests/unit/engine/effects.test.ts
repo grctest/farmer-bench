@@ -15,6 +15,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#effects]]
 describe('effects', () => {
   test('posts to the ledger and keeps finance cash in sync', () => {
     const state = buildStartingState(catalog);

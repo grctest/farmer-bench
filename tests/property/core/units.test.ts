@@ -11,6 +11,7 @@ import {
   usGallonsToLitres,
 } from '../../../src/farmbench/core/units.ts';
 
+// @lat: [[property-core#Core property tests#unit conversion properties]]
 describe('unit conversion properties', () => {
   test('area, volume, and mass conversions round-trip within binary64 tolerance', () => {
     fc.assert(

@@ -25,6 +25,7 @@ import {
 import { safetyHazardRate } from '../../../src/farmbench/engine/safety.ts';
 import { upkeepReserve } from '../../../src/farmbench/engine/upkeep.ts';
 
+// @lat: [[unit-engine#Engine unit tests#extended-systems advanced]]
 describe('extended-systems advanced', () => {
   test('insurance policy and indemnity', () => {
     const policy = createInsurancePolicy({

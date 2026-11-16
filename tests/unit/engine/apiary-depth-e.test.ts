@@ -15,6 +15,7 @@ import { manageBees } from '../../../src/farmbench/tools/livestock/registry-live
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#apiary quality and economics]]
 describe('apiary quality and economics', () => {
   test('honey grades respond to moisture, purity, crystallization and residue', () => {
     expect(honeyGrade({ moisturePct: 17, floralPurityPct: 95 }).grade).toBe(

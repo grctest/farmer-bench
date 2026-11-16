@@ -18,6 +18,7 @@ import { loadRunResultRecords } from '../../../src/farmbench/runner/results.ts';
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-persistence#Persistence unit tests#run manager]]
 describe('run manager', () => {
   test('creates, inspects, finishes, and marks failed runs', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-data-'));

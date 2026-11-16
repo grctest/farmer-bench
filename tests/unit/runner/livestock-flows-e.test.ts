@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#livestock tool depth (/02/03/05, )]]
 describe('livestock tool depth (/02/03/05, )', () => {
   test('auction sells live animals through the auction path', async () => {
     const session = createSession(await createRun({ seed: 'auction-flow' }));
@@ -166,6 +167,7 @@ describe('livestock tool depth (/02/03/05, )', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#get_genetics tool ()]]
 describe('get_genetics tool ()', () => {
   test('returns herd structure and optional mating recommendations', async () => {
     const session = createSession(await createRun({ seed: 'genetics-tool' }));
@@ -200,6 +202,7 @@ describe('get_genetics tool ()', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#arrival standstill wired into purchase and sale]]
 describe('arrival standstill wired into purchase and sale', () => {
   test('bought stock cannot flip the same day; starter herds still move', async () => {
     const session = createSession(await createRun({ seed: 'standstill-flow' }));
@@ -230,6 +233,7 @@ describe('arrival standstill wired into purchase and sale', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#product quarantine path]]
 describe('product quarantine path', () => {
   test('product sales are blocked while the source herd is quarantined', async () => {
     const session = createSession(

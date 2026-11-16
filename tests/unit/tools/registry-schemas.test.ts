@@ -6,6 +6,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 
 /** Registry emits JSON Schema for all registered tools. */
+// @lat: [[unit-tools#Tool unit tests#tool registry schema export]]
 describe('tool registry schema export', () => {
   test('emits one valid JSON-Schema descriptor per tool with stable identity', () => {
     // Provider-visible tools only: gated placeholders stay registered but are

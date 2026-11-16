@@ -11,6 +11,7 @@ import {
 
 const clock = initialClock();
 
+// @lat: [[unit-engine#Engine unit tests#double-entry ledger]]
 describe('double-entry ledger', () => {
   test('starts with a zeroed chart of accounts', () => {
     const ledger = createLedgerState();

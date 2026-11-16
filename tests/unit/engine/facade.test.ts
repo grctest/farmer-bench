@@ -10,6 +10,7 @@ import {
   stateHash,
 } from '../../../src/farmbench/engine/facade.ts';
 
+// @lat: [[unit-engine#Engine unit tests#run facade]]
 describe('run facade', () => {
   test('restores a validated snapshot and preserves deterministic continuation', async () => {
     const catalog = await loadCatalogBundle();

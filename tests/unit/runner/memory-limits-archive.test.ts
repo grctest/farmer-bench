@@ -19,6 +19,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const stamp = { yearIndex: 0, day: 1 };
 
+// @lat: [[unit-runner#Runner unit tests#memory limits and archival policy]]
 describe('memory limits and archival policy', () => {
   test('oversized section, scratchpad and entry values are rejected without mutation', async () => {
     const run = await createRun({ seed: 'memory-limit-seed' });

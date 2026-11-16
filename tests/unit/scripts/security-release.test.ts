@@ -11,6 +11,7 @@ import {
 import { runReleaseCheck } from '../../../scripts/release-check.ts';
 import { runMethodologyChecks } from '../../../src/farmbench/validity/methodology.ts';
 
+// @lat: [[unit-scripts#Script unit tests#security and release checks]]
 describe('security and release checks', () => {
   test('security audit has no high findings and covers the locked graph', async () => {
     const audit = await auditSecurity(process.cwd());

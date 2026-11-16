@@ -7,6 +7,7 @@ import {
   parseMemoryPatch,
 } from '../../../src/farmbench/engine/memory.ts';
 
+// @lat: [[unit-engine#Engine unit tests#memory patches]]
 describe('memory patches', () => {
   test('applies section and scratchpad updates', () => {
     const memory = emptyMemory();

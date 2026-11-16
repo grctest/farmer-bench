@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { runCli } from '../../src/farmbench/cli.ts';
 import { readSeasonManifest } from '../../src/farmbench/season/manifests.ts';
 
+// @lat: [[unit#Unit test suite#models, season and play CLI entrypoints]]
 describe('models, season and play CLI entrypoints', () => {
   test('describes the new entrypoints in help', async () => {
     const output: string[] = [];

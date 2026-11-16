@@ -7,6 +7,7 @@ import {
   moistureDiscountCents,
 } from '../../../src/farmbench/engine/harvest.ts';
 
+// @lat: [[unit-engine#Engine unit tests#harvest quality]]
 describe('harvest quality', () => {
   test('drydown respects the moisture floor without rewetting dry grain', () => {
     expect(drydownMoisture(20, 10, 0.5)).toBe(15);

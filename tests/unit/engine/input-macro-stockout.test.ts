@@ -28,6 +28,7 @@ function morningState(state: FarmState, day: number): FarmState {
   return { ...state, clock: { ...state.clock, day, phase: 'morning' } };
 }
 
+// @lat: [[unit-engine#Engine unit tests#macro-index coupling]]
 describe('macro-index coupling', () => {
   test('fertilizer quote co-moves with the corn rally', () => {
     expect(macroAdjustedUnitPriceCents(55, 'fertilizer', 20)).toBe(
@@ -88,6 +89,7 @@ describe('macro-index coupling', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#order-level stock-outs beyond caps]]
 describe('order-level stock-outs beyond caps', () => {
   test('supplierOrderFill reports OK, partial and out', () => {
     expect(supplierOrderFill({ quantity: 100 })).toEqual({
@@ -137,6 +139,7 @@ describe('order-level stock-outs beyond caps', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#strike and price-shock suppliers]]
 describe('strike and price-shock suppliers', () => {
   test('exposed supplier strikes on the seeded draw', async () => {
     let struck: Awaited<ReturnType<typeof invokeTool>> | null = null;
@@ -208,6 +211,7 @@ describe('strike and price-shock suppliers', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#revised-ETA delivery path]]
 describe('revised-ETA delivery path', () => {
   test('missed Morning ticks catch up with a late notice', async () => {
     const base = eveningSession(await createRun({ seed: 'input-catchup' }));

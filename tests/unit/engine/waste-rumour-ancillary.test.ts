@@ -39,6 +39,7 @@ function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#waste nightly tick]]
 describe('waste nightly tick', () => {
   test('uncontained spills post penalties and complaint notices once', async () => {
     const run = await createRun({ seed: 'waste-spill' });
@@ -112,6 +113,7 @@ describe('waste nightly tick', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#briefing rumours]]
 describe('briefing rumours', () => {
   test('one seeded item per tag with the published reliability bands', () => {
     const items = seededBriefingRumours('harness-seed', 0, 100);
@@ -141,6 +143,7 @@ describe('briefing rumours', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ancillary income wiring]]
 describe('ancillary income wiring', () => {
   test('dominance check rides in data without changing the cap', async () => {
     const run = await createRun({ seed: 'ancillary-dominance' });

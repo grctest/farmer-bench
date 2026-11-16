@@ -27,6 +27,7 @@ function setClock(
   };
 }
 
+// @lat: [[unit-tools#Tool unit tests#information economy]]
 describe('information economy', () => {
   test('sensors cost cash and owner time and install on a field', async () => {
     const session = await sessionFor('stream-b-sensor');

@@ -65,6 +65,7 @@ function withLime(state: FarmState, quantity = 500): FarmState {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: soil ceiling]]
 describe('dispatcher: soil ceiling', () => {
   test('get_soil_report surfaces the grading-table multiplier and provenance', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-ceiling' });
@@ -104,6 +105,7 @@ describe('dispatcher: soil ceiling', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: plough flag]]
 describe('dispatcher: plough flag', () => {
   test('plant_field on flagged ground is committable with an up-front warning', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-plow' });
@@ -129,6 +131,7 @@ describe('dispatcher: plough flag', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: compaction physics]]
 describe('dispatcher: compaction physics', () => {
   test('heavy iron on saturated ground compacts more than the light setup via plant_field', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-compaction' });
@@ -181,6 +184,7 @@ describe('dispatcher: compaction physics', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: stones]]
 describe('dispatcher: stones', () => {
   test('stony ground warns at planting and stone_pick lowers the load', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-stones' });
@@ -232,6 +236,7 @@ describe('dispatcher: stones', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: mulch and roll legs]]
 describe('dispatcher: mulch and roll legs', () => {
   test('mulch and roll orders dispatch; the legs settle through completion', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-bonus' });
@@ -251,6 +256,7 @@ describe('dispatcher: mulch and roll legs', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: lime gate and stale status]]
 describe('dispatcher: lime gate and stale status', () => {
   test('wrong spreader rejected; omitted spreader ships the provisional legacy warning', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-lime' });
@@ -320,6 +326,7 @@ describe('dispatcher: lime gate and stale status', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: split-N acceptance loop]]
 describe('dispatcher: split-N acceptance loop', () => {
   test('two genuine dispatcher stages beat all-upfront and same-stage doubles', async () => {
     /** Settled nitrogen. */
@@ -416,6 +423,7 @@ describe('dispatcher: split-N acceptance loop', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: MRTN nitrogen credits]]
 describe('dispatcher: MRTN nitrogen credits', () => {
   test('band output reports residue vs pool credits without moving the band', async () => {
     const run = await createRun({ seed: 'chunk-b-disp-mrtn' });

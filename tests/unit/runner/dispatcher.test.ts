@@ -16,6 +16,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#tool dispatcher]]
 describe('tool dispatcher', () => {
   test('invokes get_observation and advances phase on end_phase', async () => {
     const run = await createRun({ seed: 'dispatcher-test' });

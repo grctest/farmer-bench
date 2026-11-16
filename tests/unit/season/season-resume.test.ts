@@ -11,6 +11,7 @@ import {
 import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
 import { readSeasonProgress } from '../../../src/farmbench/season/progress.ts';
 
+// @lat: [[unit-season#Season unit tests#season resume]]
 describe('season resume', () => {
   test('reuses completed attempts from the progress journal', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-resume-'));

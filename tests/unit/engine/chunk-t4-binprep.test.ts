@@ -122,6 +122,7 @@ function nightTick(state: FarmState): FarmState {
   }) as FarmState;
 }
 
+// @lat: [[unit-engine#Engine unit tests#T4 pure math: defaults preserve behavior, prep moves the number]]
 describe('T4 pure math: defaults preserve behavior, prep moves the number', () => {
   test('wet-bin default multiplier is the legacy number', () => {
     expect(wetBinSpoilageBu(1_000, 48, 0.001)).toBe(
@@ -241,6 +242,7 @@ describe('T4 pure math: defaults preserve behavior, prep moves the number', () =
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T4 prep_bin tool: one happy path, empty-ish gate, priced ritual]]
 describe('T4 prep_bin tool: one happy path, empty-ish gate, priced ritual', () => {
   test('empty bin stamps the prep record and charges cash + hours', () => {
     const before = baseState();
@@ -334,6 +336,7 @@ describe('T4 prep_bin tool: one happy path, empty-ish gate, priced ritual', () =
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T4 invariants: prep fields optional, bounded, presence-agnostic]]
 describe('T4 invariants: prep fields optional, bounded, presence-agnostic', () => {
   test('absent prep fields pass; partial/broken records throw', () => {
     expect(() => assertStateInvariants(baseState())).not.toThrow();
@@ -367,6 +370,7 @@ describe('T4 invariants: prep fields optional, bounded, presence-agnostic', () =
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T4 live path: Night tick moves the prepped-vs-unprepped gap]]
 describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
   test('realism_v1 Night: prepped lot keeps more grain than unprepped', () => {
     const after = nightTick(nightPairState('realism_v1'));
@@ -449,6 +453,7 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T4 Night decay paths: wet-bin silo loss and staged open-air loss]]
 describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () => {
   test('wet-bin lots take the silo path and raise SILO_HEATING only when hot and long-held', () => {
     const base = baseState();
@@ -566,6 +571,7 @@ describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#storage tool wiring: dryer caps, bin entry, and lot moves]]
 describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
   function dryLotState(quantity: number, moisturePct: number): FarmState {
     const base = baseState();

@@ -13,6 +13,7 @@ async function morningState(seed: string) {
   return createSession(run);
 }
 
+// @lat: [[unit-engine#Engine unit tests#implementation-gaps closure]]
 describe('implementation-gaps closure', () => {
   test('residue math converts harvest units to kg/ha', () => {
     // 220 bu/ac corn at 56 lb/bu ~= 13.8 t/ha stover at factor 1.0.

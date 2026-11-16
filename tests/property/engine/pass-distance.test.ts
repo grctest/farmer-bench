@@ -17,6 +17,7 @@ import {
 const catalog = await loadCatalogBundle();
 const field160 = { acres: 160, widthM: 400, lengthM: 1618.742 };
 
+// @lat: [[property-engine#Engine property tests#pass-distance physics reference tables]]
 describe('pass-distance physics reference tables', () => {
   test('reference examples match area rate and time within 2%', () => {
     const examples = [
@@ -84,6 +85,7 @@ describe('pass-distance physics reference tables', () => {
   });
 });
 
+// @lat: [[property-engine#Engine property tests#trafficability integration]]
 describe('trafficability integration', () => {
   test('a non-trafficable field pauses work without progress and keeps the machine', () => {
     fc.assert(

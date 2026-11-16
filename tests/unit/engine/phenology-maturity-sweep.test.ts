@@ -316,6 +316,7 @@ function sweepCurve(crop: SweepCrop): readonly number[] {
   return days;
 }
 
+// @lat: [[unit-engine#Engine unit tests#per-crop golden phenology curves (M5-06)]]
 describe('per-crop golden phenology curves (M5-06)', () => {
   test('stage curves match the golden table on typical weather', () => {
     for (const crop of SWEEP_CROPS) {
@@ -399,6 +400,7 @@ describe('per-crop golden phenology curves (M5-06)', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#perennial + cover curves (alfalfa cuts, cover biomass)]]
 describe('perennial + cover curves (alfalfa cuts, cover biomass)', () => {
   /** Sequential per-cut accumulation (each cut resets after 1000 °C-days). */
   function alfalfaCuts(): readonly number[] {

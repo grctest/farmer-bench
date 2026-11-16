@@ -109,6 +109,7 @@ function manifest(runId: string, navCents: number): AttemptManifest {
   };
 }
 
+// @lat: [[unit-season#Season unit tests#season manifest seal]]
 describe('season manifest seal', () => {
   test('content hashes bind the scored core and detect tampering', () => {
     const first = manifest('run-1', 100);

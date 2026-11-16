@@ -141,6 +141,7 @@ function record(runId: string, runNumber: number) {
   );
 }
 
+// @lat: [[unit#Unit test suite#todo v3 contracts]]
 describe('todo v3 contracts', () => {
   test('every non-placeholder tool has a closed schema and one view', () => {
     for (const tool of listTools().filter(

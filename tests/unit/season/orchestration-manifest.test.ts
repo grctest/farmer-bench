@@ -26,6 +26,7 @@ function plan(modelKeys: readonly string[]) {
   });
 }
 
+// @lat: [[unit-season#Season unit tests#season manifest auto-write]]
 describe('season manifest auto-write', () => {
   test('orchestration persists the manifest when a data directory is provided', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-auto-manifest-'));

@@ -7,6 +7,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 /** Duplicate call IDs never repeat mutations; payload limits hold. */
+// @lat: [[unit-runner#Runner unit tests#dispatcher idempotency and payload limits]]
 describe('dispatcher idempotency and payload limits', () => {
   test('duplicate call IDs return the cached envelope without re-applying', async () => {
     const run = await createRun({ seed: 'idempotency-mutation-test' });

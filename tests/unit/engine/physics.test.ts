@@ -9,6 +9,7 @@ import {
 
 const field = { acres: 160, widthM: 402.3, lengthM: 1_610 };
 
+// @lat: [[unit-engine#Engine unit tests#field-operation physics]]
 describe('field-operation physics', () => {
   test('matches the canonical reference examples', () => {
     const planter6 = planOperation(field, {

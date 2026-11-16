@@ -53,6 +53,7 @@ import {
 } from '../../../src/farmbench/engine/livestock-reserves.ts';
 import type { HerdState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#reserve quality, freezing, condition and mortality]]
 describe('reserve quality, freezing, condition and mortality', () => {
   test('cheap feed and frozen water reduce usable reserves', () => {
     expect(feedQualityFromValue(10)).toBeLessThan(feedQualityFromValue(45));
@@ -164,6 +165,7 @@ describe('reserve quality, freezing, condition and mortality', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#species curves, age classes and reproduction]]
 describe('species curves, age classes and reproduction', () => {
   test('age classes follow the species time to market', () => {
     expect(ageClassForAge('broiler', 1)).toBe('neonate');
@@ -234,6 +236,7 @@ describe('species curves, age classes and reproduction', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#genetics and herd structure]]
 describe('genetics and herd structure', () => {
   const sire = {
     id: 'S1',
@@ -298,6 +301,7 @@ describe('genetics and herd structure', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#grazing and overstocking acceptance]]
 describe('grazing and overstocking acceptance', () => {
   test('overstocking raises condition and mortality penalties', () => {
     expect(overstockingConditionPenalty(1, 1)).toBe(0);
@@ -334,6 +338,7 @@ describe('grazing and overstocking acceptance', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#auction and processor delivery flows]]
 describe('auction and processor delivery flows', () => {
   test('auction respects reserve, commission and shrink', () => {
     const bids = auctionBidsFromPrice({
@@ -412,6 +417,7 @@ describe('auction and processor delivery flows', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#disease, biosecurity and calibration inputs]]
 describe('disease, biosecurity and calibration inputs', () => {
   test('vaccination records accumulate and disease trend clears on treatment', () => {
     let herd: HerdState = {

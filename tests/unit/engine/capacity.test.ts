@@ -8,6 +8,7 @@ import {
 
 const resources = { crew: 2, machines: 1, trucks: 1 };
 
+// @lat: [[unit-engine#Engine unit tests#phase capacity]]
 describe('phase capacity', () => {
   test('reports window, daylight, and resource hours', () => {
     const capacity = phaseCapacity(initialClock(), resources);

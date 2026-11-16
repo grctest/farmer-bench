@@ -8,6 +8,7 @@ import {
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 import { runDispatcherNoopYear } from '../../../src/farmbench/runner/dispatcher-scripted.ts';
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher scripted driver]]
 describe('dispatcher scripted driver', () => {
   test('completes a no-op year', async () => {
     const result = await runDispatcherNoopYear('dispatcher-noop');

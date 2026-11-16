@@ -8,6 +8,7 @@ import {
 const input = await loadLabourMarketCatalog();
 
 /** Wage bands pass sanity checks. */
+// @lat: [[unit-catalog#Catalog unit tests#labour catalog wage bands]]
 describe('labour catalog wage bands', () => {
   test('shipped bands are positive with min <= max and unique skills', () => {
     const catalog = parseLabourMarketCatalog(structuredClone(input));

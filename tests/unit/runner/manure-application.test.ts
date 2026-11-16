@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#manure application tools]]
 describe('manure application tools', () => {
   test('applies nutrients, consumes herd manure, and exposes retained records', async () => {
     const run = await createRun({ seed: 'manure-application-records-test' });

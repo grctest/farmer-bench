@@ -6,6 +6,7 @@ import {
   roundHalfEven,
 } from '../../../src/farmbench/core/numerics.ts';
 
+// @lat: [[unit-core#Core unit tests#numeric helpers]]
 describe('numeric helpers', () => {
   test('rounds exact half values to even and normalizes negative zero', () => {
     expect(roundHalfEven(2.5)).toBe(2);

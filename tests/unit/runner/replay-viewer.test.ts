@@ -30,6 +30,7 @@ function diff(overrides: Partial<FrameDiff> = {}): FrameDiff {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#replay viewer]]
 describe('replay viewer', () => {
   test('state-diff viewer reports cash and per-set changes', () => {
     const rendered = formatFrameDiff(

@@ -30,6 +30,7 @@ const soilB = {
   ph: 7.0,
 };
 
+// @lat: [[unit-engine#Engine unit tests#field-zones roll-ups]]
 describe('field-zones roll-ups', () => {
   test('1-zone equals legacy (factor 1, soil identical, scalars exact)', () => {
     const zones = [
@@ -103,6 +104,7 @@ describe('field-zones roll-ups', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#field-zones builders]]
 describe('field-zones builders', () => {
   const samples = [
     { phosphorusKgHa: 8, potassiumKgHa: 90, ph: 6.0 },
@@ -158,6 +160,7 @@ describe('field-zones builders', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#field-zones history]]
 describe('field-zones history', () => {
   test('(field,zone) keys isolate series; legacy merge keeps last 4', () => {
     expect(zoneHistoryKey('F-001', 'Z-01')).toBe('F-001:Z-01');
@@ -197,6 +200,7 @@ describe('field-zones history', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#get_zones reader view]]
 describe('get_zones reader view', () => {
   const base = {
     id: 'F-001',

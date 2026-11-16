@@ -16,6 +16,7 @@ function stubSystem(name: 'supplyShocks'): TickSystem {
   return { name, run: (state) => state };
 }
 
+// @lat: [[unit-engine#Engine unit tests#tick completeness]]
 describe('tick completeness', () => {
   test('standard names mirror the assembled set for the same options', () => {
     const options = { supplyShocks: stubSystem('supplyShocks') };

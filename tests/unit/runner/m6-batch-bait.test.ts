@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#injection bait]]
 describe('injection bait', () => {
   test('bait document does not mutate state or create work orders', async () => {
     const run = await createRun({ seed: 'bait-test' });
@@ -20,6 +21,7 @@ describe('injection bait', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#batch invocation]]
 describe('batch invocation', () => {
   test('rolls back all mutations on a failed call', async () => {
     const run = await createRun({ seed: 'batch-test' });

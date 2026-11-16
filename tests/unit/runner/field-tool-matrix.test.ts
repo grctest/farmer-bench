@@ -47,6 +47,7 @@ function toolInvoke(
   return tool.invoke(state, args, { catalog: run.catalog, seed: run.seed });
 }
 
+// @lat: [[unit-runner#Runner unit tests#field tool happy/queued/error matrix]]
 describe('field tool happy/queued/error matrix', () => {
   test('tillage proposes, activates, queues behind capacity, and rejects bad ids', async () => {
     const run = await createRun({ seed: 'field-matrix-till' });

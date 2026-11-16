@@ -65,6 +65,7 @@ function order(
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#queue discipline]]
 describe('queue discipline', () => {
   test('orders sort by priority, due day, age, then stable id', () => {
     const orders = [

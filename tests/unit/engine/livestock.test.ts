@@ -6,6 +6,7 @@ import {
   updateLivestock,
 } from '../../../src/farmbench/engine/livestock.ts';
 
+// @lat: [[unit-engine#Engine unit tests#livestock]]
 describe('livestock', () => {
   test('feed consumption reduces reserves and production estimates', () => {
     const group = {
@@ -141,6 +142,7 @@ describe('livestock', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#events]]
 describe('events', () => {
   test('is deterministic', () => {
     const firstRoll = rollEvents('seed', 100, 'morning', 0.1);

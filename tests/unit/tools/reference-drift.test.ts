@@ -8,6 +8,7 @@ import {
  * Committed tool references must match the registry.
  * Fails when `bun run docs:tools` has not been re-run after registry changes.
  */
+// @lat: [[unit-tools#Tool unit tests#tool reference drift]]
 describe('tool reference drift', () => {
   test('committed tool manifest matches the live registry', async () => {
     const manifest: unknown = await Bun.file(

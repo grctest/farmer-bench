@@ -162,6 +162,7 @@ function verifyArgs(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#task kinds bind real work]]
 describe('task kinds bind real work', () => {
   test('every one-off chore binds hours, pay, fatigue and an audit ticket', () => {
     let state = hireSteady(baseState(), 'W-T1', 1.5);
@@ -270,6 +271,7 @@ describe('task kinds bind real work', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#tick-level reserve and night emergencies]]
 describe('tick-level reserve and night emergencies', () => {
   test('a funded reserve covers a night calving at overtime cost', () => {
     let state = baseState();
@@ -385,6 +387,7 @@ describe('tick-level reserve and night emergencies', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#verify observations carry downstream effects]]
 describe('verify observations carry downstream effects', () => {
   test('stand_count issues propose a reseed against the originating planting', () => {
     let state = hireSteady(baseState(), 'W-V1', 1.5);
@@ -705,6 +708,7 @@ describe('verify observations carry downstream effects', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#audit linkage and the certification premium]]
 describe('audit linkage and the certification premium', () => {
   /** Enrolled. */
   function enrolled(): { state: FarmState; applicationId: string } {
@@ -805,6 +809,7 @@ describe('audit linkage and the certification premium', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#hive moves carry shape and unplanned moves stress colonies]]
 describe('hive moves carry shape and unplanned moves stress colonies', () => {
   test('a briefed plan names distance, night timing, forage and contract', () => {
     const state = establish(baseState(), 1);
@@ -913,6 +918,7 @@ describe('hive moves carry shape and unplanned moves stress colonies', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#honey inventory, grading, buyer standing and bumper flow]]
 describe('honey inventory, grading, buyer standing and bumper flow', () => {
   /** Harvest state. */
   function harvestState(honeyKg: number): FarmState {
@@ -1006,6 +1012,7 @@ describe('honey inventory, grading, buyer standing and bumper flow', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#hive-livestock interaction and the shared forage record]]
 describe('hive-livestock interaction and the shared forage record', () => {
   test('spray-drift kills on placed hives route through the drift path', () => {
     const nectar = {

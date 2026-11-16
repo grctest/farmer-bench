@@ -34,6 +34,7 @@ function activeOrder(): WorkOrderState {
   return activateWorkOrder(reserveWorkOrder(proposed, 'M-001', 'W-001'), 1);
 }
 
+// @lat: [[property-engine#Engine property tests#work-order lifecycle properties]]
 describe('work-order lifecycle properties', () => {
   test('progress and distance stay consistent, and completion releases bindings', () => {
     fc.assert(

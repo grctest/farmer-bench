@@ -10,6 +10,7 @@ const CASES = [
   ['borrow_operating_line', { amountCents: 50_000 }],
 ] as const;
 
+// @lat: [[unit-runner#Runner unit tests#dry runs never mutate farm state]]
 describe('dry runs never mutate farm state', () => {
   test('previews report changes while leaving the supplied state untouched', async () => {
     const run = await createRun({ seed: 'dry-run-safety-seed' });

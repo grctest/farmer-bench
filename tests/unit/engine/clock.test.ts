@@ -12,6 +12,7 @@ import {
   phaseWindow,
 } from '../../../src/farmbench/engine/clock.ts';
 
+// @lat: [[unit-engine#Engine unit tests#simulation clock]]
 describe('simulation clock', () => {
   test('advances through all four phase-end ticks', () => {
     let clock = initialClock();

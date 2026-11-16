@@ -12,6 +12,7 @@ import {
 } from '../../../src/farmbench/engine/drying.ts';
 import { grainQualityDecayBu } from '../../../src/farmbench/engine/storage-logistics.ts';
 
+// @lat: [[unit-engine#Engine unit tests#grain drying]]
 describe('grain drying', () => {
   test('preserves dry matter while shrinking wet bushels to target moisture', () => {
     const estimate = estimateDrying(100, 20, 15, 8);

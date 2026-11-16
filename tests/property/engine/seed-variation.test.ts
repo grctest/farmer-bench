@@ -9,6 +9,7 @@ import { weatherYear } from '../../../src/farmbench/engine/weather.ts';
 
 const SEEDS = ['seed-band-a', 'seed-band-b', 'seed-band-c', 'seed-band-d'];
 
+// @lat: [[property-engine#Engine property tests#seed variation and bands]]
 describe('seed variation and bands', () => {
   test('same seed reproduces identical state and different seeds diverge', async () => {
     const first = await createRun({ seed: 'seed-replay' });

@@ -28,6 +28,7 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#markets]]
 describe('markets', () => {
   test('prices close once per evening and are deterministic by seed and date', () => {
     const market = createMarketState();
@@ -521,6 +522,7 @@ function correlation(
   return covariance / Math.sqrt(leftVariance * rightVariance);
 }
 
+// @lat: [[unit-engine#Engine unit tests#finance]]
 describe('finance', () => {
   test('borrow and repay update debt and cash', async () => {
     const run = await createRun({ seed: 'finance-test' });

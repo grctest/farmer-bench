@@ -27,6 +27,7 @@ import { lodgingPercentFromWeather } from '../../../src/farmbench/engine/yield.t
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
 import { waterToolEntries } from '../../../src/farmbench/tools/registry/water.ts';
 
+// @lat: [[unit-engine#Engine unit tests#crop identity and water depth]]
 describe('crop identity and water depth', () => {
   test('potato blight pressure rises with wet canopies and tight rotations', () => {
     const dry = potatoBlightPressure({

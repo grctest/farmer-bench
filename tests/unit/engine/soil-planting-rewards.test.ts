@@ -144,6 +144,7 @@ function matureStand(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#soil ceilings]]
 describe('soil ceilings', () => {
   test('provisional table ranks A+ above C and prices hungry crops', () => {
     expect(soilClassYieldMultiplier('A+')).toBe(1);
@@ -197,6 +198,7 @@ describe('soil ceilings', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#plough flag]]
 describe('plough flag', () => {
   test('root-crop harvest sets plow_required_next; skipping it is priced, till clears it', async () => {
     const catalog = await loadCatalogBundle();
@@ -268,6 +270,7 @@ describe('plough flag', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#stones]]
 describe('stones', () => {
   test('stone_pick lowers load; stony root crops settle docked', async () => {
     const catalog = await loadCatalogBundle();
@@ -331,6 +334,7 @@ describe('stones', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#mulch and roll bonuses]]
 describe('mulch and roll bonuses', () => {
   test('mulch-before-cultivate earns +2.5%; wrong order earns nothing', async () => {
     const catalog = await loadCatalogBundle();
@@ -405,6 +409,7 @@ describe('mulch and roll bonuses', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lime capability and incorporation]]
 describe('lime capability and incorporation', () => {
   test('wrong spreader is rejected; pending lime incorporates on tillage', async () => {
     const catalog = await loadCatalogBundle();
@@ -480,6 +485,7 @@ describe('lime capability and incorporation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#seed lots and planter setup]]
 describe('seed lots and planter setup', () => {
   test('certified high-germination seed beats bin-run seed; trait breach is blocked', async () => {
     const catalog = await loadCatalogBundle();
@@ -581,6 +587,7 @@ describe('seed lots and planter setup', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#final planting, contracts, replant and malting]]
 describe('final planting, contracts, replant and malting', () => {
   test('late planting is committable but uninsured; override restores coverage', async () => {
     const catalog = await loadCatalogBundle();
@@ -707,6 +714,7 @@ describe('final planting, contracts, replant and malting', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#soil ceilings per crop and guide surfacing]]
 describe('soil ceilings per crop and guide surfacing', () => {
   test('C-soil ceilings sit below A+ for corn, potato and beets; unknown stays neutral', async () => {
     const catalog = await loadCatalogBundle();
@@ -784,6 +792,7 @@ describe('soil ceilings per crop and guide surfacing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lime legacy warning and stale drag]]
 describe('lime legacy warning and stale drag', () => {
   test('missing spreader ships the provisional legacy warning', async () => {
     const catalog = await loadCatalogBundle();
@@ -877,6 +886,7 @@ describe('lime legacy warning and stale drag', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#full mulch-till-plant-roll sequence single-use]]
 describe('full mulch-till-plant-roll sequence single-use', () => {
   test('mulch→till→plant→roll-in-window earns both legs exactly once', async () => {
     const catalog = await loadCatalogBundle();
@@ -962,6 +972,7 @@ describe('full mulch-till-plant-roll sequence single-use', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#compaction wiring through plant physics]]
 describe('compaction wiring through plant physics', () => {
   test('heavy implement on saturated soil compacts more; lanes confine it', async () => {
     const catalog = await loadCatalogBundle();
@@ -1017,6 +1028,7 @@ describe('compaction wiring through plant physics', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#contract fallback and final-planting void]]
 describe('contract fallback and final-planting void', () => {
   test('gated crops without a contract settle at the visible 0.8x fallback', async () => {
     expect(CONTRACT_FALLBACK_FACTOR).toBe(0.8);
@@ -1130,6 +1142,7 @@ describe('contract fallback and final-planting void', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#planter dig-check and malting protein audit]]
 describe('planter dig-check and malting protein audit', () => {
   test('first-pass dig check catches plate, meter, down-force and tender errors', () => {
     const dirty = evaluateVerificationCheck({

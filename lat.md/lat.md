@@ -19,6 +19,7 @@ Source modules carry `// @lat: [[section]]` backlinks to the section that descri
 - [[validity]] — publication gates, nightly harness, calibration, exploits.
 - [[cli-and-operations]] — commands, settings, replay, reports, human play.
 - [[testing]] — unit/integration/property/golden suites and gates.
+- [[tests]] — enforced per-suite test specifications with code backlinks.
 - [[core-primitives]] — IDs, money, units, calendar, numerics, errors.
 - [[scheduler]] — work orders, coverage, capacity, carry-over.
 - [[machinery-labor]] — machinery wear, fuel, crew, upkeep, inputs.

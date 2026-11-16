@@ -38,6 +38,7 @@ const tool = (
   return definition.invoke(state, args, context as never);
 };
 
+// @lat: [[unit-engine#Engine unit tests#carbon and ecosystem markets]]
 describe('carbon and ecosystem markets', () => {
   test('eligibility, registry fees, verification and permanence clawbacks', async () => {
     const catalog = await loadEcosystemMarketCatalog();
@@ -128,6 +129,7 @@ describe('carbon and ecosystem markets', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#supply-chain and infrastructure shocks]]
 describe('supply-chain and infrastructure shocks', () => {
   test('shock duration, price, rationing, substitutes and expiry', async () => {
     const catalog = await loadSupplyShockCatalog();
@@ -231,6 +233,7 @@ describe('supply-chain and infrastructure shocks', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#ecosystem action-tool execution]]
 describe('ecosystem action-tool execution', () => {
   test('enrollment, verification and settlement post balanced registry and credit cash', async () => {
     const run = await createRun({ seed: 'ecosystem-tools' });

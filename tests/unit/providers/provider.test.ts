@@ -4,6 +4,7 @@ import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
 import { OllamaProvider } from '../../../src/farmbench/providers/ollama.ts';
 import { OpenRouterProvider } from '../../../src/farmbench/providers/openrouter.ts';
 
+// @lat: [[unit-providers#Provider unit tests#providers]]
 describe('providers', () => {
   test('mock provider responds', async () => {
     const provider = new MockProvider();

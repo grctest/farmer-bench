@@ -4,6 +4,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#update_memory tool]]
 describe('update_memory tool', () => {
   test('rejects malformed patches without changing memory', async () => {
     const run = await createRun({ seed: 'invalid-memory-patch' });

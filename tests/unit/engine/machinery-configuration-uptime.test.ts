@@ -57,6 +57,7 @@ function machineById(
   );
 }
 
+// @lat: [[unit-engine#Engine unit tests#option flags gate work orders: refuse, never silently degrade]]
 describe('option flags gate work orders: refuse, never silently degrade', () => {
   test('unknown factory options fail closed and stamp nothing', async () => {
     const session = await newSession('chunk-d-eng-options-1');
@@ -232,6 +233,7 @@ describe('option flags gate work orders: refuse, never silently degrade', () => 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lead times: queue position, activation gate, Night-tick arrival]]
 describe('lead times: queue position, activation gate, Night-tick arrival', () => {
   test('a class-7 combine is queued, gated, and arrives on the Night tick', async () => {
     const session = await newSession('chunk-d-eng-lead-1');
@@ -310,6 +312,7 @@ describe('lead times: queue position, activation gate, Night-tick arrival', () =
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#repair as time: downtime blocks dependent work, yard-vs-dealer split]]
 describe('repair as time: downtime blocks dependent work, yard-vs-dealer split', () => {
   test('a repaired machine blocks activation until its ready tick elapses', async () => {
     const session = await newSession('chunk-d-eng-repair-1');
@@ -450,6 +453,7 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#harvest-day breakdown delays harvest, not just cash]]
 describe('harvest-day breakdown delays harvest, not just cash', () => {
   test('a forced breakdown pauses the harvest order with the machine down', () => {
     const seed = 'chunk-d-eng-break-1';
@@ -539,6 +543,7 @@ describe('harvest-day breakdown delays harvest, not just cash', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#calibration debits propagate and consume worker hours]]
 describe('calibration debits propagate and consume worker hours', () => {
   test('overdue debits convert to seeding error, over-application and burn', () => {
     expect(calibrationOverdue('sprayer', null, 1)).toBe(true);
@@ -687,6 +692,7 @@ describe('calibration debits propagate and consume worker hours', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#run-dry idles diesel work until delivery]]
 describe('run-dry idles diesel work until delivery', () => {
   test('a dry tank stalls the order; yard delivery plus refuel resumes it', async () => {
     const session = await newSession('chunk-d-eng-fuel-1');
@@ -789,6 +795,7 @@ describe('run-dry idles diesel work until delivery', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#auction economics: below-book hammer plus reserve failures]]
 describe('auction economics: below-book hammer plus reserve failures', () => {
   test('a worn high-hour machine realises below book at every market draw', () => {
     const bookCents = 10_000_000;
@@ -875,6 +882,7 @@ describe('auction economics: below-book hammer plus reserve failures', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#weight changes feed compaction through the existing seam]]
 describe('weight changes feed compaction through the existing seam', () => {
   test('stamped implement weight reaches the compaction uplift', async () => {
     const session = await newSession('chunk-d-eng-weight-1');

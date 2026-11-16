@@ -39,6 +39,7 @@ async function bankruptState(): Promise<{
   return { opening, terminal };
 }
 
+// @lat: [[unit-scoring#Scoring unit tests#bankruptcy is authoritative for the terminal basis]]
 describe('bankruptcy is authoritative for the terminal basis', () => {
   test('explicit completed outcome cannot select holding NAV when bankrupt', async () => {
     const { opening, terminal } = await bankruptState();

@@ -23,6 +23,7 @@ const RUN_SPECS = [
   intFlag('--years', 'years', 1, 100),
 ];
 
+// @lat: [[unit-cli#CLI unit tests#cli args]]
 describe('cli args', () => {
   test('parses known flags and defaults to an empty map', () => {
     expect(parseCliOptions([], 'run', RUN_SPECS)).toEqual({});

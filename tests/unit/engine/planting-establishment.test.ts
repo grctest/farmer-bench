@@ -135,6 +135,7 @@ async function orderedSeedLot(
   return { state: delivered, lot, ordered };
 }
 
+// @lat: [[unit-engine#Engine unit tests#seed-lot identity at order time]]
 describe('seed-lot identity at order time', () => {
   test('order_input mints a named certified lot carried through delivery', async () => {
     const run = await createRun({ seed: 'chunk-a-lot-cert' });
@@ -223,6 +224,7 @@ describe('seed-lot identity at order time', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#farm-saved seed and trait licence]]
 describe('farm-saved seed and trait licence', () => {
   test('untested bin-run seed warns but stays committable; tested seed is quiet', async () => {
     const run = await createRun({ seed: 'chunk-a-germ' });
@@ -339,6 +341,7 @@ describe('farm-saved seed and trait licence', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#plate/meter and tender validation]]
 describe('plate/meter and tender validation', () => {
   test('mismatched plate/meter warn and stay committable; matched setup is quiet', async () => {
     const run = await createRun({ seed: 'chunk-a-plate-warn' });
@@ -438,6 +441,7 @@ describe('plate/meter and tender validation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#down-force emergence through the seedbed factor]]
 describe('down-force emergence through the seedbed factor', () => {
   test('wrong depth plus wrong down-force on wet soil loses emergence', () => {
     const seedbed = (extra: Record<string, unknown>, saturation?: number) =>
@@ -465,6 +469,7 @@ describe('down-force emergence through the seedbed factor', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#final-planting and contract decisions]]
 describe('final-planting and contract decisions', () => {
   test('post-deadline corn without override voids coverage; override restores it', async () => {
     expect(finalPlantingCoverage('corn', 160)).toBe('void_uninsured');
@@ -652,6 +657,7 @@ describe('final-planting and contract decisions', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#dispatcher: late bin-run vs early tested planting]]
 describe('dispatcher: late bin-run vs early tested planting', () => {
   test('late planting with bin-run seed degrades against early tested seed', async () => {
     const run = await createRun({ seed: 'chunk-a-dispatch-compare' });

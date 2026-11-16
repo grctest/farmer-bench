@@ -10,6 +10,7 @@ import {
   roundHalfEvenRatio,
 } from '../../../src/farmbench/core/money.ts';
 
+// @lat: [[unit-core#Core unit tests#money primitives]]
 describe('money primitives', () => {
   test('rounds rational half ties to the even integer for positive and negative values', () => {
     expect(roundHalfEvenRatio(5n, 2n)).toBe(2n);

@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#09 gaps: acquisition timing at the dispatcher]]
 describe('09 gaps: acquisition timing at the dispatcher', () => {
   test('a new class-9 is ordered for delivery, not injected', async () => {
     const run = await createRun({ seed: 'class9-lead-time' });
@@ -86,6 +87,7 @@ describe('09 gaps: acquisition timing at the dispatcher', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#09 gaps: configure/attach at activation]]
 describe('09 gaps: configure/attach at activation', () => {
   test('a 16-row planter behind the 75 hp utility is incompatible', async () => {
     const run = await createRun({ seed: 'configure-power-fail' });
@@ -140,6 +142,7 @@ describe('09 gaps: configure/attach at activation', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#09 gaps: repair downtime at the dispatcher]]
 describe('09 gaps: repair downtime at the dispatcher', () => {
   test('standard repair keeps the machine down for days, express halves it', async () => {
     const run = await createRun({ seed: 'repair-downtime-standard' });
@@ -225,6 +228,7 @@ describe('09 gaps: repair downtime at the dispatcher', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#09 gaps: fuel logistics and winter grade at the dispatcher]]
 describe('09 gaps: fuel logistics and winter grade at the dispatcher', () => {
   test('yard fills draw the tank down and schedule next-morning delivery', async () => {
     const run = await createRun({ seed: 'fuel-yard-delivery' });
@@ -282,6 +286,7 @@ describe('09 gaps: fuel logistics and winter grade at the dispatcher', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#09 gaps: auction economics and calibration ritual at the dispatcher]]
 describe('09 gaps: auction economics and calibration ritual at the dispatcher', () => {
   test('sold proceeds net the commission and transport maths', async () => {
     const run = await createRun({ seed: 'auction-economics' });

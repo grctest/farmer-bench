@@ -27,6 +27,7 @@ function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
   });
 }
 
+// @lat: [[unit-engine#Engine unit tests#silo_heating event proposal]]
 describe('silo_heating event proposal', () => {
   test('risk lots are the warm wet long-held ones', () => {
     expect(
@@ -55,6 +56,7 @@ describe('silo_heating event proposal', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#overflow move carries the haul plan]]
 describe('overflow move carries the haul plan', () => {
   /** State with a full 100-bu bin and a 60-bu lot outside it. */
   function overflowState(run: FarmState): FarmState {
@@ -120,6 +122,7 @@ describe('overflow move carries the haul plan', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#lien-lock mechanism]]
 describe('lien-lock mechanism', () => {
   test('memo only, with rationale', () => {
     expect(LIEN_LOCK_MODE).toBe('memo_only');
@@ -130,6 +133,7 @@ describe('lien-lock mechanism', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#inspection-defect reveals]]
 describe('inspection-defect reveals', () => {
   test('defect rate scales with moisture, holding and cracks', () => {
     const clean = inspectionDefectReveal({

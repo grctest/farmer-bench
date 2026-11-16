@@ -14,6 +14,7 @@ function isDeferredOrExcluded(specification: string): boolean {
   return !/[✔＋]/u.test(specification) && /[◇✖]/u.test(specification);
 }
 
+// @lat: [[unit-scripts#Script unit tests#Plan 19 evidence coverage]]
 describe('Plan 19 evidence coverage', () => {
   test('maps every active reality with all eight evidence fields', () => {
     const rows = parseRealityRegister(register);

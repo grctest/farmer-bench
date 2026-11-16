@@ -16,6 +16,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 
 /** Tool names stay comparable across adapters; schemas must not drift. */
+// @lat: [[unit-providers#Provider unit tests#provider tool-schema parity]]
 describe('provider tool-schema parity', () => {
   const tools = (names: readonly string[]): readonly ProviderTool[] =>
     names.map((name) => ({

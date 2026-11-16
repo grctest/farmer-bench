@@ -65,6 +65,7 @@ function injuredOwner() {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#sick-cover calibration]]
 describe('sick-cover calibration', () => {
   test('published sick-pay amount and waiting period', () => {
     expect(OWNER_SICK_PAY_CENTS_PER_DAY).toBe(15000);
@@ -138,6 +139,7 @@ describe('sick-cover calibration', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#owner-distress signal set]]
 describe('owner-distress signal set', () => {
   test('each finance signal contributes its published weight in isolation', () => {
     expect(nightDistress(calmNight())).toBe(0);

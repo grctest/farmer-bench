@@ -37,6 +37,7 @@ const tool = (
   return definition.invoke(state, args, context as never);
 };
 
+// @lat: [[unit-engine#Engine unit tests#supply-shock tick and revalidation]]
 describe('supply-shock tick and revalidation', () => {
   test('rolls shocks once per year, expires them and emits notices', async () => {
     const run = await createRun({ seed: 'shock-system' });
@@ -250,6 +251,7 @@ describe('supply-shock tick and revalidation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#automatic lifecycle expiry and settlement]]
 describe('automatic lifecycle expiry and settlement', () => {
   test('expires negotiation offers and closes stale land auctions', async () => {
     const run = await createRun({ seed: 'lifecycle-land' });

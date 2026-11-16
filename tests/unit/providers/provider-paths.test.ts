@@ -42,6 +42,7 @@ function openRouter(
   return new OpenRouterProvider('test-key', { client });
 }
 
+// @lat: [[unit-providers#Provider unit tests#provider-neutral helpers and mock adapter paths]]
 describe('provider-neutral helpers and mock adapter paths', () => {
   test('normalizes usage, redacts secrets, classifies errors and fingerprints', () => {
     expect(splitUsage(2, 3, undefined)).toEqual({
@@ -89,6 +90,7 @@ describe('provider-neutral helpers and mock adapter paths', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#OpenRouter adapter branch paths]]
 describe('OpenRouter adapter branch paths', () => {
   test('handles string content, snake-case usage and tool-call envelopes', async () => {
     const provider = openRouter({
@@ -162,6 +164,7 @@ describe('OpenRouter adapter branch paths', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#Ollama adapter branch paths]]
 describe('Ollama adapter branch paths', () => {
   test('handles alternative tool-call args, model names and missing fields', async () => {
     const client: OllamaClient = {
@@ -212,6 +215,7 @@ describe('Ollama adapter branch paths', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#scripted and preflight branch paths]]
 describe('scripted and preflight branch paths', () => {
   test('supports function script steps and exhaustion defaults', async () => {
     const provider = new ScriptedProvider(
@@ -262,6 +266,7 @@ describe('scripted and preflight branch paths', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#provider session helper branch paths]]
 describe('provider session helper branch paths', () => {
   test('discovers explicit, model and default observation windows', async () => {
     expect(

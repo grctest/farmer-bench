@@ -48,6 +48,7 @@ function entry(overrides: Partial<TranscriptEntry> = {}): TranscriptEntry {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#transcript export]]
 describe('transcript export', () => {
   test('exports every recorded round with usage and latency totals', () => {
     const exported: TranscriptExport = exportTranscript({

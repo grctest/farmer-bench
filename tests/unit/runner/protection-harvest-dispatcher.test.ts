@@ -71,6 +71,7 @@ function matureStand(cropId: string, yieldUnit = 'bu') {
   };
 }
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: teleport-vs-blocked delivery]]
 describe('dispatcher: teleport-vs-blocked delivery', () => {
   test('spot sale without a delivered lot is blocked; delivered lot sells', async () => {
     const session = createSession(
@@ -122,6 +123,7 @@ describe('dispatcher: teleport-vs-blocked delivery', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: wrong-header fails closed at activation]]
 describe('dispatcher: wrong-header fails closed at activation', () => {
   test('corn with grain header is IMPLEMENT_INCOMPATIBLE; corn header passes the gate', async () => {
     const session = createSession(
@@ -210,6 +212,7 @@ describe('dispatcher: wrong-header fails closed at activation', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: wet-into-dry bin mixing]]
 describe('dispatcher: wet-into-dry bin mixing', () => {
   test('second lot across the moisture spread is blocked; segregated storage pays nothing', async () => {
     // Helper gate first: >2pt spread blocked, <=2pt allowed.
@@ -267,6 +270,7 @@ describe('dispatcher: wet-into-dry bin mixing', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: REI override logs illness/WPS + acknowledgement]]
 describe('dispatcher: REI override logs illness/WPS + acknowledgement', () => {
   test('entry inside REI blocks; supervisor override activates with consequence', async () => {
     const session = createSession(await createRun({ seed: 'chunk-c-rei' }));
@@ -339,6 +343,7 @@ describe('dispatcher: REI override logs illness/WPS + acknowledgement', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: weed ladder, spray setup, disease timing]]
 describe('dispatcher: weed ladder, spray setup, disease timing', () => {
   test('hoe on broadcast wheat rejected; steel on large weeds rejected', () => {
     expect(weedStageFromSeedbank(0.1)).toBe('small');
@@ -512,6 +517,7 @@ describe('dispatcher: weed ladder, spray setup, disease timing', () => {
   });
 });
 
+// @lat: [[unit-runner#Runner unit tests#dispatcher: combine, forage, malting settlement]]
 describe('dispatcher: combine, forage, malting settlement', () => {
   test('bad combine settings lose grain and dock the settlement vs good settings', () => {
     const fast = combineLossFromSettings({ groundSpeedKph: 11 });

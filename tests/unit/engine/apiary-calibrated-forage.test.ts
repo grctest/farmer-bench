@@ -11,6 +11,7 @@ import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-engine#Engine unit tests#calibrated forage weather in the apiary tick]]
 describe('calibrated forage weather in the apiary tick', () => {
   test('light rain no longer grounds every forager', () => {
     const seed = 'forage-cal-2';

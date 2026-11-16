@@ -8,6 +8,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 
 /** Exported schemas carry an explicit version and dry_run contract. */
+// @lat: [[unit-tools#Tool unit tests#tool schema version and dry_run surface]]
 describe('tool schema version and dry_run surface', () => {
   test('every exported schema carries the current schema version', () => {
     for (const schema of exportToolSchemas()) {

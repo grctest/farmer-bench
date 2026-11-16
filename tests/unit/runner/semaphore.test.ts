@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ProviderSemaphore } from '../../../src/farmbench/runner/semaphore.ts';
 
+// @lat: [[unit-runner#Runner unit tests#ProviderSemaphore]]
 describe('ProviderSemaphore', () => {
   test('limits concurrent acquisitions and wakes waiters in order', async () => {
     const semaphore = new ProviderSemaphore(1);

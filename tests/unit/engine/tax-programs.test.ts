@@ -10,6 +10,7 @@ import {
   underpaymentPenalty,
 } from '../../../src/farmbench/engine/tax.ts';
 
+// @lat: [[unit-engine#Engine unit tests#tax]]
 describe('tax', () => {
   test('taxable income and estimated tax', () => {
     expect(
@@ -32,6 +33,7 @@ describe('tax', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#programs]]
 describe('programs', () => {
   test('approval requires eligibility, funds, and no stacking conflict', () => {
     expect(

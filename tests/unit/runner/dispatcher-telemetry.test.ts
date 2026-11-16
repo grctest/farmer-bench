@@ -9,6 +9,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 /** Dispatcher-side operator telemetry aggregates session activity. */
+// @lat: [[unit-runner#Runner unit tests#session operator telemetry]]
 describe('session operator telemetry', () => {
   test('aggregates tool calls, error codes, and queue depth', async () => {
     const run = await createRun({ seed: 'operator-telemetry' });

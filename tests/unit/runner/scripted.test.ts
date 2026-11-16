@@ -5,6 +5,7 @@ import {
   runScriptedFarmYears,
 } from '../../../src/farmbench/runner/scripted.ts';
 
+// @lat: [[unit-runner#Runner unit tests#scripted whole-farm run]]
 describe('scripted whole-farm run', () => {
   test('completes a full farm year deterministically', async () => {
     const firstRun = await runScriptedFarmYear('runner-seed-1');

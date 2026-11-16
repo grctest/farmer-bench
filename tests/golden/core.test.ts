@@ -6,6 +6,7 @@ import {
 } from '../../src/farmbench/core/canonical.ts';
 import { poisson, uniform } from '../../src/farmbench/core/rng.ts';
 
+// @lat: [[golden#Golden test suite#initial golden vectors]]
 describe('initial golden vectors', () => {
   test('canonical JSON has a stable encoding', () => {
     expect(canonicalStringify({ b: 2, a: 1 })).toBe('{"a":1,"b":2}');

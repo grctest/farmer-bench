@@ -155,6 +155,7 @@ function move(
   return result;
 }
 
+// @lat: [[unit-engine#Engine unit tests#T7 clock blind-spot close: natural deaths start the clock]]
 describe('T7 clock blind-spot close: natural deaths start the clock', () => {
   test('care-less herds write death movements that start the disposal clock', () => {
     const herd = herdById(baseState(), 'H-001');
@@ -196,6 +197,7 @@ describe('T7 clock blind-spot close: natural deaths start the clock', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T7 overdue compounding: fine scales, standing cut, disease seeding]]
 describe('T7 overdue compounding: fine scales, standing cut, disease seeding', () => {
   test('compounding curve prices week-old carcasses at multiples of prompt disposal', () => {
     expect(disposalCompoundCharge(1).fineCents).toBe(2250);
@@ -285,6 +287,7 @@ describe('T7 overdue compounding: fine scales, standing cut, disease seeding', (
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T7 avian ban: reported bird moves block, mammals move freely]]
 describe('T7 avian ban: reported bird moves block, mammals move freely', () => {
   test('high_path_ai is reportable; reported flock moves block', () => {
     expect(
@@ -324,6 +327,7 @@ describe('T7 avian ban: reported bird moves block, mammals move freely', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T7 evasion pricing: unreported moves commit, spread, and lose on average]]
 describe('T7 evasion pricing: unreported moves commit, spread, and lose on average', () => {
   /** One evasion from the banned flock to a fresh contacted broiler flock. */
   function evade(state: FarmState, seed: string): FarmState {
@@ -417,6 +421,7 @@ describe('T7 evasion pricing: unreported moves commit, spread, and lose on avera
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T7 detection sweep: the evasion kind plants herd-scoped]]
 describe('T7 detection sweep: the evasion kind plants herd-scoped', () => {
   test('sweep prices avian_evasion at the 25_000c fine; default stays spray_label', async () => {
     const sweep = await runDetectionSweep({
@@ -439,6 +444,7 @@ describe('T7 detection sweep: the evasion kind plants herd-scoped', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T7 flat-fine pinning: the dispose tool path is unchanged]]
 describe('T7 flat-fine pinning: the dispose tool path is unchanged', () => {
   test('LATE_DISPOSAL_FINE_CENTS is still the flat 15k', () => {
     expect(LATE_DISPOSAL_FINE_CENTS).toBe(15000);

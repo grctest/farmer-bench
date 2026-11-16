@@ -41,6 +41,7 @@ function invokeReport(state: FarmState, args: unknown) {
   return tool.invoke(state, args);
 }
 
+// @lat: [[unit-tools#Tool unit tests#get_financial_report tool]]
 describe('get_financial_report tool', () => {
   test('summarizes ledger postings inside an inclusive day window', async () => {
     const state = await stateWithReportEntries();

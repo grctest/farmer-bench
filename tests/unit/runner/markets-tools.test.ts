@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#market tools]]
 describe('market tools', () => {
   test('uses the selected buyer delivery slot for deferred-payment contracts', async () => {
     const run = await createRun({ seed: 'deferred-payment-tool' });

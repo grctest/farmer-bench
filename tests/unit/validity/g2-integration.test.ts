@@ -43,6 +43,7 @@ afterEach(async () => {
   );
 });
 
+// @lat: [[unit-validity#Validity unit tests#G2 run-config and competitor integration]]
 describe('G2 run-config and competitor integration', () => {
   test('createRun applies explicit difficulty directly and preserves the canonical default', async () => {
     const catalog = await loadCatalogBundle();
@@ -148,6 +149,7 @@ describe('G2 run-config and competitor integration', () => {
   }, 120_000);
 });
 
+// @lat: [[unit-validity#Validity unit tests#G2 exploit, dominance and validity evidence]]
 describe('G2 exploit, dominance and validity evidence', () => {
   test('frontier probes cover options, NPCs, delegation, difficulty and observability', () => {
     const probe = runAdvancedSystemsExploitChecks();

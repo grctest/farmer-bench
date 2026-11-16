@@ -14,6 +14,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 
 /** Every registered tool resolves to a well-formed envelope without throwing. */
+// @lat: [[unit-runner#Runner unit tests#dispatcher tool matrix]]
 describe('dispatcher tool matrix', () => {
   test('every tool returns a shaped happy or rejected envelope', async () => {
     const run = await createRun({ seed: 'dispatcher-tool-matrix' });

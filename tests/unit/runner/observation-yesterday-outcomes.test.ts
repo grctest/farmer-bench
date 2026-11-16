@@ -7,6 +7,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 const catalog = await loadCatalogBundle();
 
 /** Morning of day 2 with fabricated previous-day outcomes. */
+// @lat: [[unit-runner#Runner unit tests#yesterday outcome coverage]]
 describe('yesterday outcome coverage', () => {
   test('due settlements and harvests from the previous day are reported', () => {
     const starting = buildStartingState(catalog);

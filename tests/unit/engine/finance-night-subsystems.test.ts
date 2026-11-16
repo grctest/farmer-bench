@@ -20,6 +20,7 @@ function nightCtx(state: FarmState, day: number): FinanceNightContext {
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#finance night subsystems]]
 describe('finance night subsystems', () => {
   test('structures wear only on day 30', async () => {
     const run = await createRun({ seed: 'finance-wear' });

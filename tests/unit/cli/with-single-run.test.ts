@@ -16,6 +16,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
+// @lat: [[unit-cli#CLI unit tests#with single run]]
 describe('with single run', () => {
   test('rejects empty and multi-run directories without opening a database', async () => {
     const empty = mkdtempSync(join(tmpdir(), 'farmbench-guard-empty-'));

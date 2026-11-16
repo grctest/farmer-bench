@@ -27,6 +27,7 @@ async function sessionWithWorker(
   return { session, workerId: (hire.data as { id: string }).id };
 }
 
+// @lat: [[unit-tools#Tool unit tests#one-off task dispatch ()]]
 describe('one-off task dispatch ()', () => {
   test('vague instructions cost 1.5x precise ones for the same chore', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-1', {
@@ -160,6 +161,7 @@ describe('one-off task dispatch ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#pay, retention and reliability levers ()]]
 describe('pay, retention and reliability levers ()', () => {
   test('pay_bonus lifts morale and wages, records the seam and posts cash', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-8');
@@ -219,6 +221,7 @@ describe('pay, retention and reliability levers ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#overhead reserve scheduling discipline ()]]
 describe('overhead reserve scheduling discipline ()', () => {
   test('booking at 100% of nominal queues under the default reserve', async () => {
     const run = await createRun({ seed: 'delegation-f-2' });
@@ -304,6 +307,7 @@ describe('overhead reserve scheduling discipline ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#CDL and roadside discipline ()]]
 describe('CDL and roadside discipline ()', () => {
   test('non-CDL hauling past the exemption distance is blocked at dispatch', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-3');
@@ -355,6 +359,7 @@ describe('CDL and roadside discipline ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#contractor spec and cancellation discipline ()]]
 describe('contractor spec and cancellation discipline ()', () => {
   test('spec bookings lock terms; cancelling collects the 25% penalty', async () => {
     const run = await createRun({ seed: 'delegation-f-4' });
@@ -415,6 +420,7 @@ describe('contractor spec and cancellation discipline ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#behind-the-machine verification ()]]
 describe('behind-the-machine verification ()', () => {
   test('a precise spray setup passes coverage; a vague one is caught', async () => {
     const run = await createRun({ seed: 'delegation-f-5' });
@@ -492,6 +498,7 @@ describe('behind-the-machine verification ()', () => {
   });
 });
 
+// @lat: [[unit-tools#Tool unit tests#instruction audit linkage ()]]
 describe('instruction audit linkage ()', () => {
   test('vague work-order wording is flagged; precise wording is not', async () => {
     const run = await createRun({ seed: 'delegation-f-13' });

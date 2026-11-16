@@ -43,6 +43,7 @@ import {
   wellbeingBand,
 } from '../../../src/farmbench/engine/wellbeing-system.ts';
 
+// @lat: [[unit-engine#Engine unit tests#contractor capacity model]]
 describe('contractor capacity model', () => {
   test('rate rises with the booked share but never passes the ceiling', () => {
     const base = contractorBaseRateCents('combine_harvest');
@@ -154,6 +155,7 @@ describe('contractor capacity model', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#transaction friction]]
 describe('transaction friction', () => {
   test('spreads and fees are always charged in the agent\u2019s disfavour', () => {
     expect(bidAskSpreadCents(490, 510)).toBe(20);
@@ -251,6 +253,7 @@ describe('transaction friction', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#owner wellbeing]]
 describe('owner wellbeing', () => {
   test('overload raises fatigue and injuries; a rest day clears them', () => {
     const rested = createOwnerWellbeing();
@@ -343,6 +346,7 @@ describe('owner wellbeing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#information network]]
 describe('information network', () => {
   test('a more accurate source lands closer to the truth', () => {
     const truth = 200;

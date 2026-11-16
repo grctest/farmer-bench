@@ -29,6 +29,7 @@ function seededAttempts() {
   return { commitment, attempts };
 }
 
+// @lat: [[unit-season#Season unit tests#season manager]]
 describe('season manager', () => {
   test('commits a seed set and expands the declared matrix deterministically', () => {
     const { commitment, attempts } = seededAttempts();

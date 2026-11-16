@@ -46,6 +46,7 @@ function fixtures() {
   return { rasters, herd, cells, layers };
 }
 
+// @lat: [[unit#Unit test suite#persistent pool determinism]]
 describe('persistent pool determinism', () => {
   test('--workers=0 fallback is bit-identical to inline/sharded paths', async () => {
     const { rasters, herd, cells, layers } = fixtures();

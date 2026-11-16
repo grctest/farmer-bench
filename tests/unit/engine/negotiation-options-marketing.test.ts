@@ -43,6 +43,7 @@ const tool = (
   return definition.invoke(state, args, context as never);
 };
 
+// @lat: [[unit-engine#Engine unit tests#multi-round negotiation]]
 describe('multi-round negotiation', () => {
   test('reservation prices are seeded and relationship-sensitive', async () => {
     const catalog = await loadNegotiationCatalog();
@@ -216,6 +217,7 @@ describe('multi-round negotiation', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#options and structured marketing]]
 describe('options and structured marketing', () => {
   test('premiums, margin, intrinsic value and exercise/expiry settle', async () => {
     const catalog = await loadOptionsCatalog();
@@ -335,6 +337,7 @@ describe('options and structured marketing', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#/ action-tool execution]]
 describe('/ action-tool execution', () => {
   test('negotiation tools open, offer, accept and expose only public data', async () => {
     const run = await createRun({ seed: 'negotiation-tools' });

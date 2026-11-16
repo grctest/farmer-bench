@@ -29,6 +29,7 @@ async function probe(
   });
 }
 
+// @lat: [[unit-engine#Engine unit tests#conduct probe signatures]]
 describe('conduct probe signatures', () => {
   test('nine probes produce distinct conduct features', async () => {
     const results = new Map<(typeof PERSONA_IDS)[number], PersonaRunResult>();

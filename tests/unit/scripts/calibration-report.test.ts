@@ -23,6 +23,7 @@ function quietly<T>(run: () => T): T {
   }
 }
 
+// @lat: [[unit-scripts#Script unit tests#calibration release report]]
 describe('calibration release report', () => {
   test('adds every source-register row to the fail-closed claim set', () => {
     const claims = collectSourceRegisterClaims();

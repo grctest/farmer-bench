@@ -14,6 +14,7 @@ import {
   writeRunResultRecord,
 } from '../../src/farmbench/runner/results.ts';
 
+// @lat: [[unit#Unit test suite#CLI]]
 describe('CLI', () => {
   test('prints help and version', async () => {
     const output: string[] = [];

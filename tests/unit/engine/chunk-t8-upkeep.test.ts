@@ -85,6 +85,7 @@ function deferredItem(
   };
 }
 
+// @lat: [[unit-engine#Engine unit tests#T8 ledger shape: additive observer, absent in standard opens]]
 describe('T8 ledger shape: additive observer, absent in standard opens', () => {
   test('standard opens carry no upkeep key (canonical-omitted)', () => {
     const state = buildStartingState(catalog);
@@ -132,6 +133,7 @@ describe('T8 ledger shape: additive observer, absent in standard opens', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 proxy preserved: upkeepReserve + neglect proxy byte-identical]]
 describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () => {
   test('upkeepReserve debt leg is unchanged', () => {
     expect(upkeepReserve(1_000_000, 0.05, false)).toEqual({
@@ -185,6 +187,7 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 read path: realism extends, standard never moves]]
 describe('T8 read path: realism extends, standard never moves', () => {
   test('realism get_upkeep keeps reserveCents and adds observer debt', () => {
     const base = buildStartingState(catalog);
@@ -217,6 +220,7 @@ describe('T8 read path: realism extends, standard never moves', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 Night wiring: realism-only deferred accrual]]
 describe('T8 Night wiring: realism-only deferred accrual', () => {
   function nightClock(state: FarmState) {
     return { ...state.clock, phase: 'night' as const };
@@ -281,6 +285,7 @@ describe('T8 Night wiring: realism-only deferred accrual', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 debt-driven odds: ledger debt lifts breakdowns in realism only]]
 describe('T8 debt-driven odds: ledger debt lifts breakdowns in realism only', () => {
   test('ledger debt adds neglectUpliftPct over the proxy in realism', () => {
     const state = buildStartingState(catalog);
@@ -299,6 +304,7 @@ describe('T8 debt-driven odds: ledger debt lifts breakdowns in realism only', ()
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 odometer: additive observer, gated to realism]]
 describe('T8 odometer: additive observer, gated to realism', () => {
   test('absent seam reads null; standard never records', () => {
     const state = buildStartingState(catalog);
@@ -320,6 +326,7 @@ describe('T8 odometer: additive observer, gated to realism', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 lay-up events: winter storage costs, Night, realism-only]]
 describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
   test('lay-up cost constant is published', () => {
     expect(MACHINE_LAY_UP_COST_CENTS).toBe(8_500);
@@ -376,6 +383,7 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 comparator: delta ledger formula]]
 describe('T8 comparator: delta ledger formula', () => {
   test('delta is a-minus-b per category; divergence sums absolute deltas', () => {
     const firstLedger = [
@@ -407,6 +415,7 @@ describe('T8 comparator: delta ledger formula', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#T8 non-goals stay put]]
 describe('T8 non-goals stay put', () => {
   test('MAINTENANCE_DEFERRED still means insufficient cash', () => {
     const base = buildStartingState(catalog);
