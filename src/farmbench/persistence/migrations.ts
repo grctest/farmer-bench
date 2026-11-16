@@ -1,0 +1,191 @@
+/** Forward schema migrations for the SQLite run store.
+ *
+ * Purpose: keep the migration table in one place so snapshot/transcript/
+ * provider-turn helpers stay focused on reads and writes. Order is the schema
+ * version; never reorder existing entries.
+ *
+ * Owner: persistence/migrations.ts. Sync: keep the latest version aligned with
+ * `assertCurrentSchema` and the store tests.
+ */
+
+export const MIGRATIONS = [
+  {
+    version: 1,
+    sql: `
+CREATE TABLE IF NOT EXISTS run_meta (
+ run_id TEXT PRIMARY KEY,
+ seed TEXT NOT NULL,
+ catalog_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ status TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS state_snapshot (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ state_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS ledger (
+ run_id TEXT NOT NULL,
+ posting_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (run_id, posting_id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS events (
+ run_id TEXT NOT NULL,
+ event_id TEXT NOT NULL,
+ start_tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (run_id, event_id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+ snapshot_id INTEGER NOT NULL,
+ run_id TEXT NOT NULL,
+ task_id TEXT NOT NULL,
+ status TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY (snapshot_id, task_id),
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS memory_snapshot (
+ snapshot_id INTEGER PRIMARY KEY,
+ run_id TEXT NOT NULL,
+ memory_json TEXT NOT NULL,
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS day_log (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ day INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE TABLE IF NOT EXISTS inference_request (
+ request_id TEXT PRIMARY KEY,
+ run_id TEXT NOT NULL,
+ started_at TEXT NOT NULL,
+ completed_at TEXT,
+ status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+`,
+  },
+  {
+    version: 2,
+    sql: `
+CREATE TABLE IF NOT EXISTS run_score (
+ run_id TEXT PRIMARY KEY,
+ outcome TEXT NOT NULL,
+ score_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+`,
+  },
+  { version: 3, sql: '' },
+  {
+    version: 4,
+    sql: `
+CREATE TABLE IF NOT EXISTS transcript_entry (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ round INTEGER NOT NULL,
+ tool_calls_json TEXT NOT NULL,
+ error_code TEXT,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_transcript_entry_run_id
+ ON transcript_entry (run_id, id);
+`,
+  },
+  {
+    // Stored state hashes make reads tamper-evident; per-run watermarks make
+    // phase commits append only records newer than the last commit.
+    version: 5,
+    sql: `
+ALTER TABLE state_snapshot ADD COLUMN state_hash TEXT;
+ALTER TABLE run_meta ADD COLUMN posting_watermark INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE run_meta ADD COLUMN event_watermark INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_state_snapshot_run
+ ON state_snapshot (run_id, id);
+`,
+  },
+  {
+    version: 6,
+    sql: `
+CREATE TABLE IF NOT EXISTS provider_turn (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ request_id TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_provider_turn_run
+ ON provider_turn (run_id, id);
+`,
+  },
+  {
+    // PF-05: metadata-only snapshot listing never selects state_json.
+    version: 7,
+    sql: `
+ALTER TABLE state_snapshot ADD COLUMN year_index INTEGER;
+ALTER TABLE state_snapshot ADD COLUMN day INTEGER;
+ALTER TABLE state_snapshot ADD COLUMN phase TEXT;
+UPDATE state_snapshot SET
+ year_index = json_extract(state_json, '$.clock.yearIndex'),
+ day = json_extract(state_json, '$.clock.day'),
+ phase = json_extract(state_json, '$.clock.phase');
+CREATE INDEX IF NOT EXISTS idx_state_snapshot_clock
+ ON state_snapshot (run_id, year_index, day, phase);
+`,
+  },
+  {
+    // Immutable opening state: snapshot retention may prune the original
+    // state_snapshot row, but scoring must never fall back to a later state.
+    version: 8,
+    sql: `
+CREATE TABLE IF NOT EXISTS run_opening (
+ run_id TEXT PRIMARY KEY,
+ state_json TEXT NOT NULL,
+ state_hash TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+`,
+  },
+  {
+    // Grid truth lives outside FarmState; bind each field snapshot to the
+    // phase snapshot so realism replay can restore its rasters.
+    version: 9,
+    sql: `
+CREATE TABLE IF NOT EXISTS grid_snapshot (
+ snapshot_id INTEGER NOT NULL,
+ run_id TEXT NOT NULL,
+ field_id TEXT NOT NULL,
+ seed TEXT NOT NULL,
+ record_json TEXT NOT NULL,
+ record_hash TEXT NOT NULL,
+ PRIMARY KEY (snapshot_id, field_id),
+ FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_grid_snapshot_run
+ ON grid_snapshot (run_id, snapshot_id);
+CREATE INDEX IF NOT EXISTS idx_day_log_run
+ ON day_log (run_id, id);
+`,
+  },
+] as const;

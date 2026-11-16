@@ -1,8 +1,9 @@
 /** Runs one recorded provider day: fresh context per phase, explicit failures. */
 import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import type { HarnessFault } from '../core/errors.ts';
 import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
-import { snapshot } from '../engine/facade.ts';
+import { navSnapshot } from '../engine/facade.ts';
 import {
   buildObservation,
   type Observation,
@@ -144,6 +145,8 @@ export interface ProviderDayResult {
   /** Non-fatal telemetry/observer failures retained as attempt evidence. */
   readonly telemetryErrors?: readonly string[];
   readonly observerErrors?: readonly string[];
+  /** Typed harness faults raised by tool handlers during this day. */
+  readonly harnessErrors?: readonly HarnessFault[];
 }
 
 /** Structured provider telemetry store exchanged between session callers. */
@@ -365,7 +368,7 @@ export function buildDayPrompt(
       ...(options.transcript === undefined
         ? {}
         : { transcript: options.transcript }),
-      navCents: snapshot(session.run).navCents,
+      navCents: navSnapshot(session.run).navCents,
     }),
     {
       level: observability,
@@ -658,6 +661,29 @@ export function providerToolsForSession(
 
 // @lat: [[navigation#Navigation guide#Persistence and providers]]
 // @lat: [[scoring#Scoring and benchmark#Season orchestration]]
+/** Bounded non-fatal evidence retained on a provider-day result. */
+function dayEvidenceFields(
+  session: ToolSession,
+  telemetryErrors: readonly string[],
+  observerErrors: readonly string[],
+): {
+  readonly telemetryErrors?: readonly string[];
+  readonly observerErrors?: readonly string[];
+  readonly harnessErrors?: readonly HarnessFault[];
+} {
+  return {
+    ...(telemetryErrors.length === 0
+      ? {}
+      : { telemetryErrors: [...telemetryErrors] }),
+    ...(observerErrors.length === 0
+      ? {}
+      : { observerErrors: [...observerErrors] }),
+    ...(session.harnessErrors.length === 0
+      ? {}
+      : { harnessErrors: [...session.harnessErrors] }),
+  };
+}
+
 /**
  * Drives one full recorded day through the provider: morning to night with
  * per-phase prompts, recorded transcript windows, and explicit failure
@@ -819,12 +845,7 @@ export async function runProviderDay(
       requestCount,
       providerRetries,
       interrupted: isAborted(options.signal),
-      ...(telemetryErrors.length === 0
-        ? {}
-        : { telemetryErrors: [...telemetryErrors] }),
-      ...(observerErrors.length === 0
-        ? {}
-        : { observerErrors: [...observerErrors] }),
+      ...dayEvidenceFields(session, telemetryErrors, observerErrors),
     };
   };
 

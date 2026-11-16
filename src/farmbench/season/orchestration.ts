@@ -4,7 +4,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
-import { HarnessError } from '../core/errors.ts';
+import { HarnessError, type HarnessFault } from '../core/errors.ts';
 import {
   type FallbackWarning,
   withFallbackWarnings,
@@ -55,6 +55,7 @@ import {
   normalizeRunUsage,
   type ResultProvenance,
 } from '../runner/results.ts';
+import { ProviderSemaphore } from '../runner/semaphore.ts';
 import { DEFAULT_STANCE, type Stance } from '../runner/stance.ts';
 import {
   buildStewardshipReport,
@@ -138,6 +139,10 @@ export interface AttemptManifest {
   readonly archiveDigest?: string;
   /** Harness-crash evidence (present only for `harness_error` attempts). */
   readonly harnessError?: string;
+  /** Typed tool-handler harness faults observed during the attempt. */
+  readonly harnessErrors?: readonly HarnessFault[];
+  /** Non-fatal telemetry/observer warnings retained for diagnosis. */
+  readonly attemptWarnings?: readonly string[];
   /** Recoverable engine fallbacks recorded during the attempt. */
   readonly warnings?: readonly FallbackWarning[];
   /** Operator telemetry (tool/error counts, queue depth) from the session. */
@@ -250,7 +255,7 @@ export function seasonFailureClass(
 ): SeasonFailureClass | null {
   if (outcome === 'completed' || outcome === 'bankrupt') return null;
   if (failureClass === 'harness_error') return 'harness_error';
-  if (failureClass === 'context_overflow') return 'harness_error';
+  if (failureClass === 'context_overflow') return 'context_overflow';
   if (failureClass === 'round_budget') return 'round_budget';
   if (failureClass === 'no_action_response') return 'no_action_response';
   return classifyFailure({
@@ -446,30 +451,18 @@ export async function orchestrateSeason(
     ),
   );
   const seasonAborted = (): boolean => options.signal?.aborted === true;
-  const providerActive = new Map<string, number>();
-  const providerWaiters = new Map<string, (() => void)[]>();
+  const providerSemaphores = new Map<string, ProviderSemaphore>();
   const acquireProvider = async (
     provider: string,
   ): Promise<(() => void) | null> => {
-    while ((providerActive.get(provider) ?? 0) >= perProviderLimit) {
-      if (seasonAborted()) return null;
-      await new Promise<void>((resolve) => {
-        const waiters = providerWaiters.get(provider) ?? [];
-        waiters.push(resolve);
-        providerWaiters.set(provider, waiters);
+    let semaphore = providerSemaphores.get(provider);
+    if (semaphore === undefined) {
+      semaphore = new ProviderSemaphore(perProviderLimit, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
+      providerSemaphores.set(provider, semaphore);
     }
-    providerActive.set(provider, (providerActive.get(provider) ?? 0) + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      const remaining = Math.max(0, (providerActive.get(provider) ?? 1) - 1);
-      providerActive.set(provider, remaining);
-      const waiters = providerWaiters.get(provider) ?? [];
-      const next = waiters.shift();
-      if (next !== undefined) next();
-    };
+    return semaphore.acquire();
   };
   const catalog = await loadCatalogBundle();
   const preflight = await preflightModels(
@@ -631,21 +624,9 @@ export async function orchestrateSeason(
       }
     }
   };
-  const wakeProviderWaiters = (): void => {
-    for (const waiters of providerWaiters.values()) {
-      for (const resolve of waiters.splice(0)) resolve();
-    }
-  };
-  options.signal?.addEventListener('abort', wakeProviderWaiters, {
-    once: true,
-  });
-  try {
-    await Promise.all(
-      Array.from({ length: effectiveParallel }, async () => worker()),
-    );
-  } finally {
-    options.signal?.removeEventListener('abort', wakeProviderWaiters);
-  }
+  await Promise.all(
+    Array.from({ length: effectiveParallel }, async () => worker()),
+  );
   for (const attempt of ordered) {
     if (progressTerminal.has(attempt.runId)) continue;
     await recordProgress({
@@ -1015,6 +996,7 @@ async function executeAttemptInner(
     let promptTemplateHash = '';
     let providerDays = 0;
     let phasesCompleted = 0;
+    const attemptWarnings: string[] = [];
     while (
       absoluteRunDay(
         session.run.state.clock.yearIndex,
@@ -1039,6 +1021,12 @@ async function executeAttemptInner(
       malformedResponses += result.malformedResponses;
       requestCount += result.requestCount;
       providerRetries += result.providerRetries;
+      for (const warning of result.telemetryErrors ?? []) {
+        attemptWarnings.push(`telemetry: ${warning}`);
+      }
+      for (const warning of result.observerErrors ?? []) {
+        attemptWarnings.push(`observer: ${warning}`);
+      }
       contextSource = result.contextSource;
       contextTokens = result.contextTokens;
       contextDegraded = result.contextDegraded === true;
@@ -1112,6 +1100,12 @@ async function executeAttemptInner(
       requestCount,
       providerRetries,
       ...(warnings.length === 0 ? {} : { warnings: [...warnings] }),
+      ...(attemptWarnings.length === 0
+        ? {}
+        : { attemptWarnings: [...attemptWarnings] }),
+      ...(session.harnessErrors.length === 0
+        ? {}
+        : { harnessErrors: [...session.harnessErrors] }),
       ...(preflight === undefined ? {} : { preflight }),
       operatorTelemetry: sessionOperatorTelemetry(session),
       ...(opened === undefined ? {} : { snapshotPolicy: 'nightly' as const }),

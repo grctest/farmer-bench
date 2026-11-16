@@ -38,10 +38,22 @@ Batch rollback snapshots every mutable seam, and perturbation rewrites interface
 
 Result records, usage normalization, provenance, labels, and sealing define published output.
 
-[[src/farmbench/runner/results.ts#normalizeRunUsage]] normalizes usage and [[src/farmbench/runner/results.ts#createRunResultRecord]] builds a record. [[src/farmbench/runner/results.ts#buildResultProvenance]] binds provenance, with [[src/farmbench/runner/results.ts#verifySealedRunResultRecord]] checking seals. [[src/farmbench/runner/run-provenance.ts#RunProvenance]] and [[src/farmbench/runner/labels.ts#RunModeLabels]] carry mode identity.
+[[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes usage and [[src/farmbench/runner/results.ts#createRunResultRecord]] builds a record. [[src/farmbench/runner/results.ts#buildResultProvenance]] binds provenance, with [[src/farmbench/runner/results.ts#verifySealedRunResultRecord]] checking seals. [[src/farmbench/runner/run-provenance.ts#RunProvenance]] and [[src/farmbench/runner/labels.ts#RunModeLabels]] carry mode identity.
 
 ## Scripted dispatch, competitors, play, stance
 
 No-op dispatch, NPC arenas, human play, and stance cover the remaining runner surfaces.
 
 [[src/farmbench/runner/dispatcher-scripted.ts#runDispatcherNoopYears]] drives no-op years and [[src/farmbench/runner/competitors.ts#advanceCompetitorArena]] advances NPC farms. [[src/farmbench/runner/play.ts#PlaySession]] defines human play, and [[src/farmbench/runner/stance.ts#STANCES]] lists prompt-only stances.
+
+## Concurrency and commit helpers
+
+Provider concurrency and phase commits are isolated, tested modules rather than inline code.
+
+[[src/farmbench/runner/semaphore.ts#ProviderSemaphore]] provides abort-safe acquisition with idempotent release tokens; season orchestration creates one per provider. [[src/farmbench/runner/session-commit.ts#commitSessionPhase]] owns transcript slicing, commit watermarks, and grid snapshots, while [[src/farmbench/runner/session-commit.ts#snapshotSessionGrid]] captures live grid entries. [[src/farmbench/runner/run-usage.ts#normalizeRunUsage]] normalizes provider usage for result records.
+
+## Failure evidence
+
+Harness faults and degraded telemetry are retained as bounded, typed attempt evidence.
+
+[[src/farmbench/core/errors.ts#harnessFaultFrom]] converts thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] bounds the retained list. Provider-day results carry [[src/farmbench/providers/session.ts#ProviderDayResult]] fault and warning arrays into the attempt manifest for diagnosis.

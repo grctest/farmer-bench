@@ -33,3 +33,9 @@ Validation happens at the boundary: catalog loads, tool args, provider payloads,
 Recoverable degradations are recorded as warnings rather than swallowed.
 
 [[src/farmbench/core/fallback-warnings.ts#withFallbackWarnings]] scopes a warning sink to an attempt, and [[src/farmbench/core/fallback-warnings.ts#recordFallbackWarning]] records one. Warnings travel into manifests so degraded physics is visible.
+
+## Harness faults
+
+Harness faults are typed, bounded records rather than loose unknown values.
+
+[[src/farmbench/core/errors.ts#HarnessFault]] captures where a fault occurred and a bounded message/stack. [[src/farmbench/core/errors.ts#harnessFaultFrom]] normalizes thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] keeps the list under [[src/farmbench/core/errors.ts#MAX_HARNESS_FAULTS]]. These records flow into attempt manifests as diagnostic evidence.

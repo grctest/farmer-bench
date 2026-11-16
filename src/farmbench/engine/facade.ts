@@ -30,6 +30,8 @@ import { runTick } from './tick.ts';
 const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
 /** Cached snapshot by run-state identity; engine states are immutable. */
 const SNAPSHOT_CACHE = new WeakMap<FarmState, RunSnapshot>();
+/** Cached NAV-only view, so NAV callers do not pay for a full state hash. */
+const NAV_CACHE = new WeakMap<FarmState, RunNavSnapshot>();
 const SYSTEM_SET_CACHE_LIMIT = 16;
 
 /** Structured create run options exchanged between facade callers. */
@@ -61,6 +63,13 @@ export interface FarmRun {
   readonly state: FarmState;
   /** Resolved validation policy; never re-read from the environment mid-tick. */
   readonly validateAlways?: boolean;
+}
+
+/** NAV-only snapshot for prompt/observation callers that do not need a hash. */
+export interface RunNavSnapshot {
+  readonly navCents: number;
+  /** Valuation basis of navCents: forced liquidation when bankrupt. */
+  readonly navBasis: NavBasis;
 }
 
 /** Structured run snapshot exchanged between facade callers. */
@@ -279,19 +288,28 @@ export function endPhase(
  * the number so snapshots, observations, and season manifests cannot silently
  * disagree about which valuation they carry.
  */
-export function snapshot(run: FarmRun): RunSnapshot {
-  const cached = SNAPSHOT_CACHE.get(run.state);
+export function navSnapshot(run: FarmRun): RunNavSnapshot {
+  const cached = NAV_CACHE.get(run.state);
   if (cached !== undefined) return cached;
   const navBasis: NavBasis = isBankrupt(run.state) ? 'forced' : 'holding';
   const navCents =
     navBasis === 'holding'
       ? computeNav(run.state).total
       : forcedLiquidationNav(run.state);
+  const snap: RunNavSnapshot = { navCents, navBasis };
+  NAV_CACHE.set(run.state, snap);
+  return snap;
+}
+
+export function snapshot(run: FarmRun): RunSnapshot {
+  const cached = SNAPSHOT_CACHE.get(run.state);
+  if (cached !== undefined) return cached;
+  const nav = navSnapshot(run);
   const snap: RunSnapshot = {
     clock: run.state.clock,
     stateHash: stateHash(run.state),
-    navCents,
-    navBasis,
+    navCents: nav.navCents,
+    navBasis: nav.navBasis,
   };
   SNAPSHOT_CACHE.set(run.state, snap);
   return snap;

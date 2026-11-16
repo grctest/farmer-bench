@@ -1,2 +1,2 @@
-v6:7a2ee1cd934324f12d89bebfde3c459e3614e4f9
-{"path":"src/farmbench/tools/livestock/registry-apiary-harvest.ts","symbols":[{"name":"harvestApiaryHoney","kind":"function","startLine":22,"endLine":288,"signature":"function harvestApiaryHoney("}],"timings":{"readMs":2.321524999999383,"hashMs":0.027167000000190455,"cacheReadMs":1.2524610000000393,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.4910359999994398}}
+v6:c22c3c6249f21d0f62569e30175bd96145852df9
+{"path":"src/farmbench/tools/livestock/registry-apiary-harvest.ts","symbols":[{"name":"harvestApiaryHoney","kind":"function","startLine":23,"endLine":289,"signature":"function harvestApiaryHoney("}],"timings":{"readMs":2.4995010000020557,"hashMs":0.0272579999982554,"cacheReadMs":2.4522199999992154,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.661919999998645}}

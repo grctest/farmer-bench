@@ -1,2 +1,2 @@
-v6:8a9e4e580b03fabd2ef6485f5e72eeafe664e960
-{"path":"src/farmbench/cli/commands/export-run.ts","symbols":[{"name":"runExportRun","kind":"function","startLine":5,"endLine":33,"signature":"async function runExportRun("}],"timings":{"readMs":2.3887529999999515,"hashMs":0.04725499999995009,"cacheReadMs":1.1536839999998847,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6498269999999593}}
+v6:e714a89b9f893607bec052f7386f9818ab28d5fa
+{"path":"src/farmbench/cli/commands/export-run.ts","symbols":[{"name":"runExportRun","kind":"function","startLine":6,"endLine":34,"signature":"async function runExportRun("}],"timings":{"readMs":2.2032180000001063,"hashMs":0.03143199999976787,"cacheReadMs":2.1033219999999346,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.26805100000001403}}

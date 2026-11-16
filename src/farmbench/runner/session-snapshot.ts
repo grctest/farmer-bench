@@ -93,7 +93,8 @@ export function snapshotSessionMutable(
     checkpoint:
       session.persistence === undefined
         ? null
-        : session.persistence.store.checkpointRun(session.persistence.runId),
+        : (session.lastCommitted ??
+          session.persistence.store.checkpointRun(session.persistence.runId)),
   };
 }
 
@@ -141,6 +142,9 @@ export function restoreSessionMutable(
       session.persistence.runId,
       snapshot.checkpoint,
     );
+    // The restored checkpoint is the newest durable row; reuse it instead of
+    // issuing a fresh checkpoint query on the next batch.
+    session.lastCommitted = snapshot.checkpoint;
   }
 }
 

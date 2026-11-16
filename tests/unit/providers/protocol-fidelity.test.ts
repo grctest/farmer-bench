@@ -81,7 +81,7 @@ describe('round_budget is a distinct failure class', () => {
       'provider_failure',
     );
     expect(seasonFailureClass('context_overflow', 'context_overflow')).toBe(
-      'harness_error',
+      'context_overflow',
     );
   });
 });

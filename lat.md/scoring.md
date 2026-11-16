@@ -21,3 +21,9 @@ A season runs every declared seed-by-model attempt once with bounded parallelism
 Only clean completed and bankrupt outcomes rank; everything else is auditable but excluded.
 
 [[src/farmbench/runner/rankability.ts#isRankable]] is the canonical predicate shared by cards, manifests, and gates, with [[src/farmbench/runner/rankability.ts#MIN_RANKED_ATTEMPTS]] guarding small-sample publication. The V1–V9 publication gates in [[src/farmbench/validity/gates.ts#ValidityGateId]] check horizon, fairness evidence, outcome handling, and basis consistency before any leaderboard counts.
+
+## Failure attribution
+
+Terminal failures keep their own class so context limits are not mistaken for harness bugs.
+
+[[src/farmbench/season/orchestration.ts#seasonFailureClass]] preserves `context_overflow` as a distinct failure class while still excluding it from ranking. Attempt manifests also carry bounded harness faults and non-fatal telemetry warnings for diagnosis.

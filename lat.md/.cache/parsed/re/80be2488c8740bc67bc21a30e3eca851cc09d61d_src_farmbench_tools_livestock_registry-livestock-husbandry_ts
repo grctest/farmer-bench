@@ -1,2 +1,2 @@
-v6:40be644a549f0b587d662cb51b3819645c3e12a2
-{"path":"src/farmbench/tools/livestock/registry-livestock-husbandry.ts","symbols":[{"name":"manageLivestockHusbandry","kind":"function","startLine":48,"endLine":1121,"signature":"function manageLivestockHusbandry("}],"timings":{"readMs":2.4776359999996203,"hashMs":0.043794000001071254,"cacheReadMs":1.4031279999999242,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.980375000001004}}
+v6:f744f04ad4b4097934e459c7b10aaad8d4220644
+{"path":"src/farmbench/tools/livestock/registry-livestock-husbandry.ts","symbols":[{"name":"manageLivestockHusbandry","kind":"function","startLine":49,"endLine":1122,"signature":"function manageLivestockHusbandry("}],"timings":{"readMs":2.262216000002809,"hashMs":0.038088999997853534,"cacheReadMs":2.1923170000009122,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.046008000001166}}

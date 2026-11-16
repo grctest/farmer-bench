@@ -1,4 +1,5 @@
 /** Verifies a saved run by checking its manifest and archived data for consistency. */
+import { assertStateInvariants } from '../../engine/state/invariants.ts';
 import { verifyRunArchiveManifest } from '../../persistence/archive.ts';
 import { verifyRunManifest } from '../../persistence/run-manifest.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
@@ -21,6 +22,16 @@ export async function runVerifyRun(
         const run = store.readRun(runId);
         if (run === null) {
           writeError('Run has no readable state snapshot.');
+          return 1;
+        }
+        try {
+          assertStateInvariants(run.state);
+        } catch (error) {
+          writeError(
+            `Run state invariants failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
           return 1;
         }
         const manifestOk = await verifyRunManifest(

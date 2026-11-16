@@ -1,2 +1,2 @@
-v6:411d9aa6ab572402ef20fee57aa035d3c81556b6
-{"path":"src/farmbench/validity/calibration-bands-late.ts","symbols":[{"name":"LATE_CALIBRATION_BANDS","kind":"const","startLine":9,"endLine":275,"signature":"const LATE_CALIBRATION_BANDS: readonly CalibrationBand[] = ["}],"timings":{"readMs":1.7882250000002387,"hashMs":0.030627000000094995,"cacheReadMs":1.3525570000001608,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7950210000008155}}
+v6:ae7f0acaddcb54e45a5130ef8406a3f597a5237d
+{"path":"src/farmbench/validity/calibration-bands-late.ts","symbols":[{"name":"LATE_CALIBRATION_BANDS","kind":"const","startLine":10,"endLine":276,"signature":"const LATE_CALIBRATION_BANDS: readonly CalibrationBand[] = ["}],"timings":{"readMs":1.9177759999984119,"hashMs":0.029303999999683583,"cacheReadMs":2.7233589999996184,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9191150000006019}}

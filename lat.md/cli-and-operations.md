@@ -33,3 +33,9 @@ Human play uses the same registered tools and dispatcher as model runs.
 Runs can be archived, exported, imported, and verified from the CLI.
 
 [[src/farmbench/cli/commands/archive-run.ts#runArchiveRun]] archives a run, and [[src/farmbench/cli/commands/export-run.ts#runExportRun]] plus [[src/farmbench/cli/commands/import-run.ts#runImportRun]] move bundles. [[src/farmbench/cli/commands/verify-run.ts#runVerifyRun]] and [[src/farmbench/cli/commands/verify-bundle.ts#runVerifyBundleCommand]] re-check integrity before trust.
+
+## Verification depth
+
+`verify-run` checks domain invariants in addition to hashes and manifests.
+
+[[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] runs on the read state before archive and manifest verification, so a hash-valid but domain-invalid state fails verification rather than being reported as intact.

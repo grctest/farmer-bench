@@ -1,10 +1,14 @@
 /** Typed errors. */
 import { describe, expect, test } from 'bun:test';
 import {
+  appendHarnessFault,
   ERROR_CODES,
   ERROR_MESSAGES,
   FarmBenchError,
   FarmBenchValidationError,
+  type HarnessFault,
+  harnessFaultFrom,
+  MAX_HARNESS_FAULTS,
 } from '../../../src/farmbench/core/errors.ts';
 
 describe('typed errors', () => {
@@ -45,5 +49,23 @@ describe('typed errors', () => {
       codeList.push(code);
     }
     expect(ERROR_CODES.map((code) => String(code))).toEqual(codeList);
+  });
+});
+
+describe('harness fault evidence', () => {
+  test('normalizes thrown values and bounds the retained list', () => {
+    const fault = harnessFaultFrom(new Error('boom'), 'tool:test');
+    expect(fault.at).toBe('tool:test');
+    expect(fault.message).toBe('boom');
+    expect(typeof fault.stack).toBe('string');
+    expect(harnessFaultFrom('plain', 'tool:test').message).toBe('plain');
+
+    const faults: HarnessFault[] = [];
+    for (let index = 0; index < MAX_HARNESS_FAULTS + 5; index += 1) {
+      appendHarnessFault(faults, { at: `a${index}`, message: `m${index}` });
+    }
+    expect(faults).toHaveLength(MAX_HARNESS_FAULTS);
+    expect(faults[0]?.at).toBe('a5');
+    expect(faults[faults.length - 1]?.at).toBe(`a${MAX_HARNESS_FAULTS + 4}`);
   });
 });

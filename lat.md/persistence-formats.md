@@ -33,3 +33,9 @@ Archives hash the artifact tree; bundles add export, verify, and import for shar
 Realism grid rasters persist beside state snapshots so replay restores exact truth.
 
 [[src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots]] writes records bound to a snapshot, and [[src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots]] restores the newest.
+
+## Migrations module
+
+Schema migrations live in one forward-only table, separate from store reads and writes.
+
+[[src/farmbench/persistence/migrations.ts#MIGRATIONS]] is the ordered migration list; [[src/farmbench/persistence/run-store.ts#openRunStore]] applies missing versions transactionally and records the schema version. Keep migration order stable and add new versions at the end.

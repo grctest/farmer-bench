@@ -1,0 +1,2 @@
+v6:3c237b55a3fc66774eefe641498eb192fb755969
+{"path":"src/farmbench/persistence/migrations.ts","symbols":[{"name":"MIGRATIONS","kind":"const","startLine":11,"endLine":191,"signature":"const MIGRATIONS = ["}],"timings":{"readMs":1.9172070000004169,"hashMs":0.03358699999989767,"cacheReadMs":1.0361439999996946,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.30821500000092783}}

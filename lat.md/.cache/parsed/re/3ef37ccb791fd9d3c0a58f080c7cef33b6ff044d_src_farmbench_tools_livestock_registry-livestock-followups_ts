@@ -1,2 +1,2 @@
-v6:fbd05e90fb74b0bd94407927a6b1d29abf8794b2
-{"path":"src/farmbench/tools/livestock/registry-livestock-followups.ts","symbols":[{"name":"manageLivestockFollowups","kind":"function","startLine":47,"endLine":960,"signature":"function manageLivestockFollowups("}],"timings":{"readMs":2.76452000000063,"hashMs":0.040629000000990345,"cacheReadMs":1.4958109999988665,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.2587880000010045}}
+v6:8c0bfdd7bd0c6fd7253f5f527c5d2839ea73d42c
+{"path":"src/farmbench/tools/livestock/registry-livestock-followups.ts","symbols":[{"name":"manageLivestockFollowups","kind":"function","startLine":48,"endLine":961,"signature":"function manageLivestockFollowups("}],"timings":{"readMs":2.118835000001127,"hashMs":0.036376000000018394,"cacheReadMs":2.1107349999983853,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.175164000000223}}

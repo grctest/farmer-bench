@@ -789,4 +789,26 @@ describe('tool dispatcher', () => {
     expect(accountBalanceCents(session.run.state.ledger, 'storage')).toBe(0);
     assertLedgerBalanced(session.run.state.ledger);
   });
+  test('reuses committed watermarks instead of querying per batch', async () => {
+    const run = await createRun({ seed: 'dispatcher-watermarks' });
+    let checkpoints = 0;
+    const session = createSession(run, undefined, {
+      runId: 'watermark-run',
+      store: {
+        commitPhase() {
+          return { dayLogId: 1, snapshotId: 1, transcriptId: 1 };
+        },
+        checkpointRun() {
+          checkpoints += 1;
+          return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
+        },
+        truncateRunAfter() {},
+      },
+    });
+    expect(checkpoints).toBe(1);
+    await invokeTool(session, 'end_phase');
+    const results = await invokeBatch(session, [{ name: 'get_observation' }]);
+    expect(results[0]?.code).toBe('OK');
+    expect(checkpoints).toBe(1);
+  });
 });

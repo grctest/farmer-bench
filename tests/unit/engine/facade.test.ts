@@ -4,6 +4,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
   endPhase,
+  navSnapshot,
   restoreRun,
   snapshot,
   stateHash,
@@ -118,5 +119,13 @@ describe('run facade', () => {
         catalog,
       }),
     ).rejects.toThrow('soil nitrogen or physical pools are invalid');
+  });
+  test('nav snapshot matches the full snapshot without changing the hash', async () => {
+    const run = await createRun({ seed: 'nav-snapshot-parity' });
+    const nav = navSnapshot(run);
+    const full = snapshot(run);
+    expect(nav.navCents).toBe(full.navCents);
+    expect(nav.navBasis).toBe(full.navBasis);
+    expect(navSnapshot(run)).toBe(nav);
   });
 });

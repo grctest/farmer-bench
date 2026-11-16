@@ -16,6 +16,7 @@ import {
   persistGridSnapshots,
   readLatestGridSnapshots,
 } from './grid-snapshots.ts';
+import { MIGRATIONS } from './migrations.ts';
 import {
   decodeJsonArtifact,
   PersistedDataError,
@@ -56,6 +57,20 @@ export interface PersistedTranscriptEntry {
 }
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
+/** Durable watermarks identifying the newest committed rows for a run. */
+export interface RunCheckpoint {
+  readonly dayLogId: number;
+  readonly snapshotId: number;
+  readonly transcriptId: number;
+}
+
+/** IDs created by one commitPhase call; null means that row type was skipped. */
+export interface CommitPhaseResult {
+  readonly dayLogId: number | null;
+  readonly snapshotId: number | null;
+  readonly transcriptId: number | null;
+}
+
 /** Maximum provider-turn rows retained per run (oldest are dropped first). */
 export const PROVIDER_TURN_RETENTION = 5_000;
 
@@ -80,7 +95,7 @@ export interface RunStore {
     state: FarmState,
     transcriptSlice?: readonly PersistedTranscriptEntry[],
     gridSnapshots?: () => readonly GridSnapshotRecord[],
-  ): void;
+  ): CommitPhaseResult | void;
   /** Appends transcript entries outside a phase commit (recovery paths only). */
   appendTranscriptEntries(
     runId: string,
@@ -196,188 +211,6 @@ export type RunStoreReader = Pick<
   | 'listTranscriptEntries'
   | 'close'
 >;
-
-const MIGRATIONS = [
-  {
-    version: 1,
-    sql: `
-CREATE TABLE IF NOT EXISTS run_meta (
- run_id TEXT PRIMARY KEY,
- seed TEXT NOT NULL,
- catalog_hash TEXT NOT NULL,
- created_at TEXT NOT NULL,
- status TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS state_snapshot (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- run_id TEXT NOT NULL,
- tick INTEGER NOT NULL,
- state_json TEXT NOT NULL,
- created_at TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS ledger (
- run_id TEXT NOT NULL,
- posting_id TEXT NOT NULL,
- tick INTEGER NOT NULL,
- payload_json TEXT NOT NULL,
- PRIMARY KEY (run_id, posting_id),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS events (
- run_id TEXT NOT NULL,
- event_id TEXT NOT NULL,
- start_tick INTEGER NOT NULL,
- payload_json TEXT NOT NULL,
- PRIMARY KEY (run_id, event_id),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS tasks (
- snapshot_id INTEGER NOT NULL,
- run_id TEXT NOT NULL,
- task_id TEXT NOT NULL,
- status TEXT NOT NULL,
- payload_json TEXT NOT NULL,
- PRIMARY KEY (snapshot_id, task_id),
- FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS memory_snapshot (
- snapshot_id INTEGER PRIMARY KEY,
- run_id TEXT NOT NULL,
- memory_json TEXT NOT NULL,
- FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS day_log (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- run_id TEXT NOT NULL,
- day INTEGER NOT NULL,
- phase TEXT NOT NULL,
- tick INTEGER NOT NULL,
- payload_json TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE TABLE IF NOT EXISTS inference_request (
- request_id TEXT PRIMARY KEY,
- run_id TEXT NOT NULL,
- started_at TEXT NOT NULL,
- completed_at TEXT,
- status TEXT NOT NULL CHECK (status IN ('started', 'completed', 'failed')),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-`,
-  },
-  {
-    version: 2,
-    sql: `
-CREATE TABLE IF NOT EXISTS run_score (
- run_id TEXT PRIMARY KEY,
- outcome TEXT NOT NULL,
- score_json TEXT NOT NULL,
- created_at TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-`,
-  },
-  { version: 3, sql: '' },
-  {
-    version: 4,
-    sql: `
-CREATE TABLE IF NOT EXISTS transcript_entry (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- run_id TEXT NOT NULL,
- tick INTEGER NOT NULL,
- phase TEXT NOT NULL,
- round INTEGER NOT NULL,
- tool_calls_json TEXT NOT NULL,
- error_code TEXT,
- created_at TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE INDEX IF NOT EXISTS idx_transcript_entry_run_id
- ON transcript_entry (run_id, id);
-`,
-  },
-  {
-    // Stored state hashes make reads tamper-evident; per-run watermarks make
-    // phase commits append only records newer than the last commit.
-    version: 5,
-    sql: `
-ALTER TABLE state_snapshot ADD COLUMN state_hash TEXT;
-ALTER TABLE run_meta ADD COLUMN posting_watermark INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE run_meta ADD COLUMN event_watermark INTEGER NOT NULL DEFAULT 0;
-CREATE INDEX IF NOT EXISTS idx_state_snapshot_run
- ON state_snapshot (run_id, id);
-`,
-  },
-  {
-    version: 6,
-    sql: `
-CREATE TABLE IF NOT EXISTS provider_turn (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- run_id TEXT NOT NULL,
- request_id TEXT NOT NULL,
- payload_json TEXT NOT NULL,
- created_at TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE INDEX IF NOT EXISTS idx_provider_turn_run
- ON provider_turn (run_id, id);
-`,
-  },
-  {
-    // PF-05: metadata-only snapshot listing never selects state_json.
-    version: 7,
-    sql: `
-ALTER TABLE state_snapshot ADD COLUMN year_index INTEGER;
-ALTER TABLE state_snapshot ADD COLUMN day INTEGER;
-ALTER TABLE state_snapshot ADD COLUMN phase TEXT;
-UPDATE state_snapshot SET
- year_index = json_extract(state_json, '$.clock.yearIndex'),
- day = json_extract(state_json, '$.clock.day'),
- phase = json_extract(state_json, '$.clock.phase');
-CREATE INDEX IF NOT EXISTS idx_state_snapshot_clock
- ON state_snapshot (run_id, year_index, day, phase);
-`,
-  },
-  {
-    // Immutable opening state: snapshot retention may prune the original
-    // state_snapshot row, but scoring must never fall back to a later state.
-    version: 8,
-    sql: `
-CREATE TABLE IF NOT EXISTS run_opening (
- run_id TEXT PRIMARY KEY,
- state_json TEXT NOT NULL,
- state_hash TEXT NOT NULL,
- created_at TEXT NOT NULL,
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-`,
-  },
-  {
-    // Grid truth lives outside FarmState; bind each field snapshot to the
-    // phase snapshot so realism replay can restore its rasters.
-    version: 9,
-    sql: `
-CREATE TABLE IF NOT EXISTS grid_snapshot (
- snapshot_id INTEGER NOT NULL,
- run_id TEXT NOT NULL,
- field_id TEXT NOT NULL,
- seed TEXT NOT NULL,
- record_json TEXT NOT NULL,
- record_hash TEXT NOT NULL,
- PRIMARY KEY (snapshot_id, field_id),
- FOREIGN KEY (snapshot_id) REFERENCES state_snapshot(id),
- FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
-);
-CREATE INDEX IF NOT EXISTS idx_grid_snapshot_run
- ON grid_snapshot (run_id, snapshot_id);
-CREATE INDEX IF NOT EXISTS idx_day_log_run
- ON day_log (run_id, id);
-`,
-  },
-] as const;
 
 /** Opens (or creates) a SQLite run store, optionally enforcing read-only access. */
 /** Snapshot cadence: every phase (legacy) or night checkpoints only. */
@@ -530,7 +363,10 @@ export function openRunStore(
           existingQuery.finalize();
         }
         if (existing !== null) {
-          throw new Error(`run ${runId} already has a persisted score`);
+          throw new PersistedDataError(
+            'INVALID_PERSISTED_DATA',
+            `run ${runId} already has a persisted score`,
+          );
         }
 
         const openingState = readOpeningStateImpl(db, runId);
@@ -542,7 +378,10 @@ export function openRunStore(
           );
         }
         if (terminalState === null) {
-          throw new Error(`run ${runId} has no committed snapshots to score`);
+          throw new PersistedDataError(
+            'INVALID_PERSISTED_DATA',
+            `run ${runId} has no committed snapshots to score`,
+          );
         }
         if (terminalState.clock.ticks < openingState.clock.ticks) {
           throw new PersistedDataError(
@@ -623,20 +462,19 @@ export function openRunStore(
       transcriptSlice,
       gridSnapshots,
     ) {
-      db.transaction(() => {
-        appendDayLogImpl(db, runId, day, phase, tick, payload);
-        // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
-        // and relies on day logs/transcripts for intra-day replay.
-        const takeSnapshot =
-          snapshotMode === 'phase' || tick === 0 || phase === 'night';
-        if (takeSnapshot) {
-          writeSnapshotImpl(db, runId, state, gridSnapshots?.());
-        }
-        if (transcriptSlice !== undefined && transcriptSlice.length > 0) {
-          appendTranscriptEntriesImpl(db, runId, transcriptSlice);
-        }
-        pruneSnapshots(db, runId, snapshotRetention);
-      })();
+      return commitPhaseImpl(
+        db,
+        snapshotMode,
+        snapshotRetention,
+        runId,
+        day,
+        phase,
+        tick,
+        payload,
+        state,
+        transcriptSlice,
+        gridSnapshots,
+      );
     },
     /** Appends transcript entries outside a phase commit (recovery paths only). */
     appendTranscriptEntries(runId, entries) {
@@ -668,7 +506,9 @@ export function openRunStore(
         tick: row.tick,
         phase: row.phase,
         round: row.round,
-        toolCalls: parsePersistedToolCalls(JSON.parse(row.tool_calls_json)),
+        toolCalls: parsePersistedToolCalls(
+          decodeJsonArtifact(row.tool_calls_json, `transcript ${row.id}`),
+        ),
         errorCode: row.error_code,
       }));
     },
@@ -725,46 +565,7 @@ export function openRunStore(
     },
     /** Lists saved snapshot clocks and hashes in commit order (paged). */
     listSnapshots(runId, options) {
-      const offset = options?.offset ?? 0;
-      const limit = options?.limit ?? -1;
-      const statement = db.prepare(
-        `SELECT tick, state_hash, year_index, day, phase
-         FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?`,
-      );
-      let rows: {
-        tick: number;
-        state_hash: string | null;
-        year_index: number | null;
-        day: number | null;
-        phase: string | null;
-      }[];
-      try {
-        rows = statement.all(runId, limit, offset) as typeof rows;
-      } finally {
-        statement.finalize();
-      }
-      return rows.map((row) => {
-        if (
-          row.year_index === null ||
-          row.day === null ||
-          row.phase === null ||
-          row.state_hash === null
-        ) {
-          throw new TypeError(
-            `snapshot metadata is incomplete for run ${runId} tick ${row.tick}`,
-          );
-        }
-        return {
-          tick: row.tick,
-          clock: {
-            yearIndex: row.year_index,
-            day: row.day,
-            phase: row.phase as FarmState['clock']['phase'],
-            ticks: row.tick,
-          },
-          stateHash: row.state_hash,
-        };
-      });
+      return listSnapshotsImpl(db, runId, options);
     },
     /** Appends a serialized record of a completed simulation phase. */
     appendDayLog(runId, day, phase, tick, payload) {
@@ -1137,7 +938,7 @@ function writeSnapshotImpl(
   runId: string,
   state: FarmState,
   gridSnapshots?: readonly GridSnapshotRecord[],
-): void {
+): number {
   persistLedgerAndEvents(db, runId, state);
   // One serialization feeds both the stored JSON and its integrity hash
   // (canonicalHash = sha256 over the canonical string).
@@ -1166,6 +967,7 @@ function writeSnapshotImpl(
   if (gridSnapshots !== undefined && gridSnapshots.length > 0) {
     persistGridSnapshots(db, runId, snapshotId, gridSnapshots);
   }
+  return snapshotId;
 }
 
 /** Writes ledger and events to durable storage as part of run completion. */
@@ -1390,7 +1192,9 @@ function backfillNormalizedRecords(db: Database): void {
     statement.finalize();
   }
   for (const snapshot of snapshots) {
-    const state = JSON.parse(snapshot.state_json) as FarmState;
+    const state = parsePersistedState(
+      decodeJsonArtifact(snapshot.state_json, `snapshot ${snapshot.id}`),
+    );
     persistLedgerAndEvents(db, snapshot.run_id, state);
     persistTasksAndMemory(db, snapshot.run_id, snapshot.id, state);
   }
@@ -1401,13 +1205,14 @@ function appendTranscriptEntriesImpl(
   db: Database,
   runId: string,
   entries: readonly PersistedTranscriptEntry[],
-): void {
+): number | null {
   const statement = db.prepare(
     'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
+  let lastId: number | null = null;
   try {
     for (const entry of entries) {
-      statement.run(
+      const result = statement.run(
         runId,
         entry.tick,
         entry.phase,
@@ -1416,10 +1221,12 @@ function appendTranscriptEntriesImpl(
         entry.errorCode,
         new Date().toISOString(),
       );
+      lastId = Number(result.lastInsertRowid);
     }
   } finally {
     statement.finalize();
   }
+  return lastId;
 }
 
 /** Captures day-log/snapshot/transcript high-water marks for batch rollback. */
@@ -1506,6 +1313,90 @@ function truncateRunAfterImpl(
   }
 }
 
+/** Paged snapshot metadata reader; kept outside openRunStore for size. */
+function listSnapshotsImpl(
+  db: Database,
+  runId: string,
+  options?: { readonly offset?: number; readonly limit?: number },
+): {
+  tick: number;
+  clock: FarmState['clock'];
+  stateHash: string;
+}[] {
+  const offset = options?.offset ?? 0;
+  const limit = options?.limit ?? -1;
+  const statement = db.prepare(
+    `SELECT tick, state_hash, year_index, day, phase
+         FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?`,
+  );
+  let rows: {
+    tick: number;
+    state_hash: string | null;
+    year_index: number | null;
+    day: number | null;
+    phase: string | null;
+  }[];
+  try {
+    rows = statement.all(runId, limit, offset) as typeof rows;
+  } finally {
+    statement.finalize();
+  }
+  return rows.map((row) => {
+    if (
+      row.year_index === null ||
+      row.day === null ||
+      row.phase === null ||
+      row.state_hash === null
+    ) {
+      throw new TypeError(
+        `snapshot metadata is incomplete for run ${runId} tick ${row.tick}`,
+      );
+    }
+    return {
+      tick: row.tick,
+      clock: {
+        yearIndex: row.year_index,
+        day: row.day,
+        phase: row.phase as FarmState['clock']['phase'],
+        ticks: row.tick,
+      },
+      stateHash: row.state_hash,
+    };
+  });
+}
+
+/** One transactional phase commit; kept outside openRunStore for readability. */
+function commitPhaseImpl(
+  db: Database,
+  snapshotMode: SnapshotMode,
+  snapshotRetention: number,
+  runId: string,
+  day: number,
+  phase: string,
+  tick: number,
+  payload: unknown,
+  state: FarmState,
+  transcriptSlice: readonly PersistedTranscriptEntry[] | undefined,
+  gridSnapshots: (() => readonly GridSnapshotRecord[]) | undefined,
+): CommitPhaseResult {
+  return db.transaction(() => {
+    const dayLogId = appendDayLogImpl(db, runId, day, phase, tick, payload);
+    // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
+    // and relies on day logs/transcripts for intra-day replay.
+    const takeSnapshot =
+      snapshotMode === 'phase' || tick === 0 || phase === 'night';
+    const snapshotId = takeSnapshot
+      ? writeSnapshotImpl(db, runId, state, gridSnapshots?.())
+      : null;
+    const transcriptId =
+      transcriptSlice !== undefined && transcriptSlice.length > 0
+        ? appendTranscriptEntriesImpl(db, runId, transcriptSlice)
+        : null;
+    pruneSnapshots(db, runId, snapshotRetention);
+    return { dayLogId, snapshotId, transcriptId };
+  })() as CommitPhaseResult;
+}
+
 /** Inserts a serialized phase record into the run's day log. */
 function appendDayLogImpl(
   db: Database,
@@ -1514,12 +1405,19 @@ function appendDayLogImpl(
   phase: string,
   tick: number,
   payload: unknown,
-): void {
+): number {
   const statement = db.prepare(
     'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
   );
   try {
-    statement.run(runId, day, phase, tick, canonicalStringify(payload));
+    const result = statement.run(
+      runId,
+      day,
+      phase,
+      tick,
+      canonicalStringify(payload),
+    );
+    return Number(result.lastInsertRowid);
   } finally {
     statement.finalize();
   }

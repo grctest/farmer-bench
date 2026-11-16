@@ -4,6 +4,8 @@ A school-style assessment across the dimensions that matter for a benchmark harn
 
 **Scale:** A+ (exceptional) · A (excellent) · A− · B+ · B (good) · B− · C+ · C (adequate) · C− · D (poor) · F (failing). Numeric estimate is a rough GPA-style mapping for comparison only.
 
+> **Implementation note:** the grades below describe the pre-implementation baseline. A first implementation pass has landed concurrency, watermark, typed-persistence, failure-attribution, measurement-isolation, and gate-restoration changes; see `implementation_status.md` for the delta and remaining work.
+
 ---
 
 ## Overall

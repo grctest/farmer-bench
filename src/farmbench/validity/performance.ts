@@ -1,11 +1,16 @@
 /** Defines performance budgets and measurement helpers for benchmark runs. */
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cpus, loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { createRun, endPhase } from '../engine/facade.ts';
 import { buildObservation } from '../engine/observe.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import {
+  type NightCloseInput,
+  nightCloseShardedInline,
+  nightCloseSync,
+} from '../engine/spatial/parallel/pool.ts';
 import {
   verifyRunArchiveManifest,
   writeRunArchiveManifest,
@@ -191,10 +196,13 @@ export interface PerformanceSample {
   readonly p50Ms: number;
   readonly p95Ms: number;
   readonly maxMs: number;
+  readonly minMs?: number;
+  readonly stdevMs?: number;
   readonly samplesMs: readonly number[];
   readonly cpuUserMs: number;
   readonly cpuSystemMs: number;
   readonly heapDeltaBytes: number;
+  readonly heapPeakBytes?: number;
   readonly category: 'engine' | 'persistence' | 'provider' | 'archive';
 }
 
@@ -204,6 +212,8 @@ export interface PerformanceProfile {
   readonly generatedAt: string;
   readonly platform: string;
   readonly nodeVersion: string;
+  readonly cpuModel?: string;
+  readonly loadAvg1?: number;
   readonly warmupSamples: number;
   readonly timedSamples: number;
   readonly samples: readonly PerformanceSample[];
@@ -231,6 +241,17 @@ function percentiles(values: readonly number[]): {
   };
 }
 
+/** Sample standard deviation; zero for fewer than two samples. */
+function stdev(values: readonly number[]): number {
+  if (values.length < 2) return 0;
+  const mean =
+    values.reduce((total, value) => total + value, 0) / values.length;
+  const variance =
+    values.reduce((total, value) => total + (value - mean) ** 2, 0) /
+    (values.length - 1);
+  return Math.sqrt(variance);
+}
+
 /** Runs warmups plus N timed samples for a benchmark-shaped workload. */
 export async function measureProfile(
   label: string,
@@ -246,6 +267,7 @@ export async function measureProfile(
   let cpuSystemMs = 0;
   const heapBefore = process.memoryUsage().heapUsed;
   let heapAfter = heapBefore;
+  let heapPeak = heapBefore;
   for (let index = 0; index < count; index += 1) {
     const cpuBefore = process.cpuUsage();
     const started = performance.now();
@@ -255,18 +277,53 @@ export async function measureProfile(
     cpuUserMs += cpu.user / 1000;
     cpuSystemMs += cpu.system / 1000;
     heapAfter = process.memoryUsage().heapUsed;
+    heapPeak = Math.max(heapPeak, heapAfter);
   }
   return {
     label,
     ...(() => {
       const p = percentiles(samplesMs);
-      return { p50Ms: p.p50, p95Ms: p.p95, maxMs: p.max };
+      return {
+        p50Ms: p.p50,
+        p95Ms: p.p95,
+        maxMs: p.max,
+        minMs: Math.ceil(sortedMin(samplesMs)),
+        stdevMs: Math.ceil(stdev(samplesMs)),
+      };
     })(),
     samplesMs,
     cpuUserMs: Math.ceil(cpuUserMs),
     cpuSystemMs: Math.ceil(cpuSystemMs),
     heapDeltaBytes: heapAfter - heapBefore,
+    heapPeakBytes: heapPeak - heapBefore,
     category,
+  };
+}
+
+/** Smallest sample, zero when empty; kept separate for readability. */
+function sortedMin(values: readonly number[]): number {
+  return values.length === 0 ? 0 : Math.min(...values);
+}
+
+/** Deterministic synthetic grid input shared by sync/sharded parity checks. */
+function syntheticNightCloseInput(cells = 1_024): NightCloseInput {
+  const rasters = [
+    Float32Array.from(
+      { length: cells },
+      (_value, index) => ((index % 17) + 1) / 17,
+    ),
+  ];
+  const herd = Float64Array.from(
+    { length: 128 },
+    (_value, index) => 300 + (index % 50),
+  );
+  return {
+    rasters,
+    layers: 1,
+    herd,
+    cellsPerField: cells,
+    fieldIds: ['field-0'],
+    herdId: 'herd-0',
   };
 }
 
@@ -307,24 +364,78 @@ export async function runPerformanceProfile(
         { warmupSamples, samples },
       ),
     );
+    const nightCloseInput = syntheticNightCloseInput();
+    const syncClose = nightCloseSync(nightCloseInput);
+    const shardedClose = nightCloseShardedInline(nightCloseInput);
+    if (Math.abs(syncClose.value - shardedClose.value) > 1e-9) {
+      throw new Error('sharded Night close diverged from the reference close');
+    }
     rows.push(
       await measureProfile(
-        'phase_commit',
-        'persistence',
+        'grid_night_close',
+        'engine',
         () => {
-          tick += 1;
-          store.commitPhase(
-            'perf-run',
-            1,
-            'morning',
-            tick,
-            { tick },
-            { ...run.state, clock: { ...run.state.clock, ticks: tick } },
-          );
+          nightCloseShardedInline(nightCloseInput);
         },
         { warmupSamples, samples },
       ),
     );
+    // Prepare one fresh store per timed call OUTSIDE the timing window: the
+    // sample must measure commit cost, not store creation or WAL growth.
+    const commitStores: {
+      readonly dir: string;
+      readonly store: ReturnType<typeof openRunStore>;
+    }[] = [];
+    const prepareCommitStore = async () => {
+      const commitDir = await mkdtemp(join(tmpdir(), 'farmbench-perf-commit-'));
+      const commitStore = openRunStore(join(commitDir, 'run.sqlite'));
+      commitStore.createRun(
+        {
+          runId: 'perf-commit',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      commitStores.push({ dir: commitDir, store: commitStore });
+    };
+    try {
+      // measureProfile runs warmups + one untimed call + samples.
+      for (let index = 0; index < warmupSamples + 1 + samples; index += 1) {
+        await prepareCommitStore();
+      }
+      let commitIndex = 0;
+      rows.push(
+        await measureProfile(
+          'phase_commit',
+          'persistence',
+          () => {
+            const prepared = commitStores[commitIndex];
+            commitIndex += 1;
+            if (prepared === undefined) {
+              throw new Error('phase_commit sample store pool exhausted');
+            }
+            tick += 1;
+            prepared.store.commitPhase(
+              'perf-commit',
+              1,
+              'morning',
+              tick,
+              { tick },
+              { ...run.state, clock: { ...run.state.clock, ticks: tick } },
+            );
+          },
+          { warmupSamples, samples },
+        ),
+      );
+    } finally {
+      for (const prepared of commitStores) {
+        prepared.store.close();
+        await rm(prepared.dir, { recursive: true, force: true });
+      }
+    }
     rows.push(
       await measureProfile(
         'archive_write',
@@ -377,6 +488,8 @@ export async function runPerformanceProfile(
     generatedAt: new Date().toISOString(),
     platform: `${process.platform}-${process.arch}`,
     nodeVersion: process.version,
+    cpuModel: cpus()[0]?.model ?? 'unknown',
+    loadAvg1: Math.round((loadavg()[0] ?? 0) * 100) / 100,
     warmupSamples,
     timedSamples: samples,
     samples: rows,
@@ -394,6 +507,7 @@ export const PERFORMANCE_BASELINE = {
     archive_write: 2_000,
     archive_verify: 2_000,
     manifest_write: 1_000,
+    grid_night_close: 100,
     provider_day: 120_000,
   },
 } as const;

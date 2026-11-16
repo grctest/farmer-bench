@@ -152,6 +152,39 @@ export class ToolInputError extends FarmBenchValidationError {
   }
 }
 
+/** Bounded, typed harness fault evidence retained for attempt classification. */
+export interface HarnessFault {
+  readonly at: string;
+  readonly message: string;
+  readonly stack?: string;
+}
+
+/** Maximum harness faults retained per session (oldest dropped first). */
+export const MAX_HARNESS_FAULTS = 32;
+
+/** Converts an unknown thrown value into one bounded harness fault record. */
+export function harnessFaultFrom(error: unknown, at: string): HarnessFault {
+  const message = error instanceof Error ? error.message : String(error);
+  const stack =
+    error instanceof Error && error.stack !== undefined
+      ? error.stack.slice(0, 1_024)
+      : undefined;
+  return {
+    at,
+    message,
+    ...(stack === undefined ? {} : { stack }),
+  };
+}
+
+/** Appends a fault while keeping the retained list bounded. */
+export function appendHarnessFault(
+  faults: HarnessFault[],
+  fault: HarnessFault,
+): void {
+  if (faults.length >= MAX_HARNESS_FAULTS) faults.shift();
+  faults.push(fault);
+}
+
 /** Internal/programming fault that must fail the attempt instead of scoring it. */
 export class HarnessError extends Error {
   readonly code = 'HARNESS_ERROR' as const;

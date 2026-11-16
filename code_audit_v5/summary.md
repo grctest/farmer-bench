@@ -73,6 +73,7 @@
 * `deep_dive_state_lifecycle.md` — growth math, retention design, hash-chain guarantees.
 * `deep_dive_scheduler_tools.md` — scheduler complexity, coverage, tool dispatch, registry scale.
 * `deep_dive_evidence_measurement.md` — provenance matrix, validity verification, measurement protocol.
+* `implementation_status.md` — what was implemented, deferred, and verified in this pass.
 
 Each file tags every finding **High / Medium / Low** and gives at least one concrete before → after sketch that preserves behavior and comments.
 

@@ -214,6 +214,16 @@ export function runScheduler(
   }
 
   const effects: Effect[] = [];
+  // Index assets once per pass; the loop below otherwise scans fields and
+  // machines for every order (O(orders x assets)).
+  const fieldById = new Map(
+    state.fields.map((field) => [field.id, field] as const),
+  );
+  const machineById = new Map(
+    state.machinery.machines.map(
+      (machine) => [machine.machineId, machine] as const,
+    ),
+  );
   const prePausedById = new Map(
     state.workOrders
       .filter(
@@ -279,9 +289,7 @@ export function runScheduler(
     }
     availableSlots -= 1;
 
-    const field = state.fields.find(
-      (candidate) => candidate.id === order.fieldId,
-    );
+    const field = fieldById.get(order.fieldId);
     if (field === undefined || !field.trafficable) {
       const pausedOrder = pauseWorkOrder(
         order,
@@ -295,9 +303,8 @@ export function runScheduler(
       continue;
     }
 
-    const machine = state.machinery.machines.find(
-      (candidate) => candidate.machineId === order.machineId,
-    );
+    const machine =
+      order.machineId === null ? undefined : machineById.get(order.machineId);
     if (
       machine === undefined ||
       machine.condition <= 0 ||
@@ -410,9 +417,7 @@ export function runScheduler(
       pendingQueued = pendingQueued.filter(
         (candidate) => candidate.id !== order.id,
       );
-      const field = state.fields.find(
-        (candidate) => candidate.id === order.fieldId,
-      );
+      const field = fieldById.get(order.fieldId);
       if (field === undefined || !field.trafficable) {
         continue;
       }

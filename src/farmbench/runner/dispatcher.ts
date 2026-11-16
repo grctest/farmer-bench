@@ -2,6 +2,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { absoluteRunDay } from '../core/calendar.ts';
+import {
+  appendHarnessFault,
+  type HarnessFault,
+  harnessFaultFrom,
+} from '../core/errors.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   MAX_REFLECTION_ROUNDS,
@@ -44,7 +49,11 @@ import {
   standardSystemNames,
 } from '../engine/systems.ts';
 import type { TickSystemName } from '../engine/tick.ts';
-import type { RunStore } from '../persistence/run-store.ts';
+import type {
+  CommitPhaseResult,
+  RunCheckpoint,
+  RunStore,
+} from '../persistence/run-store.ts';
 import { availableToolsForState, findTool } from '../tools/registry.ts';
 import {
   asRecord,
@@ -65,6 +74,7 @@ import {
   type ReflectionTracker,
   recordReflectionActivity,
 } from './reflection.ts';
+import { commitSessionPhase, snapshotSessionGrid } from './session-commit.ts';
 import {
   restoreSessionMutable,
   snapshotPhaseFor,
@@ -72,6 +82,7 @@ import {
 } from './session-snapshot.ts';
 
 export { recordReflectionActivity } from './reflection.ts';
+export { snapshotSessionGrid } from './session-commit.ts';
 export {
   restoreSessionMutable,
   type SessionMutableSnapshot,
@@ -83,7 +94,6 @@ import {
   MAX_ARGS_BYTES,
   MAX_CALL_ID_CHARS,
   MAX_TOOL_CALLS_PER_ROUND,
-  MAX_TRANSCRIPT_ENTRIES,
 } from './limits.ts';
 import {
   type ObservabilityLevel,
@@ -210,9 +220,11 @@ export interface ToolSession {
   /** Current-day agent interactions; never persisted and never future-dated. */
   transcript: TranscriptObservation[];
   /** Unexpected handler faults recorded for attempt-level failure classification. */
-  harnessErrors: unknown[];
+  harnessErrors: HarnessFault[];
   /** Transcript prefix already committed to the store; the rest rides the next commit. */
   persistedTranscriptLength: number;
+  /** Newest committed row watermarks; avoids a DB checkpoint query per batch. */
+  lastCommitted?: RunCheckpoint | null;
   /** Latest snapshot keyed by run-state identity; recomputed only on change. */
   snapshotCache: {
     readonly state: FarmState;
@@ -246,24 +258,6 @@ export interface ToolEnvelope {
     readonly queuedWorkOrderIds: readonly string[];
     readonly unfinishedWorkOrderIds: readonly string[];
   };
-}
-
-/** Captures all live grid entries as persistence-safe snapshot records. */
-export function snapshotSessionGrid(
-  session: ToolSession,
-): readonly GridSnapshotRecord[] {
-  const records: GridSnapshotRecord[] = [];
-  for (const entry of session.gridWorld.store.values()) {
-    records.push({
-      seed: entry.seed,
-      record: snapshotFieldGrid(
-        entry.seed,
-        entry.field.grid.fieldId,
-        session.gridWorld,
-      ),
-    });
-  }
-  return records;
 }
 
 /** Initializes session from the supplied inputs, applying required defaults. */
@@ -323,6 +317,10 @@ export function createSession(
     transcript: [],
     harnessErrors: [],
     persistedTranscriptLength: 0,
+    lastCommitted:
+      persistence === undefined
+        ? null
+        : persistence.store.checkpointRun(persistence.runId),
     snapshotCache: null,
     toolNameCache: null,
     observability:
@@ -472,43 +470,6 @@ export function sessionOperatorTelemetry(
     transcriptLength: session.transcript.length,
     rollupCache: rollupCacheStats(globalRollupCache),
   };
-}
-
-/** Commits a phase with the transcript slice recorded since the previous commit.
- *
- * Transcript entries are appended after their tool call returns, so the slice
- * committed here ends at the previously committed length; the current call's
- * entry rides the following commit. The length bump makes the next slice exact.
- */
-function commitSessionPhase(
-  session: ToolSession,
-  day: number,
-  phase: string,
-  tick: number,
-  payload: unknown,
-  state: FarmRun['state'],
-): void {
-  if (session.persistence === undefined) return;
-  const slice = session.transcript.slice(session.persistedTranscriptLength);
-  session.persistence.store.commitPhase(
-    session.persistence.runId,
-    day,
-    phase,
-    tick,
-    payload,
-    state,
-    slice,
-    () => snapshotSessionGrid(session),
-  );
-  session.persistedTranscriptLength = session.transcript.length;
-  if (session.transcript.length > MAX_TRANSCRIPT_ENTRIES) {
-    const drop = session.transcript.length - MAX_TRANSCRIPT_ENTRIES;
-    session.transcript.splice(0, drop);
-    session.persistedTranscriptLength = Math.max(
-      0,
-      session.persistedTranscriptLength - drop,
-    );
-  }
 }
 
 /** Moves session phase forward and applies any effects due at the new point in time. */
@@ -1001,6 +962,15 @@ async function invokeToolInternal(
   return final;
 }
 
+/** Records a bounded, typed harness fault for attempt-level classification. */
+function pushHarnessError(
+  session: ToolSession,
+  error: unknown,
+  at: string,
+): void {
+  appendHarnessFault(session.harnessErrors, harnessFaultFrom(error, at));
+}
+
 /** Invoke tool core. */
 export function invokeToolCore(
   session: ToolSession,
@@ -1235,7 +1205,9 @@ export function invokeToolCore(
     });
   } catch (error) {
     const classified = classifyToolError(error);
-    if (classified.harness) session.harnessErrors.push(error);
+    if (classified.harness) {
+      pushHarnessError(session, error, `tool:${name}`);
+    }
     const rejected = rejectedToolEnvelope(
       session,
       classified.code,
@@ -1253,7 +1225,7 @@ export function invokeToolCore(
     const error = new Error(
       `tool ${name} returned unregistered result code ${String(result.code)}`,
     );
-    session.harnessErrors.push(error);
+    pushHarnessError(session, error, `result-code:${name}`);
     const rejected = rejectedToolEnvelope(
       session,
       'HARNESS_ERROR',
