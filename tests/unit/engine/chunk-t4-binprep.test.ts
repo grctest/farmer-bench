@@ -656,7 +656,7 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     });
     const driedAccepted = (5_000 * (100 - 20)) / (100 - 15);
     // Whole-bushel accounting rounds the merged lot to a safe integer.
-    expect(data.mergedQuantityBu).toBe(Math.round(driedAccepted + 5_000));
+    expect(data['mergedQuantityBu']).toBe(Math.round(driedAccepted + 5_000));
     const lot = result.state.inventory.find((item) => item.id === 'L-DRY');
     expect(lot?.quantity).toBe(Math.round(driedAccepted + 5_000));
     expect(lot?.moisturePct).toBe(17.6);

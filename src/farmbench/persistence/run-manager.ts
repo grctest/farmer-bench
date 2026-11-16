@@ -3,6 +3,7 @@ import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import {
+  asRunResultRecordView,
   createRunResultRecord,
   createSealedRunResultRecord,
   type ResultProvenance,
@@ -268,13 +269,12 @@ async function persistManagedRunResult(
     flags.failureClass,
     flags.provenance,
   );
-  const published =
+  const published: RunResultRecord =
     flags.provenance === undefined
       ? record
-      : (createSealedRunResultRecord(
-          record,
-          flags.provenance,
-        ) as unknown as RunResultRecord);
+      : asRunResultRecordView(
+          createSealedRunResultRecord(record, flags.provenance),
+        );
   await writeRunResultRecord(options.dataDir, published);
   return published;
 }

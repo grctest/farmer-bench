@@ -75,48 +75,48 @@ export function decodeJsonArtifact(raw: string, label: string): unknown {
 /** Parses and structurally validates a persisted farm state. */
 export function parsePersistedState(value: unknown): FarmState {
   const state = requireRecord(value, 'state');
-  const clock = requireRecord(state.clock, 'state.clock');
-  requireFiniteNumber(clock.ticks, 'state.clock.ticks');
-  requireFiniteNumber(clock.yearIndex, 'state.clock.yearIndex');
-  requireFiniteNumber(clock.day, 'state.clock.day');
-  const finance = requireRecord(state.finance, 'state.finance');
-  requireFiniteNumber(finance.cashCents, 'state.finance.cashCents');
-  const ledger = requireRecord(state.ledger, 'state.ledger');
-  requireArray(ledger.postings, 'state.ledger.postings');
-  const land = requireRecord(state.land, 'state.land');
-  requireArray(land.parcels, 'state.land.parcels');
-  const machinery = requireRecord(state.machinery, 'state.machinery');
+  const clock = requireRecord(state['clock'], 'state.clock');
+  requireFiniteNumber(clock['ticks'], 'state.clock.ticks');
+  requireFiniteNumber(clock['yearIndex'], 'state.clock.yearIndex');
+  requireFiniteNumber(clock['day'], 'state.clock.day');
+  const finance = requireRecord(state['finance'], 'state.finance');
+  requireFiniteNumber(finance['cashCents'], 'state.finance.cashCents');
+  const ledger = requireRecord(state['ledger'], 'state.ledger');
+  requireArray(ledger['postings'], 'state.ledger.postings');
+  const land = requireRecord(state['land'], 'state.land');
+  requireArray(land['parcels'], 'state.land.parcels');
+  const machinery = requireRecord(state['machinery'], 'state.machinery');
   requireArray(
-    (machinery as Record<string, unknown>).machines,
+    (machinery as Record<string, unknown>)['machines'],
     'state.machinery.machines',
   );
-  requireArray(state.structures, 'state.structures');
-  requireArray(state.inventory, 'state.inventory');
-  requireArray(state.fields, 'state.fields');
-  requireArray(state.livestock, 'state.livestock');
-  requireArray(state.apiary, 'state.apiary');
-  requireArray(state.events, 'state.events');
-  requireArray(state.obligations, 'state.obligations');
-  requireRecord(state.programs, 'state.programs');
-  requireArray(state.notices, 'state.notices');
-  requireArray(state.scheduled, 'state.scheduled');
-  requireArray(state.workOrders, 'state.workOrders');
+  requireArray(state['structures'], 'state.structures');
+  requireArray(state['inventory'], 'state.inventory');
+  requireArray(state['fields'], 'state.fields');
+  requireArray(state['livestock'], 'state.livestock');
+  requireArray(state['apiary'], 'state.apiary');
+  requireArray(state['events'], 'state.events');
+  requireArray(state['obligations'], 'state.obligations');
+  requireRecord(state['programs'], 'state.programs');
+  requireArray(state['notices'], 'state.notices');
+  requireArray(state['scheduled'], 'state.scheduled');
+  requireArray(state['workOrders'], 'state.workOrders');
   if (Object.hasOwn(state, 'memory')) {
-    const memory = requireRecord(state.memory, 'state.memory');
+    const memory = requireRecord(state['memory'], 'state.memory');
     if (Object.hasOwn(memory, 'sections')) {
-      requireRecord(memory.sections, 'state.memory.sections');
+      requireRecord(memory['sections'], 'state.memory.sections');
     }
     if (Object.hasOwn(memory, 'archive')) {
-      requireArray(memory.archive, 'state.memory.archive');
+      requireArray(memory['archive'], 'state.memory.archive');
     }
   }
   if (Object.hasOwn(state, 'extendedSystems')) {
-    requireRecord(state.extendedSystems, 'state.extendedSystems');
+    requireRecord(state['extendedSystems'], 'state.extendedSystems');
   }
   if (Object.hasOwn(state, 'coop')) {
-    requireRecord(state.coop, 'state.coop');
+    requireRecord(state['coop'], 'state.coop');
   }
-  const phase = clock.phase;
+  const phase = clock['phase'];
   if (
     phase !== 'morning' &&
     phase !== 'afternoon' &&
@@ -134,15 +134,15 @@ export function parsePersistedState(value: unknown): FarmState {
 /** Parses and structurally validates a persisted score breakdown. */
 export function parsePersistedScore(value: unknown): FarmScoreBreakdown {
   const score = requireRecord(value, 'score');
-  const opening = requireRecord(score.opening, 'score.opening');
-  const terminal = requireRecord(score.terminal, 'score.terminal');
-  requireFiniteNumber(opening.total, 'score.opening.total');
-  requireFiniteNumber(terminal.total, 'score.terminal.total');
-  requireFiniteNumber(score.profitCents, 'score.profitCents');
+  const opening = requireRecord(score['opening'], 'score.opening');
+  const terminal = requireRecord(score['terminal'], 'score.terminal');
+  requireFiniteNumber(opening['total'], 'score.opening.total');
+  requireFiniteNumber(terminal['total'], 'score.terminal.total');
+  requireFiniteNumber(score['profitCents'], 'score.profitCents');
   for (const [label, amount] of [
-    ['score.opening.total', opening.total],
-    ['score.terminal.total', terminal.total],
-    ['score.profitCents', score.profitCents],
+    ['score.opening.total', opening['total']],
+    ['score.terminal.total', terminal['total']],
+    ['score.profitCents', score['profitCents']],
   ] as const) {
     if (!Number.isSafeInteger(amount)) {
       throw new PersistedDataError(
@@ -152,15 +152,15 @@ export function parsePersistedScore(value: unknown): FarmScoreBreakdown {
     }
   }
   if (
-    score.profitCents !==
-    (terminal.total as number) - (opening.total as number)
+    score['profitCents'] !==
+    (terminal['total'] as number) - (opening['total'] as number)
   ) {
     throw new PersistedDataError(
       'INVALID_PERSISTED_DATA',
       'score.profitCents does not reconcile opening and terminal NAV',
     );
   }
-  if (typeof score.outcome !== 'string' || score.outcome.length === 0) {
+  if (typeof score['outcome'] !== 'string' || score['outcome'].length === 0) {
     throw new PersistedDataError(
       'INVALID_PERSISTED_DATA',
       'score.outcome must be a non-empty string',

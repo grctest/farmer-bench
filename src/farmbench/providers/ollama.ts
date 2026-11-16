@@ -28,8 +28,8 @@ function assertOllamaClient(value: unknown): asserts value is OllamaClient {
       : undefined;
   if (
     record === undefined ||
-    typeof record.chat !== 'function' ||
-    typeof record.list !== 'function'
+    typeof record['chat'] !== 'function' ||
+    typeof record['list'] !== 'function'
   ) {
     throw new TypeError('Ollama client does not expose chat() and list()');
   }
@@ -112,20 +112,25 @@ export class OllamaProvider implements ProviderAdapter {
       });
       const record = asRecord(response);
       const usage = splitUsage(
-        numeric(record.prompt_eval_count),
-        numeric(record.eval_count),
+        numeric(record['prompt_eval_count']),
+        numeric(record['eval_count']),
         undefined,
       );
-      const message = asRecord(record.message);
+      const message = asRecord(record['message']);
       return {
-        text: typeof message.content === 'string' ? message.content : '',
-        model: typeof record.model === 'string' ? record.model : request.model,
+        text: typeof message['content'] === 'string' ? message['content'] : '',
+        model:
+          typeof record['model'] === 'string' ? record['model'] : request.model,
         tokensUsed: usage.totalTokens,
         usage,
         latencyMs: Date.now() - started,
         finishReason:
-          typeof record.done_reason === 'string' ? record.done_reason : 'stop',
-        toolCalls: normalizeToolCalls(message.tool_calls ?? message.toolCalls),
+          typeof record['done_reason'] === 'string'
+            ? record['done_reason']
+            : 'stop',
+        toolCalls: normalizeToolCalls(
+          message['tool_calls'] ?? message['toolCalls'],
+        ),
         promptFingerprint: promptFingerprint(request.prompt),
       };
     } catch (error) {
@@ -151,14 +156,14 @@ export class OllamaProvider implements ProviderAdapter {
           signal: options?.signal,
         }),
       );
-      const models = Array.isArray(listing.models) ? listing.models : [];
+      const models = Array.isArray(listing['models']) ? listing['models'] : [];
       return models
         .map((entry) => asRecord(entry))
         .map((model) =>
-          typeof model.name === 'string'
-            ? model.name
-            : typeof model.model === 'string'
-              ? model.model
+          typeof model['name'] === 'string'
+            ? model['name']
+            : typeof model['model'] === 'string'
+              ? model['model']
               : null,
         )
         .filter((id): id is string => id !== null)
@@ -221,15 +226,15 @@ function normalizeToolCalls(
   const calls: { name: string; args: unknown }[] = [];
   for (const entry of value) {
     const call = asRecord(entry);
-    const fn = asRecord(call.function);
+    const fn = asRecord(call['function']);
     const name =
-      typeof call.name === 'string'
-        ? call.name
-        : typeof fn.name === 'string'
-          ? fn.name
+      typeof call['name'] === 'string'
+        ? call['name']
+        : typeof fn['name'] === 'string'
+          ? fn['name']
           : null;
     if (name === null) continue;
-    const args = fn.arguments ?? call.args ?? call.arguments ?? {};
+    const args = fn['arguments'] ?? call['args'] ?? call['arguments'] ?? {};
     calls.push({ name, args: parseArguments(args) });
   }
   return calls;

@@ -241,22 +241,22 @@ export function accumulateQualityTick(
   weight: Record<string, number>,
   input: QualityTickInput,
 ): void {
-  running.water = (running.water ?? 0) + clampQuality(input.waterQuality);
-  running.nutrient =
-    (running.nutrient ?? 0) + clampQuality(input.nutrientQuality);
-  running.thermal =
-    (running.thermal ?? 0) +
+  running['water'] = (running['water'] ?? 0) + clampQuality(input.waterQuality);
+  running['nutrient'] =
+    (running['nutrient'] ?? 0) + clampQuality(input.nutrientQuality);
+  running['thermal'] =
+    (running['thermal'] ?? 0) +
     clampQuality(input.thermalQuality) * Math.max(0, input.gddTick);
-  running.thermalUnweighted =
-    (running.thermalUnweighted ?? 0) + clampQuality(input.thermalQuality);
-  running.pest = (running.pest ?? 0) + clampQuality(input.pestQuality);
-  running.physical =
-    (running.physical ?? 0) + clampQuality(input.physicalQuality);
-  running.management =
-    (running.management ?? 0) + clampQuality(input.managementQuality);
-  weight.plain = (weight.plain ?? 0) + 1;
-  weight.thermal = (weight.thermal ?? 0) + Math.max(0, input.gddTick);
-  weight.thermalCount = (weight.thermalCount ?? 0) + 1;
+  running['thermalUnweighted'] =
+    (running['thermalUnweighted'] ?? 0) + clampQuality(input.thermalQuality);
+  running['pest'] = (running['pest'] ?? 0) + clampQuality(input.pestQuality);
+  running['physical'] =
+    (running['physical'] ?? 0) + clampQuality(input.physicalQuality);
+  running['management'] =
+    (running['management'] ?? 0) + clampQuality(input.managementQuality);
+  weight['plain'] = (weight['plain'] ?? 0) + 1;
+  weight['thermal'] = (weight['thermal'] ?? 0) + Math.max(0, input.gddTick);
+  weight['thermalCount'] = (weight['thermalCount'] ?? 0) + 1;
 }
 
 /**
@@ -272,10 +272,10 @@ export function closeDayCell(
   weight: Record<string, number>,
   sensitivities: Record<string, number>,
 ): number {
-  const plainW = Math.max(1e-9, weight.plain ?? 0);
-  const thermalW = weight.thermal ?? 0;
-  const thermalCount = weight.thermalCount ?? 0;
-  const thermalUnweighted = running.thermalUnweighted ?? 0;
+  const plainW = Math.max(1e-9, weight['plain'] ?? 0);
+  const thermalW = weight['thermal'] ?? 0;
+  const thermalCount = weight['thermalCount'] ?? 0;
+  const thermalUnweighted = running['thermalUnweighted'] ?? 0;
   const channels = [
     'water',
     'nutrient',

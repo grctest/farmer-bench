@@ -84,13 +84,14 @@ describe('specialty programme catalogue docs', () => {
     });
     expect(settled.code).toBe('OK');
     // Caller prices are reported as ignored; the market mark settles.
-    expect((settled.data as Record<string, unknown>).ignoredArgs).toEqual([
+    expect((settled.data as Record<string, unknown>)['ignoredArgs']).toEqual([
       'priceCentsPerUnit',
     ]);
-    const terms = (settled.data as Record<string, unknown>)
-      .programmeTerms as Record<string, unknown>;
-    expect(terms.programmeId).toBe('ip_corn');
-    expect(terms.documents).toContain('isolation_record');
+    const terms = (settled.data as Record<string, unknown>)[
+      'programmeTerms'
+    ] as Record<string, unknown>;
+    expect(terms['programmeId']).toBe('ip_corn');
+    expect(terms['documents']).toContain('isolation_record');
   });
 });
 
@@ -142,12 +143,12 @@ describe('processor slot reservation and consumption', () => {
       deliverySlot: 'morning',
     });
     expect(settled.code).toBe('OK');
-    expect((settled.data as Record<string, unknown>).slotConsumed).toEqual({
+    expect((settled.data as Record<string, unknown>)['slotConsumed']).toEqual({
       buyer: 'processor_a',
       slot: 'morning',
     });
     expect(
-      (settled.data as Record<string, unknown>).slotWalkIn,
+      (settled.data as Record<string, unknown>)['slotWalkIn'],
     ).toBeUndefined();
     const sales =
       session.run.state.extendedSystems?.marketSalePaths?.directSales ?? {};
@@ -167,7 +168,7 @@ describe('processor slot reservation and consumption', () => {
       deliverySlot: 'morning',
     });
     expect(settled.code).toBe('OK');
-    expect((settled.data as Record<string, unknown>).slotWalkIn).toBe(true);
+    expect((settled.data as Record<string, unknown>)['slotWalkIn']).toBe(true);
   });
 
   test('reservation requires buyer and slot', async () => {

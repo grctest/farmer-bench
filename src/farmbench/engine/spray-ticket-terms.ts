@@ -421,9 +421,15 @@ function parseSprayStopRule(raw: unknown): {
   }
   const record = raw as Record<string, unknown>;
   const windRaw =
-    record.windKphMax ?? record.wind_kph_max ?? record.windMaxKph ?? undefined;
+    record['windKphMax'] ??
+    record['wind_kph_max'] ??
+    record['windMaxKph'] ??
+    undefined;
   const rainRaw =
-    record.rainRisk ?? record.rain_risk ?? record.rainMmMax ?? undefined;
+    record['rainRisk'] ??
+    record['rain_risk'] ??
+    record['rainMmMax'] ??
+    undefined;
   if (
     (windRaw !== undefined &&
       (typeof windRaw !== 'number' || !Number.isFinite(windRaw))) ||
@@ -461,21 +467,23 @@ function parseSprayReadBack(raw: unknown): {
     );
   }
   const record = raw as Record<string, unknown>;
-  const confirmed = record.confirmed;
+  const confirmed = record['confirmed'];
   if (typeof confirmed !== 'boolean') {
     return ticketRefuse(
       'readBack',
       'ticket read-back needs a confirmed boolean',
     );
   }
-  const dayRaw = record.day ?? record.atDay ?? record.at_day ?? undefined;
+  const dayRaw =
+    record['day'] ?? record['atDay'] ?? record['at_day'] ?? undefined;
   if (
     dayRaw !== undefined &&
     (!Number.isSafeInteger(dayRaw) || (dayRaw as number) < 1)
   ) {
     return ticketRefuse('readBack', 'read-back day must be a day');
   }
-  const byRaw = record.operatorId ?? record.by ?? record.operator_id ?? '';
+  const byRaw =
+    record['operatorId'] ?? record['by'] ?? record['operator_id'] ?? '';
   const by =
     typeof byRaw === 'string' && byRaw.trim().length > 0
       ? byRaw.trim()
@@ -502,7 +510,7 @@ export function extractSprayTicketFields(
   const mapRefRaw = firstString(input, 'mapRef', 'map_ref').trim();
   const rateCardRaw = firstString(input, 'rateCardId', 'rate_card_id').trim();
   const bufferRaw =
-    input.bufferM ?? input.buffer_m ?? input.buffer ?? undefined;
+    input['bufferM'] ?? input['buffer_m'] ?? input['buffer'] ?? undefined;
   if (
     bufferRaw !== undefined &&
     (typeof bufferRaw !== 'number' || !Number.isFinite(bufferRaw))
@@ -513,12 +521,12 @@ export function extractSprayTicketFields(
     return ticketRefuse('bufferM', 'ticket buffer must be non-negative');
   }
   const stopRuleParsed = parseSprayStopRule(
-    input.stopRule ?? input.stop_rule ?? undefined,
+    input['stopRule'] ?? input['stop_rule'] ?? undefined,
   );
   if (stopRuleParsed.error !== undefined)
     return { error: stopRuleParsed.error };
   const readBackParsed = parseSprayReadBack(
-    input.readBack ?? input.read_back ?? undefined,
+    input['readBack'] ?? input['read_back'] ?? undefined,
   );
   if (readBackParsed.error !== undefined)
     return { error: readBackParsed.error };

@@ -247,10 +247,10 @@ export function activateOperationWorkOrder(
         ? undefined
         : state.labour?.workers.find((worker) => worker.id === operatorId);
     const explicitKm =
-      typeof input.distanceKm === 'number'
-        ? input.distanceKm
-        : typeof input.distance_km === 'number'
-          ? input.distance_km
+      typeof input['distanceKm'] === 'number'
+        ? input['distanceKm']
+        : typeof input['distance_km'] === 'number'
+          ? input['distance_km']
           : undefined;
     const distanceKm =
       explicitKm !== undefined && Number.isFinite(explicitKm) && explicitKm > 0
@@ -292,7 +292,8 @@ export function activateOperationWorkOrder(
   if (order.operation === 'plant') {
     if (
       plantingBlocked(
-        input.usedSavedTraitSeed === true || input.savedTraitSeed === true,
+        input['usedSavedTraitSeed'] === true ||
+          input['savedTraitSeed'] === true,
       )
     ) {
       return {
@@ -340,13 +341,13 @@ export function activateOperationWorkOrder(
     targetField?.rei?.untilTick !== undefined &&
     reiEntryBlocked(targetField.rei.untilTick, state.clock.ticks)
   ) {
-    const rawOverride = asRecord(args).reiAcknowledgedBy;
+    const rawOverride = asRecord(args)['reiAcknowledgedBy'];
     const overrideId =
       order.reiAcknowledgedBy ??
       (typeof rawOverride === 'string' ? rawOverride : undefined);
     const supervisorOverride =
-      (asRecord(args).supervisorOverride === true ||
-        (asRecord(args).reiOverride === 'supervisor_override' &&
+      (asRecord(args)['supervisorOverride'] === true ||
+        (asRecord(args)['reiOverride'] === 'supervisor_override' &&
           overrideId !== undefined &&
           overrideId.length > 0) ||
         (order.reiAcknowledgedBy !== undefined &&

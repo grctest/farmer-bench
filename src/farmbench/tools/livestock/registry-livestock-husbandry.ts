@@ -259,7 +259,7 @@ function breedLivestock(
   // condition floors settle. Herd-level age proxy is days since last
   // birth; herds with no age on record assume maturity so legacy flows
   // (no age tracked) keep working.
-  const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS.cow;
+  const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS['cow'];
   if (readinessWindow !== undefined) {
     const readinessAge = herd.daysSinceBirth ?? readinessWindow.minAgeDays;
     const readinessCondition = Math.max(
@@ -1045,8 +1045,8 @@ function microclimateLivestock(
     'brooderTempC',
     numberArg(input, 'brooder_temp_c', Number.NaN),
   );
-  const creepRaw = input.creepZoneWarmed ?? input.creep_zone_warmed;
-  const proofRaw = input.predatorProofed ?? input.predator_proofed;
+  const creepRaw = input['creepZoneWarmed'] ?? input['creep_zone_warmed'];
+  const proofRaw = input['predatorProofed'] ?? input['predator_proofed'];
   if (
     !Number.isFinite(brooderTempC) &&
     typeof creepRaw !== 'boolean' &&

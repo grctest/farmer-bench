@@ -8,7 +8,7 @@ Weather is the largest exogenous input: it gates fieldwork, shapes yield, and in
 
 Seeded daily weather produces temperature, precipitation, humidity, wind, and degree days.
 
-[[src/farmbench/engine/weather.ts#DailyWeather]] is the daily record and [[src/farmbench/engine/weather.ts#dailyWeather]] generates it by seed and day. [[src/farmbench/engine/weather.ts#relativeHumidityForDay]] derives humidity, and [[src/farmbench/engine/weather.ts#weatherMonthForRunDay]] maps the run calendar to weather months.
+[[src/farmbench/engine/weather.ts#DailyWeather]] is the daily record and [[src/farmbench/engine/weather.ts#dailyWeather]] generates it by seed and day. [[src/farmbench/engine/weather.ts#relativeHumidityForDay]] derives humidity, and [[src/farmbench/engine/weather.ts#weatherMonthForRunDay]] maps the run calendar to weather months. [[src/farmbench/engine/weather.ts#weatherForRunDay]] is the day lookup, [[src/farmbench/engine/weather.ts#validateDailyWeather]] rejects out-of-range values, and [[src/farmbench/engine/weather.ts#NEUTRAL_RELATIVE_HUMIDITY_PCT]] is the drydown reference checked by [[src/farmbench/engine/weather.ts#validateRelativeHumidityPct]].
 
 ## Forecasts
 
@@ -20,10 +20,10 @@ Forecasts carry intervals and confidence so agents can plan under uncertainty.
 
 Fields see local variation: hail swaths, drift exposure, and per-cell weather inputs.
 
-[[src/farmbench/engine/weather.ts#fieldWeather]] derives field conditions, and [[src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay]] plus [[src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs]] apply spatial effects. Hail and drift damage feed crop and spray outcomes.
+[[src/farmbench/engine/weather.ts#fieldWeather]] derives field conditions, and [[src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay]] plus [[src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs]] apply spatial effects. Hail and drift damage feed crop and spray outcomes. [[src/farmbench/engine/weather.ts#fieldLocationFromId]] assigns a stable position, [[src/farmbench/engine/weather.ts#hailSwathIntensity]] and [[src/farmbench/engine/weather.ts#hailDamageForField]] price a swath, [[src/farmbench/engine/weather.ts#frostPocketRisk]] and [[src/farmbench/engine/weather.ts#frostHarvestGate]] gate frost-sensitive work, and [[src/farmbench/engine/weather.ts#driftSetbackDistanceM]] with [[src/farmbench/engine/weather.ts#driftDepositionFactor]] model downwind drift.
 
 ## Climate regimes
 
 Multi-year climate regimes shift baseline weather and are catalog-backed for realism.
 
-[[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, [[src/farmbench/engine/automation.ts#runNightAutomations]] executes standing Night rules (irrigation timer proposes a work order when moisture is below the rule threshold), while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes. Agents read the active regime, bounded history, and catalog definition through `get_climate` in [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]].
+[[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, [[src/farmbench/engine/weather.ts#applyClimateRegime]] and [[src/farmbench/engine/weather.ts#climateRegimeSequence]] apply regime shifts, [[src/farmbench/engine/weather.ts#weatherYear]] maps run days to climate years, and [[src/farmbench/engine/weather.ts#COMPOUND_DISASTER_CAMPAIGNS]] with [[src/farmbench/engine/weather.ts#compoundDisasterSchedule]] and [[src/farmbench/engine/weather.ts#activeCompoundDisasters]] schedule multi-hazard campaigns, [[src/farmbench/engine/automation.ts#runNightAutomations]] executes standing Night rules (irrigation timer proposes a work order when moisture is below the rule threshold), while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes. Agents read the active regime, bounded history, and catalog definition through `get_climate` in [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]].

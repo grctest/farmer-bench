@@ -398,6 +398,20 @@ export function createRunResultRecord(
   });
 }
 
+/** Presents a verified sealed record through the v1 score-card view.
+ *
+ * Purpose: the single audited assertion point for the disjoint `schemaVersion`
+ * literal, used by both validation and publication paths.
+ * Owner: result persistence. Sync: the runtime object stays version 2 — never
+ * rebuild it here, because persisted bytes and canonical digests include the
+ * version field. Do not remove the guard in `verifySealedRunResultRecord`.
+ */
+export function asRunResultRecordView(
+  record: SealedRunResultRecord,
+): RunResultRecord {
+  return record as unknown as RunResultRecord;
+}
+
 /** Validates the score card schema and the arithmetic relationships in its score. */
 export function validateRunResultRecord(value: unknown): RunResultRecord {
   if (
@@ -405,9 +419,7 @@ export function validateRunResultRecord(value: unknown): RunResultRecord {
     typeof value === 'object' &&
     (value as { schemaVersion?: unknown }).schemaVersion === 2
   ) {
-    // Sealed cards are verified first, then exposed through the same v1 view
-    // so every ranking/publication caller shares one score contract.
-    return verifySealedRunResultRecord(value) as unknown as RunResultRecord;
+    return asRunResultRecordView(verifySealedRunResultRecord(value));
   }
   if (!validateRunResultSchema(value)) {
     throw new TypeError(

@@ -128,7 +128,9 @@ describe('soil-class table home', () => {
     expect(byId.get('soil_class_yield_mult_A_plus')).toBe(
       SOIL_CLASS_YIELD_MULT['A+'],
     );
-    expect(byId.get('soil_class_yield_mult_C')).toBe(SOIL_CLASS_YIELD_MULT.C);
+    expect(byId.get('soil_class_yield_mult_C')).toBe(
+      SOIL_CLASS_YIELD_MULT['C'],
+    );
     expect(catalog.rules.length).toBeGreaterThanOrEqual(5);
     expect(soilClassYieldTableProvenance()).toMatchObject({
       home: 'catalog/data/realism/grading.json',
@@ -199,7 +201,7 @@ describe('soil-class table home', () => {
       expect(poorYield).toBeGreaterThan(0);
       expect(poorYield).toBeLessThan(richYield);
       expect(poorYield / richYield).toBeCloseTo(
-        (SOIL_CLASS_YIELD_MULT.C ?? 1) / (SOIL_CLASS_YIELD_MULT['A+'] ?? 1),
+        (SOIL_CLASS_YIELD_MULT['C'] ?? 1) / (SOIL_CLASS_YIELD_MULT['A+'] ?? 1),
         5,
       );
     }

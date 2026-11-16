@@ -401,11 +401,13 @@ describe('lender and co-op tool wiring', () => {
     });
     expect(result?.code).toBe('OK');
     const data = result?.data as Record<string, unknown>;
-    expect(data.borrowingBaseCents).toBe(160_000);
-    expect(data.reviewWindowOpen).toBe(true);
-    expect((data.package as { complete: boolean }).complete).toBe(false);
-    expect((data.lineLimit as { limitCents: number }).limitCents).toBe(128_000);
-    expect((data.rollover as { reason: string }).reason).toBe('NOT_YET_DUE');
+    expect(data['borrowingBaseCents']).toBe(160_000);
+    expect(data['reviewWindowOpen']).toBe(true);
+    expect((data['package'] as { complete: boolean }).complete).toBe(false);
+    expect((data['lineLimit'] as { limitCents: number }).limitCents).toBe(
+      128_000,
+    );
+    expect((data['rollover'] as { reason: string }).reason).toBe('NOT_YET_DUE');
 
     const atDue = tool.invoke(emptyState, {
       receivablesCents: 100_000,

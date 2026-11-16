@@ -162,9 +162,19 @@ export interface HarnessFault {
 /** Maximum harness faults retained per session (oldest dropped first). */
 export const MAX_HARNESS_FAULTS = 32;
 
+/** Extracts an operator-readable message from an unknown thrown value.
+ * Purpose: the single audited `unknown`-to-`string` conversion used by harness
+ * fault records, tool-error classification, and tool handler rejections.
+ * Owner: the error model. Sync: keep identical to the extraction in
+ * `classifyToolError`; never cast a caught value to `Error` at a call site.
+ */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Converts an unknown thrown value into one bounded harness fault record. */
 export function harnessFaultFrom(error: unknown, at: string): HarnessFault {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   const stack =
     error instanceof Error && error.stack !== undefined
       ? error.stack.slice(0, 1_024)

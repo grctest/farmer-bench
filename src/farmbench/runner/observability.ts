@@ -396,7 +396,7 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
   }
   // Do not add metadata to atomic/domain records; add only at the top level.
   if (context.key === 'root') {
-    next.observability = {
+    next['observability'] = {
       level: context.level,
       notes: ['Read data was projected through the run observability level.'],
     };
@@ -433,8 +433,8 @@ function isCurrentDayRecord(
   }
   if (value === null || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
-  const day = record.day;
-  const yearIndex = record.yearIndex;
+  const day = record['day'];
+  const yearIndex = record['yearIndex'];
   return (
     day === context.currentDay &&
     (yearIndex === undefined || yearIndex === context.currentYearIndex)

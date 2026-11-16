@@ -76,18 +76,12 @@ export function updateLivestockExtended(
   const newAge = ageDays + 1;
   let newCondition = conditionScore;
   const newRepro = reproductionStatus;
-  let _mortality = 0;
 
   /** Simple condition drift: each day without adequate feed/water lowers condition. */
   const deficit =
     Math.max(0, feedKgPerHead - 5) + Math.max(0, waterLPerHead - 30);
   if (deficit > 0) {
     newCondition = Math.max(1, conditionScore - Math.floor(deficit / 10));
-  }
-
-  /** Mortality risk rises as condition drops below 3. */
-  if (newCondition < 3) {
-    _mortality = Math.floor((3 - newCondition) * head * 0.02);
   }
 
   /** Product yield only from lactating groups. */

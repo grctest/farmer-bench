@@ -1,4 +1,7 @@
 import {
+  ERROR_CODES,
+  type ErrorCode,
+  errorMessage,
   FarmBenchError,
   FarmBenchValidationError,
   HarnessError,
@@ -33,8 +36,18 @@ export const CANONICAL_TOOL_ERROR_CODES = [
 export type CanonicalToolErrorCode =
   (typeof CANONICAL_TOOL_ERROR_CODES)[number];
 
-/** Result code contract: canonical codes are typed, legacy codes stay strings. */
-export type ToolResultCode = CanonicalToolErrorCode | (string & {});
+/** Result code contract: every registered code, with literal-level precision.
+ *
+ * Purpose: reject typo'd or invented codes at compile time instead of relying
+ * only on the runtime `isKnownToolCode` check.
+ * Owner: the tool boundary. Sync: add new handler codes to `TOOL_RESULT_CODES`
+ * (or `BOUNDARY_RESULT_CODES`) so the literal union and runtime lookup agree.
+ */
+export type ToolResultCode =
+  | CanonicalToolErrorCode
+  | BoundaryResultCode
+  | HandlerToolResultCode
+  | ErrorCode;
 
 /** Legacy -> canonical mapping for codes retained for compatibility. */
 export const LEGACY_TOOL_CODE_ALIASES: Readonly<
@@ -48,7 +61,7 @@ export const LEGACY_TOOL_CODE_ALIASES: Readonly<
 };
 
 /** Codes the dispatcher itself can return before/without a handler. */
-export const BOUNDARY_RESULT_CODES: ReadonlySet<string> = new Set([
+export const BOUNDARY_RESULT_CODES = [
   'PAYLOAD_TOO_LARGE',
   'BANKRUPT',
   'ROUND_BUDGET_EXHAUSTED',
@@ -60,10 +73,13 @@ export const BOUNDARY_RESULT_CODES: ReadonlySet<string> = new Set([
   'HARNESS_ERROR',
   'NOT_FOUND',
   'OK',
-]);
+] as const;
+
+/** Boundary-emitted result code variant. */
+export type BoundaryResultCode = (typeof BOUNDARY_RESULT_CODES)[number];
 
 /** Every handler result code currently in the tool surface (generated inventory). */
-export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
+export const TOOL_RESULT_CODES = [
   'ACREAGE_REPORT_MISSING',
   'ACREAGE_SPOT_CHECK_FAILED',
   'ALREADY_ACTIVE',
@@ -222,6 +238,7 @@ export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'ZONE_PHI_BLOCKED',
   'STOCK_OUT',
   'STRUCTURE_AT_FULL_CONDITION',
+  'SUCCESSION_PLANNED',
   'SUPPLIER_HOLD_RELEASED',
   'TANK_CAPACITY',
   'TANK_FULL',
@@ -275,7 +292,78 @@ export const TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'WITHDRAWAL_BLOCKED',
   'ZONE_NOT_FOUND',
   'ZONE_NOT_MATURE',
-]);
+  // Codes surfaced from engine helpers and domain result unions.
+  'ACCEPTED',
+  'ACIDOSIS_RISK',
+  'AUCTION_NOT_OPEN',
+  'AUDIT_FAILED',
+  'BUNK_CROWDED',
+  'BUNK_OK',
+  'BUYER_CHANNEL_CAP',
+  'BUYER_SUSPENDED',
+  'COHORT_MIXED_WITHDRAWAL',
+  'COOLER_FAILURE',
+  'COPPER_TOXICITY',
+  'COUNTERED',
+  'DISPOSAL_LATE',
+  'DURATION_SHORT',
+  'DYSTOCIA_LOSS',
+  'EXPIRED',
+  'FENCE_DOWN',
+  'HOUSING_FULL',
+  'INVALID',
+  'LAMBING_KIT_SHORT',
+  'MOVEMENT_OK',
+  'MYCOTOXIN_RISK',
+  'NO_WATER_RIGHT',
+  'OVERDOSE_RISK',
+  'PRODUCT_SPECIES_MISMATCH',
+  'REFUSED',
+  'REJECTED',
+  'RESISTANCE_RISK',
+  'ROUTE_MISMATCH',
+  'SPECIES_CROSS_USE',
+  'TREATMENT_OK',
+  'UNDERDOSE_RISK',
+  'UNKNOWN_IMPLEMENT',
+  'VET_SCRIPT_REQUIRED',
+  'WATER_OK',
+  'WATER_RIGHT_ACREAGE_EXCEEDED',
+  'WATER_RIGHT_EXCEEDED',
+  'WATER_UNDERSIZED',
+  'WELL_CAPACITY_EXCEEDED',
+  'WITHDRAWAL_ACTIVE',
+  'WRONG_PHASE',
+] as const;
+
+/** Handler-emitted result code variant. */
+export type HandlerToolResultCode = (typeof TOOL_RESULT_CODES)[number];
+
+/** O(1) membership sets derived from the literal tuples. */
+const BOUNDARY_RESULT_CODE_SET: ReadonlySet<string> = new Set(
+  BOUNDARY_RESULT_CODES,
+);
+const TOOL_RESULT_CODE_SET: ReadonlySet<string> = new Set(TOOL_RESULT_CODES);
+
+/** True when a code is one the dispatcher can emit without a handler. */
+export function isBoundaryResultCode(code: string): boolean {
+  return BOUNDARY_RESULT_CODE_SET.has(code);
+}
+
+/** Validates a loosely typed handler code at the dispatcher seam.
+ *
+ * Purpose: narrow engine-helper `string` codes to the closed public union at
+ * one audited point; an unregistered code fails loudly instead of being
+ * silently reclassified as `HARNESS_ERROR` downstream.
+ * Owner: the tool boundary. Sync: register every code this can accept in
+ * `TOOL_RESULT_CODES`, `BOUNDARY_RESULT_CODES`, or the canonical taxonomy.
+ */
+export function requireToolResultCode(code: string): ToolResultCode {
+  if (!isKnownToolCode(code)) {
+    throw new TypeError(`Unregistered tool result code: ${code}`);
+  }
+  return code as ToolResultCode;
+}
 
 /** Maps a result code to its canonical taxonomy entry (identity when canonical). */
 export function canonicalToolCode(
@@ -290,15 +378,21 @@ export function canonicalToolCode(
 export function isKnownToolCode(code: string): boolean {
   return (
     code === 'OK' ||
-    TOOL_RESULT_CODES.has(code) ||
-    BOUNDARY_RESULT_CODES.has(code) ||
-    (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code)
+    TOOL_RESULT_CODE_SET.has(code) ||
+    BOUNDARY_RESULT_CODE_SET.has(code) ||
+    (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code) ||
+    (ERROR_CODES as readonly string[]).includes(code)
   );
 }
 
-/** Structured classification of an exception thrown by a tool handler. */
+/** Structured classification of an exception thrown by a tool handler.
+ *
+ * Every classification branch returns a registered code: harness faults and
+ * boundary rejections use canonical literals, while domain rejections carry
+ * the engine `ErrorCode` verbatim.
+ */
 export interface ClassifiedToolError {
-  readonly code: string;
+  readonly code: ToolResultCode;
   readonly message: string;
   readonly harness: boolean;
 }
@@ -312,7 +406,7 @@ export interface ClassifiedToolError {
  * - Anything else: HARNESS_ERROR, preserving the message as evidence.
  */
 export function classifyToolError(error: unknown): ClassifiedToolError {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   if (error instanceof HarnessError) {
     return { code: 'HARNESS_ERROR', message, harness: true };
   }

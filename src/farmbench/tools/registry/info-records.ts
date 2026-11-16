@@ -53,16 +53,16 @@ export function toSensorState(sensor: InstalledSensor): SensorState {
 function scoutingPressure(record: ScoutingRecord): number {
   const values = record.observation.values;
   if (record.focus === 'pest') {
-    return clampUnit(Math.max(values.insects ?? 0, values.disease ?? 0));
+    return clampUnit(Math.max(values['insects'] ?? 0, values['disease'] ?? 0));
   }
-  if (record.focus === 'weed') return clampUnit(values.weedPressure ?? 0);
+  if (record.focus === 'weed') return clampUnit(values['weedPressure'] ?? 0);
   if (record.focus === 'nutrient') {
-    return clampUnit((values.nitrateNitrogenKgHa ?? 0) / 120);
+    return clampUnit((values['nitrateNitrogenKgHa'] ?? 0) / 120);
   }
   if (record.focus === 'moisture') {
-    return clampUnit((values.precipitationMm7d ?? 0) / 80);
+    return clampUnit((values['precipitationMm7d'] ?? 0) / 80);
   }
-  return clampUnit(values.cumulativeQuality ?? 0);
+  return clampUnit(values['cumulativeQuality'] ?? 0);
 }
 
 /** Maps a scouting visit to the bounded per-field `ScoutingObservationState`. */

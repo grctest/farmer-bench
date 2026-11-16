@@ -100,7 +100,7 @@ describe('agronomy and environment properties', () => {
   });
 
   test('more rain never lowers leaf wetness or disease pressure', () => {
-    const profile = PEST_PROFILES.white_mould;
+    const profile = PEST_PROFILES['white_mould'];
     if (profile === undefined) throw new Error('missing profile');
     fc.assert(
       fc.property(fraction, fraction, (lowRain, extraRain) => {
@@ -137,7 +137,7 @@ describe('agronomy and environment properties', () => {
   });
 
   test('threshold treatment pays above its threshold and loses below it', () => {
-    const profile = PEST_PROFILES.soybean_aphid;
+    const profile = PEST_PROFILES['soybean_aphid'];
     if (profile === undefined) throw new Error('missing profile');
     fc.assert(
       fc.property(

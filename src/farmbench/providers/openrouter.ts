@@ -40,15 +40,15 @@ function assertOpenRouterClient(
     typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
       : undefined;
-  const chat = record === undefined ? undefined : record.chat;
-  const models = record === undefined ? undefined : record.models;
+  const chat = record === undefined ? undefined : record['chat'];
+  const models = record === undefined ? undefined : record['models'];
   const chatSend =
     typeof chat === 'object' && chat !== null
-      ? (chat as Record<string, unknown>).send
+      ? (chat as Record<string, unknown>)['send']
       : undefined;
   const modelsList =
     typeof models === 'object' && models !== null
-      ? (models as Record<string, unknown>).list
+      ? (models as Record<string, unknown>)['list']
       : undefined;
   if (typeof chatSend !== 'function' || typeof modelsList !== 'function') {
     throw new TypeError(
@@ -131,29 +131,34 @@ export class OpenRouterProvider implements ProviderAdapter {
         onTimeout: () => controller.abort(),
       });
       const record = asRecord(response);
-      const choices = Array.isArray(record.choices) ? record.choices : [];
+      const choices = Array.isArray(record['choices']) ? record['choices'] : [];
       const choice = asRecord(choices[0]);
-      const message = asRecord(choice.message);
-      const content = extractContent(message.content);
-      const usageRecord = asRecord(record.usage);
+      const message = asRecord(choice['message']);
+      const content = extractContent(message['content']);
+      const usageRecord = asRecord(record['usage']);
       const normalized = splitUsage(
-        numeric(usageRecord.promptTokens ?? usageRecord.prompt_tokens),
-        numeric(usageRecord.completionTokens ?? usageRecord.completion_tokens),
-        numeric(usageRecord.totalTokens ?? usageRecord.total_tokens),
+        numeric(usageRecord['promptTokens'] ?? usageRecord['prompt_tokens']),
+        numeric(
+          usageRecord['completionTokens'] ?? usageRecord['completion_tokens'],
+        ),
+        numeric(usageRecord['totalTokens'] ?? usageRecord['total_tokens']),
       );
       return {
         text: content,
-        model: typeof record.model === 'string' ? record.model : request.model,
+        model:
+          typeof record['model'] === 'string' ? record['model'] : request.model,
         tokensUsed: normalized.totalTokens,
         usage: normalized,
         latencyMs: Date.now() - started,
         finishReason:
-          typeof choice.finishReason === 'string'
-            ? choice.finishReason
-            : typeof choice.finish_reason === 'string'
-              ? choice.finish_reason
+          typeof choice['finishReason'] === 'string'
+            ? choice['finishReason']
+            : typeof choice['finish_reason'] === 'string'
+              ? choice['finish_reason']
               : 'stop',
-        toolCalls: normalizeToolCalls(message.toolCalls ?? message.tool_calls),
+        toolCalls: normalizeToolCalls(
+          message['toolCalls'] ?? message['tool_calls'],
+        ),
         promptFingerprint: promptFingerprint(request.prompt),
       };
     } catch (error) {
@@ -180,16 +185,16 @@ export class OpenRouterProvider implements ProviderAdapter {
           signal: options?.signal,
         }),
       );
-      const data = Array.isArray(listing.data)
-        ? listing.data
-        : Array.isArray(listing.models)
-          ? listing.models
+      const data = Array.isArray(listing['data'])
+        ? listing['data']
+        : Array.isArray(listing['models'])
+          ? listing['models']
           : [];
       return data
         .map((entry) => asRecord(entry))
-        .filter((model) => typeof model.id === 'string')
+        .filter((model) => typeof model['id'] === 'string')
         .map((model) => ({
-          id: model.id as string,
+          id: model['id'] as string,
           contextTokens: readContextTokens(model),
           supportsTools: readSupportsTools(model),
         }));
@@ -228,7 +233,7 @@ function extractContent(value: unknown): string {
   return value
     .map((part) => {
       const block = asRecord(part);
-      return typeof block.text === 'string' ? block.text : '';
+      return typeof block['text'] === 'string' ? block['text'] : '';
     })
     .join('');
 }
@@ -242,17 +247,17 @@ function numeric(value: unknown): number | undefined {
 
 /** Reads advertised context length from common OpenRouter shapes. */
 function readContextTokens(model: Record<string, unknown>): number {
-  const topProvider = asRecord(model.top_provider);
+  const topProvider = asRecord(model['top_provider']);
   return Math.max(
-    numeric(model.context_length) ?? 0,
-    numeric(model.contextTokens) ?? 0,
-    numeric(topProvider.context_length) ?? 0,
+    numeric(model['context_length']) ?? 0,
+    numeric(model['contextTokens']) ?? 0,
+    numeric(topProvider['context_length']) ?? 0,
   );
 }
 
 /** Reads native tool support from supported_parameters when advertised. */
 function readSupportsTools(model: Record<string, unknown>): boolean {
-  const supported = model.supported_parameters;
+  const supported = model['supported_parameters'];
   if (!Array.isArray(supported)) return true;
   return supported.some(
     (value) => value === 'tools' || value === 'tool_choice',
@@ -267,15 +272,16 @@ function normalizeToolCalls(
   const calls: { name: string; args: unknown }[] = [];
   for (const entry of value) {
     const call = asRecord(entry);
-    const fn = asRecord(call.function);
+    const fn = asRecord(call['function']);
     const name =
-      typeof call.name === 'string'
-        ? call.name
-        : typeof fn.name === 'string'
-          ? fn.name
+      typeof call['name'] === 'string'
+        ? call['name']
+        : typeof fn['name'] === 'string'
+          ? fn['name']
           : null;
     if (name === null) continue;
-    const args = call.args ?? call.arguments ?? fn.arguments ?? fn.args ?? {};
+    const args =
+      call['args'] ?? call['arguments'] ?? fn['arguments'] ?? fn['args'] ?? {};
     calls.push({ name, args: parseArguments(args) });
   }
   return calls;

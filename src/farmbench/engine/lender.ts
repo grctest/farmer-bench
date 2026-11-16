@@ -555,7 +555,7 @@ export function covenantInputsFromState(
       state.finance.debtCents +
       accountBalanceCents(state.ledger, 'accounts_payable') +
       accountBalanceCents(state.ledger, 'taxes_payable'),
-    capexCents: state.programsState?.funds?.capex_cents ?? 0,
+    capexCents: state.programsState?.funds?.['capex_cents'] ?? 0,
     newDebtWithoutConsent: applications.includes('new_debt_without_consent'),
     insuranceMaintained: (state.insurance?.policies?.length ?? 0) > 0,
     collateralSoldWithoutConsent: applications.includes(
@@ -633,7 +633,7 @@ export function checkLenderCovenants(
         funds: {
           ...(next.programsState?.funds ?? {}),
           lender_spread_step_up_pts:
-            (next.programsState?.funds?.lender_spread_step_up_pts ?? 0) +
+            (next.programsState?.funds?.['lender_spread_step_up_pts'] ?? 0) +
             remedy.rateStepUpPts,
         },
       },

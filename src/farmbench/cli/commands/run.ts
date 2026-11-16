@@ -77,21 +77,21 @@ export async function runRunCommand(
     return 2;
   }
   const driver =
-    (parsed.driver as 'noop_loop' | 'scripted_farm_year' | undefined) ??
+    (parsed['driver'] as 'noop_loop' | 'scripted_farm_year' | undefined) ??
     'noop_loop';
-  const years = (parsed.years as number | undefined) ?? 1;
+  const years = (parsed['years'] as number | undefined) ?? 1;
   const executionPath =
-    (parsed.executionPath as 'direct' | 'dispatcher' | undefined) ??
+    (parsed['executionPath'] as 'direct' | 'dispatcher' | undefined) ??
     'dispatcher';
-  const observability = parsed.observability as
+  const observability = parsed['observability'] as
     | import('../../runner/observability.ts').ObservabilityLevel
     | undefined;
-  const perturbation = parsed.perturbation as
+  const perturbation = parsed['perturbation'] as
     | import('../../runner/perturbation.ts').PerturbationProfileId
     | undefined;
-  const ruleset = parsed.ruleset as string | undefined;
-  const cellM = parsed.cellM as string | undefined;
-  const livestockDetail = parsed.livestockDetail as string | undefined;
+  const ruleset = parsed['ruleset'] as string | undefined;
+  const cellM = parsed['cellM'] as string | undefined;
+  const livestockDetail = parsed['livestockDetail'] as string | undefined;
   try {
     const settings = loadSettings(environment);
     const logger = createLogger({
@@ -103,7 +103,7 @@ export async function runRunCommand(
       writeLine: (line: string) => console.error(line),
     });
     const seed =
-      (parsed.seed as string | undefined) ?? resolveSeed(settings, '1');
+      (parsed['seed'] as string | undefined) ?? resolveSeed(settings, '1');
     const resolvedObservability = observability ?? settings.observability;
     const resolvedPerturbation = perturbation ?? settings.perturbation;
     const labels = {

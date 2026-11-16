@@ -69,7 +69,7 @@ describe('co-op capital calls, departure and failure', () => {
       },
     );
     expect(called.code).toBe('OK');
-    expect((called.data as Record<string, unknown>).callCents).toBe(
+    expect((called.data as Record<string, unknown>)['callCents']).toBe(
       capitalCallCents(equity, 0.1),
     );
     expect(called.state.extendedSystems?.coop?.capitalCallCents).toBe(
@@ -141,7 +141,7 @@ describe('crop-share and flex lease settlement', () => {
       },
     );
     expect(scheduled.code).toBe('OK');
-    expect((scheduled.data as Record<string, unknown>).landlordCents).toBe(
+    expect((scheduled.data as Record<string, unknown>)['landlordCents']).toBe(
       cropShareSettlement(40_000, 0.25, 0).landlordCents,
     );
     const salesBefore = accountBalanceCents(

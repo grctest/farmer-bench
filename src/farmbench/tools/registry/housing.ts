@@ -131,7 +131,7 @@ function invokeCreateHousing(
     kind: kindValue,
     capacityHead,
     condition,
-    ...(input.areaAcres === undefined && input.area_acres === undefined
+    ...(input['areaAcres'] === undefined && input['area_acres'] === undefined
       ? {}
       : {
           areaAcres: numberArg(
@@ -146,8 +146,8 @@ function invokeCreateHousing(
     ...(stringArg(input, 'ventilation').length > 0
       ? { ventilation: stringArg(input, 'ventilation') }
       : {}),
-    ...(typeof input.predatorProofed === 'boolean'
-      ? { predatorProofed: input.predatorProofed }
+    ...(typeof input['predatorProofed'] === 'boolean'
+      ? { predatorProofed: input['predatorProofed'] }
       : {}),
   };
   try {
@@ -265,7 +265,7 @@ function invokeFenceCheck(
   if (paddock === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId } };
   }
-  const repair = input.repair === true || input.fix === true;
+  const repair = input['repair'] === true || input['fix'] === true;
   if (isFenceDown(paddock) && !repair) {
     return {
       state,

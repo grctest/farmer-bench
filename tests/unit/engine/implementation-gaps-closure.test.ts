@@ -29,7 +29,7 @@ describe('implementation implementation-gaps closure', () => {
       operator: 'W-owner',
     });
     expect(planted.code).toBe('OK');
-    expect((planted.data as Record<string, unknown>).seedSource).toBe(
+    expect((planted.data as Record<string, unknown>)['seedSource']).toBe(
       'inventory',
     );
   });

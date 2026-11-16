@@ -49,7 +49,7 @@ export function validateToolArgs(
   }
   let validate = TOOL_ARG_VALIDATORS.get(schema);
   if (validate === undefined) {
-    validate = sharedAjv.compile(schema) as unknown as CompiledToolValidator;
+    validate = sharedAjv.compile(schema);
     TOOL_ARG_VALIDATORS.set(schema, validate);
   }
   if (validate(args)) return { ok: true };

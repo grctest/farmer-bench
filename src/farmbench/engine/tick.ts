@@ -37,6 +37,8 @@ export type TickSystemName = (typeof CANONICAL_SYSTEM_ORDER)[number];
 /** Structured tick system context exchanged between tick callers. */
 export interface TickSystemContext extends Readonly<Record<string, unknown>> {
   readonly completedClock: SimClock;
+  /** Seed threaded to systems that draw per-tick randomness. */
+  readonly seed?: unknown;
 }
 
 /** Named tick system variant used across tick. */

@@ -103,8 +103,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               return { state, code: 'VALIDATION_ERROR', data: { acres } };
             }
             const applications = state.programsState?.applications ?? [];
-            const filedDocuments = Array.isArray(input.filedDocuments)
-              ? input.filedDocuments.filter(
+            const filedDocuments = Array.isArray(input['filedDocuments'])
+              ? input['filedDocuments'].filter(
                   (item): item is string => typeof item === 'string',
                 )
               : [];
@@ -120,9 +120,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 eligibleCostCents: 0,
                 filedDocuments,
                 activeProgramIds: applications,
-                practiceStarted: input.practiceStarted === true,
-                approved: input.approved === true,
-                conservationCompliant: input.conservationCompliant !== false,
+                practiceStarted: input['practiceStarted'] === true,
+                approved: input['approved'] === true,
+                conservationCompliant: input['conservationCompliant'] !== false,
                 acreageReportFiled: applications.some((application) => {
                   const parsed = parseAcreageReportKey(application);
                   return (
@@ -324,12 +324,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const answers = (input.answers ?? input.Answers ?? {}) as Record<
+        const answers = (input['answers'] ?? input['Answers'] ?? {}) as Record<
           string,
           unknown
         >;
-        const election = String(answers.election ?? '').toUpperCase();
-        const crop = String(answers.crop ?? '');
+        const election = String(answers['election'] ?? '').toUpperCase();
+        const crop = String(answers['crop'] ?? '');
         if (election !== 'ARC' && election !== 'PLC') {
           return {
             state,
@@ -352,7 +352,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const filedAcresRaw =
-          answers.filedAcres ?? answers.filed_acres ?? input.filedAcres;
+          answers['filedAcres'] ??
+          answers['filed_acres'] ??
+          input['filedAcres'];
         const filedAcres =
           typeof filedAcresRaw === 'number' &&
           Number.isFinite(filedAcresRaw) &&

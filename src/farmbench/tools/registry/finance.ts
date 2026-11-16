@@ -1,4 +1,5 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   ancillaryDominanceGuard,
@@ -99,7 +100,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INVALID_AMOUNT',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -126,7 +127,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INVALID_AMOUNT',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -162,7 +163,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         if (capped <= 0) {
@@ -204,7 +205,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INVALID_AMOUNT',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -431,7 +432,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         deductions += depreciationCents + expensingCents;
@@ -739,10 +740,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const requested =
-          typeof input.horizonDays === 'number'
-            ? input.horizonDays
-            : typeof input.horizon_days === 'number'
-              ? input.horizon_days
+          typeof input['horizonDays'] === 'number'
+            ? input['horizonDays']
+            : typeof input['horizon_days'] === 'number'
+              ? input['horizon_days']
               : 30;
         if (!Number.isInteger(requested) || requested < 1 || requested > 365) {
           return {
@@ -776,12 +777,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const amount = numberArg(input, 'amountCents', 0);
         const product = stringArg(input, 'product') || 'government_direct';
         const decision = creditDecision(rating, amount, product, {
-          commercialDenialOnRecord: input.commercialDenialOnRecord === true,
-          cashFlowProjectionFiled: input.cashFlowProjectionFiled === true,
-          farmPlanFiled: input.farmPlanFiled === true,
+          commercialDenialOnRecord: input['commercialDenialOnRecord'] === true,
+          cashFlowProjectionFiled: input['cashFlowProjectionFiled'] === true,
+          farmPlanFiled: input['farmPlanFiled'] === true,
           downPaymentPct: numberArg(input, 'downPaymentPct', 0),
-          newStorage: input.newStorage === true,
-          promotionalRateOffered: input.promotionalRateOffered === true,
+          newStorage: input['newStorage'] === true,
+          promotionalRateOffered: input['promotionalRateOffered'] === true,
         });
         return {
           state,
@@ -812,8 +813,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'maxRatio', 8),
         );
         const day = Math.round(numberArg(input, 'day', 1));
-        const filed = Array.isArray(input.filedDocuments)
-          ? input.filedDocuments.filter(
+        const filed = Array.isArray(input['filedDocuments'])
+          ? input['filedDocuments'].filter(
               (item): item is string => typeof item === 'string',
             )
           : [];
@@ -846,7 +847,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         return {
@@ -905,7 +906,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             electionEntry !== undefined &&
             state.clock.day <= ARC_PLC_DEADLINE_DAY;
           if (
-            input.spotCheck === true &&
+            input['spotCheck'] === true &&
             filedAcreageFor(
               state.programsState?.applications ?? [],
               state.clock.yearIndex,
@@ -960,7 +961,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ? total + field.acres
               : total;
           }, 0);
-          const spotCheckRequested = input.spotCheck === true || filed !== null;
+          const spotCheckRequested =
+            input['spotCheck'] === true || filed !== null;
           const election = electionEntry?.split(':')[1];
           const funds = state.programsState?.funds ?? {};
           const benchmarkCentsPerAcre = funds[`fsa_arc_benchmark_${crop}`] ?? 0;
@@ -1049,7 +1051,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const payment = fsaPaymentCents(
           numberArg(input, 'baseAcres', 0),
           numberArg(input, 'paymentRateCentsPerAcre', 0),
-          input.enrolled === true,
+          input['enrolled'] === true,
         );
         return { state, code: 'OK', data: { paymentCents: payment } };
       },
@@ -1083,7 +1085,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             valueCents: value,
             haircutPct,
-            ...(input.equityCents === undefined
+            ...(input['equityCents'] === undefined
               ? {
                   equityCents,
                   shares: state.extendedSystems?.coop?.membershipShares ?? 0,
@@ -1195,7 +1197,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         if (callCents <= 0) {
@@ -1331,7 +1333,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           entry.startsWith('custom_offer:'),
         );
         const offerId =
-          typeof input.offerId === 'string' ? input.offerId : null;
+          typeof input['offerId'] === 'string' ? input['offerId'] : null;
         let listedOffer: {
           readonly rateCents: number;
           readonly units: number;
@@ -1509,13 +1511,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           0,
           Math.round(numberArg(input, 'daysLate', 0)),
         );
-        const completed = input.completed !== false;
+        const completed = input['completed'] !== false;
         let standingHit = 0;
         if (daysLate > 0 || !completed) {
           standingHit = customWorkStandingHit(daysLate, completed);
           const clientId =
-            typeof input.clientId === 'string' && input.clientId.length > 0
-              ? input.clientId
+            typeof input['clientId'] === 'string' &&
+            input['clientId'].length > 0
+              ? input['clientId']
               : 'custom_work_client';
           working = adjustReputation(
             working,

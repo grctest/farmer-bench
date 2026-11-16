@@ -382,7 +382,7 @@ export function manageBeesTreat(
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
   const inventoryLotId = stringArg(input, 'inventoryLotId');
-  const force = input.force === true;
+  const force = input['force'] === true;
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
   );
@@ -1131,9 +1131,9 @@ export function manageBeesGrade(
       ...honeyGrade({
         moisturePct,
         floralPurityPct,
-        crystallized: input.crystallized === true,
+        crystallized: input['crystallized'] === true,
         residueViolation:
-          input.residueViolation === true ||
+          input['residueViolation'] === true ||
           entry.colony.chemicalResidueViolation === true,
       }),
     }));
@@ -1201,7 +1201,7 @@ export function manageBeesForage(
     windMs: numberArg(input, 'windMs', 3),
     precipMm: numberArg(input, 'precipMm', 0),
   };
-  if (input.tMaxC === undefined) {
+  if (input['tMaxC'] === undefined) {
     try {
       const wx = dailyWeather(
         typeof context?.seed === 'string' ? context.seed : 'farmbench',
@@ -1219,13 +1219,13 @@ export function manageBeesForage(
   }
   const index = forageIndex({
     ...weather,
-    blooming: input.blooming !== false,
+    blooming: input['blooming'] !== false,
   });
   const geography = geographyForageFactor({
     distanceToBloomKm: numberArg(input, 'distanceToBloomKm', 0.5),
     waterDistanceKm: numberArg(input, 'waterDistanceKm', 0.3),
     shadePct: numberArg(input, 'shadePct', 20),
-    windbreak: input.windbreak === true,
+    windbreak: input['windbreak'] === true,
   });
   return {
     state,

@@ -191,7 +191,7 @@ function withRequiredArgs(
 ): Record<string, unknown> {
   const required = REQUIRED_TOOL_ARGS[name];
   if (required === undefined) return schema;
-  const perTool = (schema.properties ?? {}) as Record<string, unknown>;
+  const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
   const properties = Object.fromEntries(
     [...ALL_TOOL_ARG_KEYS, 'operator'].map((key) => [key, perTool[key] ?? {}]),
   );
@@ -404,8 +404,10 @@ export function exportToolSchemas(): readonly {
       ...(DRY_RUN_DOMAINS.has(tool.domain)
         ? {
             properties: {
-              ...((tool.inputSchema?.properties as Record<string, unknown>) ??
-                {}),
+              ...((tool.inputSchema?.['properties'] as Record<
+                string,
+                unknown
+              >) ?? {}),
               dry_run: {
                 type: 'boolean',
                 description:

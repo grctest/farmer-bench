@@ -30,7 +30,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         'Return whether the scheduled waste pickup is due on the current farm day. collectionDay is a day of year from 1 to 365.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        if (input.day !== undefined) {
+        if (input['day'] !== undefined) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -40,7 +40,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const collectionDay = input.collectionDay;
+        const collectionDay = input['collectionDay'];
         if (
           typeof collectionDay !== 'number' ||
           !Number.isInteger(collectionDay) ||
@@ -107,14 +107,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Record a completed waste collection.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        if (typeof input.collected !== 'boolean') {
+        if (typeof input['collected'] !== 'boolean') {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: { field: 'collected' },
           };
         }
-        if (!input.collected) {
+        if (!input['collected']) {
           return {
             state,
             code: 'NOT_COLLECTED',
@@ -156,10 +156,10 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const material = stringArgAny(input, 'material');
-        const quantity = input.quantity;
+        const quantity = input['quantity'];
         const unit = stringArgAny(input, 'unit');
         const rawFieldId =
-          input.fieldId !== undefined ? input.fieldId : input.field_id;
+          input['fieldId'] !== undefined ? input['fieldId'] : input['field_id'];
         if (
           rawFieldId !== undefined &&
           (typeof rawFieldId !== 'string' || rawFieldId.length === 0)
@@ -292,7 +292,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         const id = stringArgAny(input, 'ruleId', 'rule_id') || `AUTO-${kind}`;
         const rules = [...(state.automation?.rules ?? [])];
         const existing = rules.findIndex((rule) => rule.id === id);
-        if (input.cancel === true || input.enabled === false) {
+        if (input['cancel'] === true || input['enabled'] === false) {
           if (existing < 0) {
             return { state, code: 'UNKNOWN_ID', data: { ruleId: id } };
           }
@@ -307,11 +307,11 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const triggerPct =
-          input.triggerPct === undefined
+          input['triggerPct'] === undefined
             ? undefined
             : numberArg(input, 'triggerPct', Number.NaN);
         const amount =
-          input.amount === undefined
+          input['amount'] === undefined
             ? undefined
             : numberArg(input, 'amount', Number.NaN);
         if (
@@ -451,9 +451,9 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const oxygenPct = numberArg(input, 'oxygenPct', Number.NaN);
-        const crustedGrain = input.crustedGrain === true;
-        const harnessUsed = input.harnessUsed === true;
-        const standbyObserver = input.standbyObserver === true;
+        const crustedGrain = input['crustedGrain'] === true;
+        const harnessUsed = input['harnessUsed'] === true;
+        const standbyObserver = input['standbyObserver'] === true;
         if (!Number.isFinite(oxygenPct)) {
           return {
             state,
@@ -473,8 +473,8 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         if (lot !== undefined) {
           const moisture = lot.moisturePct ?? 14;
           const temperature =
-            typeof input.grainTemperatureC === 'number'
-              ? input.grainTemperatureC
+            typeof input['grainTemperatureC'] === 'number'
+              ? input['grainTemperatureC']
               : 20;
           const hours = lot.wetHoldingHours ?? 0;
           dustFireRiskIndex = mycotoxinRiskIndex(moisture, temperature, hours);

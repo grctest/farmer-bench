@@ -595,7 +595,7 @@ describe('final planting, contracts, replant and malting', () => {
     const run = await createRun({ seed: 'chunk-a-final' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
-    const finalDay = FINAL_PLANTING_DAYS.corn;
+    const finalDay = FINAL_PLANTING_DAYS['corn'];
     if (finalDay === undefined) throw new Error('no final date for corn');
     expect(isPastFinalPlanting('corn', finalDay + 10)).toBe(true);
     const lateClock = { ...run.state.clock, day: finalDay + 10 };

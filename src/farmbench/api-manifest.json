@@ -573,6 +573,7 @@
     "invokeTool",
     "ipPremiumCents",
     "isBankrupt",
+    "isFailedEnvelope",
     "isForceMajeureEligible",
     "isInteractivePhase",
     "isMemorySection",
@@ -583,6 +584,7 @@
     "isStale",
     "isStance",
     "isStrictlyDominated",
+    "isSuccessfulEnvelope",
     "isTaskKind",
     "isTrafficable",
     "isolationDistanceMet",
@@ -1000,5 +1002,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "4abe108a950d27cafb7f8c75d0c7fb0482a82b9a297de5cc3cd018b247030eb9"
+  "fingerprint": "66ec2dfc125acd1d598f2620efe9c8cb42844b84c180f9ce962959641e6510d4"
 }

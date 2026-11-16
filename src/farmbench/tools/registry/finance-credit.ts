@@ -1,4 +1,5 @@
 /** Defines agent tools for credit products, collateral pledges, and supplier holds. */
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   applyReturnedPaymentEvent,
@@ -130,7 +131,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const supplierId =
           stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
         const denialOnRecord =
-          input.commercialDenialOnRecord === true ||
+          input['commercialDenialOnRecord'] === true ||
           commercialDenialOnRecord(applications);
         const holdOnRecord = supplierHoldOnRecord(
           applications,
@@ -153,11 +154,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               : creditDecision(ratingRaw, amountCents, product, {
                   commercialDenialOnRecord: denialOnRecord,
                   cashFlowProjectionFiled:
-                    input.cashFlowProjectionFiled === true,
-                  farmPlanFiled: input.farmPlanFiled === true,
+                    input['cashFlowProjectionFiled'] === true,
+                  farmPlanFiled: input['farmPlanFiled'] === true,
                   downPaymentPct: numberArg(input, 'downPaymentPct', 0),
-                  newStorage: input.newStorage === true,
-                  promotionalRateOffered: input.promotionalRateOffered === true,
+                  newStorage: input['newStorage'] === true,
+                  promotionalRateOffered:
+                    input['promotionalRateOffered'] === true,
                   supplierHold: holdOnRecord,
                 });
         if (!decision.approved) {
@@ -212,7 +214,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { message: (error as Error).message },
+              data: { message: errorMessage(error) },
             };
           }
         }
@@ -390,7 +392,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             code: 'NOT_PLEDGED',
             data: {
               collateralId,
-              reason: (error as Error).message,
+              reason: errorMessage(error),
               released: hasLienRelease(applications, collateralId),
             },
           };

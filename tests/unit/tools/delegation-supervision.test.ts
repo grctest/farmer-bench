@@ -53,22 +53,22 @@ describe('one-off task dispatch ()', () => {
     expect(vague.code).toBe('OK');
     const precisePayload = precise.data as Record<string, unknown>;
     const vaguePayload = vague.data as Record<string, unknown>;
-    expect(precisePayload.instructionQuality).toBe('specific');
-    expect(vaguePayload.instructionQuality).toBe('vague');
-    expect(vaguePayload.vagueReasons as readonly string[]).toContain(
+    expect(precisePayload['instructionQuality']).toBe('specific');
+    expect(vaguePayload['instructionQuality']).toBe('vague');
+    expect(vaguePayload['vagueReasons'] as readonly string[]).toContain(
       'no_target',
     );
     // Same seed, consecutive taskSeq draws: both present, so the vague
     // multiplier shows up exactly in hours and pay.
-    expect(precisePayload.attendance).toBe('present');
-    expect(vaguePayload.attendance).toBe('present');
-    expect(vaguePayload.effectiveHours).toBe(
-      (precisePayload.effectiveHours as number) * 1.5,
+    expect(precisePayload['attendance']).toBe('present');
+    expect(vaguePayload['attendance']).toBe('present');
+    expect(vaguePayload['effectiveHours']).toBe(
+      (precisePayload['effectiveHours'] as number) * 1.5,
     );
-    expect(vaguePayload.payCents).toBeGreaterThan(
-      precisePayload.payCents as number,
+    expect(vaguePayload['payCents']).toBeGreaterThan(
+      precisePayload['payCents'] as number,
     );
-    expect(vaguePayload.workQuality).not.toBe('good');
+    expect(vaguePayload['workQuality']).not.toBe('good');
     // Auditable tickets link wording to outcome.
     const audits = session.run.state.instructionAudits ?? [];
     expect(audits).toHaveLength(2);
@@ -230,10 +230,10 @@ describe('overhead reserve scheduling discipline ()', () => {
     const cap = await invokeTool(session, 'get_action_capacity', {});
     expect(cap.code).toBe('OK');
     const data = cap.data as Record<string, unknown>;
-    expect(data.overheadReserveHours as number).toBeGreaterThan(0);
-    expect(data.effectiveCrew).toBe(2);
-    expect(data.schedulableCrew as number).toBeLessThan(
-      data.effectiveCrew as number,
+    expect(data['overheadReserveHours'] as number).toBeGreaterThan(0);
+    expect(data['effectiveCrew']).toBe(2);
+    expect(data['schedulableCrew'] as number).toBeLessThan(
+      data['effectiveCrew'] as number,
     );
 
     const hire = await invokeTool(session, 'hire_worker', {
@@ -377,13 +377,13 @@ describe('contractor spec and cancellation discipline ()', () => {
     });
     expect(booked.code).toBe('OK');
     const data = booked.data as Record<string, unknown>;
-    expect(data.booked).toBe(true);
-    expect(data.boundaryId).toBe('B-NORTH');
-    expect(data.cancellationPct).toBe(0.25);
+    expect(data['booked']).toBe(true);
+    expect(data['boundaryId']).toBe('B-NORTH');
+    expect(data['cancellationPct']).toBe(0.25);
     // Booking locks the rate: no cash moves until the penalty.
     expect(session.run.state.finance.cashCents).toBe(cashBefore);
-    const bookingId = data.bookingId as string;
-    const locked = data.lockedCostCents as number;
+    const bookingId = data['bookingId'] as string;
+    const locked = data['lockedCostCents'] as number;
     expect(
       session.run.state.scheduled.some((item) => item.id === bookingId),
     ).toBe(true);

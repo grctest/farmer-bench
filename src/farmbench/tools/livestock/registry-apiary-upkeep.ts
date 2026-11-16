@@ -38,9 +38,10 @@ export function parseHiveBriefing(
   const standPlanId = stringArg(input, 'standPlanId');
   const standId = stringArg(input, 'standId');
   const waterCheck =
-    input.waterCheckPassed === true || input.water_check_passed === true
+    input['waterCheckPassed'] === true || input['water_check_passed'] === true
       ? true
-      : input.waterCheckPassed === false || input.water_check_passed === false
+      : input['waterCheckPassed'] === false ||
+          input['water_check_passed'] === false
         ? false
         : undefined;
   if (fieldId !== '' && !state.fields.some((field) => field.id === fieldId)) {
@@ -164,9 +165,9 @@ export function planHiveMove(
     };
   }
   const nightMove =
-    input.nightMove === undefined && input.night_move === undefined
+    input['nightMove'] === undefined && input['night_move'] === undefined
       ? true
-      : input.nightMove === true || input.night_move === true;
+      : input['nightMove'] === true || input['night_move'] === true;
   const forageTarget =
     stringArg(input, 'forageTarget') ||
     stringArg(input, 'forage_target') ||

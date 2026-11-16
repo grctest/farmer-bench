@@ -151,51 +151,6 @@ type LivestockActionHandler = (
   context: ToolInvocationContext | undefined,
 ) => ToolInvocationResult;
 
-/** Inspects one herd or a scoped cohort/animal subset. */
-function _inspectLivestock(
-  state: FarmState,
-  input: Record<string, unknown>,
-  herdId: string,
-  index: number,
-): ToolInvocationResult {
-  const herd = state.livestock[index];
-  if (herd === undefined) {
-    return { state, code: 'OK', data: state.livestock };
-  }
-  const scope = parseAnimalScope(input, herd);
-  if (scope.error !== undefined) {
-    return {
-      state,
-      code:
-        scope.error.code === 'ANIMAL_NOT_FOUND'
-          ? 'ANIMAL_NOT_FOUND'
-          : 'VALIDATION_ERROR',
-      data: { herdId, ...scope.error.detail },
-    };
-  }
-  if (
-    scope.animalIds === undefined &&
-    scope.cohortId === undefined &&
-    scope.tag === undefined
-  ) {
-    return { state, code: 'OK', data: herd };
-  }
-  const individuals = (herd.individuals ?? []).filter(
-    (animal) =>
-      (scope.animalIds === undefined || scope.animalIds.includes(animal.id)) &&
-      (scope.tag === undefined || animal.tag === scope.tag) &&
-      (scope.cohortId === undefined || animal.cohortId === scope.cohortId),
-  );
-  const cohorts = (herd.cohorts ?? []).filter(
-    (cohort) => scope.cohortId === undefined || cohort.id === scope.cohortId,
-  );
-  return {
-    state,
-    code: 'OK',
-    data: { ...herd, cohorts, individuals, scope },
-  };
-}
-
 /** Feeds a herd from an inventory lot, honoring ration completeness. */
 function feedLivestock(
   state: FarmState,
@@ -244,8 +199,8 @@ function feedLivestock(
   }
   // Multi-input ration completeness: callers pass the full component
   // list; otherwise the single lot stands in for the whole card.
-  const rawComponents = Array.isArray(input.components)
-    ? input.components.filter(
+  const rawComponents = Array.isArray(input['components'])
+    ? input['components'].filter(
         (component): component is string => typeof component === 'string',
       )
     : [lot.productId];
@@ -278,8 +233,8 @@ function feedLivestock(
     speciesId: herd.speciesId,
     productId: lot.productId,
     moldRisk:
-      input.moldRisk === 'moldy' || input.moldRisk === 'suspect'
-        ? input.moldRisk
+      input['moldRisk'] === 'moldy' || input['moldRisk'] === 'suspect'
+        ? input['moldRisk']
         : 'none',
     abruptSwitch: abrupt,
   });
@@ -512,10 +467,9 @@ function collectLivestock(
     // Per-cow withdrawal: treated cows' milk is dumped per head; a batch
     // with mixed withdrawal is blocked until clean cows are selected.
     {
-      const rawIds = Array.isArray(input.animalIds)
-        ? (input.animalIds as unknown[]).filter(
-            (v): v is string => typeof v === 'string',
-          )
+      const animalIds = input['animalIds'];
+      const rawIds = Array.isArray(animalIds)
+        ? animalIds.filter((v): v is string => typeof v === 'string')
         : undefined;
       const gate = saleGateForHerd(
         herd,
@@ -534,7 +488,7 @@ function collectLivestock(
     // the tick maintains (graded warm-tank gate); the caller override is
     // for a hand-thermometer reading on collection day.
     const tankTempC =
-      input.tankTempC === undefined
+      input['tankTempC'] === undefined
         ? (herd.tankTempC ?? 3)
         : numberArg(input, 'tankTempC', 3);
     const block = milkAndBlock(
@@ -726,9 +680,9 @@ function waterLivestock(
     );
     const nitratePpm = numberArg(input, 'nitratePpm', 12);
     const salinityPpt = numberArg(input, 'salinityPpt', 0.4);
-    const heated = input.heated === true;
+    const heated = input['heated'] === true;
     let tMinC = numberArg(input, 'tMinC', 10);
-    if (input.tMinC === undefined) {
+    if (input['tMinC'] === undefined) {
       try {
         tMinC = dailyWeather(
           typeof context?.seed === 'string' ? context.seed : 'farmbench',
@@ -947,7 +901,7 @@ function waterLivestock(
             ...(priorQuality?.salinityPpt === undefined
               ? {}
               : { salinityPpt: priorQuality.salinityPpt }),
-            ...(input.heated === true
+            ...(input['heated'] === true
               ? { heated: true as const }
               : priorQuality?.heated === undefined
                 ? {}
@@ -1092,10 +1046,9 @@ function sellLivestock(
     };
   }
   {
-    const rawIds = Array.isArray(input.animalIds)
-      ? (input.animalIds as unknown[]).filter(
-          (v): v is string => typeof v === 'string',
-        )
+    const animalIds = input['animalIds'];
+    const rawIds = Array.isArray(animalIds)
+      ? animalIds.filter((v): v is string => typeof v === 'string')
       : undefined;
     const gate = saleGateForHerd(
       herd,

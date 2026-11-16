@@ -45,7 +45,7 @@ describe('canonicalStringify', () => {
 
   test('rejects cycles and reserved object keys', () => {
     const cycle: Record<string, unknown> = {};
-    cycle.self = cycle;
+    cycle['self'] = cycle;
     expect(() => canonicalStringify(cycle)).toThrow(TypeError);
     expect(() => canonicalStringify({ $farmbenchType: 'Map' })).toThrow(
       TypeError,

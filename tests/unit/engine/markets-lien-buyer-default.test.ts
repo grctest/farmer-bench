@@ -156,8 +156,9 @@ describe('sale friction', () => {
       quantity: 10,
     });
     expect(sold.code).toBe('OK');
-    const frictionCents = (sold.data as Record<string, unknown>)
-      .frictionCents as number;
+    const frictionCents = (sold.data as Record<string, unknown>)[
+      'frictionCents'
+    ] as number;
     expect(frictionCents).toBeGreaterThan(0);
     expect(accountBalanceCents(session.run.state.ledger, 'marketing')).toBe(
       before + frictionCents,
@@ -236,8 +237,9 @@ describe('buyer-side default on deferred_pay receivables', () => {
       'spot_elevator',
     );
     expect(
-      next.extendedSystems?.marketSalePaths?.counterpartyStanding
-        ?.spot_elevator,
+      next.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+        'spot_elevator'
+      ],
     ).toBe(70 - 25);
     expect(next.notices.some((notice) => notice.code === 'BUYER_DEFAULT')).toBe(
       true,

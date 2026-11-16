@@ -51,3 +51,9 @@ Anti-exploit probes, forced-liquidation haircuts, and dual-basis scoring remove 
 Caches are bounded, grids have LOD, and run evidence has retention limits.
 
 [[src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB]] caps grid memory and [[src/farmbench/persistence/run-store.ts#PROVIDER_TURN_RETENTION]] bounds provider evidence. [[src/farmbench/core/rng.ts#uniform]] reuses a bounded prefix cache, and [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache]] scopes memo state per world.
+
+## Compile-time strictness
+
+Strict flags make dynamic access and silent fall-through visible at compile time.
+
+`tsconfig.json` enables `noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, and `noPropertyAccessFromIndexSignature` alongside the pre-existing strictness flags. Open bags such as tool `input` use bracket access with the existing `typeof` and `??` guards — never a non-null assertion — while closed key sets are named fields on interfaces such as [[src/farmbench/engine/tick.ts#TickSystemContext]] and [[src/farmbench/engine/finance/night-context.ts#FinanceNightContext]]. [[src/farmbench/core/errors.ts#errorMessage]] replaces caught-value casts so a thrown non-`Error` is normalized instead of yielding `undefined`.

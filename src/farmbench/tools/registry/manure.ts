@@ -86,7 +86,7 @@ function applyManure(
     throw new TypeError('manure application lookup returned an invalid index');
   }
 
-  const manureKg = input.manureKg ?? input.manure_kg;
+  const manureKg = input['manureKg'] ?? input['manure_kg'];
   if (
     typeof manureKg !== 'number' ||
     !Number.isFinite(manureKg) ||
@@ -110,7 +110,7 @@ function applyManure(
     };
   }
 
-  const requestedAcres = input.acres;
+  const requestedAcres = input['acres'];
   const acres = requestedAcres === undefined ? field.acres : requestedAcres;
   if (
     typeof acres !== 'number' ||
@@ -125,7 +125,8 @@ function applyManure(
     };
   }
 
-  const applicationMethod = input.applicationMethod ?? input.application_method;
+  const applicationMethod =
+    input['applicationMethod'] ?? input['application_method'];
   if (!isManureApplicationMethod(applicationMethod)) {
     return {
       state,
@@ -220,7 +221,7 @@ function applyManure(
     });
   }
   const incorporationInput =
-    input.hoursToIncorporation ?? input.hours_to_incorporation;
+    input['hoursToIncorporation'] ?? input['hours_to_incorporation'];
   const incorporation = manureIncorporationTiming({
     applicationMethod,
     ...(typeof incorporationInput === 'number'

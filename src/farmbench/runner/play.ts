@@ -184,22 +184,24 @@ function parsePlayCalls(payload: string): PlayCommand {
       return { kind: 'invalid', message: 'each call must be an object' };
     }
     const record = entry as Record<string, unknown>;
-    if (typeof record.name !== 'string' || record.name.length === 0) {
+    if (typeof record['name'] !== 'string' || record['name'].length === 0) {
       return { kind: 'invalid', message: 'each call needs a tool name' };
     }
     const args =
-      record.args === undefined
+      record['args'] === undefined
         ? {}
-        : record.args !== null && typeof record.args === 'object'
-          ? record.args
+        : record['args'] !== null && typeof record['args'] === 'object'
+          ? record['args']
           : null;
     if (args === null) {
       return { kind: 'invalid', message: 'call args must be an object' };
     }
     calls.push({
-      name: record.name,
+      name: record['name'],
       args,
-      ...(typeof record.callId === 'string' ? { callId: record.callId } : {}),
+      ...(typeof record['callId'] === 'string'
+        ? { callId: record['callId'] }
+        : {}),
     });
   }
   return { kind: 'calls', calls };

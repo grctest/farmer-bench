@@ -66,7 +66,7 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
   test('loss bands split untreated, treated and preventable loss', () => {
     const rootworm = pestLossBand({
       profile: profile('corn_rootworm'),
-      cropValueCentsPerAcre: CROP_VALUES.corn as number,
+      cropValueCentsPerAcre: CROP_VALUES['corn'] as number,
     });
     expect(rootworm.untreatedLossPct).toBe(0.25);
     expect(rootworm.treatedLossPct).toBe(0.0625);
@@ -77,7 +77,7 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
 
     const blight = pestLossBand({
       profile: profile('potato_late_blight'),
-      cropValueCentsPerAcre: CROP_VALUES.potato as number,
+      cropValueCentsPerAcre: CROP_VALUES['potato'] as number,
     });
     expect(blight.untreatedLossPct).toBe(0.5);
     expect(blight.treatedLossPct).toBe(0.15);
@@ -88,12 +88,12 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
     for (const profile of Object.values(PEST_PROFILES)) {
       const value =
         profile.cropIds?.includes('soybean') === true
-          ? (CROP_VALUES.soybean as number)
+          ? (CROP_VALUES['soybean'] as number)
           : profile.cropIds?.includes('potato') === true
-            ? (CROP_VALUES.potato as number)
+            ? (CROP_VALUES['potato'] as number)
             : profile.cropIds?.includes('winter_wheat') === true
-              ? (CROP_VALUES.winter_wheat as number)
-              : (CROP_VALUES.corn as number);
+              ? (CROP_VALUES['winter_wheat'] as number)
+              : (CROP_VALUES['corn'] as number);
       const band = pestLossBand({ profile, cropValueCentsPerAcre: value });
       expect(band.preventableLossPct).toBeCloseTo(
         band.untreatedLossPct - band.treatedLossPct,
@@ -111,11 +111,11 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
   test('partial pressure scales the whole band', () => {
     const full = pestLossBand({
       profile: profile('waterhemp'),
-      cropValueCentsPerAcre: CROP_VALUES.corn as number,
+      cropValueCentsPerAcre: CROP_VALUES['corn'] as number,
     });
     const half = pestLossBand({
       profile: profile('waterhemp'),
-      cropValueCentsPerAcre: CROP_VALUES.corn as number,
+      cropValueCentsPerAcre: CROP_VALUES['corn'] as number,
       pressure: 0.5,
     });
     expect(half.untreatedLossPct).toBeCloseTo(full.untreatedLossPct / 2, 10);

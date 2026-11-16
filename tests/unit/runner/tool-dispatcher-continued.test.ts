@@ -863,7 +863,9 @@ describe('tool dispatcher', () => {
     expect(typeof session.run.state.fields[0]?.cropStand?.stage).toBe('string');
     const observed = await invokeTool(session, 'get_fields');
     const observedField = (observed.data as Array<Record<string, unknown>>)[0];
-    expect(observedField?.cropStand).not.toHaveProperty('cumulativeQuality');
+    expect(observedField?.['cropStand']).not.toHaveProperty(
+      'cumulativeQuality',
+    );
   });
 
   test('plants alfalfa with a perennial valuation and per-cut yield', async () => {

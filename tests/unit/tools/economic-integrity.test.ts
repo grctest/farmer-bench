@@ -89,8 +89,8 @@ describe('option settlement uses the engine mark', () => {
       string,
       unknown
     >;
-    expect(absurd.ignoredArgs).toEqual(['underlyingPriceCents']);
-    expect(plain.ignoredArgs).toEqual([]);
+    expect(absurd['ignoredArgs']).toEqual(['underlyingPriceCents']);
+    expect(plain['ignoredArgs']).toEqual([]);
     const { ignoredArgs: _a, ...absurdRest } = absurd;
     const { ignoredArgs: _p, ...plainRest } = plain;
     expect(absurdRest).toEqual(plainRest);
@@ -141,8 +141,8 @@ describe('elevator settlement uses the market price', () => {
     expect(plain.code).toBe('OK');
     const absurdData = absurd.data as Record<string, unknown>;
     const plainData = plain.data as Record<string, unknown>;
-    expect(absurdData.ignoredArgs).toEqual(['priceCentsPerBu']);
-    expect(plainData.ignoredArgs).toEqual([]);
+    expect(absurdData['ignoredArgs']).toEqual(['priceCentsPerBu']);
+    expect(plainData['ignoredArgs']).toEqual([]);
     const { ignoredArgs: _a, ...absurdRest } = absurdData;
     const { ignoredArgs: _p, ...plainRest } = plainData;
     expect(absurdRest).toEqual(plainRest);
@@ -203,8 +203,8 @@ describe('specialty settlement consumes inventory', () => {
     expect(plain.code).toBe('OK');
     const absurdData = absurd.data as Record<string, unknown>;
     const plainData = plain.data as Record<string, unknown>;
-    expect(absurdData.ignoredArgs).toEqual(['priceCentsPerUnit']);
-    expect(plainData.ignoredArgs).toEqual([]);
+    expect(absurdData['ignoredArgs']).toEqual(['priceCentsPerUnit']);
+    expect(plainData['ignoredArgs']).toEqual([]);
     const { ignoredArgs: _a, ...absurdRest } = absurdData;
     const { ignoredArgs: _p, ...plainRest } = plainData;
     expect(absurdRest).toEqual(plainRest);

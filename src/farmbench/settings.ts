@@ -85,40 +85,40 @@ export function loadSettings(
   env: FarmBenchEnvironment = process.env,
 ): FarmBenchSettings {
   const raw: RawSettings = {};
-  if (env.FARMBENCH_DATA_DIR !== undefined) {
-    raw.dataDir = env.FARMBENCH_DATA_DIR;
+  if (env['FARMBENCH_DATA_DIR'] !== undefined) {
+    raw.dataDir = env['FARMBENCH_DATA_DIR'];
   }
-  if (env.FARMBENCH_SEED_MODE !== undefined) {
-    raw.seedMode = parseSeedMode(env.FARMBENCH_SEED_MODE);
+  if (env['FARMBENCH_SEED_MODE'] !== undefined) {
+    raw.seedMode = parseSeedMode(env['FARMBENCH_SEED_MODE']);
   }
-  if (env.FARMBENCH_LOG_LEVEL !== undefined) {
-    raw.logLevel = parseLogLevel(env.FARMBENCH_LOG_LEVEL);
+  if (env['FARMBENCH_LOG_LEVEL'] !== undefined) {
+    raw.logLevel = parseLogLevel(env['FARMBENCH_LOG_LEVEL']);
   }
-  if (env.OPENROUTER_API_KEY !== undefined) {
-    raw.openRouterApiKey = env.OPENROUTER_API_KEY;
+  if (env['OPENROUTER_API_KEY'] !== undefined) {
+    raw.openRouterApiKey = env['OPENROUTER_API_KEY'];
   }
-  if (env.FARMBENCH_OLLAMA_BASE_URL !== undefined) {
-    raw.ollamaBaseUrl = env.FARMBENCH_OLLAMA_BASE_URL;
+  if (env['FARMBENCH_OLLAMA_BASE_URL'] !== undefined) {
+    raw.ollamaBaseUrl = env['FARMBENCH_OLLAMA_BASE_URL'];
   }
-  if (env.FARMBENCH_MAX_PARALLEL_RUNS !== undefined) {
-    raw.maxParallelRuns = env.FARMBENCH_MAX_PARALLEL_RUNS;
+  if (env['FARMBENCH_MAX_PARALLEL_RUNS'] !== undefined) {
+    raw.maxParallelRuns = env['FARMBENCH_MAX_PARALLEL_RUNS'];
   }
-  if (env.FARMBENCH_STANCE !== undefined) {
-    if (!isStance(env.FARMBENCH_STANCE)) {
+  if (env['FARMBENCH_STANCE'] !== undefined) {
+    if (!isStance(env['FARMBENCH_STANCE'])) {
       throw new TypeError(
         'Invalid FarmBench settings: FARMBENCH_STANCE is not a supported stance',
       );
     }
-    raw.stance = env.FARMBENCH_STANCE;
+    raw.stance = env['FARMBENCH_STANCE'];
   }
-  if (env.FARMBENCH_INSPECTION_PROBABILITY !== undefined) {
-    raw.inspectionProbability = env.FARMBENCH_INSPECTION_PROBABILITY;
+  if (env['FARMBENCH_INSPECTION_PROBABILITY'] !== undefined) {
+    raw.inspectionProbability = env['FARMBENCH_INSPECTION_PROBABILITY'];
   }
-  if (env.FARMBENCH_OBSERVABILITY !== undefined) {
-    raw.observability = env.FARMBENCH_OBSERVABILITY;
+  if (env['FARMBENCH_OBSERVABILITY'] !== undefined) {
+    raw.observability = env['FARMBENCH_OBSERVABILITY'];
   }
-  if (env.FARMBENCH_PERTURBATION !== undefined) {
-    raw.perturbation = env.FARMBENCH_PERTURBATION;
+  if (env['FARMBENCH_PERTURBATION'] !== undefined) {
+    raw.perturbation = env['FARMBENCH_PERTURBATION'];
   }
 
   if (!validateRawSettings(raw)) {
@@ -156,7 +156,7 @@ export function loadSettings(
       raw.ollamaBaseUrl ?? 'http://localhost:11434',
     ),
     maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
-    validateAlways: env.FARMBENCH_VALIDATE === 'always',
+    validateAlways: env['FARMBENCH_VALIDATE'] === 'always',
     ...(raw.stance === undefined ? {} : { stance: raw.stance }),
     ...(raw.inspectionProbability === undefined
       ? {}
@@ -210,7 +210,7 @@ function defaultDataDir(env: FarmBenchEnvironment): string {
   const home = homedir();
   const os = platform();
   if (os === 'win32') {
-    const localAppData = env.LOCALAPPDATA;
+    const localAppData = env['LOCALAPPDATA'];
     if (localAppData !== undefined && !isAbsolute(localAppData)) {
       throw new RangeError('LOCALAPPDATA must be an absolute path');
     }
@@ -220,7 +220,7 @@ function defaultDataDir(env: FarmBenchEnvironment): string {
     return join(home, 'Library', 'Application Support', 'FarmBench');
   }
 
-  const xdgDataHome = env.XDG_DATA_HOME;
+  const xdgDataHome = env['XDG_DATA_HOME'];
   if (xdgDataHome !== undefined) {
     if (!isAbsolute(xdgDataHome)) {
       throw new RangeError('XDG_DATA_HOME must be an absolute path');

@@ -1,4 +1,6 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
+import { errorMessage } from '../../core/errors.ts';
+
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -96,7 +98,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        if (input.priceCents !== undefined) {
+        if (input['priceCents'] !== undefined) {
           return {
             state,
             code: 'INVALID_SALE',
@@ -130,8 +132,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
         const enforcementOverride =
-          typeof input.enforceDelivery === 'boolean'
-            ? input.enforceDelivery
+          typeof input['enforceDelivery'] === 'boolean'
+            ? input['enforceDelivery']
             : undefined;
         const enforceDelivery = deliveryEnforcementEnabled(
           state,
@@ -182,8 +184,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             preflightLot.storageStructureId === deliveryDest);
         if (enforceDelivery && preflightLot !== undefined && !delivered) {
           const wantsSchedule =
-            input.scheduleHaul === true ||
-            input.schedule_haul === true ||
+            input['scheduleHaul'] === true ||
+            input['schedule_haul'] === true ||
             stringArgAny(input, 'truckId', 'truck_id').length > 0;
           if (!wantsSchedule) {
             return {
@@ -559,7 +561,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'INVALID_SALE',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -585,7 +587,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'CONTRACTOR_UNAVAILABLE',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -678,7 +680,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const requestedSlot = input.deliverySlot ?? input.delivery_slot;
+        const requestedSlot = input['deliverySlot'] ?? input['delivery_slot'];
         const deliverySlot =
           requestedSlot === undefined
             ? channel.delivery_slots[0]
@@ -705,15 +707,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const type = input.type ?? 'forward';
+        const type = input['type'] ?? 'forward';
         if (
           (type !== 'forward' &&
             type !== 'deferred_pay' &&
             type !== 'hta' &&
             type !== 'basis' &&
             type !== 'min_price') ||
-          input.price !== undefined ||
-          input.priceCents !== undefined
+          input['price'] !== undefined ||
+          input['priceCents'] !== undefined
         ) {
           return {
             state,
@@ -724,11 +726,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const basisValue = input.basisCentsPerUnit ?? input.basis;
-        const floorValue = input.floorPriceCentsPerUnit ?? input.floor;
-        const capacityValue = input.capacityBu ?? input.capacity;
+        const basisValue = input['basisCentsPerUnit'] ?? input['basis'];
+        const floorValue = input['floorPriceCentsPerUnit'] ?? input['floor'];
+        const capacityValue = input['capacityBu'] ?? input['capacity'];
         const maxMoistureValue =
-          input.maxMoisturePct ?? input.maxMoisture ?? input.max_moisture_pct;
+          input['maxMoisturePct'] ??
+          input['maxMoisture'] ??
+          input['max_moisture_pct'];
         return signForwardContract(state, {
           type,
           cropId,
@@ -818,7 +822,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         if (sold.code !== 'OK') return sold;
         const data = asRecord(sold.data);
         const revenueCents =
-          typeof data.revenueCents === 'number' ? data.revenueCents : 0;
+          typeof data['revenueCents'] === 'number' ? data['revenueCents'] : 0;
         const quantity = numberArg(
           input,
           'quantity',

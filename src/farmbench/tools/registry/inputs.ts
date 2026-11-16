@@ -129,44 +129,50 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const deliveryDayValue =
-          input.deliveryDay ?? input.delivery_day ?? input.deliverDay;
+          input['deliveryDay'] ?? input['delivery_day'] ?? input['deliverDay'];
         // named seed-lot options. Certified dealer seed is the
         // default; savedSeed mints an uncertified bin-run lot at cleaning
         // cost, and germTested stamps a current germination test on it.
         const savedSeedRaw =
-          input.savedSeed ?? input.saved_seed ?? input.farmSaved;
+          input['savedSeed'] ?? input['saved_seed'] ?? input['farmSaved'];
         const savedSeed =
           savedSeedRaw === true ||
           savedSeedRaw === 'true' ||
           savedSeedRaw === 1;
-        const germTestedRaw = input.germTested ?? input.germ_tested;
+        const germTestedRaw = input['germTested'] ?? input['germ_tested'];
         const germTested =
           germTestedRaw === true ||
           germTestedRaw === 'true' ||
           germTestedRaw === 1;
-        const traitRaw = input.traitLicensed ?? input.trait_licensed;
+        const traitRaw = input['traitLicensed'] ?? input['trait_licensed'];
         const traitLicensed =
           traitRaw === undefined
             ? undefined
             : traitRaw === true || traitRaw === 'true' || traitRaw === 1;
-        const germinationRaw = input.germinationPct ?? input.germination_pct;
-        const storageRaw = input.storageCondition ?? input.storage_condition;
-        const harvestYearRaw = input.harvestYear ?? input.harvest_year;
+        const germinationRaw =
+          input['germinationPct'] ?? input['germination_pct'];
+        const storageRaw =
+          input['storageCondition'] ?? input['storage_condition'];
+        const harvestYearRaw = input['harvestYear'] ?? input['harvest_year'];
         // Refuge attestation for trait seed orders (checked, not blocked).
         const refugeAcresRaw =
-          input.refugeAcres ?? input.refuge_acres ?? input.refuge;
+          input['refugeAcres'] ?? input['refuge_acres'] ?? input['refuge'];
         const refugeTotalRaw =
-          input.refugeTotalAcres ??
-          input.refuge_total_acres ??
-          input.totalAcres ??
-          input.total_acres;
+          input['refugeTotalAcres'] ??
+          input['refuge_total_acres'] ??
+          input['totalAcres'] ??
+          input['total_acres'];
         const seedLotArgs = {
           ...(savedSeed ? { savedSeed: true as const } : {}),
           ...(typeof germinationRaw === 'number'
             ? { germinationPct: germinationRaw }
             : {}),
-          ...(typeof input.vigor === 'number' ? { vigor: input.vigor } : {}),
-          ...(typeof input.purity === 'number' ? { purity: input.purity } : {}),
+          ...(typeof input['vigor'] === 'number'
+            ? { vigor: input['vigor'] }
+            : {}),
+          ...(typeof input['purity'] === 'number'
+            ? { purity: input['purity'] }
+            : {}),
           ...(typeof storageRaw === 'string'
             ? { storageCondition: storageRaw as SeedStorageCondition }
             : {}),
@@ -215,10 +221,10 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             ...(typeof deliveryDayValue === 'number'
               ? { deliveryDay: Math.trunc(deliveryDayValue) }
               : {}),
-            ...(typeof input.supplierStockUnits === 'number'
-              ? { supplierStockUnits: Math.trunc(input.supplierStockUnits) }
-              : typeof input.supplierStock === 'number'
-                ? { supplierStockUnits: Math.trunc(input.supplierStock) }
+            ...(typeof input['supplierStockUnits'] === 'number'
+              ? { supplierStockUnits: Math.trunc(input['supplierStockUnits']) }
+              : typeof input['supplierStock'] === 'number'
+                ? { supplierStockUnits: Math.trunc(input['supplierStock']) }
                 : {}),
             ...(typeof refugeAcresRaw === 'number'
               ? { refugeAcres: refugeAcresRaw }
@@ -246,9 +252,9 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         // revised ETA is surfaced on the order state.
         if (
           (result.code === 'OK' || result.code === 'PARTIAL_FILL') &&
-          (asRecord(result.data).rationingPct as number) > 0
+          (asRecord(result.data)['rationingPct'] as number) > 0
         ) {
-          const etaTick = asRecord(result.data).etaTick;
+          const etaTick = asRecord(result.data)['etaTick'];
           return {
             ...result,
             state: {

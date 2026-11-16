@@ -289,7 +289,7 @@ export function advanceHerdDetail(
       );
       const litter =
         REPRODUCTION_CURVES[herd.speciesId]?.litterSize ??
-        REPRODUCTION_CURVES.cow?.litterSize ??
+        REPRODUCTION_CURVES['cow']?.litterSize ??
         1;
       const neededDams = Math.min(
         dams.length,

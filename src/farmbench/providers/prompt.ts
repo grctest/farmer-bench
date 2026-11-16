@@ -310,10 +310,10 @@ export function renderToolSignatures(
   const lines: string[] = [];
   let used = 0;
   for (const tool of tools) {
-    const properties = asRecordRecord(tool.inputSchema.properties);
+    const properties = asRecordRecord(tool.inputSchema['properties']);
     const required = new Set(
-      Array.isArray(tool.inputSchema.required)
-        ? tool.inputSchema.required.filter(
+      Array.isArray(tool.inputSchema['required'])
+        ? tool.inputSchema['required'].filter(
             (value): value is string => typeof value === 'string',
           )
         : [],
@@ -363,7 +363,7 @@ export function parseToolCallsFromText(text: string): {
     typeof parsed === 'object' &&
     'calls' in parsed &&
     Array.isArray((parsed as { calls?: unknown }).calls)
-      ? ((parsed as { calls: unknown[] }).calls as unknown[])
+      ? (parsed as { calls: unknown[] }).calls
       : [parsed];
   const calls: BatchCall[] = [];
   for (const entry of callsValue) {
@@ -371,22 +371,24 @@ export function parseToolCallsFromText(text: string): {
       return { calls: [], parseError: 'tool call entries must be objects' };
     }
     const record = entry as Record<string, unknown>;
-    if (typeof record.name !== 'string' || record.name.length === 0) {
+    if (typeof record['name'] !== 'string' || record['name'].length === 0) {
       return { calls: [], parseError: 'tool call entries need a name' };
     }
     const args =
-      record.args === undefined
+      record['args'] === undefined
         ? {}
-        : record.args !== null && typeof record.args === 'object'
-          ? record.args
+        : record['args'] !== null && typeof record['args'] === 'object'
+          ? record['args']
           : null;
     if (args === null) {
       return { calls: [], parseError: 'tool call args must be an object' };
     }
     calls.push({
-      name: record.name,
+      name: record['name'],
       args,
-      ...(typeof record.callId === 'string' ? { callId: record.callId } : {}),
+      ...(typeof record['callId'] === 'string'
+        ? { callId: record['callId'] }
+        : {}),
     });
   }
   return { calls, parseError: null };

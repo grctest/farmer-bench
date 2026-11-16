@@ -1,4 +1,5 @@
 /** Defines agent tools for tax forms, ARC benchmarks, and construction reviews. */
+import { errorMessage } from '../../core/errors.ts';
 
 import { recordConstructionReview } from '../../engine/compliance.ts';
 import {
@@ -52,7 +53,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         return {
@@ -138,7 +139,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         const prepaidCents = state.finance.taxPrepaidCents ?? 0;
@@ -212,7 +213,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'crop has no FSA base acres' },
           };
         }
-        const rawYields = (input.yields ?? input.yieldsBuPerAcre) as unknown;
+        const rawYields = input['yields'] ?? input['yieldsBuPerAcre'];
         const yieldsBuPerAcre = Array.isArray(rawYields)
           ? rawYields.map((value) => Number(value))
           : [];
@@ -241,7 +242,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         const applications = state.programsState?.applications ?? [];

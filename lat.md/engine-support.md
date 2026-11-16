@@ -26,7 +26,7 @@ Agent memory is bounded by section, and operation physics converts equipment int
 
 Planting windows and chore instructions shape yield and labor.
 
-[[src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor]] penalizes late planting, and [[src/farmbench/engine/timing-curves.ts#soilTemperatureGate]] blocks cold soils. [[src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS]] defines chores and [[src/farmbench/engine/task-assignments.ts#MIN_INSTRUCTION_WORDS]] sets instruction quality.
+[[src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor]] penalizes late planting, and [[src/farmbench/engine/timing-curves.ts#soilTemperatureGate]] blocks cold soils. [[src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS]] defines chores and [[src/farmbench/engine/task-assignments.ts#MIN_INSTRUCTION_WORDS]] sets instruction quality. [[src/farmbench/engine/task-assignments.ts#scoreTaskInstruction]] and [[src/farmbench/engine/task-assignments.ts#gradeTaskWork]] grade the instruction actually given, with [[src/farmbench/engine/task-assignments.ts#instructionWordCount]] and [[src/farmbench/engine/task-assignments.ts#mentionsWorkId]] checking detail. Attendance is rolled by [[src/farmbench/engine/task-assignments.ts#rollTaskAttendance]] with [[src/farmbench/engine/task-assignments.ts#noShowProbFor]] and [[src/farmbench/engine/task-assignments.ts#reliabilityScoreFor]]; cover factors such as [[src/farmbench/engine/task-assignments.ts#sprayGuardCoverFactor]] and [[src/farmbench/engine/task-assignments.ts#unattendedLossCoverFactor]] decide loss liability, and [[src/farmbench/engine/task-assignments.ts#cdlGateForHaul]] enforces haul licensing.
 
 ## Scenario and seed commitment
 
@@ -44,7 +44,7 @@ Operational rules and calibration adjustments tune machine and worker performanc
 
 Contractor rates, transaction friction, resale haircuts, and upkeep comparisons price real-world drag.
 
-[[src/farmbench/engine/commercial-helpers.ts#contractorRate]] and [[src/farmbench/engine/contractor-capacity.ts#contractorBaseRateCents]] price custom work. [[src/farmbench/engine/transaction-friction.ts#bidAskSpreadCents]] and [[src/farmbench/engine/transaction-friction.ts#slippageCents]] model trading cost, while [[src/farmbench/engine/upkeep-compare.ts#compareUpkeepLedgers]] scores maintenance debt.
+[[src/farmbench/engine/commercial-helpers.ts#contractorRate]] and [[src/farmbench/engine/contractor-capacity.ts#contractorBaseRateCents]] price custom work. [[src/farmbench/engine/transaction-friction.ts#bidAskSpreadCents]] and [[src/farmbench/engine/transaction-friction.ts#slippageCents]] model trading cost, while [[src/farmbench/engine/upkeep-compare.ts#compareUpkeepLedgers]] scores maintenance debt. [[src/farmbench/engine/transaction-friction.ts#transactionFeeCents]] and [[src/farmbench/engine/transaction-friction.ts#deliveryLagDays]] add fees and timing; [[src/farmbench/engine/transaction-friction.ts#machinePurchaseCents]], [[src/farmbench/engine/transaction-friction.ts#appraisalResaleCents]], and [[src/farmbench/engine/transaction-friction.ts#roundTripNetCents]] price machine flips, and [[src/farmbench/engine/transaction-friction.ts#forwardDefaultOutcome]] with [[src/farmbench/engine/transaction-friction.ts#forwardDefaultPenaltyCents]] handles forward default.
 
 ## Zones and spatial readers
 

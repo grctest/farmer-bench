@@ -7,13 +7,13 @@ import { expectTypeOf } from 'expect-type';
 import { OllamaProvider } from '../../src/farmbench/providers/ollama.ts';
 import { OpenRouterProvider } from '../../src/farmbench/providers/openrouter.ts';
 
-const openRouterKey = process.env.OPENROUTER_API_KEY?.trim() ?? '';
+const openRouterKey = process.env['OPENROUTER_API_KEY']?.trim() ?? '';
 const openRouterModel =
-  process.env.FARMBENCH_LIVE_OPENROUTER_MODEL?.trim() ?? '';
+  process.env['FARMBENCH_LIVE_OPENROUTER_MODEL']?.trim() ?? '';
 const ollamaBaseUrl =
-  process.env.FARMBENCH_OLLAMA_BASE_URL?.trim() || 'http://localhost:11434';
+  process.env['FARMBENCH_OLLAMA_BASE_URL']?.trim() || 'http://localhost:11434';
 const requestedOllamaModel =
-  process.env.FARMBENCH_LIVE_OLLAMA_MODEL?.trim() ?? '';
+  process.env['FARMBENCH_LIVE_OLLAMA_MODEL']?.trim() ?? '';
 
 /** Detects a reachable Ollama server and picks an available model. */
 async function detectOllamaModel(): Promise<string | null> {

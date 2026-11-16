@@ -135,7 +135,9 @@ describe('T5 closed list: phased broiler SKUs agree four ways', () => {
         catalog.products.products.some((product) => product.id === sku),
       ).toBe(true);
     }
-    expect(SPECIES_RATIONS.broiler?.required).toEqual([...BROILER_PHASE_SKUS]);
+    expect(SPECIES_RATIONS['broiler']?.required).toEqual([
+      ...BROILER_PHASE_SKUS,
+    ]);
     expect(
       catalog.animals.animals.find((animal) => animal.id === 'broiler')?.feed,
     ).toEqual([...BROILER_PHASE_SKUS]);

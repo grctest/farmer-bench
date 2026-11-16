@@ -146,10 +146,10 @@ export function collectCalibrationClaims(
       }
       if (value === null || typeof value !== 'object') return;
       const record = value as Record<string, unknown>;
-      const provenance = record.provenance;
+      const provenance = record['provenance'];
       if (provenance !== null && typeof provenance === 'object') {
         const sourceRecord = provenance as Record<string, unknown>;
-        const confidenceRaw = sourceRecord.confidence;
+        const confidenceRaw = sourceRecord['confidence'];
         const confidence: CalibrationConfidence =
           confidenceRaw === 'medium' || confidenceRaw === 'high'
             ? confidenceRaw
@@ -185,7 +185,7 @@ export function collectCalibrationClaims(
           'deviation_pct',
         );
         const reviewer = optionalString(sourceRecord, 'reviewer');
-        const band = parseBand(sourceRecord.band);
+        const band = parseBand(sourceRecord['band']);
         claims.push({
           id: `${relative(root, file)}:${path}`,
           source,
@@ -322,18 +322,20 @@ export function buildDefaultCalibrationObservations(
   const crops = readdirSync(cropDir)
     .filter((file) => file.endsWith('.json'))
     .map((file) => readJson(join(cropDir, file)));
-  const corn = crops.find((crop) => crop.id === 'corn');
-  const soybean = crops.find((crop) => crop.id === 'soybean');
-  const cornGdd = corn?.gdd as Record<string, unknown> | undefined;
-  const soybeanGdd = soybean?.gdd as Record<string, unknown> | undefined;
+  const corn = crops.find((crop) => crop['id'] === 'corn');
+  const soybean = crops.find((crop) => crop['id'] === 'soybean');
+  const cornGdd = corn?.['gdd'] as Record<string, unknown> | undefined;
+  const soybeanGdd = soybean?.['gdd'] as Record<string, unknown> | undefined;
 
   const grain = readJson(join(root, 'grain-handling.json'));
-  const profiles = Array.isArray(grain.profiles)
-    ? (grain.profiles as Record<string, unknown>[])
+  const profiles = Array.isArray(grain['profiles'])
+    ? (grain['profiles'] as Record<string, unknown>[])
     : [];
-  const cornHandling = profiles.find((profile) => profile.crop_id === 'corn');
+  const cornHandling = profiles.find(
+    (profile) => profile['crop_id'] === 'corn',
+  );
   const soybeanHandling = profiles.find(
-    (profile) => profile.crop_id === 'soybean',
+    (profile) => profile['crop_id'] === 'soybean',
   );
 
   const cornAfterSoybean = cornMRTNNitrogenBand('soybean');
@@ -362,52 +364,52 @@ export function buildDefaultCalibrationObservations(
     );
 
   const options = readJson(join(root, 'options/contracts.json'));
-  const optionContracts = Array.isArray(options.contracts)
-    ? (options.contracts as Record<string, unknown>[])
+  const optionContracts = Array.isArray(options['contracts'])
+    ? (options['contracts'] as Record<string, unknown>[])
     : [];
   const negotiation = readJson(join(root, 'negotiation/profiles.json'));
-  const negotiationProfiles = Array.isArray(negotiation.profiles)
-    ? (negotiation.profiles as Record<string, unknown>[])
+  const negotiationProfiles = Array.isArray(negotiation['profiles'])
+    ? (negotiation['profiles'] as Record<string, unknown>[])
     : [];
   const ecosystem = readJson(join(root, 'ecosystem-markets/programs.json'));
-  const ecosystemPrograms = Array.isArray(ecosystem.programs)
-    ? (ecosystem.programs as Record<string, unknown>[])
+  const ecosystemPrograms = Array.isArray(ecosystem['programs'])
+    ? (ecosystem['programs'] as Record<string, unknown>[])
     : [];
   const supplyShocks = readJson(join(root, 'supply-shocks/shocks.json'));
-  const shockDefinitions = Array.isArray(supplyShocks.shocks)
-    ? (supplyShocks.shocks as Record<string, unknown>[])
+  const shockDefinitions = Array.isArray(supplyShocks['shocks'])
+    ? (supplyShocks['shocks'] as Record<string, unknown>[])
     : [];
   const genetics = readJson(join(root, 'genetics/genetics.json'));
-  const referenceAnimals = Array.isArray(genetics.reference_animals)
-    ? (genetics.reference_animals as Record<string, unknown>[])
+  const referenceAnimals = Array.isArray(genetics['reference_animals'])
+    ? (genetics['reference_animals'] as Record<string, unknown>[])
     : [];
   const climate = readJson(join(root, 'climate/regimes.json'));
-  const climateRegimes = Array.isArray(climate.regimes)
-    ? (climate.regimes as Record<string, unknown>[])
+  const climateRegimes = Array.isArray(climate['regimes'])
+    ? (climate['regimes'] as Record<string, unknown>[])
     : [];
   const zones = readJson(join(root, 'management-zones/zones.json'));
-  const zoneTemplates = Array.isArray(zones.templates)
-    ? (zones.templates as Record<string, unknown>[])
+  const zoneTemplates = Array.isArray(zones['templates'])
+    ? (zones['templates'] as Record<string, unknown>[])
     : [];
   const competitors = readJson(join(root, 'competitors/competitors.json'));
-  const competitorFarms = Array.isArray(competitors.competitors)
-    ? (competitors.competitors as Record<string, unknown>[])
+  const competitorFarms = Array.isArray(competitors['competitors'])
+    ? (competitors['competitors'] as Record<string, unknown>[])
     : [];
   const eventCatalog = readJson(join(root, 'events/events.json'));
-  const eventDefinitions = Array.isArray(eventCatalog.events)
-    ? (eventCatalog.events as Record<string, unknown>[])
+  const eventDefinitions = Array.isArray(eventCatalog['events'])
+    ? (eventCatalog['events'] as Record<string, unknown>[])
     : [];
   const landAuctions = readJson(join(root, 'land-auctions/auctions.json'));
-  const auctionLots = Array.isArray(landAuctions.auctions)
-    ? (landAuctions.auctions as Record<string, unknown>[])
+  const auctionLots = Array.isArray(landAuctions['auctions'])
+    ? (landAuctions['auctions'] as Record<string, unknown>[])
     : [];
   const financeCatalog = readJson(join(root, 'finance/finance.json'));
-  const financeInsurance = Array.isArray(financeCatalog.insurance)
-    ? (financeCatalog.insurance as Record<string, unknown>[])
+  const financeInsurance = Array.isArray(financeCatalog['insurance'])
+    ? (financeCatalog['insurance'] as Record<string, unknown>[])
     : [];
   const realismInsurance = readJson(join(root, 'realism/insurance.json'));
-  const insuranceRules = Array.isArray(realismInsurance.rules)
-    ? (realismInsurance.rules as Record<string, unknown>[])
+  const insuranceRules = Array.isArray(realismInsurance['rules'])
+    ? (realismInsurance['rules'] as Record<string, unknown>[])
     : [];
 
   const numeric = (
@@ -419,12 +421,13 @@ export function buildDefaultCalibrationObservations(
       .filter((value): value is number => value !== undefined);
 
   const carbonProgram = ecosystemPrograms.find(
-    (program) => program.kind === 'carbon',
+    (program) => program['kind'] === 'carbon',
   );
   const dairySire = referenceAnimals.find(
-    (animal) => animal.species_id === 'dairy_cow' && animal.role === 'sire',
+    (animal) =>
+      animal['species_id'] === 'dairy_cow' && animal['role'] === 'sire',
   );
-  const dairyEpds = dairySire?.epds;
+  const dairyEpds = dairySire?.['epds'];
   const dairyMilk =
     dairyEpds !== null && typeof dairyEpds === 'object'
       ? optionalNumber(dairyEpds as Record<string, unknown>, 'milk_lb')
@@ -550,8 +553,10 @@ export function buildDefaultCalibrationObservations(
       id: 'corn-maturity-moisture',
       value:
         optionalNumber(
-          (cornHandling?.maturity_moisture_pct as Record<string, unknown>) ??
-            {},
+          (cornHandling?.['maturity_moisture_pct'] as Record<
+            string,
+            unknown
+          >) ?? {},
           'min',
         ) ?? null,
       unit: '% moisture',
@@ -560,7 +565,7 @@ export function buildDefaultCalibrationObservations(
       id: 'corn-field-drydown',
       value:
         optionalNumber(
-          (cornHandling?.field_drydown_rate_pct_per_day as Record<
+          (cornHandling?.['field_drydown_rate_pct_per_day'] as Record<
             string,
             unknown
           >) ?? {},
@@ -572,7 +577,7 @@ export function buildDefaultCalibrationObservations(
       id: 'corn-safe-storage-moisture',
       value:
         optionalNumber(
-          (cornHandling?.safe_storage_moisture_pct as Record<
+          (cornHandling?.['safe_storage_moisture_pct'] as Record<
             string,
             unknown
           >) ?? {},
@@ -590,10 +595,9 @@ export function buildDefaultCalibrationObservations(
       id: 'corn-elevator-drying-fee',
       value:
         optionalNumber(
-          (cornHandling?.elevator_drying_fee_cents_per_bu_per_point as Record<
-            string,
-            unknown
-          >) ?? {},
+          (cornHandling?.[
+            'elevator_drying_fee_cents_per_bu_per_point'
+          ] as Record<string, unknown>) ?? {},
           'min',
         ) ?? null,
       unit: 'cents/bu/moisture point',
@@ -602,7 +606,7 @@ export function buildDefaultCalibrationObservations(
       id: 'soybean-field-drydown',
       value:
         optionalNumber(
-          (soybeanHandling?.field_drydown_rate_pct_per_day as Record<
+          (soybeanHandling?.['field_drydown_rate_pct_per_day'] as Record<
             string,
             unknown
           >) ?? {},
@@ -614,7 +618,7 @@ export function buildDefaultCalibrationObservations(
       id: 'corn-scale-shrink',
       value:
         optionalNumber(
-          (cornHandling?.elevator_shrink_pct_per_moisture_point as Record<
+          (cornHandling?.['elevator_shrink_pct_per_moisture_point'] as Record<
             string,
             unknown
           >) ?? {},
@@ -720,7 +724,7 @@ export function buildDefaultCalibrationObservations(
       id: 'insurance-target-loss-ratio',
       value:
         optionalNumber(
-          insuranceRules.find((rule) => rule.id === 'loss_ratio') ?? {},
+          insuranceRules.find((rule) => rule['id'] === 'loss_ratio') ?? {},
           'value',
         ) ?? null,
       unit: 'ratio',
@@ -749,7 +753,7 @@ export function buildDefaultCalibrationObservations(
       id: 'climate-drought-probability',
       value:
         optionalNumber(
-          climateRegimes.find((regime) => regime.kind === 'drought') ?? {},
+          climateRegimes.find((regime) => regime['kind'] === 'drought') ?? {},
           'annual_probability',
         ) ?? null,
       unit: 'probability/year',

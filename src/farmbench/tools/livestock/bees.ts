@@ -15,7 +15,7 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return bee treatment guard result.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const condemns = forcedTreatmentCondemnsLot(input.supersOn === true);
+        const condemns = forcedTreatmentCondemnsLot(input['supersOn'] === true);
         return { state, code: 'OK', data: { condemns } };
       },
     },

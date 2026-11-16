@@ -4,15 +4,20 @@ import { ToolInputError } from '../core/errors.ts';
 import type { CapacityResources } from '../engine/scheduler/capacity.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
-  BOUNDARY_RESULT_CODES,
   CANONICAL_TOOL_ERROR_CODES,
-  type ToolResultCode,
+  isBoundaryResultCode,
 } from './tool-codes.ts';
 
-/** Structured tool invocation result exchanged between registry types callers. */
+/** Structured tool invocation result exchanged between registry types callers.
+ *
+ * Handler codes are loosely typed because many engine helpers return `string`;
+ * the dispatcher narrows them to the closed `ToolResultCode` union for the
+ * public `ToolEnvelope`. This keeps validation at the boundary instead of
+ * forcing every helper to carry a literal union.
+ */
 export interface ToolInvocationResult {
   readonly state: FarmState;
-  readonly code: ToolResultCode;
+  readonly code: string;
   readonly data: unknown;
   /** Agent-visible execution status derived from `code`. */
   readonly status?: ToolStatus;
@@ -260,7 +265,7 @@ export function toolStatusForCode(code: string): ToolStatus {
   }
   // Boundary and canonical error codes indicate a rejection; anything else
   // is an unexpected/error outcome at this boundary.
-  return BOUNDARY_RESULT_CODES.has(code) ||
+  return isBoundaryResultCode(code) ||
     (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code) ||
     code === 'NOT_FOUND' ||
     code === 'VALIDATION_ERROR'

@@ -20,7 +20,7 @@ Animal care, community, compliance, land auctions, and water live in their own s
 
 Manure records and opt-in advanced enterprises are isolated seams.
 
-[[src/farmbench/engine/state/manure-state.ts]] holds application records, facility state, and nutrient plans. [[src/farmbench/engine/state/advanced-systems-state.ts]] holds climate, competitors, delegation, ecosystem, genetics, negotiation, options, run config, and supply-shock state. [[src/farmbench/engine/state/foundation-seams.ts]] holds foundation-level bounds and enums shared across seams.
+[[src/farmbench/engine/state/manure-state.ts]] holds application records, facility state, and nutrient plans. [[src/farmbench/engine/state/advanced-systems-state.ts]] holds climate, competitors, delegation, ecosystem, genetics, negotiation, options, run config, and supply-shock state. [[src/farmbench/engine/state/foundation-seams.ts]] holds foundation-level bounds and enums shared across seams: [[src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS]], [[src/farmbench/engine/state/foundation-seams.ts#MACHINE_PHYSICS_BOUNDS]], [[src/farmbench/engine/state/foundation-seams.ts#SPRAYER_BOUNDS]], and [[src/farmbench/engine/state/foundation-seams.ts#COMBINE_BOUNDS]] pin numeric ranges, while [[src/farmbench/engine/state/foundation-seams.ts#QUALITY_GRADES]], [[src/farmbench/engine/state/foundation-seams.ts#FEED_PHASES]], and [[src/farmbench/engine/state/foundation-seams.ts#TASK_KINDS]] fix the closed vocabularies those seams use.
 
 ## Realism contracts
 

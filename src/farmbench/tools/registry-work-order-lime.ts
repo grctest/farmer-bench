@@ -45,10 +45,10 @@ export function createLimeWorkOrder(
     };
   }
   const rateValue =
-    input.tonsPerAcre ??
-    input.rateTonsPerAcre ??
-    input.rate_t_ac ??
-    input.tons_per_acre;
+    input['tonsPerAcre'] ??
+    input['rateTonsPerAcre'] ??
+    input['rate_t_ac'] ??
+    input['tons_per_acre'];
   if (
     typeof rateValue !== 'number' ||
     !Number.isFinite(rateValue) ||
@@ -96,7 +96,7 @@ export function createLimeWorkOrder(
   // Lime-capable spreader: booking the load on the wrong machine hires the
   // emergency custom run at peak rates — confirm capability up front.
   const limeCapableRaw =
-    input.spreaderLimeCapable ?? input.spreader_lime_capable;
+    input['spreaderLimeCapable'] ?? input['spreader_lime_capable'];
   if (limeCapableRaw === false) {
     return {
       state,
@@ -109,7 +109,7 @@ export function createLimeWorkOrder(
   }
   const limeSpreaderId = stringArgAny(input, 'spreaderId', 'spreader_id');
   const limeIncorporationRaw =
-    input.incorporationPlanned ?? input.incorporation_planned;
+    input['incorporationPlanned'] ?? input['incorporation_planned'];
   // lime-capable spreader gate against the equipment catalog.
   // A spreaderId naming a non-spreader (or unknown machine) is rejected with
   // a dedicated code; omitting it keeps the explicitly provisional legacy

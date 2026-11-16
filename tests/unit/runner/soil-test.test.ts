@@ -76,10 +76,10 @@ describe('soil-test tools', () => {
     ]);
     expect(session.run.state.fields[0]?.soil).toEqual(originalSoil);
     const fieldReport = (report.data as Array<Record<string, unknown>>)[0];
-    expect(fieldReport?.coarseEstimate).not.toHaveProperty(
+    expect(fieldReport?.['coarseEstimate']).not.toHaveProperty(
       'nitrateNitrogenKgHa',
     );
-    expect(fieldReport?.coarseEstimate).not.toHaveProperty(
+    expect(fieldReport?.['coarseEstimate']).not.toHaveProperty(
       'ammoniumNitrogenKgHa',
     );
   });
@@ -95,10 +95,10 @@ describe('soil-test tools', () => {
       visibleFields.data as Array<Record<string, unknown>>
     )[0];
     expect(visibleField).not.toHaveProperty('soilTests');
-    expect(visibleField?.soil).not.toHaveProperty('nitrogenKgHa');
-    expect(visibleField?.soil).not.toHaveProperty('phosphorusKgHa');
-    expect(visibleField?.soil).not.toHaveProperty('ph');
-    expect(visibleField?.soil).not.toHaveProperty('organicMatterPct');
+    expect(visibleField?.['soil']).not.toHaveProperty('nitrogenKgHa');
+    expect(visibleField?.['soil']).not.toHaveProperty('phosphorusKgHa');
+    expect(visibleField?.['soil']).not.toHaveProperty('ph');
+    expect(visibleField?.['soil']).not.toHaveProperty('organicMatterPct');
 
     const submitted = await invokeTool(session, 'soil_test', {
       field_id: 'F-001',
@@ -127,13 +127,13 @@ describe('soil-test tools', () => {
     ]);
     const pendingField = (pending.data as Array<Record<string, unknown>>)[0];
     const testRecord = (
-      pendingField?.tests as Array<Record<string, unknown>> | undefined
+      pendingField?.['tests'] as Array<Record<string, unknown>> | undefined
     )?.[0];
     if (testRecord === undefined)
       throw new Error('missing pending test record');
     expect(testRecord).not.toHaveProperty('composites');
 
-    const availableAt = testRecord.availableAt as {
+    const availableAt = testRecord['availableAt'] as {
       yearIndex: number;
       day: number;
     };
@@ -240,7 +240,9 @@ describe('soil-test tools', () => {
         tests: Array<Record<string, unknown>>;
       }>
     )[0]?.tests[0];
-    const idwSurface = report?.idwSurface as { points: unknown[] } | undefined;
+    const idwSurface = report?.['idwSurface'] as
+      | { points: unknown[] }
+      | undefined;
     expect(Array.isArray(idwSurface?.points)).toBe(true);
     expect(idwSurface?.points.length).toBe(25);
     expect(report).toMatchObject({
@@ -257,7 +259,7 @@ describe('soil-test tools', () => {
         columns: 5,
       },
     });
-    const composites = report?.composites as Array<{
+    const composites = report?.['composites'] as Array<{
       analytes: {
         nitrateNitrogenPpm?: number;
         ammoniumNitrogenPpm?: number;

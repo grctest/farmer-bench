@@ -18,6 +18,10 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
   invokeTool,
+  isFailedEnvelope,
+  isSuccessfulEnvelope,
+  type ToolEnvelope,
+  type ToolFailureData,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import {
   findTool,
@@ -33,6 +37,8 @@ import {
   canonicalToolCode,
   classifyToolError,
   isKnownToolCode,
+  requireToolResultCode,
+  type ToolResultCode,
 } from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-tools#Tool unit tests#exception classification]]
@@ -70,6 +76,29 @@ describe('exception classification', () => {
     expect(classified.message).toBe('boom');
   });
 
+  test('non-Error throws yield string messages without a cast', () => {
+    expect(classifyToolError('plain')).toMatchObject({
+      code: 'HARNESS_ERROR',
+      message: 'plain',
+      harness: true,
+    });
+    expect(classifyToolError(null)).toMatchObject({
+      code: 'HARNESS_ERROR',
+      message: 'null',
+      harness: true,
+    });
+  });
+
+  test('dynamic codes are validated before crossing the public seam', () => {
+    expect(requireToolResultCode('OK')).toBe('OK');
+    expect(requireToolResultCode('INSUFFICIENT_FUNDS')).toBe(
+      'INSUFFICIENT_FUNDS',
+    );
+    expect(() => requireToolResultCode('MADE_UP_CODE')).toThrow(
+      'Unregistered tool result code: MADE_UP_CODE',
+    );
+  });
+
   test('legacy codes map onto the canonical taxonomy', () => {
     expect(canonicalToolCode('UNKNOWN_TOOL')).toBe('NOT_FOUND');
     expect(canonicalToolCode('UNKNOWN_LOT')).toBe('UNKNOWN_LOT');
@@ -87,6 +116,14 @@ describe('argument validation at the boundary', () => {
     expect(primitive.ok).toBe(false);
     const array = await invokeTool(session, 'get_observation', ['nope']);
     expect(array.code).toBe('VALIDATION_ERROR');
+  }, 120_000);
+
+  test('outcome guards narrow the public envelope', async () => {
+    const run = await createRun({ seed: 'boundary-guards' });
+    const session = createSession(run);
+    const rejected = await invokeTool(session, 'get_observation', 'nope');
+    expect(isFailedEnvelope(rejected)).toBe(true);
+    expect(isSuccessfulEnvelope(rejected)).toBe(false);
   }, 120_000);
 
   test('declared schemas reject missing, mistyped, and unknown fields', async () => {
@@ -253,3 +290,7 @@ expectTypeOf(listTools).not.toBeAny();
 expectTypeOf(loadCatalogBundle).not.toBeAny();
 expectTypeOf(normalizeToolArgKeys).not.toBeAny();
 expectTypeOf(toolsForPhase).not.toBeAny();
+expectTypeOf<ToolResultCode>().not.toBeAny();
+expectTypeOf<ToolFailureData>().not.toBeAny();
+expectTypeOf<ToolEnvelope>().extract<{ ok: true }>().not.toBeNever();
+expectTypeOf<ToolEnvelope>().extract<{ ok: false }>().not.toBeNever();

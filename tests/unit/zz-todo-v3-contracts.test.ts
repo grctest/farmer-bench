@@ -149,8 +149,8 @@ describe('todo v3 contracts', () => {
       (entry) => entry.placeholder !== true,
     )) {
       expect(tool.inputSchema, tool.name).toBeDefined();
-      expect(tool.inputSchema?.additionalProperties, tool.name).toBe(false);
-      expect(tool.inputSchema?.title, tool.name).toBeString();
+      expect(tool.inputSchema?.['additionalProperties'], tool.name).toBe(false);
+      expect(tool.inputSchema?.['title'], tool.name).toBeString();
     }
     expect(toolViews()).toHaveLength(listTools().length);
     expect(

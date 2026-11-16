@@ -108,7 +108,7 @@ describe('overflow move carries the haul plan', () => {
       structureId: 'BIN-1',
     });
     expect(moved.code).toBe('UNSAFE_STORAGE');
-    const haul = (moved.data as Record<string, unknown>).overflowHaul as {
+    const haul = (moved.data as Record<string, unknown>)['overflowHaul'] as {
       overflowBu: number;
       truckLoads: number;
       freightCents: number;
@@ -213,7 +213,7 @@ describe('inspection-defect reveals', () => {
     });
     expect(res.code).toBe('OK');
     expect(
-      (res.data as Record<string, unknown>).inspectionDefect,
+      (res.data as Record<string, unknown>)['inspectionDefect'],
     ).toBeUndefined();
   });
 
@@ -249,7 +249,7 @@ describe('inspection-defect reveals', () => {
       });
       expect(res.code).toBe('OK');
       const data = res.data as Record<string, unknown>;
-      const defect = data.inspectionDefect as {
+      const defect = data['inspectionDefect'] as {
         revealed: boolean;
         dockageCents: number;
       };
@@ -261,7 +261,7 @@ describe('inspection-defect reveals', () => {
       }
     }
     expect(revealedData).not.toBeNull();
-    const lines = (revealedData?.ticketLines ?? []) as {
+    const lines = (revealedData?.['ticketLines'] ?? []) as {
       label: string;
       amountCents: number;
     }[];

@@ -172,7 +172,8 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       // (via a required attachment capability), stamped weight (planting
       // compaction seam) and price (posted now). Unknown ids and options
       // whose capability the bound attachment lacks are refused.
-      const optionsRaw = input.options ?? input.optionIds ?? input.option_ids;
+      const optionsRaw =
+        input['options'] ?? input['optionIds'] ?? input['option_ids'];
       let optionIds: string[] = [];
       if (optionsRaw !== undefined) {
         if (
@@ -245,7 +246,8 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           : { weightKg: 0, priceCents: 0 };
       // Implement weight stamps the planting compaction input directly
       // (machinePhysicsForOrder reads configure.implementWeightKg first).
-      const weightRaw = input.implementWeightKg ?? input.implement_weight_kg;
+      const weightRaw =
+        input['implementWeightKg'] ?? input['implement_weight_kg'];
       if (
         weightRaw !== undefined &&
         (typeof weightRaw !== 'number' ||
@@ -275,7 +277,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           data: { costCents: optionsAdjust.priceCents },
         };
       }
-      const ballastRaw = input.ballastKg ?? input.ballast_kg;
+      const ballastRaw = input['ballastKg'] ?? input['ballast_kg'];
       if (
         ballastRaw !== undefined &&
         (typeof ballastRaw !== 'number' ||
@@ -292,7 +294,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           },
         };
       }
-      const tyreRaw = input.tyrePressureKpa ?? input.tyre_pressure_kpa;
+      const tyreRaw = input['tyrePressureKpa'] ?? input['tyre_pressure_kpa'];
       if (
         tyreRaw !== undefined &&
         (typeof tyreRaw !== 'number' ||

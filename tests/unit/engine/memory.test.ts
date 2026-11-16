@@ -21,7 +21,7 @@ describe('memory patches', () => {
       },
       { yearIndex: 0, day: 1 },
     );
-    expect(next.sections.plans).toBe('plant corn');
+    expect(next.sections['plans']).toBe('plant corn');
     expect(next.scratchpad).toBe('today');
   });
 
@@ -39,7 +39,7 @@ describe('memory patches', () => {
       { deleteSection: 'plans' },
       { yearIndex: 0, day: 2 },
     );
-    expect(next.sections.plans).toBeUndefined();
+    expect(next.sections['plans']).toBeUndefined();
     expect(next.archive).toEqual([
       {
         section: 'plans',
@@ -64,7 +64,7 @@ describe('memory patches', () => {
       secondStamp,
     );
 
-    expect(next.sections.plans).toBe('plant soybeans');
+    expect(next.sections['plans']).toBe('plant soybeans');
     expect(next.archive).toEqual([
       {
         section: 'plans',

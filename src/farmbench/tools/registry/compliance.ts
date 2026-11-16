@@ -1,4 +1,6 @@
 /** Defines agent tools for compliance filings, records, and regulatory checks. */
+import { errorMessage } from '../../core/errors.ts';
+
 import {
   applicationRecordMatchesHistory,
   filingPenaltyCents,
@@ -227,9 +229,10 @@ function fileNutrientManagementPlan(
   state: FarmState,
   input: Record<string, unknown>,
 ): ToolInvocationResult {
-  const answers = asRecord(input.answers);
+  const answers = asRecord(input['answers']);
   const rawRates =
-    answers.plannedNitrogenRatesLbAc ?? answers.planned_nitrogen_rates_lb_ac;
+    answers['plannedNitrogenRatesLbAc'] ??
+    answers['planned_nitrogen_rates_lb_ac'];
   if (
     rawRates === null ||
     typeof rawRates !== 'object' ||
@@ -340,7 +343,9 @@ function fileAnnualNitrogenApplicationRecords(
   input: Record<string, unknown>,
 ): ToolInvocationResult {
   const requestedYear =
-    input.year_index !== undefined ? input.year_index : input.yearIndex;
+    input['year_index'] !== undefined
+      ? input['year_index']
+      : input['yearIndex'];
   if (
     requestedYear !== undefined &&
     (typeof requestedYear !== 'number' ||
@@ -488,7 +493,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { message: (error as Error).message },
+              data: { message: errorMessage(error) },
             };
           }
           const applications = [
@@ -578,7 +583,9 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedYear =
-          input.year_index !== undefined ? input.year_index : input.yearIndex;
+          input['year_index'] !== undefined
+            ? input['year_index']
+            : input['yearIndex'];
         if (
           requestedYear !== undefined &&
           (typeof requestedYear !== 'number' ||
@@ -688,7 +695,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         const granted = forceMajeureGranted(
           numberArg(input, 'trafficabilityZeroTicks', 0),
           numberArg(input, 'windowTicks', 0),
-          input.filed === true,
+          input['filed'] === true,
         );
         return { state, code: 'OK', data: { granted } };
       },

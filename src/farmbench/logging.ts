@@ -49,23 +49,23 @@ export function createLogger(options: LoggerOptions): StructuredLogger {
         message: redact(message, secrets),
       };
       if (context.run_id !== undefined) {
-        entry.run_id = redact(context.run_id, secrets);
+        entry['run_id'] = redact(context.run_id, secrets);
       }
       if (
         context.day !== undefined &&
         Number.isSafeInteger(context.day) &&
         context.day >= 0
       ) {
-        entry.day = context.day;
+        entry['day'] = context.day;
       }
       if (context.phase !== undefined) {
-        entry.phase = redact(context.phase, secrets);
+        entry['phase'] = redact(context.phase, secrets);
       }
       if (context.tool !== undefined) {
-        entry.tool = redact(context.tool, secrets);
+        entry['tool'] = redact(context.tool, secrets);
       }
       if (context.request_id !== undefined) {
-        entry.request_id = redact(context.request_id, secrets);
+        entry['request_id'] = redact(context.request_id, secrets);
       }
       try {
         writeLine(JSON.stringify(entry));

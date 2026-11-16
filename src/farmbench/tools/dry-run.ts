@@ -38,15 +38,10 @@ export function invokeDryRun(
   const previewChanges =
     previewDigest === canonicalHash(state)
       ? []
-      : Object.keys(state)
+      : (Object.keys(state) as (keyof FarmState)[])
           .filter(
             (key) =>
-              canonicalHash(
-                (state as unknown as Record<string, unknown>)[key],
-              ) !==
-              canonicalHash(
-                (result.state as unknown as Record<string, unknown>)[key],
-              ),
+              canonicalHash(state[key]) !== canonicalHash(result.state[key]),
           )
           .sort();
   const preview: DryRunPreview = {
@@ -66,7 +61,7 @@ export function withDryRun(tool: ToolDefinition): ToolDefinition {
   return {
     ...tool,
     invoke: (state, args, context) =>
-      asRecord(args).dry_run === true
+      asRecord(args)['dry_run'] === true
         ? invokeDryRun(tool, state, args, context)
         : tool.invoke(state, args, context),
   };

@@ -238,14 +238,18 @@ describe('physical delivery and hauling', () => {
     const missed = applyDeliveryWindowMisses(state, state.clock);
     expect(missed.scheduled).toHaveLength(0);
     expect(
-      missed.extendedSystems?.marketSalePaths?.counterpartyStanding?.elevator,
+      missed.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+        'elevator'
+      ],
     ).toBe(63);
     expect(
       missed.notices.some((notice) => notice.code === 'DELIVERY_WINDOW_MISSED'),
     ).toBe(true);
     const again = applyDeliveryWindowMisses(missed, missed.clock);
     expect(
-      again.extendedSystems?.marketSalePaths?.counterpartyStanding?.elevator,
+      again.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+        'elevator'
+      ],
     ).toBe(63);
 
     const night = createMarketSystem().run(state, {
@@ -253,7 +257,9 @@ describe('physical delivery and hauling', () => {
     });
     expect(night.scheduled).toHaveLength(0);
     expect(
-      night.extendedSystems?.marketSalePaths?.counterpartyStanding?.elevator,
+      night.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+        'elevator'
+      ],
     ).toBe(63);
   });
 

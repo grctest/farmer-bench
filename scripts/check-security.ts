@@ -101,14 +101,14 @@ function auditLockfile(
   packageJson: Record<string, unknown>,
   findings: SecurityFinding[],
 ): number {
-  if (lock.lockfileVersion !== 1) {
+  if (lock['lockfileVersion'] !== 1) {
     findings.push({
       id: 'lockfile-version',
       severity: 'high',
       message: 'bun.lock must use lockfileVersion 1',
     });
   }
-  const packages = asRecord(lock.packages);
+  const packages = asRecord(lock['packages']);
   const names = Object.keys(packages);
   if (names.length === 0) {
     findings.push({
@@ -137,8 +137,8 @@ function auditLockfile(
     }
     const metadata = asRecord(entry[2]);
     const transitive = {
-      ...asRecord(metadata.dependencies),
-      ...asRecord(metadata.optionalDependencies),
+      ...asRecord(metadata['dependencies']),
+      ...asRecord(metadata['optionalDependencies']),
     };
     for (const dependency of Object.keys(transitive)) {
       if (!Object.hasOwn(packages, dependency)) {
@@ -150,10 +150,10 @@ function auditLockfile(
       }
     }
   }
-  const workspace = asRecord(asRecord(lock.workspaces)['']);
+  const workspace = asRecord(asRecord(lock['workspaces'])['']);
   const direct = {
-    ...asRecord(workspace.dependencies),
-    ...asRecord(workspace.devDependencies),
+    ...asRecord(workspace['dependencies']),
+    ...asRecord(workspace['devDependencies']),
   };
   let dependencyCount = 0;
   for (const name of Object.keys(direct)) {
@@ -167,8 +167,8 @@ function auditLockfile(
     }
   }
   const packageDeps = {
-    ...asRecord(packageJson.dependencies),
-    ...asRecord(packageJson.devDependencies),
+    ...asRecord(packageJson['dependencies']),
+    ...asRecord(packageJson['devDependencies']),
   };
   if (Object.keys(packageDeps).length !== dependencyCount) {
     findings.push({
@@ -186,8 +186,8 @@ function auditDependencyPins(
   findings: SecurityFinding[],
 ): void {
   const deps = {
-    ...asRecord(packageJson.dependencies),
-    ...asRecord(packageJson.devDependencies),
+    ...asRecord(packageJson['dependencies']),
+    ...asRecord(packageJson['devDependencies']),
   };
   for (const [name, version] of Object.entries(deps)) {
     if (

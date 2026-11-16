@@ -1,0 +1,2 @@
+v6:49977875421942fc808e2036d6c55248dd1aee21
+{"path":"src/farmbench/engine/automation.ts","symbols":[{"name":"AutomationExecution","kind":"interface","startLine":9,"endLine":14,"signature":"interface AutomationExecution {"},{"name":"runNightAutomations","kind":"function","startLine":18,"endLine":113,"signature":"function runNightAutomations("}],"timings":{"readMs":0.19240000000036162,"hashMs":0.021299999999882857,"cacheReadMs":0.12359999999989668,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6721999999999753}}

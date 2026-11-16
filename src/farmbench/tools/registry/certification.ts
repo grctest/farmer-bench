@@ -1,4 +1,6 @@
 /** Defines agent tools for certification applications, records and status. */
+import { errorMessage } from '../../core/errors.ts';
+
 import {
   activeCertifications,
   type CertificationDefinition,
@@ -192,7 +194,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'UNKNOWN_CERTIFICATION',
-            data: { applicationId, message: (error as Error).message },
+            data: { applicationId, message: errorMessage(error) },
           };
         }
       },

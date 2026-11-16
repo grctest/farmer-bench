@@ -65,7 +65,7 @@ describe('security and release checks', () => {
         await Bun.file(join(cwd, 'dist', 'release.json')).text(),
       ) as Record<string, unknown>;
       expect(release).toMatchObject({ dryRun: true, version: result.version });
-      expect(release.checks).toHaveLength(RELEASE_COMMANDS.length);
+      expect(release['checks']).toHaveLength(RELEASE_COMMANDS.length);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

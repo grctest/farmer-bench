@@ -53,7 +53,7 @@ export type SleepWakeReason =
 export function parseSleepRequest(args: unknown): SleepRequest | null {
   if (args === null || typeof args !== 'object') return null;
   const input = args as Record<string, unknown>;
-  const rawWake = input.wake_in_days ?? input.wakeInDays;
+  const rawWake = input['wake_in_days'] ?? input['wakeInDays'];
   if (
     typeof rawWake !== 'number' ||
     !Number.isSafeInteger(rawWake) ||
@@ -62,7 +62,7 @@ export function parseSleepRequest(args: unknown): SleepRequest | null {
   ) {
     return null;
   }
-  const rawInterrupt = input.interrupt;
+  const rawInterrupt = input['interrupt'];
   return {
     wakeInDays: rawWake,
     interrupt: rawInterrupt === 'none' ? 'none' : 'critical',

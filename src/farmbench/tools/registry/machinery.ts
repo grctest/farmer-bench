@@ -54,7 +54,7 @@ function parseAcquisitionOptions(
 ):
   | { readonly ok: true; readonly ids: readonly string[] }
   | { readonly ok: false; readonly code: string; readonly data: unknown } {
-  const raw = input.options ?? input.optionIds ?? input.option_ids;
+  const raw = input['options'] ?? input['optionIds'] ?? input['option_ids'];
   if (raw === undefined) return { ok: true, ids: [] };
   if (
     !Array.isArray(raw) ||
@@ -165,7 +165,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         }
         // Used-market immediacy: used listings mint at ~52.5% of
         // new with a pre-worn condition and arrive the same tick.
-        const used = input.used === true;
+        const used = input['used'] === true;
         const usedPrice = equipment.used_price_cents;
         if (used && (usedPrice === null || usedPrice === undefined)) {
           return {
@@ -204,7 +204,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        const financed = input.financed === true;
+        const financed = input['financed'] === true;
         let fundedState = state;
         let loanDue: {
           readonly dueYearIndex: number;
@@ -758,7 +758,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
-        const acresValue = input.acres;
+        const acresValue = input['acres'];
         const acres = acresValue === undefined ? field.acres : acresValue;
         if (typeof acres !== 'number' || acres <= 0 || acres > field.acres) {
           return {
@@ -773,8 +773,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // burning capacity now. The booking holds no cash; cancelling it (or
         // leaving it unused) collects the documented 25% penalty via
         // cancel_contractor_booking.
-        const bookOnly = input.bookOnly === true || input.book_only === true;
-        const startDayRaw = input.startDay ?? input.start_day;
+        const bookOnly =
+          input['bookOnly'] === true || input['book_only'] === true;
+        const startDayRaw = input['startDay'] ?? input['start_day'];
         if (bookOnly || startDayRaw !== undefined) {
           const boundaryId = stringArgAny(input, 'boundaryId', 'boundary_id');
           if (boundaryId.length > 64) {
@@ -806,7 +807,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               data: { field: 'startDay', reason: 'day must be 1..365' },
             };
           }
-          const endDayRaw = input.endDay ?? input.end_day;
+          const endDayRaw = input['endDay'] ?? input['end_day'];
           const endDay =
             endDayRaw === undefined ? Math.min(365, startDay + 7) : endDayRaw;
           if (
@@ -825,7 +826,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const cancellationRaw =
-            input.cancellationPct ?? input.cancellation_pct;
+            input['cancellationPct'] ?? input['cancellation_pct'];
           if (
             cancellationRaw !== undefined &&
             cancellationRaw !== CONTRACTOR_SPEC_CANCELLATION_PCT
@@ -870,7 +871,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const quotedRatePerAcre = Math.ceil(future.booking.rateCents / 10);
-          const rateRaw = input.rateCentsPerAcre ?? input.rate;
+          const rateRaw = input['rateCentsPerAcre'] ?? input['rate'];
           const ratePerAcre =
             rateRaw === undefined ? quotedRatePerAcre : rateRaw;
           if (

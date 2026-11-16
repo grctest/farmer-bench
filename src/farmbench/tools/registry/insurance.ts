@@ -1,4 +1,6 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
+import { errorMessage } from '../../core/errors.ts';
+
 import {
   CROP_ADJUSTER_HOLD_DAYS,
   CROP_CLAIM_NOTICE_DAYS,
@@ -53,7 +55,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             stringArg(input, 'unitStructure') === 'enterprise'
               ? 'enterprise'
               : 'basic',
-          fields: Array.isArray(input.fields) ? (input.fields as string[]) : [],
+          fields: Array.isArray(input['fields'])
+            ? (input['fields'] as string[])
+            : [],
           insuredAcres: numberArg(input, 'insuredAcres', 0),
           aph: numberArg(input, 'aph', 0),
           projectedPriceCents: numberArg(input, 'projectedPriceCents', 0),
@@ -95,14 +99,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         if (policy === undefined) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
-        const yearIndex = Number.isSafeInteger(input.yearIndex)
-          ? (input.yearIndex as number)
+        const yearIndex = Number.isSafeInteger(input['yearIndex'])
+          ? (input['yearIndex'] as number)
           : state.clock.yearIndex;
         const lossDay = Math.round(numberArg(input, 'lossDay', 0));
         const reportedDay = Math.round(
           numberArg(input, 'reportedDay', state.clock.day),
         );
-        const documentsComplete = input.documentsComplete === true;
+        const documentsComplete = input['documentsComplete'] === true;
         let reported: ReturnType<typeof reportCropLossNotice>;
         try {
           reported = reportCropLossNotice(
@@ -118,7 +122,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         policies[index] = reported;
@@ -255,12 +259,12 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const appealDay = Math.round(
           numberArg(input, 'appealDay', state.clock.day),
         );
-        const evidenceComplete = input.evidenceComplete === true;
+        const evidenceComplete = input['evidenceComplete'] === true;
         let decision: ReturnType<typeof insuranceAppealDecision>;
         try {
           decision = insuranceAppealDecision({
             deniedCents,
-            denied: input.denied !== false,
+            denied: input['denied'] !== false,
             lossDay,
             appealDay,
             evidenceComplete,
@@ -270,7 +274,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         if (!decision.overturned) {
@@ -414,7 +418,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         const applications = (state.programsState?.applications ?? []).filter(
@@ -519,7 +523,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         const active = policyActive(

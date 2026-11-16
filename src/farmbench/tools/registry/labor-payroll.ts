@@ -186,10 +186,10 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const coveredRaw =
-          input.covered ??
-          input.workersComp ??
-          input.workers_comp ??
-          input.workersCompCovered;
+          input['covered'] ??
+          input['workersComp'] ??
+          input['workers_comp'] ??
+          input['workersCompCovered'];
         if (typeof coveredRaw !== 'boolean') {
           return {
             state,

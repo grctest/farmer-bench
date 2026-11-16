@@ -392,7 +392,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
         reason: 'structured patches cannot be combined with legacy fields',
       };
     }
-    const confirmDelete = record.confirm_delete;
+    const confirmDelete = record['confirm_delete'];
     if (hasConfirmDelete && typeof confirmDelete !== 'boolean') {
       return {
         ok: false,
@@ -400,7 +400,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
         reason: 'confirm_delete must be a boolean',
       };
     }
-    const parsedEntries = parseMemoryEntryPatch(record.patch);
+    const parsedEntries = parseMemoryEntryPatch(record['patch']);
     if (!parsedEntries.ok) {
       return parsedEntries;
     }
@@ -446,7 +446,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
     };
   }
 
-  const section = record.section;
+  const section = record['section'];
   const parsedSection =
     typeof section === 'string' && isMemorySection(section)
       ? section
@@ -461,7 +461,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
           : 'section is not supported',
     };
   }
-  const value = record.value;
+  const value = record['value'];
   const parsedValue = typeof value === 'string' ? value : undefined;
   if (hasValue && parsedValue === undefined) {
     return {
@@ -480,7 +480,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
       reason: `value exceeds the ${MEMORY_SECTION_CHARACTER_LIMIT} character limit`,
     };
   }
-  const deleteSection = record.deleteSection;
+  const deleteSection = record['deleteSection'];
   const parsedDeleteSection =
     typeof deleteSection === 'string' && isMemorySection(deleteSection)
       ? deleteSection
@@ -495,7 +495,7 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
           : 'deleteSection is not supported',
     };
   }
-  const scratchpad = record.scratchpad;
+  const scratchpad = record['scratchpad'];
   const parsedScratchpad =
     typeof scratchpad === 'string' ? scratchpad : undefined;
   if (hasScratchpad && parsedScratchpad === undefined) {

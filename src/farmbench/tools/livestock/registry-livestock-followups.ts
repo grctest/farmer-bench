@@ -145,7 +145,7 @@ function movementFollowup(
       ? {}
       : { certificateId: permitCertificateId }),
     note: stringArg(input, 'note') || 'movement certificate issued',
-    ...(input.unreported === true || input.unreported === 'true'
+    ...(input['unreported'] === true || input['unreported'] === 'true'
       ? { unreported: true as const }
       : {}),
   });
@@ -161,10 +161,10 @@ function movementFollowup(
     };
   }
   const toCohort =
-    typeof input.toCohortId === 'string'
-      ? (input.toCohortId as string)
-      : typeof input.cohortId === 'string'
-        ? (input.cohortId as string)
+    typeof input['toCohortId'] === 'string'
+      ? (input['toCohortId'] as string)
+      : typeof input['cohortId'] === 'string'
+        ? (input['cohortId'] as string)
         : undefined;
   let movedHerd = permit.herd;
   if (
@@ -387,7 +387,7 @@ function depopulateFollowup(
   const plan = depopulationPlan(herd, {
     headCount: numberArg(input, 'head', numberArg(input, 'headCount', 0)),
     reason: stringArg(input, 'reason'),
-    ...(input.indemnityRate === undefined
+    ...(input['indemnityRate'] === undefined
       ? {}
       : { indemnityRate: numberArg(input, 'indemnityRate', 0.5) }),
   });
@@ -523,8 +523,8 @@ function mineralsFollowup(
     quantity: lot.quantity - quantityKg,
     valueCents: Math.max(0, lot.valueCents - valueCents),
   };
-  const cleared = Array.isArray(input.clearDeficiencies)
-    ? input.clearDeficiencies.filter(
+  const cleared = Array.isArray(input['clearDeficiencies'])
+    ? input['clearDeficiencies'].filter(
         (flag): flag is string => typeof flag === 'string',
       )
     : ['all'];
@@ -660,12 +660,12 @@ function deficienciesFollowup(
   const herdId = herd.id;
   // Vet-assessment write path: records observed mineral deficiency flags
   // on the herd (supplementing clears them again). No inventory moves.
-  const rawFlags = Array.isArray(input.deficiencyFlags)
-    ? input.deficiencyFlags
-    : Array.isArray(input.flags)
-      ? input.flags
-      : Array.isArray(input.deficiencies)
-        ? input.deficiencies
+  const rawFlags = Array.isArray(input['deficiencyFlags'])
+    ? input['deficiencyFlags']
+    : Array.isArray(input['flags'])
+      ? input['flags']
+      : Array.isArray(input['deficiencies'])
+        ? input['deficiencies']
         : undefined;
   if (rawFlags === undefined) {
     return {
@@ -720,11 +720,11 @@ function colostrumFollowup(
   const result = giveColostrum(
     herd,
     {
-      ...(input.litres === undefined
+      ...(input['litres'] === undefined
         ? {}
         : { litres: numberArg(input, 'litres', 0) }),
       calves: numberArg(input, 'calves', 1),
-      ...(input.litresPerCalf === undefined
+      ...(input['litresPerCalf'] === undefined
         ? {}
         : { litresPerCalf: numberArg(input, 'litresPerCalf', 2) }),
     },
@@ -846,8 +846,9 @@ function lambingPrepFollowup(
   const herdId = herd.id;
   // Lambing-kit inputs: lambing pens + iodine stocked before the drop.
   // A ready kit moves complication odds; the prep fee is the premium.
-  const pensReady = input.pensReady !== false && input.pens !== false;
-  const iodineStocked = input.iodineStocked !== false && input.iodine !== false;
+  const pensReady = input['pensReady'] !== false && input['pens'] !== false;
+  const iodineStocked =
+    input['iodineStocked'] !== false && input['iodine'] !== false;
   const kitReady = pensReady && iodineStocked;
   const feeCents = kitReady ? 6000 : 0;
   if (feeCents > 0 && state.finance.cashCents < feeCents) {

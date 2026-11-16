@@ -69,7 +69,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             data: { max: FOUNDATION_BOUNDS.maxMachineAuctions },
           };
         }
-        const reserveRaw = input.reservePriceCents ?? input.reserve_price_cents;
+        const reserveRaw =
+          input['reservePriceCents'] ?? input['reserve_price_cents'];
         let reservePriceCents: number | undefined;
         if (reserveRaw !== undefined) {
           if (
@@ -307,7 +308,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const reserveRaw = input.reservePriceCents ?? input.reserve_price_cents;
+        const reserveRaw =
+          input['reservePriceCents'] ?? input['reserve_price_cents'];
         let reservePriceCents = listing.reservePriceCents;
         if (reserveRaw !== undefined) {
           if (

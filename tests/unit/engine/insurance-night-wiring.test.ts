@@ -53,14 +53,16 @@ describe('prevented-planting tool and Night settlement', () => {
     });
     expect(claimed.code).toBe('OK');
     const data = claimed.data as Record<string, unknown>;
-    expect(data.indemnityCents).toBe(preventedPlantingCents(10, 50_000, 0.55));
+    expect(data['indemnityCents']).toBe(
+      preventedPlantingCents(10, 50_000, 0.55),
+    );
     const incomeBefore = accountBalanceCents(
       claimed.state.ledger,
       'other_income',
     );
     const next = nightTick(claimed.state, run.state.clock.day);
     expect(accountBalanceCents(next.ledger, 'other_income')).toBe(
-      incomeBefore + (data.indemnityCents as number),
+      incomeBefore + (data['indemnityCents'] as number),
     );
     expect(
       next.notices.some((notice) => notice.code === 'PREVENTED_PLANTING_PAID'),
@@ -123,7 +125,9 @@ describe('insurance appeal with the 60-day window', () => {
       evidenceComplete: true,
     });
     expect(appealed.code).toBe('OK');
-    expect((appealed.data as Record<string, unknown>).reason).toBe('accepted');
+    expect((appealed.data as Record<string, unknown>)['reason']).toBe(
+      'accepted',
+    );
     expect(accountBalanceCents(appealed.state.ledger, 'other_income')).toBe(
       25_000,
     );
@@ -243,7 +247,7 @@ describe('non-crop asset-policy registry and Night postings', () => {
       reportedDay: 100,
     });
     expect(paid.code).toBe('OK');
-    expect((paid.data as Record<string, unknown>).payoutCents).toBe(90_000);
+    expect((paid.data as Record<string, unknown>)['payoutCents']).toBe(90_000);
     // Lapsed on day 200 with no re-enrolment: denied, nothing posts.
     const lapsedState: FarmState = {
       ...enrolled.state,

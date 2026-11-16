@@ -608,8 +608,8 @@ export function placeInputOrder(
     marketRef === undefined
       ? 0
       : commodityReferenceMovePct(
-          marketRef.pricesCents.corn ?? 0,
-          marketRef.priceProfiles?.corn?.basePriceCents ?? 0,
+          marketRef.pricesCents['corn'] ?? 0,
+          marketRef.priceProfiles?.['corn']?.basePriceCents ?? 0,
         );
   const macroQuotedCents = macroAdjustedUnitPriceCents(
     shockQuotedCents,

@@ -111,30 +111,30 @@ export function parseBaselineGateInput(value: unknown): {
     throw new TypeError('baseline evidence must be a JSON object');
   }
   const record = value as Record<string, unknown>;
-  if (!Array.isArray(record.baselines)) {
+  if (!Array.isArray(record['baselines'])) {
     throw new TypeError('baseline evidence must contain a baselines array');
   }
   if (
-    record.survivalistNavBySeed === null ||
-    typeof record.survivalistNavBySeed !== 'object' ||
-    Array.isArray(record.survivalistNavBySeed)
+    record['survivalistNavBySeed'] === null ||
+    typeof record['survivalistNavBySeed'] !== 'object' ||
+    Array.isArray(record['survivalistNavBySeed'])
   ) {
     throw new TypeError(
       'baseline evidence must contain a survivalistNavBySeed object',
     );
   }
-  const baselines = (record.baselines as readonly unknown[]).map(
+  const baselines = (record['baselines'] as readonly unknown[]).map(
     (entry, index) => {
       if (entry === null || typeof entry !== 'object') {
         throw new TypeError(`baseline ${index} is not an object`);
       }
       const candidate = entry as Record<string, unknown>;
-      const seed = candidate.seed;
-      const navCents = candidate.navCents;
-      const finalHash = candidate.finalHash;
-      const outcome = candidate.outcome;
+      const seed = candidate['seed'];
+      const navCents = candidate['navCents'];
+      const finalHash = candidate['finalHash'];
+      const outcome = candidate['outcome'];
       // Checked above; the single audited assertion on this boundary.
-      const driverId = candidate.driverId as 'null' | 'cash_out';
+      const driverId = candidate['driverId'] as 'null' | 'cash_out';
       if (
         (driverId !== 'null' && driverId !== 'cash_out') ||
         typeof seed !== 'string' ||
@@ -151,7 +151,7 @@ export function parseBaselineGateInput(value: unknown): {
   );
   const survivalistNavBySeed: Record<string, number> = {};
   for (const [seed, nav] of Object.entries(
-    record.survivalistNavBySeed as Record<string, unknown>,
+    record['survivalistNavBySeed'] as Record<string, unknown>,
   )) {
     if (typeof nav !== 'number' || !Number.isFinite(nav)) {
       throw new TypeError(`survivalist NAV for seed ${seed} is not finite`);

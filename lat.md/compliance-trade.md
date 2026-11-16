@@ -8,7 +8,7 @@ Compliance is a real cost and a real failure mode: missed filings, label violati
 
 Filing deadlines, penalties, and annual nutrient reporting are tracked explicitly.
 
-[[src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS]] lists obligations and [[src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling]] decides status. [[src/farmbench/engine/compliance.ts#sweepComplianceFilings]] applies penalties nightly, and [[src/farmbench/engine/compliance-system.ts#compliancePenaltyCents]] prices misses. [[src/farmbench/engine/compliance.ts#auditComplianceFilings]] runs the annual audit and [[src/farmbench/engine/compliance.ts#recordViolation]] records the underlying breach.
+[[src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS]] lists obligations and [[src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling]] decides status. [[src/farmbench/engine/compliance.ts#sweepComplianceFilings]] applies penalties nightly, and [[src/farmbench/engine/compliance-system.ts#compliancePenaltyCents]] prices misses. [[src/farmbench/engine/compliance.ts#auditComplianceFilings]] runs the annual audit and [[src/farmbench/engine/compliance.ts#recordViolation]] records the underlying breach. Deadline tracking uses [[src/farmbench/engine/compliance.ts#FILING_AUDIT_DAY]] and [[src/farmbench/engine/compliance.ts#filingPenaltyCents]]; manure-plan deadlines are caught by [[src/farmbench/engine/compliance.ts#sweepMmpDeadlines]] with [[src/farmbench/engine/compliance.ts#MMP_LATE_PENALTY_PCT]] and [[src/farmbench/engine/compliance.ts#MMP_LATE_PENALTY_CAP_CENTS]], and construction reviews by [[src/farmbench/engine/compliance.ts#CONSTRUCTION_REVIEW_AU_THRESHOLD]] and [[src/farmbench/engine/compliance.ts#recordConstructionReview]].
 
 ## Certifications
 
@@ -21,6 +21,12 @@ Certification applications, practice records, audits, premiums, and suspension f
 Documents carry rules, and label gates reject unsafe or non-compliant applications.
 
 [[src/farmbench/catalog/documents.ts#getDocument]] resolves reference documents and [[src/farmbench/catalog/documents.ts#countDocumentWords]] enforces bounds. [[src/farmbench/engine/application-constraints.ts]] evaluates labels, and [[src/farmbench/engine/spray-ticket-terms.ts#sprayTicketCompleteness]] scores spray records against stop rules.
+
+## Application label checks
+
+Product labels are enforced as data: rate, crop stage, buffer, pollinator, re-entry, and resistance rules decide whether an application is legal.
+
+[[src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS]] holds the label table and [[src/farmbench/engine/application-constraints.ts#checkApplicationLabel]] is the single gate, returning reasons such as [[src/farmbench/engine/application-constraints.ts#LABEL_VIOLATION_CODE]]. Crop and stage checks use [[src/farmbench/engine/application-constraints.ts#CROP_STAGE_LADDER]] and [[src/farmbench/engine/application-constraints.ts#stageAllowed]], drift uses [[src/farmbench/engine/application-constraints.ts#DRIFT_MIN_WIND_MPH]] and [[src/farmbench/engine/application-constraints.ts#bufferMet]], and re-entry uses [[src/farmbench/engine/application-constraints.ts#reiUntilTickFromHours]] with [[src/farmbench/engine/state/foundation-seams.ts#REI_OVERRIDE_MODES]]. [[src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray]] and [[src/farmbench/engine/application-constraints.ts#RESISTANCE_SAME_MODE_TRIP]] apply herbicide resistance penalties, and [[src/farmbench/engine/application-constraints.ts#weedToolDecision]] prices mechanical weed control from [[src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS]]. Spray tickets add contract terms: [[src/farmbench/engine/spray-ticket-terms.ts#extractSprayTicketFields]] reads the specified fields, [[src/farmbench/engine/spray-ticket-terms.ts#scoreSprayTicketInstruction]] grades instruction quality, and [[src/farmbench/engine/spray-ticket-terms.ts#applySprayTicketDriftTerm]] plus [[src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach]] charge drift and stop-rule breaches from [[src/farmbench/engine/spray-ticket-terms.ts#SPRAY_TICKET_PRECISION_FIELDS]].
 
 ## Food safety
 

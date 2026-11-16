@@ -92,10 +92,10 @@ function unknownMemoryReferences(
   }> = [];
   for (const section of MEMORY_SECTIONS) {
     for (const [entryId, entry] of Object.entries(entries[section] ?? {})) {
-      if (entry === null || !Array.isArray(entry.refs)) {
+      if (entry === null || !Array.isArray(entry['refs'])) {
         continue;
       }
-      for (const id of entry.refs) {
+      for (const id of entry['refs']) {
         if (typeof id === 'string' && !knownIds.has(id)) {
           unknown.push({ section, entryId, id });
         }
@@ -169,7 +169,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const hasSection = Object.hasOwn(record, 'section');
-  const section = record.section;
+  const section = record['section'];
   const parsedSection =
     typeof section === 'string' && isMemorySection(section)
       ? section
@@ -186,7 +186,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const hasEntryId = Object.hasOwn(record, 'entry_id');
-  const entryId = record.entry_id;
+  const entryId = record['entry_id'];
   if (hasEntryId && (typeof entryId !== 'string' || entryId.length === 0)) {
     return {
       ok: false,
@@ -203,7 +203,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const hasArchive = Object.hasOwn(record, 'archive');
-  const archive = hasArchive ? record.archive : false;
+  const archive = hasArchive ? record['archive'] : false;
   if (typeof archive !== 'boolean') {
     return {
       ok: false,
@@ -213,7 +213,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const hasCursor = Object.hasOwn(record, 'cursor');
-  const cursor = hasCursor ? record.cursor : 0;
+  const cursor = hasCursor ? record['cursor'] : 0;
   if (
     typeof cursor !== 'number' ||
     !Number.isSafeInteger(cursor) ||
@@ -227,7 +227,7 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   }
 
   const hasLimit = Object.hasOwn(record, 'limit');
-  const limit = hasLimit ? record.limit : 10;
+  const limit = hasLimit ? record['limit'] : 10;
   if (
     typeof limit !== 'number' ||
     !Number.isSafeInteger(limit) ||
@@ -394,8 +394,8 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
           const entry = memory.entries?.[section]?.[entryId];
           return (
             entry !== undefined &&
-            Array.isArray(entry.refs) &&
-            entry.refs.some(
+            Array.isArray(entry['refs']) &&
+            entry['refs'].some(
               (id) => typeof id === 'string' && referenceIndex.openIds.has(id),
             )
           );

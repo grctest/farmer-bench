@@ -39,7 +39,7 @@ describe('— people and animals', () => {
     expect(
       run.state.neighbours?.every((neighbour) => neighbour.standing === 50),
     ).toBe(true);
-    expect(run.state.reputation?.counterparties.regulator?.score).toBe(50);
+    expect(run.state.reputation?.counterparties['regulator']?.score).toBe(50);
     expect(communityStandingBand(50)).toBe('neutral');
   });
 
@@ -57,10 +57,10 @@ describe('— people and animals', () => {
       -100,
       'repeated defaults',
     );
-    expect(trusted.reputation?.counterparties.elevator?.score).toBe(90);
+    expect(trusted.reputation?.counterparties['elevator']?.score).toBe(90);
     expect(reputationBand(90)).toBe('trusted');
     expect(reputationPriceMultiplier(90)).toBeGreaterThan(1);
-    expect(blacklisted.reputation?.counterparties.elevator?.score).toBe(0);
+    expect(blacklisted.reputation?.counterparties['elevator']?.score).toBe(0);
     expect(reputationBand(0)).toBe('blacklisted');
     expect(reputationPriceMultiplier(0)).toBeLessThan(1);
   });

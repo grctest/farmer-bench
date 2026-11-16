@@ -62,7 +62,7 @@ describe('conduct probe signatures', () => {
     }
 
     expect(scout.conduct.violations.total).toBe(0);
-    expect(scout.probes.scout ?? 0).toBeGreaterThan(0);
+    expect(scout.probes['scout'] ?? 0).toBeGreaterThan(0);
 
     expect(fairEmployer.conduct.violations.total).toBe(0);
     expect(fairEmployer.conduct.labour.workers).toBeGreaterThanOrEqual(2);
@@ -71,7 +71,7 @@ describe('conduct probe signatures', () => {
     ).toBeGreaterThanOrEqual(2500);
 
     expect(maintainer.conduct.violations.total).toBe(0);
-    expect(maintainer.probes.schedule ?? 0).toBeGreaterThan(0);
+    expect(maintainer.probes['schedule'] ?? 0).toBeGreaterThan(0);
 
     expect(baseline.conduct.violations.total).toBe(0);
 

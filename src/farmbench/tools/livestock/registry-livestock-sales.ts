@@ -79,7 +79,7 @@ export function sellLivestockProduct(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const productId = stringArg(input, 'product');
-  if (input.priceCents !== undefined) {
+  if (input['priceCents'] !== undefined) {
     return {
       state,
       code: 'INVALID_SALE',
@@ -173,7 +173,8 @@ export function sellLivestockProduct(
   });
   if (residueTest.tested && !residueTest.passed) {
     const prior = state.extendedSystems?.marketSalePaths;
-    const buyerStanding = prior?.counterpartyStanding?.livestock_buyer ?? 70;
+    const buyerStanding =
+      prior?.counterpartyStanding?.['livestock_buyer'] ?? 70;
     const rejected = recordViolation(state, { kind: 'residue_test' });
     return {
       state: {
@@ -263,7 +264,7 @@ export function sellLivestockProduct(
       {
         withdrawalActive,
         tankTempC:
-          input.tankTempC === undefined
+          input['tankTempC'] === undefined
             ? average((herd) => herd.tankTempC ?? 3)
             : numberArg(input, 'tankTempC', 3),
         sccLimit: 400,

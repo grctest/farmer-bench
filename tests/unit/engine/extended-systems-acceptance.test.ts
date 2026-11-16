@@ -329,7 +329,7 @@ describe('labour, household and owner integration', () => {
 describe('markets, contracts, storage and queues', () => {
   test('market closes stay in bounded bands and no pure arbitrage exists', () => {
     let market = createMarketState();
-    const baseCorn = market.priceProfiles?.corn?.basePriceCents ?? 500;
+    const baseCorn = market.priceProfiles?.['corn']?.basePriceCents ?? 500;
     for (let day = 1; day <= 365; day += 1) {
       market = stepMarketPrices(market, 'band-seed', day, 'evening', 1);
       const price = marketPrice(market, 'corn');
@@ -407,7 +407,7 @@ describe('markets, contracts, storage and queues', () => {
 
   test('stock-outs, reputation terms and cash-on-delivery are enforced', () => {
     expect(supplierConstrainedQuantity(10_000, 6_000, 40)).toBe(2_400);
-    expect(INPUT_STOCK_CAPS.fuel).toBeGreaterThan(0);
+    expect(INPUT_STOCK_CAPS['fuel']).toBeGreaterThan(0);
     expect(supplierQuotedUnitPriceCents(100, 110, true, 20)).toBe(132);
     expect(supplierQuotedUnitPriceCents(100, 110, false, 20)).toBe(110);
     expect(supplierRequiresCashOnDelivery('C', 'C')).toBe(true);

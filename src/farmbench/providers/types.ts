@@ -108,10 +108,10 @@ function readRetryAfterMs(error: unknown): number | undefined {
       ? (error as Record<string, unknown>)
       : undefined;
   if (record === undefined) return undefined;
-  const headers = record.headers;
+  const headers = record['headers'];
   const raw =
-    record.retryAfter ??
-    record.retry_after ??
+    record['retryAfter'] ??
+    record['retry_after'] ??
     (headers !== null && typeof headers === 'object'
       ? (headers as Record<string, unknown>)['retry-after']
       : undefined);

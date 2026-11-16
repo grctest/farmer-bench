@@ -163,7 +163,7 @@ function parseModelsOptions(
     );
     return null;
   }
-  const provider = (parsed.provider as ModelsProvider | undefined) ?? 'all';
-  const model = parsed.model as string | undefined;
+  const provider = (parsed['provider'] as ModelsProvider | undefined) ?? 'all';
+  const model = parsed['model'] as string | undefined;
   return model === undefined ? { provider } : { provider, model };
 }

@@ -78,7 +78,7 @@ describe('crop catalog', () => {
     if (firstCrop === undefined) {
       throw new Error('Crop catalog fixture unexpectedly has no crops');
     }
-    firstCrop.unplanned_field = true;
+    firstCrop['unplanned_field'] = true;
     expect(() => parseCropCatalog(extraField)).toThrow(/additional properties/);
   });
 

@@ -52,12 +52,12 @@ describe('specialty settlement wiring', () => {
     expect(settled.code).toBe('OK');
     const data = settled.data as Record<string, unknown>;
     // Caller marks are ignored: the engine market prices the settlement.
-    expect(data.ignoredArgs).toEqual(['priceCentsPerUnit']);
-    expect(data.payableCents).toBeGreaterThan(0);
-    expect(data.settlementCents).toBe(data.payableCents);
-    expect(data.slotConsumed).toBeUndefined();
+    expect(data['ignoredArgs']).toEqual(['priceCentsPerUnit']);
+    expect(data['payableCents']).toBeGreaterThan(0);
+    expect(data['settlementCents']).toBe(data['payableCents']);
+    expect(data['slotConsumed']).toBeUndefined();
     expect(session.run.state.finance.cashCents).toBe(
-      cashBefore + (data.payableCents as number),
+      cashBefore + (data['payableCents'] as number),
     );
     expect(
       session.run.state.inventory.find((lot) => lot.id === 'LOT-SPEC')
@@ -82,7 +82,7 @@ describe('specialty settlement wiring', () => {
       deliverySlot: 'morning',
     });
     expect(settled.code).toBe('OK');
-    expect((settled.data as Record<string, unknown>).slotConsumed).toEqual({
+    expect((settled.data as Record<string, unknown>)['slotConsumed']).toEqual({
       buyer: 'specialty_processor',
       slot: 'morning',
     });
@@ -118,7 +118,7 @@ describe('specialty settlement wiring', () => {
     const offers = await invokeTool(session, 'get_market_offers', {});
     expect(offers.code).toBe('OK');
     expect(
-      (offers.data as Record<string, unknown>).specialtyContractDocs,
+      (offers.data as Record<string, unknown>)['specialtyContractDocs'],
     ).toEqual(SPECIALTY_CONTRACT_DOC_ROWS);
     expect(SPECIALTY_CONTRACT_DOC_ROWS.length).toBeGreaterThan(0);
     expect(
@@ -150,7 +150,7 @@ describe('input COD and ETA revision', () => {
       supplier: 'feed_mill',
     });
     expect(cod.code).toBe('COD_REQUIRED');
-    expect((cod.data as Record<string, unknown>).codRequired).toBe(true);
+    expect((cod.data as Record<string, unknown>)['codRequired']).toBe(true);
     // A B-rated farm against the same supplier keeps the plain funds code.
     const plainSession = createSession({
       ...base.run,
@@ -195,7 +195,7 @@ describe('input COD and ETA revision', () => {
       quantity: 100,
     });
     expect(ordered.code).toBe('PARTIAL_FILL');
-    expect((ordered.data as Record<string, unknown>).rationingPct).toBe(50);
+    expect((ordered.data as Record<string, unknown>)['rationingPct']).toBe(50);
     expect(shocked.run.state.notices.length).toBeGreaterThan(noticesBefore);
     expect(
       shocked.run.state.notices.some(

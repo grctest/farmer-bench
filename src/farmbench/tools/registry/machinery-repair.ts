@@ -155,7 +155,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         // parts lead time gate the return to service; express halves the wait
         // at +50% cost. A stocked spare-parts inventory skips the parts delay.
         // A zero-gain restart of a dead machine still books a minimal visit.
-        const express = input.express === true;
+        const express = input['express'] === true;
         const partsInStock =
           vendor === 'yard'
             ? true

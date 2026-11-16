@@ -314,8 +314,8 @@ describe('REI/PHI/buffers/MOA per zone', () => {
       },
     );
     // 1.0/2.5 = 0.4x label → under-dosed → +0.15 resistance on Z-01 only.
-    expect(next[0]?.resistanceByMoa?.herbicide).toBeCloseTo(0.15, 9);
-    expect(next[1]?.resistanceByMoa?.herbicide ?? 0).toBe(0);
+    expect(next[0]?.resistanceByMoa?.['herbicide']).toBeCloseTo(0.15, 9);
+    expect(next[1]?.resistanceByMoa?.['herbicide'] ?? 0).toBe(0);
   });
 });
 

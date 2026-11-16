@@ -86,9 +86,9 @@ describe('auction bid variation and fees', () => {
 describe('enterprise depth', () => {
   test('per-head animal units refine poultry off the flock unit', () => {
     expect(auPerHeadForSpecies('dairy_cow')).toBe(1.0);
-    expect(auPerHeadForSpecies('sheep')).toBe(ANIMAL_UNITS.ewe ?? 0.2);
+    expect(auPerHeadForSpecies('sheep')).toBe(ANIMAL_UNITS['ewe'] ?? 0.2);
     expect(auPerHeadForSpecies('layer')).toBeLessThan(
-      ANIMAL_UNITS.layer_flock_100 ?? 0.05,
+      ANIMAL_UNITS['layer_flock_100'] ?? 0.05,
     );
     expect(auPerHeadForSpecies('unknown_species')).toBe(1.0);
   });

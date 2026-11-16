@@ -286,17 +286,17 @@ describe('ration cards stay sheep-safe by construction', () => {
     ).toBe(true);
     expect(sheep?.feed).toContain('sheep-mineral');
     expect(isRationProduct('sheep-mineral')).toBe(true);
-    expect(SPECIES_RATIONS.sheep?.substitutes).toContain('sheep-mineral');
+    expect(SPECIES_RATIONS['sheep']?.substitutes).toContain('sheep-mineral');
     // The cattle bag stays forbidden: it poisons sheep on the minerals path.
     expect(sheep?.feed).not.toContain('mineral-mix');
-    expect(SPECIES_RATIONS.sheep?.forbidden).toContain('mineral-mix');
+    expect(SPECIES_RATIONS['sheep']?.forbidden).toContain('mineral-mix');
     expect(evaluateRation('sheep', ['hay', 'sheep-mineral']).complete).toBe(
       true,
     );
   });
 
   test('swine ration card is base plus protein plus roots plus mineral', () => {
-    expect(SPECIES_RATIONS.swine?.required).toEqual([
+    expect(SPECIES_RATIONS['swine']?.required).toEqual([
       'cattle-grain',
       'soy-meal',
       'fodder-roots',

@@ -25,7 +25,7 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
             : {};
         if (
           Object.hasOwn(input, 'reflect') &&
-          typeof input.reflect !== 'boolean'
+          typeof input['reflect'] !== 'boolean'
         ) {
           return {
             state,
@@ -33,8 +33,8 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'reflect', expected: 'boolean' },
           };
         }
-        const rawWake = input.wake_in_days ?? input.wakeInDays;
-        const rawInterrupt = input.interrupt;
+        const rawWake = input['wake_in_days'] ?? input['wakeInDays'];
+        const rawInterrupt = input['interrupt'];
         if (
           rawWake !== undefined &&
           (typeof rawWake !== 'number' ||

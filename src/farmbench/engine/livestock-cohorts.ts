@@ -744,19 +744,19 @@ export function parseAnimalScope(
   };
 } {
   const rawCohort =
-    typeof input.cohortId === 'string'
-      ? input.cohortId
-      : typeof input.cohort_id === 'string'
-        ? input.cohort_id
+    typeof input['cohortId'] === 'string'
+      ? input['cohortId']
+      : typeof input['cohort_id'] === 'string'
+        ? input['cohort_id']
         : undefined;
   const rawTag =
-    typeof input.tag === 'string'
-      ? input.tag
-      : typeof input.animalTag === 'string'
-        ? input.animalTag
+    typeof input['tag'] === 'string'
+      ? input['tag']
+      : typeof input['animalTag'] === 'string'
+        ? input['animalTag']
         : undefined;
   let animalIds: string[] | undefined;
-  const rawIds = input.animalIds ?? input.animal_ids;
+  const rawIds = input['animalIds'] ?? input['animal_ids'];
   if (rawIds !== undefined) {
     if (!Array.isArray(rawIds)) {
       return {
@@ -794,12 +794,12 @@ export function parseAnimalScope(
     }
   }
   const headCount =
-    typeof input.headCount === 'number'
-      ? input.headCount
-      : typeof input.head_count === 'number'
-        ? (input.head_count as number)
-        : typeof input.count === 'number'
-          ? (input.count as number)
+    typeof input['headCount'] === 'number'
+      ? input['headCount']
+      : typeof input['head_count'] === 'number'
+        ? (input['head_count'] as number)
+        : typeof input['count'] === 'number'
+          ? (input['count'] as number)
           : undefined;
   return {
     ...(rawCohort === undefined ? {} : { cohortId: rawCohort }),
@@ -1082,7 +1082,7 @@ export function calveAnimals(
     1,
     Math.round(
       REPRODUCTION_CURVES[opts.speciesId]?.litterSize ??
-        REPRODUCTION_CURVES.cow?.litterSize ??
+        REPRODUCTION_CURVES['cow']?.litterSize ??
         1,
     ),
   );

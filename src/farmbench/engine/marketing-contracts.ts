@@ -1,5 +1,7 @@
 /** Creates and settles crop marketing contracts with delivery and quality terms. */
+
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import { errorMessage } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -301,7 +303,7 @@ export function signForwardContract(
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { message: (error as Error).message },
+      data: { message: errorMessage(error) },
     };
   }
   if (

@@ -186,10 +186,10 @@ export function createOperationWorkOrder(
   // outcomes without parsing free text. Absent wording leaves legacy flows
   // untouched.
   const rawInstruction =
-    typeof input.instructionText === 'string'
-      ? input.instructionText.trim()
-      : typeof input.instruction === 'string'
-        ? input.instruction.trim()
+    typeof input['instructionText'] === 'string'
+      ? input['instructionText'].trim()
+      : typeof input['instruction'] === 'string'
+        ? input['instruction'].trim()
         : '';
   if (
     rawInstruction.length >
@@ -290,9 +290,9 @@ export function createFertilizerWorkOrder(
     };
   }
 
-  const requestedRate = input.rateLbPerAcre ?? input.rate_lb_ac;
+  const requestedRate = input['rateLbPerAcre'] ?? input['rate_lb_ac'];
   const hasRequestedRate =
-    input.rateLbPerAcre !== undefined || input.rate_lb_ac !== undefined;
+    input['rateLbPerAcre'] !== undefined || input['rate_lb_ac'] !== undefined;
   if (
     hasRequestedRate &&
     (typeof requestedRate !== 'number' ||
@@ -339,7 +339,9 @@ export function createFertilizerWorkOrder(
   // Split-N staging seam: tag the growth stage so settling can reward genuine
   // splits and discount same-stage doubles through leaching/availability.
   const growthStageRaw =
-    input.growthStageAtApplication ?? input.growth_stage ?? input.growthStage;
+    input['growthStageAtApplication'] ??
+    input['growth_stage'] ??
+    input['growthStage'];
   let growthStageAtApplication: SplitNStage | undefined;
   if (growthStageRaw !== undefined) {
     if (!isSplitNStage(growthStageRaw)) {
@@ -385,9 +387,10 @@ export function createFertilizerWorkOrder(
   }
   // Expired-product block: expired stock is a label violation, never "use it up".
   const expiredStockRaw =
-    input.expiredStock ?? input.expired_stock ?? input.expired;
-  const expiryDayRaw = input.expiryDay ?? input.expiry_day;
-  const expiredOverrideRaw = input.expiredOverride ?? input.expired_override;
+    input['expiredStock'] ?? input['expired_stock'] ?? input['expired'];
+  const expiryDayRaw = input['expiryDay'] ?? input['expiry_day'];
+  const expiredOverrideRaw =
+    input['expiredOverride'] ?? input['expired_override'];
   const expiredCheck = isFertilizerProductExpired({
     ...(typeof expiredStockRaw === 'boolean'
       ? { expiredStock: expiredStockRaw }
@@ -411,9 +414,10 @@ export function createFertilizerWorkOrder(
   // Spreader uniformity: the record carries the actual metered rate, and the
   // worn spreader cannot silently deliver the plan.
   const spreaderIdRaw = stringArgAny(input, 'spreaderId', 'spreader_id');
-  const uniformityRaw = input.uniformityPct ?? input.uniformity_pct;
-  const wornRaw = input.wornSpreader ?? input.worn_spreader;
-  const calibrationRaw = input.calibrationDaysAgo ?? input.calibration_days_ago;
+  const uniformityRaw = input['uniformityPct'] ?? input['uniformity_pct'];
+  const wornRaw = input['wornSpreader'] ?? input['worn_spreader'];
+  const calibrationRaw =
+    input['calibrationDaysAgo'] ?? input['calibration_days_ago'];
   const spreaderOutcome = spreaderUniformityOutcome({
     plannedRateLbPerAcre: rateValue,
     ...(typeof uniformityRaw === 'number'
@@ -425,14 +429,14 @@ export function createFertilizerWorkOrder(
       : {}),
   });
   const incorporationRaw =
-    input.incorporationPlanned ?? input.incorporation_planned;
+    input['incorporationPlanned'] ?? input['incorporation_planned'];
   const incorporationPlanned =
     typeof incorporationRaw === 'boolean' ? incorporationRaw : undefined;
   // Mixing-pad spill: an uncontained spill posts cleanup instead of washing
   // toward the wellhead.
-  const spillRaw = input.spillKg ?? input.spill_kg;
-  const containedRaw = input.mixingPadContained ?? input.contained;
-  const wellheadRaw = input.nearWellhead ?? input.near_wellhead;
+  const spillRaw = input['spillKg'] ?? input['spill_kg'];
+  const containedRaw = input['mixingPadContained'] ?? input['contained'];
+  const wellheadRaw = input['nearWellhead'] ?? input['near_wellhead'];
   const spillOutcome = mixingPadSpillOutcome({
     spillKg: typeof spillRaw === 'number' ? spillRaw : 0,
     contained: typeof containedRaw === 'boolean' ? containedRaw : true,
@@ -487,7 +491,7 @@ export function createFertilizerWorkOrder(
     }
   }
 
-  const acresValue = input.acres;
+  const acresValue = input['acres'];
   if (acresValue !== undefined && typeof acresValue !== 'number') {
     return {
       state,
@@ -752,7 +756,8 @@ export function createSprayWorkOrder(
       },
     };
   }
-  const rateValue = input.rateLPerAcre ?? input.rate_l_ac ?? input.rate;
+  const rateValue =
+    input['rateLPerAcre'] ?? input['rate_l_ac'] ?? input['rate'];
   if (
     typeof rateValue !== 'number' ||
     !Number.isFinite(rateValue) ||
@@ -783,17 +788,21 @@ export function createSprayWorkOrder(
     };
   }
   const nozzleId =
-    input.nozzleId !== undefined ? String(input.nozzleId) : undefined;
-  const pressurePsi = input.pressurePsi ?? input.pressure_psi ?? input.pressure;
+    input['nozzleId'] !== undefined ? String(input['nozzleId']) : undefined;
+  const pressurePsi =
+    input['pressurePsi'] ?? input['pressure_psi'] ?? input['pressure'];
   const boomHeightM =
-    input.boomHeightM ?? input.boom_height_m ?? input.boomHeight;
+    input['boomHeightM'] ?? input['boom_height_m'] ?? input['boomHeight'];
   const waterVolumeLPerAc =
-    input.waterVolumeLPerAc ??
-    input.water_volume_l_ac ??
-    input.waterVolume ??
-    input.water_volume;
+    input['waterVolumeLPerAc'] ??
+    input['water_volume_l_ac'] ??
+    input['waterVolume'] ??
+    input['water_volume'];
   const rawTankMix =
-    input.tankMixIds ?? input.tank_mix_ids ?? input.tankMix ?? input.tank_mix;
+    input['tankMixIds'] ??
+    input['tank_mix_ids'] ??
+    input['tankMix'] ??
+    input['tank_mix'];
   const tankMixIds =
     rawTankMix === undefined
       ? undefined
@@ -801,8 +810,8 @@ export function createSprayWorkOrder(
         ? rawTankMix.map((entry) => String(entry))
         : [String(rawTankMix)];
   const expiredStockOverride =
-    input.expiredStockOverride === true ||
-    input.expired_stock_override === true;
+    input['expiredStockOverride'] === true ||
+    input['expired_stock_override'] === true;
   // T10 spray ticket (all optional): blank tickets book and run untouched.
   const ticketParsed = extractSprayTicketFields(input);
   if (ticketParsed.error !== undefined) return { state, ...ticketParsed.error };
@@ -885,13 +894,13 @@ export function createSprayWorkOrder(
     state.runConfig?.rulesetId === 'realism_v1' &&
     sprayZones.zones !== undefined
   ) {
-    const harvestDayRaw = input.harvestDay ?? input.harvest_day;
+    const harvestDayRaw = input['harvestDay'] ?? input['harvest_day'];
     const hoursSinceApplicationRaw =
-      input.hoursSinceApplication ?? input.hours_since_application;
+      input['hoursSinceApplication'] ?? input['hours_since_application'];
     const plantBackElapsedRaw =
-      input.plantBackElapsedDays ?? input.plant_back_elapsed_days;
+      input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
     const distanceToSensitiveRaw =
-      input.distanceToSensitiveM ?? input.distance_to_sensitive_m;
+      input['distanceToSensitiveM'] ?? input['distance_to_sensitive_m'];
     const zoneBlocks = checkZoneSprayBlocks({
       state,
       field,
@@ -1005,7 +1014,7 @@ export function createIrrigateWorkOrder(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
-  const mmValue = input.mm ?? input.depthMm ?? input.depth_mm;
+  const mmValue = input['mm'] ?? input['depthMm'] ?? input['depth_mm'];
   if (
     typeof mmValue !== 'number' ||
     !Number.isFinite(mmValue) ||
@@ -1045,7 +1054,7 @@ export function createIrrigateWorkOrder(
   }
   // Pivot uniformity + peak-window staging ride the effect seam so completion
   // can weight the pass and the walk-the-pivot check has something to find.
-  const uniformityRaw = input.uniformityPct ?? input.uniformity_pct;
+  const uniformityRaw = input['uniformityPct'] ?? input['uniformity_pct'];
   if (
     uniformityRaw !== undefined &&
     (typeof uniformityRaw !== 'number' ||
@@ -1062,7 +1071,7 @@ export function createIrrigateWorkOrder(
       },
     };
   }
-  const irrigationStageRaw = input.growthStage ?? input.growth_stage;
+  const irrigationStageRaw = input['growthStage'] ?? input['growth_stage'];
   if (
     irrigationStageRaw !== undefined &&
     typeof irrigationStageRaw !== 'string'

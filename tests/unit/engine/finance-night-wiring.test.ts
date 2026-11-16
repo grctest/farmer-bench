@@ -89,8 +89,8 @@ describe('emergency micro-loan tool and Night accrual', () => {
     });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data.drawnCents).toBe(500_000);
-    expect(data.cappedCents).toBe(500_000);
+    expect(data['drawnCents']).toBe(500_000);
+    expect(data['cappedCents']).toBe(500_000);
     const loan = result.state.finance.termLoans?.find((candidate) =>
       candidate.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX),
     );
@@ -194,7 +194,7 @@ describe('lender covenant check and rollover', () => {
     expect(accountBalanceCents(next.ledger, 'professional_fees')).toBe(
       feesBefore + 25_000,
     );
-    expect(next.programsState?.funds?.lender_spread_step_up_pts).toBe(1);
+    expect(next.programsState?.funds?.['lender_spread_step_up_pts']).toBe(1);
     expect(
       (next.programsState?.applications ?? []).some((entry) =>
         entry.startsWith('covenant_waiver:0'),
@@ -272,8 +272,8 @@ describe('tax underpayment penalty at Night', () => {
     });
     expect(filed.code).toBe('OK');
     const data = filed.data as Record<string, unknown>;
-    expect(data.depreciationCents).toBe(12_000);
-    expect(data.expensingCents).toBe(30_000);
+    expect(data['depreciationCents']).toBe(12_000);
+    expect(data['expensingCents']).toBe(30_000);
     const taxesBefore = accountBalanceCents(filed.state.ledger, 'taxes');
     const next = nightTick(filed.state, 320);
     expect(accountBalanceCents(next.ledger, 'taxes')).toBeGreaterThan(

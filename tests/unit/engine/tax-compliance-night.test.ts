@@ -64,8 +64,8 @@ describe('file_report per requirement id', () => {
     });
     expect(filed.code).toBe('OK');
     const data = filed.data as Record<string, unknown>;
-    expect(data.filingId).toBe('acreage_report');
-    expect(data.dueDay).toBe(137);
+    expect(data['filingId']).toBe('acreage_report');
+    expect(data['dueDay']).toBe(137);
     expect(
       (filed.state.programsState?.applications ?? []).includes(
         'filed:acreage_report:140',

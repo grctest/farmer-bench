@@ -115,20 +115,20 @@ function parseLockRecord(raw: string): RunLockRecord | null {
   if (typeof parsed !== 'object' || parsed === null) return null;
   const record = parsed as Record<string, unknown>;
   if (
-    typeof record.pid !== 'number' ||
-    !Number.isSafeInteger(record.pid) ||
-    record.pid <= 0 ||
-    typeof record.acquiredAt !== 'string' ||
-    typeof record.token !== 'string'
+    typeof record['pid'] !== 'number' ||
+    !Number.isSafeInteger(record['pid']) ||
+    record['pid'] <= 0 ||
+    typeof record['acquiredAt'] !== 'string' ||
+    typeof record['token'] !== 'string'
   ) {
     return null;
   }
   return {
-    pid: record.pid,
-    acquiredAt: record.acquiredAt,
-    token: record.token,
-    ...(typeof record.hostname === 'string'
-      ? { hostname: record.hostname }
+    pid: record['pid'],
+    acquiredAt: record['acquiredAt'],
+    token: record['token'],
+    ...(typeof record['hostname'] === 'string'
+      ? { hostname: record['hostname'] }
       : {}),
   };
 }

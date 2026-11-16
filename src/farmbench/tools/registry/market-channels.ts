@@ -1,4 +1,6 @@
 /** Defines direct/CSA sale, contract-appeal and market-standing tools. */
+import { errorMessage } from '../../core/errors.ts';
+
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
   activeCertifications,
@@ -358,8 +360,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           if (sold.code !== 'OK') return sold;
           const soldData = sold.data as Record<string, unknown>;
           const baseRevenue =
-            typeof soldData.revenueCents === 'number'
-              ? soldData.revenueCents
+            typeof soldData['revenueCents'] === 'number'
+              ? soldData['revenueCents']
               : 0;
           const premiumPct = channelPremiumPct(channel.price_premium_pct);
           const channelRevenue = Math.round(
@@ -596,7 +598,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: working,
             code: 'INVALID_SALE',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },

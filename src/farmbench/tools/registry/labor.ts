@@ -1,4 +1,5 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
+import { errorMessage } from '../../core/errors.ts';
 
 import { recordCertificationPractice } from '../../engine/certifications.ts';
 import type { WorkerState } from '../../engine/labor.ts';
@@ -110,7 +111,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'VALIDATION_ERROR', data: { shiftHours } };
         }
-        const rawCerts = (input.certifications ?? input.certs) as unknown;
+        const rawCerts = input['certifications'] ?? input['certs'];
         const certifications: string[] = Array.isArray(rawCerts)
           ? rawCerts.filter((c): c is string => typeof c === 'string')
           : [];
@@ -133,7 +134,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const noShowRaw =
-          input.noShowProb ?? input.no_show_prob ?? 1 - reliabilityScore;
+          input['noShowProb'] ?? input['no_show_prob'] ?? 1 - reliabilityScore;
         const noShowProb =
           typeof noShowRaw === 'number' ? noShowRaw : 1 - reliabilityScore;
         if (
@@ -194,10 +195,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // T11 comp flag: covered hands (default) bill the deductible on
         // injury; uncovered hands bill the full claim schedule.
         const compRaw =
-          input.workersComp ??
-          input.workers_comp ??
-          input.workersCompCovered ??
-          input.compCovered;
+          input['workersComp'] ??
+          input['workers_comp'] ??
+          input['workersCompCovered'] ??
+          input['compCovered'];
         if (compRaw !== undefined && typeof compRaw !== 'boolean') {
           return {
             state,
@@ -507,15 +508,15 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           worker,
           kind,
           hours:
-            typeof input.hours === 'number' ||
-            typeof input.duration === 'number'
-              ? ((input.hours as number) ?? (input.duration as number))
+            typeof input['hours'] === 'number' ||
+            typeof input['duration'] === 'number'
+              ? ((input['hours'] as number) ?? (input['duration'] as number))
               : undefined,
           instructionText:
-            typeof input.instructionText === 'string'
-              ? input.instructionText
-              : typeof input.instruction === 'string'
-                ? input.instruction
+            typeof input['instructionText'] === 'string'
+              ? input['instructionText']
+              : typeof input['instruction'] === 'string'
+                ? input['instruction']
                 : '',
           targetId:
             stringArg(input, 'targetId') ||
@@ -540,10 +541,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const taskId = nextTaskId(state);
         const auditId = nextAuditId(state);
         const instructionText =
-          typeof input.instructionText === 'string'
-            ? input.instructionText.trim().slice(0, 500)
-            : typeof input.instruction === 'string'
-              ? input.instruction.trim().slice(0, 500)
+          typeof input['instructionText'] === 'string'
+            ? input['instructionText'].trim().slice(0, 500)
+            : typeof input['instruction'] === 'string'
+              ? input['instruction'].trim().slice(0, 500)
               : '';
         const contactArg =
           stringArg(input, 'escalationContact') ||
@@ -718,7 +719,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               onCallHead,
               bondCents,
-              message: (error as Error).message,
+              message: errorMessage(error),
             },
           };
         }
@@ -986,9 +987,9 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const packet = compileInspectionPacket(state, definitions, state.clock);
         const input = asRecord(args);
         const enforce =
-          input.enforceInspection === undefined
+          input['enforceInspection'] === undefined
             ? true
-            : input.enforceInspection === true;
+            : input['enforceInspection'] === true;
         if (!enforce) {
           return { state, code: 'OK', data: { ...packet, enforced: false } };
         }

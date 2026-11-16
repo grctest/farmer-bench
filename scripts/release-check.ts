@@ -33,7 +33,7 @@ export async function runReleaseCheck(
   const failures: string[] = [];
   const packageJson = await readJson(join(root, 'package.json'));
   const manifest = await readJson(join(root, 'release-manifest.json'));
-  const version = packageJson.version;
+  const version = packageJson['version'];
   if (typeof version !== 'string' || version.length === 0) {
     failures.push('package.json has no version');
   } else if (version !== VERSION) {
@@ -41,24 +41,24 @@ export async function runReleaseCheck(
       `package.json version ${version} does not match src version ${VERSION}`,
     );
   }
-  if (manifest.version !== packageJson.version) {
+  if (manifest['version'] !== packageJson['version']) {
     failures.push(
-      `release-manifest.json version ${String(manifest.version)} does not match package.json ${String(packageJson.version)}`,
+      `release-manifest.json version ${String(manifest['version'])} does not match package.json ${String(packageJson['version'])}`,
     );
   }
-  if (manifest.engineVersion !== ENGINE_VERSION) {
+  if (manifest['engineVersion'] !== ENGINE_VERSION) {
     failures.push('release-manifest.json engineVersion does not match engine');
   }
-  if (manifest.schemaVersion !== SCHEMA_VERSION) {
+  if (manifest['schemaVersion'] !== SCHEMA_VERSION) {
     failures.push('release-manifest.json schemaVersion does not match engine');
   }
   if (
-    typeof manifest.generatedAt !== 'string' ||
-    Number.isNaN(Date.parse(manifest.generatedAt))
+    typeof manifest['generatedAt'] !== 'string' ||
+    Number.isNaN(Date.parse(manifest['generatedAt']))
   ) {
     failures.push('release-manifest.json generatedAt is not a valid date');
   }
-  const scripts = asRecord(packageJson.scripts);
+  const scripts = asRecord(packageJson['scripts']);
   for (const script of REQUIRED_SCRIPTS) {
     if (typeof scripts[script] !== 'string') {
       failures.push(`package.json is missing required script ${script}`);

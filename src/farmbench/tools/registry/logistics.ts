@@ -280,7 +280,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const bushelsValue = input.bushels ?? input.qty ?? input.quantity;
+        const bushelsValue =
+          input['bushels'] ?? input['qty'] ?? input['quantity'];
         const bushels =
           typeof bushelsValue === 'number' ? bushelsValue : lot.quantity;
         if (
@@ -706,7 +707,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const reveal =
-          input.inspect === true
+          input['inspect'] === true
             ? inspectionDefectReveal({
                 lotId: lot.id,
                 quantityBu: settlement.paidQuantityBu,

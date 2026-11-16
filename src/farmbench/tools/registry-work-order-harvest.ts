@@ -107,25 +107,26 @@ export function createHarvestWorkOrder(
   const headerId =
     stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
   const cylinderConcaveMm =
-    input.cylinderConcaveMm ??
-    input.cylinder_concave_mm ??
-    input.cylinderConcave ??
+    input['cylinderConcaveMm'] ??
+    input['cylinder_concave_mm'] ??
+    input['cylinderConcave'] ??
     undefined;
-  const fanRpm = input.fanRpm ?? input.fan_rpm ?? input.fanSpeed ?? undefined;
+  const fanRpm =
+    input['fanRpm'] ?? input['fan_rpm'] ?? input['fanSpeed'] ?? undefined;
   const groundSpeedKph =
-    input.groundSpeedKph ??
-    input.ground_speed_kph ??
-    input.groundSpeed ??
+    input['groundSpeedKph'] ??
+    input['ground_speed_kph'] ??
+    input['groundSpeed'] ??
     undefined;
   const rotorSpeedRpm =
-    input.rotorSpeedRpm ??
-    input.rotor_speed_rpm ??
-    input.rotorSpeed ??
+    input['rotorSpeedRpm'] ??
+    input['rotor_speed_rpm'] ??
+    input['rotorSpeed'] ??
     undefined;
   const sieveOpeningMm =
-    input.sieveOpeningMm ?? input.sieve_opening_mm ?? undefined;
+    input['sieveOpeningMm'] ?? input['sieve_opening_mm'] ?? undefined;
   const maturityAtCut =
-    input.maturityAtCut ?? input.maturity_at_cut ?? undefined;
+    input['maturityAtCut'] ?? input['maturity_at_cut'] ?? undefined;
   for (const [label, value, min, max] of [
     ['cylinderConcaveMm', cylinderConcaveMm, 0, 30],
     ['fanRpm', fanRpm, 400, 1500],
@@ -179,10 +180,10 @@ export function createHarvestWorkOrder(
   // Frost gate (08 remainder 1.2): tender crops lifted into forecast frost
   // discount the grade instead of killing a stand, so the gate warns with an
   // explicit override and a bounded quality risk rather than blocking the pass.
-  const frostOverrideRaw = input.frostOverride ?? input.frost_override;
+  const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
-  const frostForecastRaw = input.forecastMinC ?? input.forecast_min_c;
+  const frostForecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
   let frostForecastMinC: number | undefined =
     typeof frostForecastRaw === 'number' ? frostForecastRaw : undefined;
   if (

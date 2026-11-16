@@ -1,4 +1,5 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   CROP_SHARE_KIND,
@@ -207,7 +208,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { message: (error as Error).message },
+              data: { message: errorMessage(error) },
             };
           }
           if (landlordCents <= 0) {

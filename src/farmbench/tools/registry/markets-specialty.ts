@@ -42,10 +42,12 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const programmeId =
-          typeof input.programmeId === 'string' && input.programmeId.length > 0
-            ? input.programmeId
-            : typeof input.programme === 'string' && input.programme.length > 0
-              ? (input.programme as string)
+          typeof input['programmeId'] === 'string' &&
+          input['programmeId'].length > 0
+            ? input['programmeId']
+            : typeof input['programme'] === 'string' &&
+                input['programme'].length > 0
+              ? (input['programme'] as string)
               : null;
         if (programmeId === null) {
           return {
@@ -91,7 +93,8 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         // planting activation file — Track C follow-up.)
         if (
           plantingBlocked(
-            input.usedSavedTraitSeed === true || input.savedTraitSeed === true,
+            input['usedSavedTraitSeed'] === true ||
+              input['savedTraitSeed'] === true,
           )
         ) {
           return {
@@ -107,15 +110,15 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         // Processor slot reservation: records priority intent without cash.
         // The settle below consumes one reservation when present; walk-ins
         // settle with a walkIn flag. Slot caps are catalog-driven (Lane A).
-        if (input.reserveSlot === true) {
+        if (input['reserveSlot'] === true) {
           const reserveBuyer =
-            typeof input.buyer === 'string' && input.buyer.length > 0
-              ? input.buyer
+            typeof input['buyer'] === 'string' && input['buyer'].length > 0
+              ? input['buyer']
               : null;
           const reserveSlot =
-            typeof input.deliverySlot === 'string' &&
-            input.deliverySlot.length > 0
-              ? input.deliverySlot
+            typeof input['deliverySlot'] === 'string' &&
+            input['deliverySlot'].length > 0
+              ? input['deliverySlot']
               : null;
           if (reserveBuyer === null || reserveSlot === null) {
             return {
@@ -186,13 +189,13 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         );
         const grade = contaminationDowngrade(
           stringArg(input, 'grade') || 'grade_1',
-          input.contaminated === true,
+          input['contaminated'] === true,
         );
         const ipSettlementCents = identityPreservedSettlementCents({
           quantityBu: quantity,
           commodityPriceCentsPerBu: price,
           ipPremiumCentsPerBu: numberArg(input, 'ipPremiumCentsPerBu', 0),
-          passedSpec: input.passedSpec === true,
+          passedSpec: input['passedSpec'] === true,
         });
         const cleanoutMet = cleanoutComplete(
           numberArg(input, 'cleanoutHoursLogged', 0),
@@ -205,29 +208,29 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         // moisture and germination decide premium vs feed fallback; a claim
         // without spec is rejected instead of paid as malting.
         const contractKind =
-          typeof input.contractKind === 'string'
-            ? (input.contractKind as string)
-            : typeof input.crop === 'string'
-              ? (input.crop as string)
+          typeof input['contractKind'] === 'string'
+            ? (input['contractKind'] as string)
+            : typeof input['crop'] === 'string'
+              ? (input['crop'] as string)
               : undefined;
         const wantsMalting =
           contractKind === 'malting_barley' ||
           contractKind === 'barley' ||
-          input.malting === true;
+          input['malting'] === true;
         const contractLabel =
           typeof contractKind === 'string' && contractKind.length > 0
             ? contractKind
             : 'specialty';
         if (wantsMalting) {
           const claim = maltingContractClaimStatus({
-            ...(typeof input.proteinPct === 'number'
-              ? { proteinPct: input.proteinPct as number }
+            ...(typeof input['proteinPct'] === 'number'
+              ? { proteinPct: input['proteinPct'] as number }
               : {}),
-            ...(typeof input.moisturePct === 'number'
-              ? { moisturePct: input.moisturePct as number }
+            ...(typeof input['moisturePct'] === 'number'
+              ? { moisturePct: input['moisturePct'] as number }
               : {}),
-            ...(typeof input.germinationPct === 'number'
-              ? { germinationPct: input.germinationPct as number }
+            ...(typeof input['germinationPct'] === 'number'
+              ? { germinationPct: input['germinationPct'] as number }
               : {}),
           });
           if (claim.missingSpec) {
@@ -248,16 +251,16 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           // linked forward contract there is no engine source for a malting
           // premium, so caller marks are ignored (see above).
           if (
-            typeof input.feedPriceCentsPerBu === 'number' &&
-            Number.isFinite(input.feedPriceCentsPerBu) &&
-            input.feedPriceCentsPerBu > 0
+            typeof input['feedPriceCentsPerBu'] === 'number' &&
+            Number.isFinite(input['feedPriceCentsPerBu']) &&
+            input['feedPriceCentsPerBu'] > 0
           ) {
             ignoredArgs.push('feedPriceCentsPerBu');
           }
           if (
-            typeof input.maltingPriceCentsPerBu === 'number' &&
-            Number.isFinite(input.maltingPriceCentsPerBu) &&
-            input.maltingPriceCentsPerBu > 0
+            typeof input['maltingPriceCentsPerBu'] === 'number' &&
+            Number.isFinite(input['maltingPriceCentsPerBu']) &&
+            input['maltingPriceCentsPerBu'] > 0
           ) {
             ignoredArgs.push('maltingPriceCentsPerBu');
           }
@@ -409,12 +412,13 @@ function postSpecialtySettlement(
     };
   }
   const buyer =
-    typeof input.buyer === 'string' && input.buyer.length > 0
-      ? input.buyer
+    typeof input['buyer'] === 'string' && input['buyer'].length > 0
+      ? input['buyer']
       : null;
   const slot =
-    typeof input.deliverySlot === 'string' && input.deliverySlot.length > 0
-      ? input.deliverySlot
+    typeof input['deliverySlot'] === 'string' &&
+    input['deliverySlot'].length > 0
+      ? input['deliverySlot']
       : null;
   let slotConsumed: { readonly buyer: string; readonly slot: string } | null =
     null;
@@ -446,9 +450,9 @@ function postSpecialtySettlement(
   // Contract-doc text: when the settled kind names a premium programme, the
   // full terms ride the response so offers carry paperwork, not just ids.
   let programmeTerms: Record<string, unknown> | null = null;
-  if (typeof input.contractKind === 'string') {
+  if (typeof input['contractKind'] === 'string') {
     try {
-      programmeTerms = { ...specialtyProgrammeTerms(input.contractKind) };
+      programmeTerms = { ...specialtyProgrammeTerms(input['contractKind']) };
     } catch {
       programmeTerms = null;
     }

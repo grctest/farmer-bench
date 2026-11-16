@@ -539,7 +539,7 @@ describe('E2-04 calibrated events, auctions, slots, forage and genetics', () => 
       }),
     ).toBeLessThan(1);
     expect(DEFAULT_MAX_INBREEDING_PCT).toBe(6.25);
-    expect(DEFAULT_REPLACEMENT_RATES.dairy_cow).toBe(0.3);
+    expect(DEFAULT_REPLACEMENT_RATES['dairy_cow']).toBe(0.3);
   });
 });
 

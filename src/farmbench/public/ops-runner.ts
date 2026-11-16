@@ -48,11 +48,17 @@ export {
   difficultyRunConfig,
   difficultyTierConfig,
 } from '../runner/difficulty.ts';
-export type { ToolEnvelope, ToolSession } from '../runner/dispatcher.ts';
+export type {
+  ToolEnvelope,
+  ToolFailureData,
+  ToolSession,
+} from '../runner/dispatcher.ts';
 export {
   createSession,
   invokeBatch,
   invokeTool,
+  isFailedEnvelope,
+  isSuccessfulEnvelope,
   sessionState,
 } from '../runner/dispatcher.ts';
 export type { DispatcherScriptedResult } from '../runner/dispatcher-scripted.ts';

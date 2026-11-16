@@ -158,11 +158,11 @@ export function parseRealityEvidence(
       throw new Error(`Reality evidence for ${id} must be an object`);
     }
     const record = value as Record<string, unknown>;
-    if (!isEvidenceStatus(record.status)) {
+    if (!isEvidenceStatus(record['status'])) {
       throw new Error(`Reality evidence for ${id} has an invalid status`);
     }
     evidence.set(id, {
-      status: record.status,
+      status: record['status'],
       state: requireEvidenceString(record, id, 'state'),
       mechanic: requireEvidenceString(record, id, 'mechanic'),
       observationTool: requireEvidenceString(record, id, 'observationTool'),

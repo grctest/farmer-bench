@@ -213,7 +213,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
-        const uniformityRaw = input.uniformityPct ?? input.uniformity_pct;
+        const uniformityRaw = input['uniformityPct'] ?? input['uniformity_pct'];
         if (
           uniformityRaw !== undefined &&
           (typeof uniformityRaw !== 'number' ||
@@ -230,7 +230,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const service = input.service === true;
+        const service = input['service'] === true;
         const metered =
           typeof uniformityRaw === 'number'
             ? uniformityRaw
@@ -530,9 +530,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           throw new TypeError('soil_test requires the run seed');
         }
         const requestedMode =
-          input.samplingMode !== undefined
-            ? input.samplingMode
-            : input.sampling_mode;
+          input['samplingMode'] !== undefined
+            ? input['samplingMode']
+            : input['sampling_mode'];
         const samplingMode =
           requestedMode === undefined ? 'standard' : requestedMode;
         if (samplingMode !== 'standard' && samplingMode !== 'precision_grid') {

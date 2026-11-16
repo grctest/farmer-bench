@@ -214,8 +214,8 @@ describe('T8 read path: realism extends, standard never moves', () => {
     };
     expect(data.ledgerSize).toBe(1);
     expect(data.deferredCount).toBe(1);
-    expect(data.debtByCategory.machinery).toBe(12);
-    expect(data.debtLevels.machinery).toBe(
+    expect(data.debtByCategory['machinery']).toBe(12);
+    expect(data.debtLevels['machinery']).toBe(
       upkeepDebtLevels(booked.state.upkeep?.items ?? []).machinery,
     );
   });

@@ -77,32 +77,35 @@ describe('government product ledgers', () => {
     });
     expect(requested.code).toBe('OK');
     const data = requested.data as Record<string, unknown>;
-    expect(data.lagDays).toBe(7);
-    expect(data.rateBps).toBe(creditRateBps('equipment_term', 'B', 8));
-    expect(data.disbursementDay).toBe(run.state.clock.day + 7);
-    const scheduledId = data.scheduledId as string;
+    expect(data['lagDays']).toBe(7);
+    expect(data['rateBps']).toBe(creditRateBps('equipment_term', 'B', 8));
+    expect(data['disbursementDay']).toBe(run.state.clock.day + 7);
+    const scheduledId = data['scheduledId'] as string;
     // Nothing posts before the lag elapses.
     const before = nightTick(
       requested.state,
-      (data.disbursementDay as number) - 1,
+      (data['disbursementDay'] as number) - 1,
     );
     expect(
       (before.finance.termLoans ?? []).some((loan) =>
         loan.id.includes(scheduledId),
       ),
     ).toBe(false);
-    const settled = nightTick(requested.state, data.disbursementDay as number);
+    const settled = nightTick(
+      requested.state,
+      data['disbursementDay'] as number,
+    );
     const loan = (settled.finance.termLoans ?? []).find((candidate) =>
       candidate.id.includes(scheduledId),
     );
     expect(loan?.balanceCents).toBe(200_000);
-    expect(loan?.annualInterestBps).toBe(data.rateBps as number);
+    expect(loan?.annualInterestBps).toBe(data['rateBps'] as number);
     expect(
       settled.notices.some((notice) => notice.code === 'CREDIT_DISBURSED'),
     ).toBe(true);
     // Per-product Night accrual prices the loan the following Night.
     const interestBefore = accountBalanceCents(settled.ledger, 'interest');
-    const accrued = nightTick(settled, (data.disbursementDay as number) + 1);
+    const accrued = nightTick(settled, (data['disbursementDay'] as number) + 1);
     expect(accountBalanceCents(accrued.ledger, 'interest')).toBeGreaterThan(
       interestBefore,
     );
@@ -116,7 +119,7 @@ describe('government product ledgers', () => {
       rating: 'C',
     });
     expect(denied.code).toBe('CREDIT_DENIED');
-    expect((denied.data as Record<string, unknown>).reason).toBe(
+    expect((denied.data as Record<string, unknown>)['reason']).toBe(
       'COMMERCIAL_DENIAL_REQUIRED',
     );
     // A government-program refusal is not itself a commercial denial.
@@ -134,7 +137,7 @@ describe('government product ledgers', () => {
       farmPlanFiled: true,
     });
     expect(approved.code).toBe('OK');
-    expect((approved.data as Record<string, unknown>).lagDays).toBe(60);
+    expect((approved.data as Record<string, unknown>)['lagDays']).toBe(60);
   });
 
   test('denied commercial requests go on record as the unlock denial', async () => {
@@ -158,7 +161,7 @@ describe('government product ledgers', () => {
       rating: 'D',
     });
     expect(denied.code).toBe('CREDIT_DENIED');
-    expect((denied.data as Record<string, unknown>).reason).toBe(
+    expect((denied.data as Record<string, unknown>)['reason']).toBe(
       'NO_NEW_CREDIT',
     );
   });
@@ -229,7 +232,10 @@ describe('pledge writer and lien guard', () => {
     });
     expect(requested.code).toBe('OK');
     const data = requested.data as Record<string, unknown>;
-    const settled = nightTick(requested.state, data.disbursementDay as number);
+    const settled = nightTick(
+      requested.state,
+      data['disbursementDay'] as number,
+    );
     const apps = settled.programsState?.applications ?? [];
     expect(isCollateralPledged(apps, 'MACHINE-1')).toBe(true);
     expect(
@@ -302,10 +308,10 @@ describe('standing band, guarantees, returned payments and holds', () => {
     });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data.standingBand).toBe('WATCH');
-    expect(data.rating).toBe('B');
+    expect(data['standingBand']).toBe('WATCH');
+    expect(data['rating']).toBe('B');
     expect(
-      (data.guarantee as { guaranteedCents: number }).guaranteedCents,
+      (data['guarantee'] as { guaranteedCents: number }).guaranteedCents,
     ).toBe(900_000);
   });
 
@@ -337,7 +343,7 @@ describe('standing band, guarantees, returned payments and holds', () => {
       supplierId: 'SUP-1',
     });
     expect(blocked.code).toBe('CREDIT_DENIED');
-    expect((blocked.data as Record<string, unknown>).reason).toBe(
+    expect((blocked.data as Record<string, unknown>)['reason']).toBe(
       'SUPPLIER_HOLD',
     );
     expect(
@@ -402,16 +408,16 @@ describe('tax depth', () => {
     });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    const form = data.form as Record<string, number>;
-    expect(form.taxableIncomeCents).toBe(858_000);
+    const form = data['form'] as Record<string, number>;
+    expect(form['taxableIncomeCents']).toBe(858_000);
     expect(
-      (data.depreciationSchedule as number[]).reduce((a, b) => a + b, 0),
+      (data['depreciationSchedule'] as number[]).reduce((a, b) => a + b, 0),
     ).toBe(120_000);
-    expect(data.prepaidCents).toBe(0);
+    expect(data['prepaidCents']).toBe(0);
     expect(
-      (data.quarterly as { elapsedQuarters: number }).elapsedQuarters,
+      (data['quarterly'] as { elapsedQuarters: number }).elapsedQuarters,
     ).toBeGreaterThanOrEqual(0);
-    expect(data.yearEndComplete).toBe(false);
+    expect(data['yearEndComplete']).toBe(false);
   });
 
   test('day-365 posts an extension memo only with unfiled ledger income', async () => {
@@ -602,8 +608,8 @@ describe('ARC benchmark writer', () => {
     });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data.benchmarkCentsPerAcre).toBe(85_000);
-    expect(data.historyYears).toBe(3);
+    expect(data['benchmarkCentsPerAcre']).toBe(85_000);
+    expect(data['historyYears']).toBe(3);
     expect(
       result.state.programsState?.funds?.[arcBenchmarkFundKey('corn')],
     ).toBe(85_000);

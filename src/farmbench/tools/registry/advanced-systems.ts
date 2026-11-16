@@ -1,4 +1,5 @@
 /** Advanced-systems tool entries: negotiation, options, ecosystem markets and supply shocks. */
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   competitorArenaSummary,
@@ -507,7 +508,7 @@ const openOptionTool: OrderedToolDefinition = {
         return {
           state,
           code: 'VALIDATION_ERROR',
-          data: { message: (error as Error).message },
+          data: { message: errorMessage(error) },
         };
       }
       const premiumCents = optionPremiumTotalCents(
@@ -635,8 +636,8 @@ const settleOptionTool: OrderedToolDefinition = {
         position.underlyingCropId,
       );
       const exercise =
-        typeof input.exercise === 'boolean'
-          ? input.exercise
+        typeof input['exercise'] === 'boolean'
+          ? input['exercise']
           : optionInTheMoney(position, underlyingPriceCents);
       const settlement = settleOptionPosition({
         position,
@@ -773,7 +774,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           acres: numberArg(input, 'acres', 0),
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-          ...(input.measurementUncertaintyPct === undefined
+          ...(input['measurementUncertaintyPct'] === undefined
             ? {}
             : {
                 measurementUncertaintyPct: numberArg(
@@ -787,7 +788,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         return {
           state,
           code: 'VALIDATION_ERROR',
-          data: { message: (error as Error).message },
+          data: { message: errorMessage(error) },
         };
       }
       const feeCents = record.registryFeeCents ?? 0;
@@ -872,8 +873,8 @@ const verifyEcosystemTool: OrderedToolDefinition = {
         program,
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
-        practiceVerified: input.practiceVerified !== false,
-        ...(input.measurementUncertaintyPct === undefined
+        practiceVerified: input['practiceVerified'] !== false,
+        ...(input['measurementUncertaintyPct'] === undefined
           ? {}
           : {
               measurementUncertaintyPct: numberArg(
@@ -996,7 +997,7 @@ const managementZonesTool: OrderedToolDefinition = {
       'Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.',
     invoke: (state: FarmState, args) => {
       const input = asRecord(args);
-      const rawField = input.fieldId ?? input.field_id;
+      const rawField = input['fieldId'] ?? input['field_id'];
       const fieldId =
         typeof rawField === 'string' && rawField.length > 0
           ? rawField
@@ -1018,8 +1019,8 @@ const managementZonesTool: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
       }
       // REALISM: I — additive pagination (fields roll-up unchanged).
-      const rawCursor = input.cursor ?? input.offset;
-      const rawLimit = input.limit;
+      const rawCursor = input['cursor'] ?? input['offset'];
+      const rawLimit = input['limit'];
       const cursor =
         rawCursor === undefined
           ? 0

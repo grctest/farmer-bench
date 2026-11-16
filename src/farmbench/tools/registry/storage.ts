@@ -46,16 +46,16 @@ function resolveDryer(
   input: Record<string, unknown>,
   state: unknown,
 ): DryerState {
-  const node = asRecord(state).dryer;
+  const node = asRecord(state)['dryer'];
   if (node !== null && typeof node === 'object') {
     const record = node as Record<string, unknown>;
     const capacityBuPerHour =
-      typeof record.capacityBuPerHour === 'number'
-        ? record.capacityBuPerHour
+      typeof record['capacityBuPerHour'] === 'number'
+        ? record['capacityBuPerHour']
         : PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR;
     const fuelLitresPerBu =
-      typeof record.fuelLitresPerBu === 'number'
-        ? record.fuelLitresPerBu
+      typeof record['fuelLitresPerBu'] === 'number'
+        ? record['fuelLitresPerBu']
         : PROVISIONAL_DRYER_FUEL_LITRES_PER_BU;
     return { capacityBuPerHour, fuelLitresPerBu };
   }
@@ -136,11 +136,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          if (input.baited !== undefined && typeof input.baited !== 'boolean') {
+          if (
+            input['baited'] !== undefined &&
+            typeof input['baited'] !== 'boolean'
+          ) {
             throw new RangeError('baited must be a boolean');
           }
           const baited =
-            typeof input.baited === 'boolean' ? input.baited : true;
+            typeof input['baited'] === 'boolean' ? input['baited'] : true;
           if (state.finance.cashCents < BIN_PREP_COST_CENTS) {
             return {
               state,
@@ -228,10 +231,10 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (action === 'enter_bin') {
-          const oxygen = input.oxygenPct;
-          const crusted = input.crustedGrain;
-          const harness = input.harnessUsed;
-          const observer = input.standbyObserver;
+          const oxygen = input['oxygenPct'];
+          const crusted = input['crustedGrain'];
+          const harness = input['harnessUsed'];
+          const observer = input['standbyObserver'];
           if (typeof oxygen !== 'number' || !Number.isFinite(oxygen)) {
             throw new RangeError('oxygenPct must be a finite number');
           }
@@ -613,7 +616,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const bushels = numberArg(input, 'bushels', 0);
         const moisture = numberArg(input, 'moisturePct', 0);
         const cropId = stringArg(input, 'cropId');
-        const temperatureC = input.temperatureC;
+        const temperatureC = input['temperatureC'];
         const handlingProfile = context?.catalog?.grainHandling.profiles.find(
           (profile) =>
             profile.crop_id === cropId ||
@@ -631,8 +634,8 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             : 'user_supplied_provisional_profile_minimum';
         if (
           explicitMaxMoisture &&
-          (typeof input.maxMoisturePct !== 'number' ||
-            !Number.isFinite(input.maxMoisturePct))
+          (typeof input['maxMoisturePct'] !== 'number' ||
+            !Number.isFinite(input['maxMoisturePct']))
         ) {
           throw new RangeError('maxMoisturePct must be finite');
         }
@@ -640,8 +643,8 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         if (
           wetHoldingWindowRequested &&
           (cropId.length === 0 ||
-            typeof input.moisturePct !== 'number' ||
-            !Number.isFinite(input.moisturePct) ||
+            typeof input['moisturePct'] !== 'number' ||
+            !Number.isFinite(input['moisturePct']) ||
             typeof temperatureC !== 'number' ||
             !Number.isFinite(temperatureC))
         ) {

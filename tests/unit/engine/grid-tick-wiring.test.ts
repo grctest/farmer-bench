@@ -394,7 +394,7 @@ describe('§B/B3 snapshot: chunks + dirty bits + archive checksum', () => {
     expect(after.dirtyBits).toEqual(before.dirtyBits);
     expect(restored.checksum).toBe(before.checksum);
     // Tamper with one raster value: the checksum must reject it.
-    const baseMoisture = before.layers.moistureMm;
+    const baseMoisture = before.layers['moistureMm'];
     if (baseMoisture === undefined) throw new Error('missing moisture layer');
     const tampered = {
       ...before,

@@ -138,8 +138,9 @@ describe('briefing rumours', () => {
     const session = createSession(run);
     const observed = await invokeTool(session, 'get_observation', {});
     expect(observed.code).toBe('OK');
-    const rumours = (observed.data as Record<string, unknown>)
-      .rumours as unknown[];
+    const rumours = (observed.data as Record<string, unknown>)[
+      'rumours'
+    ] as unknown[];
     expect(rumours.length).toBe(BRIEFING_RUMOUR_TAGS.length);
   });
 });
@@ -154,7 +155,7 @@ describe('ancillary income wiring', () => {
       units: 10,
     });
     expect(recorded.code).toBe('ANCILLARY_CAPPED');
-    expect((recorded.data as Record<string, unknown>).dominanceTripped).toBe(
+    expect((recorded.data as Record<string, unknown>)['dominanceTripped']).toBe(
       true,
     );
     const modest = await invokeTool(session, 'record_ancillary_income', {
@@ -162,7 +163,7 @@ describe('ancillary income wiring', () => {
       units: 1,
     });
     expect(modest.code).toBe('OK');
-    expect((modest.data as Record<string, unknown>).dominanceTripped).toBe(
+    expect((modest.data as Record<string, unknown>)['dominanceTripped']).toBe(
       false,
     );
   });
@@ -177,7 +178,7 @@ describe('ancillary income wiring', () => {
       clientId: 'neighbour:mill',
     });
     expect(recorded.code).toBe('OK');
-    expect((recorded.data as Record<string, unknown>).standingHit).toBe(10);
+    expect((recorded.data as Record<string, unknown>)['standingHit']).toBe(10);
     expect(
       session.run.state.reputation?.counterparties['neighbour:mill']?.score,
     ).toBeLessThan(50);
@@ -218,7 +219,9 @@ describe('ancillary income wiring', () => {
       offerId: 'OFFER-1',
     });
     expect(settled.code).toBe('OK');
-    expect((settled.data as Record<string, unknown>).recordedCents).toBe(200);
+    expect((settled.data as Record<string, unknown>)['recordedCents']).toBe(
+      200,
+    );
   });
 
   test('custom_work is a P&L income account for the financial report', () => {

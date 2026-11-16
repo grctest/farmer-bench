@@ -155,7 +155,7 @@ export function harvestApiaryHoney(
   const lotId = `HNY-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
   const moisturePct = numberArg(input, 'moisturePct', 17.5);
   const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
-  const crystallized = input.crystallized === true;
+  const crystallized = input['crystallized'] === true;
   const apiary = state.apiary.map((entry) => {
     if (rentedColonyIds.has(entry.colony.id)) return entry;
     if (entry.colony.population <= 0) return entry;

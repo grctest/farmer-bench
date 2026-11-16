@@ -73,7 +73,7 @@ describe('macro-index coupling', () => {
       },
     });
     const basePrice =
-      base.run.state.market?.priceProfiles?.corn?.basePriceCents ?? 500;
+      base.run.state.market?.priceProfiles?.['corn']?.basePriceCents ?? 500;
     const expectedMove = ((600 - basePrice) / basePrice) * 100;
     const ordered = await invokeTool(rallied, 'order_input', {
       product: 'fertilizer-n',
@@ -82,11 +82,11 @@ describe('macro-index coupling', () => {
     expect(ordered.code).toBe('OK');
     const data = ordered.data as Record<string, unknown>;
     // Fertilizer beta 0.35 scales the corn deviation into the 55c quote.
-    expect(data.commodityMovePct).toBe(Math.round(expectedMove * 100) / 100);
-    expect(data.unitPriceCents).toBe(
+    expect(data['commodityMovePct']).toBe(Math.round(expectedMove * 100) / 100);
+    expect(data['unitPriceCents']).toBe(
       Math.round(55 * (1 + (0.35 * expectedMove) / 100)),
     );
-    expect(data.priceShockApplied).toBe(false);
+    expect(data['priceShockApplied']).toBe(false);
   });
 });
 
@@ -128,7 +128,7 @@ describe('order-level stock-outs beyond caps', () => {
       supplierStockUnits: 40,
     });
     expect(partial.code).toBe('PARTIAL_FILL');
-    expect((partial.data as Record<string, unknown>).fulfilledQuantity).toBe(
+    expect((partial.data as Record<string, unknown>)['fulfilledQuantity']).toBe(
       40,
     );
     const out = await invokeTool(funded, 'order_input', {
@@ -167,7 +167,7 @@ describe('strike and price-shock suppliers', () => {
     }
     expect(struck).not.toBeNull();
     if (struck === null) throw new Error('no strike seed found in range');
-    expect((struck.data as Record<string, unknown>).strike).toBe(true);
+    expect((struck.data as Record<string, unknown>)['strike']).toBe(true);
     expect(clean).not.toBeNull();
   });
 
@@ -192,9 +192,10 @@ describe('strike and price-shock suppliers', () => {
       });
       if (ordered.code !== 'OK') continue;
       const data = ordered.data as Record<string, unknown>;
-      if (data.priceShockApplied === true && shocked === null)
+      if (data['priceShockApplied'] === true && shocked === null)
         shocked = ordered;
-      if (data.priceShockApplied === false && listed === null) listed = ordered;
+      if (data['priceShockApplied'] === false && listed === null)
+        listed = ordered;
       if (shocked !== null && listed !== null) break;
     }
     expect(shocked).not.toBeNull();
@@ -202,10 +203,12 @@ describe('strike and price-shock suppliers', () => {
     if (shocked === null || listed === null) {
       throw new Error('no shock contrast seeds found in range');
     }
-    const shockedUnit = (shocked.data as Record<string, unknown>)
-      .unitPriceCents as number;
-    const listedUnit = (listed.data as Record<string, unknown>)
-      .unitPriceCents as number;
+    const shockedUnit = (shocked.data as Record<string, unknown>)[
+      'unitPriceCents'
+    ] as number;
+    const listedUnit = (listed.data as Record<string, unknown>)[
+      'unitPriceCents'
+    ] as number;
     expect(shockedUnit).toBe(
       Math.round((listedUnit * (100 + SUPPLIER_PRICE_SHOCK_PCT)) / 100),
     );

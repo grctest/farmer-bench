@@ -5,6 +5,7 @@ import {
   appendHarnessFault,
   ERROR_CODES,
   ERROR_MESSAGES,
+  errorMessage,
   FarmBenchError,
   FarmBenchValidationError,
   type HarnessFault,
@@ -71,6 +72,14 @@ describe('harness fault evidence', () => {
     expect(faults[0]?.at).toBe('a5');
     expect(faults[faults.length - 1]?.at).toBe(`a${MAX_HARNESS_FAULTS + 4}`);
   });
+
+  test('normalizes non-Error throws instead of casting caught values', () => {
+    expect(errorMessage(new Error('boom'))).toBe('boom');
+    expect(errorMessage('plain')).toBe('plain');
+    expect(errorMessage(null)).toBe('null');
+    expect(errorMessage(undefined)).toBe('undefined');
+    expect(errorMessage(42)).toBe('42');
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
@@ -81,3 +90,4 @@ expectTypeOf(FarmBenchValidationError).not.toBeAny();
 expectTypeOf(MAX_HARNESS_FAULTS).not.toBeAny();
 expectTypeOf(appendHarnessFault).not.toBeAny();
 expectTypeOf(harnessFaultFrom).not.toBeAny();
+expectTypeOf(errorMessage).not.toBeAny();

@@ -99,7 +99,7 @@ export function manageLivestockDepth(
       (candidate) => candidate.id === herd.speciesId,
     );
     let tMinC = numberArg(input, 'tMinC', 10);
-    if (input.tMinC === undefined) {
+    if (input['tMinC'] === undefined) {
       try {
         tMinC = dailyWeather(
           typeof context?.seed === 'string' ? context.seed : 'farmbench',
@@ -114,7 +114,7 @@ export function manageLivestockDepth(
       feedReserveValueCents: herd.feedReserveValueCents ?? 0,
       waterReserveL: herd.waterReserveL ?? 0,
       tMinC,
-      heatedWater: input.heatedWater === true,
+      heatedWater: input['heatedWater'] === true,
       dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
       dailyWaterL: animal?.daily_water_l_per_head ?? 0,
     });
@@ -251,7 +251,7 @@ export function manageLivestockDepth(
       repeatSeller: (herd.movements ?? []).some(
         (movement) => movement.kind === 'sale',
       ),
-      premiumChannel: input.premiumChannel === true,
+      premiumChannel: input['premiumChannel'] === true,
     });
     const result = auctionSale({
       head: headCount,
@@ -259,7 +259,7 @@ export function manageLivestockDepth(
         head: headCount,
         priceCentsPerHead: baseCentsPerHead,
         seedDraws: draws,
-        ...(input.bidSpreadFraction === undefined
+        ...(input['bidSpreadFraction'] === undefined
           ? {}
           : { spreadFraction: numberArg(input, 'bidSpreadFraction', 0.16) }),
       }),
@@ -580,21 +580,21 @@ function parseBreedingCandidates(
             speciesId: stringArg(record, 'speciesId') || speciesId,
             ageDays: numberArg(record, 'ageDays', 730),
             conditionScore: numberArg(record, 'conditionScore', 3),
-            epds: asRecord(record.epds),
-            ancestors: Array.isArray(record.ancestors)
-              ? record.ancestors.filter(
+            epds: asRecord(record['epds']),
+            ancestors: Array.isArray(record['ancestors'])
+              ? record['ancestors'].filter(
                   (ancestor): ancestor is string =>
                     typeof ancestor === 'string',
                 )
               : [],
-            ...(typeof record.inbreedingPct === 'number'
-              ? { inbreedingPct: record.inbreedingPct }
+            ...(typeof record['inbreedingPct'] === 'number'
+              ? { inbreedingPct: record['inbreedingPct'] }
               : {}),
           };
         })
       : [];
   return {
-    sires: parse(input.sires ?? input.sireCandidates, 'sire'),
-    dams: parse(input.dams ?? input.damCandidates, 'dam'),
+    sires: parse(input['sires'] ?? input['sireCandidates'], 'sire'),
+    dams: parse(input['dams'] ?? input['damCandidates'], 'dam'),
   };
 }

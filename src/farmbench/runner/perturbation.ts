@@ -152,11 +152,12 @@ function translateMetricAreas(
   args: Record<string, unknown>,
 ): Record<string, unknown> {
   const translated = { ...args };
-  const hectares = translated.area_hectares ?? translated.areaHectares;
+  const hectares = translated['area_hectares'] ?? translated['areaHectares'];
   if (typeof hectares === 'number' && Number.isFinite(hectares)) {
-    translated.acres = Math.round((hectares / ACRE_TO_HECTARE) * 1000) / 1000;
-    delete translated.area_hectares;
-    delete translated.areaHectares;
+    translated['acres'] =
+      Math.round((hectares / ACRE_TO_HECTARE) * 1000) / 1000;
+    delete translated['area_hectares'];
+    delete translated['areaHectares'];
   }
   return translated;
 }
@@ -285,7 +286,7 @@ export function reorderSchemaProperties(
   id: PerturbationProfileId | undefined,
 ): Record<string, unknown> {
   if (!perturbationProfile(id).reverseParameterOrder) return schema;
-  const properties = schema.properties;
+  const properties = schema['properties'];
   if (properties === null || typeof properties !== 'object') return schema;
   return {
     ...schema,

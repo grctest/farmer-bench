@@ -295,18 +295,19 @@ function invokeE2(
   const input = asRecord(args);
   if (name === 'get_herd_status') {
     const herdId = stringArg(input, 'herdId');
-    const rawDetail = typeof input.detail === 'string' ? input.detail : 'herd';
+    const rawDetail =
+      typeof input['detail'] === 'string' ? input['detail'] : 'herd';
     const detail =
       rawDetail === 'cohort' || rawDetail === 'individual' ? rawDetail : 'herd';
     const cursor =
-      typeof input.cursor === 'number'
-        ? input.cursor
-        : typeof input.offset === 'number'
-          ? (input.offset as number)
+      typeof input['cursor'] === 'number'
+        ? input['cursor']
+        : typeof input['offset'] === 'number'
+          ? (input['offset'] as number)
           : 0;
     const limit =
-      typeof input.limit === 'number'
-        ? (input.limit as number)
+      typeof input['limit'] === 'number'
+        ? (input['limit'] as number)
         : ANIMAL_PAGE_LIMIT;
     // REALISM: I — round-budget guard on paginated detail (herd unchanged).
     if (
@@ -338,9 +339,9 @@ function invokeE2(
   }
   if (name === 'get_livestock_movements') {
     const herdId = stringArg(input, 'herdId');
-    const cursor = typeof input.cursor === 'number' ? input.cursor : 0;
+    const cursor = typeof input['cursor'] === 'number' ? input['cursor'] : 0;
     const limit =
-      typeof input.limit === 'number' ? (input.limit as number) : 50;
+      typeof input['limit'] === 'number' ? (input['limit'] as number) : 50;
     return {
       state,
       code: 'OK',
@@ -381,7 +382,7 @@ function invokeE2(
     return { state, code: 'OK', data: sharedMarketReport(state) };
   }
   if (name === 'get_elevator_slots') {
-    const dayValue = input.day ?? input.dayIndex;
+    const dayValue = input['day'] ?? input['dayIndex'];
     const day =
       typeof dayValue === 'number' && Number.isFinite(dayValue)
         ? Math.floor(dayValue)

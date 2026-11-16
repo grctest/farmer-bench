@@ -67,7 +67,7 @@ describe('cli args', () => {
     ).not.toThrow();
     const parsed = parseCliOptions(['--seed', '2'], 'run', RUN_SPECS);
     expect(parsed).toEqual({ seed: '2' });
-    expect(parsed.years).toBeUndefined();
+    expect(parsed['years']).toBeUndefined();
     expect(() => parseCliOptions(['--years', '0'], 'run', RUN_SPECS)).toThrow(
       'positive safe integer',
     );

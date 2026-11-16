@@ -46,13 +46,13 @@ export async function runPlayCommand(
   let seed = 'play';
   let inlineCommands: string[] | undefined;
   let scriptPath: string | undefined;
-  if (typeof parsed.seed === 'string') seed = parsed.seed;
-  if (typeof parsed.commands === 'string') {
-    const commands = parsePlayCommandList(parsed.commands, writeError);
+  if (typeof parsed['seed'] === 'string') seed = parsed['seed'];
+  if (typeof parsed['commands'] === 'string') {
+    const commands = parsePlayCommandList(parsed['commands'], writeError);
     if (commands === null) return 2;
     inlineCommands = commands;
   }
-  if (typeof parsed.script === 'string') scriptPath = parsed.script;
+  if (typeof parsed['script'] === 'string') scriptPath = parsed['script'];
   const { runPlayCli } = await import('../../runner/play.ts');
   let commands = inlineCommands;
   if (scriptPath !== undefined) {

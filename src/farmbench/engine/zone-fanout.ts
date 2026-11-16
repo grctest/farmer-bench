@@ -33,12 +33,12 @@ export function parseZoneScope(
   fieldZones: readonly ZoneWithCrop[],
   input: Record<string, unknown>,
 ): ZoneScope {
-  const rawZones = (input.zones ?? input.zoneIds ?? input.zone_ids) as unknown;
+  const rawZones = input['zones'] ?? input['zoneIds'] ?? input['zone_ids'];
   const rawZoneId =
-    typeof input.zoneId === 'string'
-      ? input.zoneId
-      : typeof input.zone_id === 'string'
-        ? input.zone_id
+    typeof input['zoneId'] === 'string'
+      ? input['zoneId']
+      : typeof input['zone_id'] === 'string'
+        ? input['zone_id']
         : '';
   if (rawZones !== undefined && rawZones !== null) {
     if (!Array.isArray(rawZones) || rawZones.length === 0) {
@@ -57,7 +57,7 @@ export function parseZoneScope(
         typeof entry === 'string'
           ? entry
           : entry !== null && typeof entry === 'object'
-            ? String((entry as Record<string, unknown>).id ?? '')
+            ? String((entry as Record<string, unknown>)['id'] ?? '')
             : '';
       if (id.length === 0 || lookupAcres(fieldZones, id) === null) {
         return {

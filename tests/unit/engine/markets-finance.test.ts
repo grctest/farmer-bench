@@ -67,8 +67,8 @@ describe('markets', () => {
         day,
         'evening',
       ).pricesCents;
-      const corn = prices.corn;
-      const soybean = prices.soybean;
+      const corn = prices['corn'];
+      const soybean = prices['soybean'];
       if (corn === undefined || soybean === undefined) {
         throw new Error('market profile is missing a crop quote');
       }

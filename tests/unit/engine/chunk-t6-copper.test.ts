@@ -115,8 +115,8 @@ describe('T6 closed list: sheep-mineral agrees four ways', () => {
     expect(
       catalog.animals.animals.find((animal) => animal.id === 'sheep')?.feed,
     ).toContain('sheep-mineral');
-    expect(SPECIES_RATIONS.sheep?.substitutes).toContain('sheep-mineral');
-    expect(SPECIES_RATIONS.sheep?.forbidden).toContain('mineral-mix');
+    expect(SPECIES_RATIONS['sheep']?.substitutes).toContain('sheep-mineral');
+    expect(SPECIES_RATIONS['sheep']?.forbidden).toContain('mineral-mix');
   });
 
   test('sheep ration stays complete on hay plus the copper-free bag', () => {
@@ -146,7 +146,7 @@ describe('T6 happy path first: sheep mineral doses clean', () => {
     const result = dose(deficient, herd.id, 'T-sheep-mineral', 4);
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data.outcome ?? null).toBe(null);
+    expect(data['outcome'] ?? null).toBe(null);
     const after = result.state.livestock.find(
       (matchingHerd) => matchingHerd.id === herd.id,
     );

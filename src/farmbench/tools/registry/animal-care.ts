@@ -390,10 +390,10 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
         // and linked to the husbandry task so vague stock orders are
         // traceable to outcomes without parsing free text.
         const rawInstruction =
-          typeof input.instructionText === 'string'
-            ? input.instructionText.trim()
-            : typeof input.instruction === 'string'
-              ? input.instruction.trim()
+          typeof input['instructionText'] === 'string'
+            ? input['instructionText'].trim()
+            : typeof input['instruction'] === 'string'
+              ? input['instruction'].trim()
               : '';
         let auditId: string | undefined;
         if (rawInstruction.length > 0) {

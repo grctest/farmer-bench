@@ -58,7 +58,7 @@ export function resolveZoneRequest(
     if (typeof fromMgmt === 'number') return fromMgmt;
     return null;
   };
-  const rawZones = input.zones ?? input.zoneIds ?? input.zone_ids;
+  const rawZones = input['zones'] ?? input['zoneIds'] ?? input['zone_ids'];
   const rawZoneId = stringArgAny(input, 'zoneId', 'zone_id');
   if (rawZones !== undefined && rawZones !== null) {
     if (!Array.isArray(rawZones) || rawZones.length === 0) {
@@ -86,12 +86,12 @@ export function resolveZoneRequest(
         zones.push({ id: entry, acres });
       } else if (entry !== null && typeof entry === 'object') {
         const record = entry as Record<string, unknown>;
-        const id = typeof record.id === 'string' ? record.id : '';
+        const id = typeof record['id'] === 'string' ? record['id'] : '';
         const explicit =
-          typeof record.acres === 'number'
-            ? record.acres
-            : typeof record.zoneAcres === 'number'
-              ? (record.zoneAcres as number)
+          typeof record['acres'] === 'number'
+            ? record['acres']
+            : typeof record['zoneAcres'] === 'number'
+              ? (record['zoneAcres'] as number)
               : null;
         const acres = explicit ?? (id.length > 0 ? lookupAcres(id) : null);
         if (
@@ -144,7 +144,7 @@ export function resolveZoneRequest(
     };
   }
   if (rawZoneId.length > 0) {
-    const explicitRaw = input.zoneAcres ?? input.zone_acres;
+    const explicitRaw = input['zoneAcres'] ?? input['zone_acres'];
     const explicit =
       typeof explicitRaw === 'number' &&
       Number.isFinite(explicitRaw) &&
@@ -198,7 +198,7 @@ export function acresForZoneCreate(
   return resolveZoneRequest(
     field,
     input,
-    numericFallback(input.acres, field.acres),
+    numericFallback(input['acres'], field.acres),
   );
 }
 
@@ -235,7 +235,7 @@ export function planForZoneRequest(
             timeHours: multi.timeHours,
           };
         })();
-  const cellMRaw = input.cellM ?? input.cell_m;
+  const cellMRaw = input['cellM'] ?? input['cell_m'];
   const cellM: 1 | 5 | 10 =
     cellMRaw === 1 || cellMRaw === 5 || cellMRaw === 10 ? cellMRaw : 10;
   return { plan, cellM };

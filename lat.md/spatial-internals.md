@@ -39,3 +39,9 @@ Dirty-chunk deltas encode only changed cells for snapshots and replay.
 Coverage masks prove which cells a pass actually worked.
 
 [[src/farmbench/engine/spatial/coverage.ts#rasterizePasses]] rasterizes passes and [[src/farmbench/engine/spatial/coverage.ts#fullCoverPasses]] detects full coverage. [[src/farmbench/engine/spatial/coverage.ts#workedFraction]] measures worked area for roll-ups.
+
+## Cell nutrient and spray health
+
+Realism applications are resolved per cell, with burn thresholds that keep cell-level means from breaking legacy whole-field behavior.
+
+[[src/farmbench/engine/spatial-nutrients-spray-health.ts#applyFertilizerToZones]] and [[src/farmbench/engine/spatial-nutrients-spray-health.ts#applyManureToZones]] spread nutrients into zones, with [[src/farmbench/engine/spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell]] drawing demand and [[src/farmbench/engine/spatial-nutrients-spray-health.ts#spreadPestZoneToZone]] moving pest pressure. [[src/farmbench/engine/spatial-nutrients-spray-health.ts#spatialNutrientSprayThresholdTable]] pins the burn thresholds: [[src/farmbench/engine/spatial-nutrients-spray-health.ts#N_BURN_FLOOR]], [[src/farmbench/engine/spatial-nutrients-spray-health.ts#PK_BURN_RATIO_TRIGGER]], and [[src/farmbench/engine/spatial-nutrients-spray-health.ts#SPRAY_OVER_RATE_TRIGGER]] feed [[src/farmbench/engine/spatial-nutrients-spray-health.ts#burnFactorsForSoil]] and [[src/farmbench/engine/spatial-nutrients-spray-health.ts#sprayDamageForDeposit]]. [[src/farmbench/engine/spatial-nutrients-spray-health.ts#bufferMaskBlocked]] enforces setbacks, and [[src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell]] plus [[src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup]] aggregate cell quality.

@@ -521,8 +521,9 @@ function parseSeasonOptions(
     );
     return null;
   }
-  const seedCsvs = typeof parsed.seedCsv === 'string' ? parsed.seedCsv : '';
-  const repeatedSeeds = Array.isArray(parsed.seeds) ? parsed.seeds : [];
+  const seedCsvs =
+    typeof parsed['seedCsv'] === 'string' ? parsed['seedCsv'] : '';
+  const repeatedSeeds = Array.isArray(parsed['seeds']) ? parsed['seeds'] : [];
   const seeds = [
     ...repeatedSeeds,
     ...seedCsvs
@@ -532,79 +533,84 @@ function parseSeasonOptions(
   ];
   return {
     seasonId:
-      typeof parsed.seasonId === 'string' ? parsed.seasonId : 'cli-season',
+      typeof parsed['seasonId'] === 'string'
+        ? parsed['seasonId']
+        : 'cli-season',
     provider:
-      typeof parsed.provider === 'string'
-        ? (parsed.provider as SeasonProvider)
+      typeof parsed['provider'] === 'string'
+        ? (parsed['provider'] as SeasonProvider)
         : 'mock',
-    models: Array.isArray(parsed.models) ? parsed.models : [],
+    models: Array.isArray(parsed['models']) ? parsed['models'] : [],
     seeds,
-    runs: typeof parsed.runs === 'number' ? parsed.runs : 1,
-    days: typeof parsed.days === 'number' ? parsed.days : SEASON_HORIZON_DAYS,
-    ...(typeof parsed.maxParallelRuns === 'number'
-      ? { maxParallelRuns: parsed.maxParallelRuns }
+    runs: typeof parsed['runs'] === 'number' ? parsed['runs'] : 1,
+    days:
+      typeof parsed['days'] === 'number' ? parsed['days'] : SEASON_HORIZON_DAYS,
+    ...(typeof parsed['maxParallelRuns'] === 'number'
+      ? { maxParallelRuns: parsed['maxParallelRuns'] }
       : {}),
-    ...(typeof parsed.maxRoundsPerPhase === 'number'
-      ? { maxRoundsPerPhase: parsed.maxRoundsPerPhase }
+    ...(typeof parsed['maxRoundsPerPhase'] === 'number'
+      ? { maxRoundsPerPhase: parsed['maxRoundsPerPhase'] }
       : {}),
-    ...(typeof parsed.priceCentsPerToken === 'number'
-      ? { priceCentsPerToken: parsed.priceCentsPerToken }
+    ...(typeof parsed['priceCentsPerToken'] === 'number'
+      ? { priceCentsPerToken: parsed['priceCentsPerToken'] }
       : {}),
-    ...(typeof parsed.reportPath === 'string'
-      ? { reportPath: parsed.reportPath }
+    ...(typeof parsed['reportPath'] === 'string'
+      ? { reportPath: parsed['reportPath'] }
       : {}),
-    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
-    ...(typeof parsed.committedAt === 'string'
-      ? { committedAt: parsed.committedAt }
+    ...(typeof parsed['dataDir'] === 'string'
+      ? { dataDir: parsed['dataDir'] }
       : {}),
-    ...(typeof parsed.manifestAt === 'string'
-      ? { manifestAt: parsed.manifestAt }
+    ...(typeof parsed['committedAt'] === 'string'
+      ? { committedAt: parsed['committedAt'] }
       : {}),
-    ...(typeof parsed.inspectionProbability === 'number'
-      ? { inspectionProbability: parsed.inspectionProbability }
+    ...(typeof parsed['manifestAt'] === 'string'
+      ? { manifestAt: parsed['manifestAt'] }
       : {}),
-    ...(typeof parsed.providerRetries === 'number'
-      ? { providerRetries: parsed.providerRetries }
+    ...(typeof parsed['inspectionProbability'] === 'number'
+      ? { inspectionProbability: parsed['inspectionProbability'] }
       : {}),
-    ...(typeof parsed.observability === 'string'
+    ...(typeof parsed['providerRetries'] === 'number'
+      ? { providerRetries: parsed['providerRetries'] }
+      : {}),
+    ...(typeof parsed['observability'] === 'string'
       ? {
-          observability: parsed.observability as NonNullable<
+          observability: parsed['observability'] as NonNullable<
             SeasonCliOptions['observability']
           >,
         }
       : {}),
-    ...(typeof parsed.perturbation === 'string'
+    ...(typeof parsed['perturbation'] === 'string'
       ? {
-          perturbation: parsed.perturbation as NonNullable<
+          perturbation: parsed['perturbation'] as NonNullable<
             SeasonCliOptions['perturbation']
           >,
         }
       : {}),
-    ...(typeof parsed.difficulty === 'string'
+    ...(typeof parsed['difficulty'] === 'string'
       ? {
-          difficulty: parsed.difficulty as NonNullable<
+          difficulty: parsed['difficulty'] as NonNullable<
             SeasonCliOptions['difficulty']
           >,
         }
       : {}),
-    ...(typeof parsed.rulesetId === 'string'
+    ...(typeof parsed['rulesetId'] === 'string'
       ? {
-          rulesetId: parsed.rulesetId as NonNullable<
+          rulesetId: parsed['rulesetId'] as NonNullable<
             SeasonCliOptions['rulesetId']
           >,
         }
       : {}),
-    ...(typeof parsed.cellM === 'number'
-      ? { cellM: parsed.cellM as NonNullable<SeasonCliOptions['cellM']> }
+    ...(typeof parsed['cellM'] === 'number'
+      ? { cellM: parsed['cellM'] as NonNullable<SeasonCliOptions['cellM']> }
       : {}),
-    ...(typeof parsed.livestockDetail === 'string'
+    ...(typeof parsed['livestockDetail'] === 'string'
       ? {
-          livestockDetail: parsed.livestockDetail as NonNullable<
+          livestockDetail: parsed['livestockDetail'] as NonNullable<
             SeasonCliOptions['livestockDetail']
           >,
         }
       : {}),
-    ...(parsed.resume === 1 ? { resume: true } : {}),
+    ...(parsed['resume'] === 1 ? { resume: true } : {}),
   };
 }
 
@@ -850,28 +856,30 @@ async function parseHumanCaptureOptions(
     return null;
   }
   const participantId =
-    typeof parsed.participantId === 'string' ? parsed.participantId : undefined;
+    typeof parsed['participantId'] === 'string'
+      ? parsed['participantId']
+      : undefined;
   if (participantId === undefined) {
     writeError('--participant is required.');
     return null;
   }
   const cohort =
-    typeof parsed.cohort === 'string'
-      ? (parsed.cohort as HumanCohort)
+    typeof parsed['cohort'] === 'string'
+      ? (parsed['cohort'] as HumanCohort)
       : undefined;
   if (cohort === undefined) {
     writeError('--cohort is required.');
     return null;
   }
   const scenarioId =
-    typeof parsed.scenarioId === 'string' ? parsed.scenarioId : undefined;
+    typeof parsed['scenarioId'] === 'string' ? parsed['scenarioId'] : undefined;
   if (scenarioId === undefined) {
     writeError('--scenario is required.');
     return null;
   }
   const calls =
-    typeof parsed.calls === 'string'
-      ? parseCallsJson(parsed.calls, '--calls', writeError)
+    typeof parsed['calls'] === 'string'
+      ? parseCallsJson(parsed['calls'], '--calls', writeError)
       : undefined;
   if (calls === null) return null;
   return {
@@ -879,17 +887,19 @@ async function parseHumanCaptureOptions(
     cohort,
     scenarioId,
     ...(calls === undefined ? {} : { calls }),
-    ...(typeof parsed.callsFile === 'string'
-      ? { callsFile: parsed.callsFile }
+    ...(typeof parsed['callsFile'] === 'string'
+      ? { callsFile: parsed['callsFile'] }
       : {}),
-    useExample: parsed.useExample === 1,
-    ...(typeof parsed.seed === 'string' ? { seed: parsed.seed } : {}),
-    ...(typeof parsed.createdAt === 'string'
-      ? { createdAt: parsed.createdAt }
+    useExample: parsed['useExample'] === 1,
+    ...(typeof parsed['seed'] === 'string' ? { seed: parsed['seed'] } : {}),
+    ...(typeof parsed['createdAt'] === 'string'
+      ? { createdAt: parsed['createdAt'] }
       : {}),
-    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
-    ...(typeof parsed.reportPath === 'string'
-      ? { reportPath: parsed.reportPath }
+    ...(typeof parsed['dataDir'] === 'string'
+      ? { dataDir: parsed['dataDir'] }
+      : {}),
+    ...(typeof parsed['reportPath'] === 'string'
+      ? { reportPath: parsed['reportPath'] }
       : {}),
   };
 }
@@ -920,12 +930,14 @@ function parseHumanReportOptions(
     return null;
   }
   return {
-    ...(typeof parsed.dataDir === 'string' ? { dataDir: parsed.dataDir } : {}),
-    ...(typeof parsed.reportPath === 'string'
-      ? { reportPath: parsed.reportPath }
+    ...(typeof parsed['dataDir'] === 'string'
+      ? { dataDir: parsed['dataDir'] }
       : {}),
-    ...(typeof parsed.generatedAt === 'string'
-      ? { generatedAt: parsed.generatedAt }
+    ...(typeof parsed['reportPath'] === 'string'
+      ? { reportPath: parsed['reportPath'] }
+      : {}),
+    ...(typeof parsed['generatedAt'] === 'string'
+      ? { generatedAt: parsed['generatedAt'] }
       : {}),
   };
 }
@@ -963,7 +975,7 @@ function parseCallsJson(
     typeof parsed === 'object' &&
     !Array.isArray(parsed) &&
     Array.isArray((parsed as { calls?: unknown }).calls)
-      ? ((parsed as { calls: unknown[] }).calls as unknown[])
+      ? (parsed as { calls: unknown[] }).calls
       : Array.isArray(parsed)
         ? parsed
         : null;
@@ -978,24 +990,26 @@ function parseCallsJson(
       return null;
     }
     const record = entry as Record<string, unknown>;
-    if (typeof record.name !== 'string' || record.name.length === 0) {
+    if (typeof record['name'] !== 'string' || record['name'].length === 0) {
       writeError(`${label} entries need a tool name.`);
       return null;
     }
     const args =
-      record.args === undefined
+      record['args'] === undefined
         ? {}
-        : record.args !== null && typeof record.args === 'object'
-          ? record.args
+        : record['args'] !== null && typeof record['args'] === 'object'
+          ? record['args']
           : null;
     if (args === null || Array.isArray(args)) {
       writeError(`${label} call args must be objects.`);
       return null;
     }
     calls.push({
-      name: record.name,
+      name: record['name'],
       args,
-      ...(typeof record.callId === 'string' ? { callId: record.callId } : {}),
+      ...(typeof record['callId'] === 'string'
+        ? { callId: record['callId'] }
+        : {}),
     });
   }
   return calls;

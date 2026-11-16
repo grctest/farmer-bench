@@ -206,7 +206,7 @@ describe('pest and disease epidemiology', () => {
   });
 
   test('disease pressure climbs with degree days, wetness and inoculum', () => {
-    const profile = PEST_PROFILES.potato_late_blight;
+    const profile = PEST_PROFILES['potato_late_blight'];
     if (profile === undefined) throw new Error('missing blight profile');
     const dry = diseaseInfectionPressure({
       profile,
@@ -231,7 +231,7 @@ describe('pest and disease epidemiology', () => {
   });
 
   test('treatment economics order untreated above threshold and treat below it', () => {
-    const profile = PEST_PROFILES.gray_leaf_spot;
+    const profile = PEST_PROFILES['gray_leaf_spot'];
     if (profile === undefined) throw new Error('missing disease profile');
     const below = pestTreatmentDecision({
       profile,
@@ -408,13 +408,13 @@ describe('rotation, field history and specialty quality', () => {
       history: [{ cropId: 'potato', yearIndex: 2 }],
       cropId: 'potato',
       currentYearIndex: 3,
-      intervalYears: ROTATION_INTERVAL_YEARS.potato ?? 3,
+      intervalYears: ROTATION_INTERVAL_YEARS['potato'] ?? 3,
     });
     const rotated = diseaseIntervalInoculum({
       history: [{ cropId: 'potato', yearIndex: 0 }],
       cropId: 'potato',
       currentYearIndex: 3,
-      intervalYears: ROTATION_INTERVAL_YEARS.potato ?? 3,
+      intervalYears: ROTATION_INTERVAL_YEARS['potato'] ?? 3,
     });
     expect(tight).toBeGreaterThan(rotated);
     expect(refinedRotationQualityFactor(history, 'corn')).toBeLessThan(

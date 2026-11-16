@@ -10,6 +10,12 @@ Top-level barrels re-export engine, tools, runner, season, persistence, and vali
 
 [[src/farmbench/index.ts]] re-exports the public barrels, and [[src/farmbench/ops-surface.ts]] exposes operational facets for the CLI. [[src/farmbench/public/engine.ts]] and [[src/farmbench/public/season.ts]] group their domains, while [[src/farmbench/api-manifest.json]] pins the generated API shape.
 
+## Tool envelopes
+
+Public tool responses are discriminated unions so consumers narrow outcomes without casts.
+
+[[src/farmbench/runner/dispatcher.ts#ToolEnvelope]] discriminates on `ok`: the failed branch carries [[src/farmbench/runner/dispatcher.ts#ToolFailureData]] while the successful branch keeps the caller-supplied `TData` (default `unknown`). [[src/farmbench/runner/dispatcher.ts#isSuccessfulEnvelope]] and [[src/farmbench/runner/dispatcher.ts#isFailedEnvelope]] narrow for filter and every call sites. These are published through [[src/farmbench/public/ops-runner.ts]], while [[src/farmbench/api-manifest.json]] pins the generated runtime surface.
+
 ## Versioning
 
 Version and schema constants identify engine builds in provenance.

@@ -52,17 +52,20 @@ export function deliveryEnforcementEnabled(
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
   const root = asRecordValue(state);
-  if (root?.deliveryEnforcement === true) return true;
-  const logistics = asRecordValue(root?.logistics);
-  if (logistics?.enforceDelivery === true) return true;
-  const extendedSystems = asRecordValue(root?.extendedSystems);
-  if (asRecordValue(extendedSystems?.delivery)?.enforcement === true)
-    return true;
-  if (asRecordValue(extendedSystems?.logistics)?.enforceDelivery === true)
+  if (root?.['deliveryEnforcement'] === true) return true;
+  const logistics = asRecordValue(root?.['logistics']);
+  if (logistics?.['enforceDelivery'] === true) return true;
+  const extendedSystems = asRecordValue(root?.['extendedSystems']);
+  if (asRecordValue(extendedSystems?.['delivery'])?.['enforcement'] === true)
     return true;
   if (
-    asRecordValue(extendedSystems?.marketSalePaths)?.deliveryEnforcement ===
-    true
+    asRecordValue(extendedSystems?.['logistics'])?.['enforceDelivery'] === true
+  )
+    return true;
+  if (
+    asRecordValue(extendedSystems?.['marketSalePaths'])?.[
+      'deliveryEnforcement'
+    ] === true
   ) {
     return true;
   }

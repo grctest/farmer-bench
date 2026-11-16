@@ -1,2 +1,2 @@
-v6:3754ea983eb7d00961ffe03e80a57671b5f31dee
-{"path":"src/farmbench/tools/registry/insurance.ts","symbols":[{"name":"insuranceToolEntries","kind":"const","startLine":31,"endLine":511,"signature":"const insuranceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0230670000019018,"hashMs":0.028452000002289424,"cacheReadMs":2.1958469999990484,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.5514190000030794}}
+v6:c826bd1e4b79abb9632e3fd1add64db8faf7295c
+{"path":"src/farmbench/tools/registry/insurance.ts","symbols":[{"name":"insuranceToolEntries","kind":"const","startLine":37,"endLine":612,"signature":"const insuranceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.21660000000019863,"hashMs":0.057400000000143336,"cacheReadMs":0.25489999999990687,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.803899999999885}}

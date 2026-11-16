@@ -526,8 +526,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           ),
         );
         const rawInstruction =
-          typeof input.instructionText === 'string'
-            ? input.instructionText.trim()
+          typeof input['instructionText'] === 'string'
+            ? input['instructionText'].trim()
             : '';
         let next = state;
         let auditId: string | undefined;
@@ -772,7 +772,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           stringArg(input, 'pausedKind') === 'operator'
             ? 'operator'
             : 'weather',
-          input.windowOpen === true,
+          input['windowOpen'] === true,
         );
         return { state, code: 'OK', data: { allowed } };
       },

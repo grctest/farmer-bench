@@ -36,7 +36,7 @@ export async function runSmokeCommand(
   let seed = '1';
   try {
     const parsed = parseCliOptions(args, 'smoke', [SMOKE_SEED_SPEC]);
-    seed = (parsed.seed as string | undefined) ?? '1';
+    seed = (parsed['seed'] as string | undefined) ?? '1';
   } catch (error) {
     writeError(
       error instanceof Error ? error.message : 'Invalid smoke options.',

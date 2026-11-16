@@ -635,7 +635,7 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
     };
     const combineOverdue = calibrationOverdue(
       'combine',
-      machine.calibrationDays?.combine,
+      machine.calibrationDays?.['combine'],
       now,
     );
     // A calibrated combine with in-window settings loses nothing; an overdue

@@ -115,7 +115,7 @@ export function applyZoneDECommit(
   switch (order.operation) {
     case 'plant': {
       if (effectData?.kind !== 'plant_crop') return state;
-      const cropId = effectData.cropId as string;
+      const cropId = effectData['cropId'] as string;
       const zone = zones.find((zone) => zone.id === zoneId);
       if (zone === undefined) return state;
       // Idempotent: an active stand means this zone already committed.
@@ -136,7 +136,7 @@ export function applyZoneDECommit(
       const baseTempC = catalogCrop?.gdd.base_c;
       const zoneAcres =
         order.zones?.find((zone) => zone.id === zoneId)?.acres ?? zone.acres;
-      const replant = (effectData.replant as boolean | undefined) === true;
+      const replant = (effectData['replant'] as boolean | undefined) === true;
       try {
         const planted =
           replant === true
@@ -151,14 +151,14 @@ export function applyZoneDECommit(
                 catalogMaxYield,
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
-                ...(typeof effectData.populationFactor === 'number'
-                  ? { populationFactor: effectData.populationFactor }
+                ...(typeof effectData['populationFactor'] === 'number'
+                  ? { populationFactor: effectData['populationFactor'] }
                   : {}),
-                ...(typeof effectData.seedLotId === 'string'
-                  ? { seedLotId: effectData.seedLotId }
+                ...(typeof effectData['seedLotId'] === 'string'
+                  ? { seedLotId: effectData['seedLotId'] }
                   : {}),
-                ...(typeof effectData.rowSpacingM === 'number'
-                  ? { rowSpacingM: effectData.rowSpacingM }
+                ...(typeof effectData['rowSpacingM'] === 'number'
+                  ? { rowSpacingM: effectData['rowSpacingM'] }
                   : {}),
                 ...(zone.priorCropHistory === undefined
                   ? {}
@@ -181,14 +181,14 @@ export function applyZoneDECommit(
                 catalogMaxYield,
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
-                ...(typeof effectData.populationFactor === 'number'
-                  ? { populationFactor: effectData.populationFactor }
+                ...(typeof effectData['populationFactor'] === 'number'
+                  ? { populationFactor: effectData['populationFactor'] }
                   : {}),
-                ...(typeof effectData.seedLotId === 'string'
-                  ? { seedLotId: effectData.seedLotId }
+                ...(typeof effectData['seedLotId'] === 'string'
+                  ? { seedLotId: effectData['seedLotId'] }
                   : {}),
-                ...(typeof effectData.rowSpacingM === 'number'
-                  ? { rowSpacingM: effectData.rowSpacingM }
+                ...(typeof effectData['rowSpacingM'] === 'number'
+                  ? { rowSpacingM: effectData['rowSpacingM'] }
                   : {}),
                 ...(zone.priorCropHistory === undefined
                   ? {}
@@ -226,7 +226,7 @@ export function applyZoneDECommit(
         return state;
       }
       const cropId =
-        (effectData.cropId as string | undefined) ?? zone.cropStand?.cropId;
+        (effectData['cropId'] as string | undefined) ?? zone.cropStand?.cropId;
       if (cropId === undefined) return state;
       const catalogCrop = crops?.crops.find((crop) => crop.id === cropId);
       const referencePrice =
@@ -326,11 +326,11 @@ export function applyZoneDECommit(
       }
       // One rate across zones; per-zone E kernels price each zone independently.
       if (effectData.kind === 'lime_soil') {
-        const tonsPerAcre = effectData.tonsPerAcre as number;
+        const tonsPerAcre = effectData['tonsPerAcre'] as number;
         if (!Number.isFinite(tonsPerAcre) || tonsPerAcre <= 0) return state;
         const plots = toZonePlots(field, zones);
         const incorporationPlanned =
-          (effectData.incorporationPlanned as boolean | undefined) ?? true;
+          (effectData['incorporationPlanned'] as boolean | undefined) ?? true;
         const { zones: limed, log } = applyLimeToZones(plots, {
           fieldId: field.id,
           workOrderId: order.id,
@@ -343,8 +343,8 @@ export function applyZoneDECommit(
         next = writeZonePlots(next, field.id, zones, limed, log);
         return applySpilloverProducer(next, field.id, completedClock, seed);
       }
-      const productId = effectData.productId as string;
-      const rateLbPerAcre = effectData.rateLbPerAcre as number;
+      const productId = effectData['productId'] as string;
+      const rateLbPerAcre = effectData['rateLbPerAcre'] as number;
       if (!Number.isFinite(rateLbPerAcre) || rateLbPerAcre <= 0) return state;
       // Nitrogen products use the E kernel; unknown products still book.
       const plots = toZonePlots(field, zones);
@@ -370,8 +370,8 @@ export function applyZoneDECommit(
     }
     case 'spray': {
       if (effectData?.kind !== 'spray_field') return state;
-      const productId = effectData.productId as string;
-      const rateLPerAcre = effectData.rateLPerAcre as number;
+      const productId = effectData['productId'] as string;
+      const rateLPerAcre = effectData['rateLPerAcre'] as number;
       if (!Number.isFinite(rateLPerAcre) || rateLPerAcre <= 0) return state;
       const plots = toZonePlots(field, zones);
       const zone = zones.find((zone) => zone.id === zoneId);
@@ -430,7 +430,7 @@ export function applyZoneDECommit(
     }
     case 'irrigate_run': {
       if (effectData?.kind !== 'irrigate_field') return state;
-      const mm = effectData.mm as number;
+      const mm = effectData['mm'] as number;
       if (!Number.isFinite(mm) || mm <= 0) return state;
       const target = next.fields.find(
         (candidateField) => candidateField.id === field.id,

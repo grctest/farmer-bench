@@ -197,10 +197,10 @@ export function parseCalibrationEvidence(
       ? (value as Record<string, unknown>)
       : null;
   const section =
-    root?.v8 !== null && typeof root?.v8 === 'object'
-      ? (root.v8 as Record<string, unknown>)
+    root?.['v8'] !== null && typeof root?.['v8'] === 'object'
+      ? (root['v8'] as Record<string, unknown>)
       : root;
-  const metrics = section?.metrics;
+  const metrics = section?.['metrics'];
   if (!Array.isArray(metrics)) {
     throw new TypeError('calibration evidence must contain a metrics array');
   }
@@ -210,16 +210,16 @@ export function parseCalibrationEvidence(
     }
     const record = entry as Record<string, unknown>;
     if (
-      typeof record.id !== 'string' ||
-      record.id.length === 0 ||
-      typeof record.withinBand !== 'boolean'
+      typeof record['id'] !== 'string' ||
+      record['id'].length === 0 ||
+      typeof record['withinBand'] !== 'boolean'
     ) {
       throw new TypeError(`calibration metric ${index} is invalid`);
     }
     return {
-      id: record.id,
-      withinBand: record.withinBand,
-      ...(record.waived === true ? { waived: true } : {}),
+      id: record['id'],
+      withinBand: record['withinBand'],
+      ...(record['waived'] === true ? { waived: true } : {}),
     };
   });
 }

@@ -45,18 +45,19 @@ function readCursorLimit(input: Record<string, unknown>): {
   limit: number;
 } {
   const cursor =
-    typeof input.cursor === 'number'
-      ? input.cursor
-      : typeof input.offset === 'number'
-        ? (input.offset as number)
+    typeof input['cursor'] === 'number'
+      ? input['cursor']
+      : typeof input['offset'] === 'number'
+        ? (input['offset'] as number)
         : 0;
-  const limit = typeof input.limit === 'number' ? (input.limit as number) : 25;
+  const limit =
+    typeof input['limit'] === 'number' ? (input['limit'] as number) : 25;
   return { cursor, limit };
 }
 
 /** Field list. */
 function fieldList(state: FarmState, input: Record<string, unknown>) {
-  const rawIds = input.field_ids ?? input.fieldIds;
+  const rawIds = input['field_ids'] ?? input['fieldIds'];
   const ids: string[] = Array.isArray(rawIds)
     ? rawIds.filter((v): v is string => typeof v === 'string')
     : [];
@@ -79,7 +80,10 @@ const getFieldStatus: OrderedToolDefinition = {
       'Paginated field status with per-zone soil/stand/prescription summary. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,
@@ -93,11 +97,11 @@ const getFieldStatus: OrderedToolDefinition = {
         };
       }
       const { cursor, limit } = readCursorLimit(input);
-      const includeZones = input.include_zones !== false;
+      const includeZones = input['include_zones'] !== false;
       const fields = fieldList(state, input);
       if (
-        (input.field_ids !== undefined ||
-          input.fieldIds !== undefined ||
+        (input['field_ids'] !== undefined ||
+          input['fieldIds'] !== undefined ||
           stringArgAny(input, 'fieldId', 'field_id').length > 0) &&
         fields.length === 0
       ) {
@@ -184,7 +188,10 @@ const getZoneDetail: OrderedToolDefinition = {
       'Paginated per-zone detail: soil/stand/prescription/progress plus sensor scope. zoneId required; fieldId scopes the lookup. Cells page at 25.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,
@@ -349,7 +356,10 @@ const getGridStatus: OrderedToolDefinition = {
       'Grid geometry + work-order coverage per field, paginated. Never dumps the full raster; cells page at 25 with dirty-zone highlights.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,
@@ -436,7 +446,7 @@ const variableRateApply: OrderedToolDefinition = {
       'Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const raw = input.zoneRates ?? input.zone_rates ?? input.items;
+      const raw = input['zoneRates'] ?? input['zone_rates'] ?? input['items'];
       if (!Array.isArray(raw) || raw.length === 0) {
         return {
           state,
@@ -474,24 +484,24 @@ const variableRateApply: OrderedToolDefinition = {
             ? (entry as Record<string, unknown>)
             : {};
         const zoneId =
-          typeof rec.zoneId === 'string'
-            ? rec.zoneId
-            : typeof rec.zone_id === 'string'
-              ? (rec.zone_id as string)
+          typeof rec['zoneId'] === 'string'
+            ? rec['zoneId']
+            : typeof rec['zone_id'] === 'string'
+              ? (rec['zone_id'] as string)
               : '';
         const productId =
-          typeof rec.productId === 'string'
-            ? rec.productId
-            : typeof rec.product_id === 'string'
-              ? (rec.product_id as string)
-              : typeof rec.product === 'string'
-                ? (rec.product as string)
+          typeof rec['productId'] === 'string'
+            ? rec['productId']
+            : typeof rec['product_id'] === 'string'
+              ? (rec['product_id'] as string)
+              : typeof rec['product'] === 'string'
+                ? (rec['product'] as string)
                 : '';
         const rate =
-          typeof rec.ratePerAcre === 'number'
-            ? rec.ratePerAcre
-            : typeof rec.rate_lb_ac === 'number'
-              ? (rec.rate_lb_ac as number)
+          typeof rec['ratePerAcre'] === 'number'
+            ? rec['ratePerAcre']
+            : typeof rec['rate_lb_ac'] === 'number'
+              ? (rec['rate_lb_ac'] as number)
               : Number.NaN;
         const scopeField =
           field ??
@@ -748,7 +758,10 @@ const getNavBreakdown: OrderedToolDefinition = {
       'NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,
@@ -757,7 +770,8 @@ const getNavBreakdown: OrderedToolDefinition = {
         };
       }
       const { cursor, limit } = readCursorLimit(input);
-      const section = typeof input.section === 'string' ? input.section : 'all';
+      const section =
+        typeof input['section'] === 'string' ? input['section'] : 'all';
       const nav = computeDetailedNav(state);
       const zones =
         section === 'all' || section === 'zones'
@@ -828,7 +842,10 @@ const getZoneAlerts: OrderedToolDefinition = {
       'Briefing deltas ZONE_COMPLETE / ZONE_STRESS_ALERT / PEN_HEALTH_ALERT / WITHDRAWAL_ACTIVE with cause chains. Paginated at 25.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,
@@ -837,7 +854,8 @@ const getZoneAlerts: OrderedToolDefinition = {
         };
       }
       const { cursor, limit } = readCursorLimit(input);
-      const type = typeof input.type === 'string' ? input.type : undefined;
+      const type =
+        typeof input['type'] === 'string' ? input['type'] : undefined;
       const all = buildZoneAlerts(state).filter(
         (alert) => type === undefined || alert.type === type,
       );
@@ -915,7 +933,10 @@ const milkTest: OrderedToolDefinition = {
               { currentTick: state.clock.ticks },
             )
           : null;
-      const err = pagingError(input.cursor ?? input.offset, input.limit);
+      const err = pagingError(
+        input['cursor'] ?? input['offset'],
+        input['limit'],
+      );
       if (err !== null) {
         return {
           state,

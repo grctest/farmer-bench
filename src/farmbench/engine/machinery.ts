@@ -168,9 +168,9 @@ export function equipmentLeadTimeDays(equipment: {
     return equipment.lead_time_days;
   }
   if (equipment.kind === 'specialist')
-    return FALLBACK_LEAD_TIME_DAYS.specialist ?? 28;
-  if (equipment.tier === 'T3') return FALLBACK_LEAD_TIME_DAYS.T3 ?? 28;
-  if (equipment.tier === 'T2') return FALLBACK_LEAD_TIME_DAYS.T2 ?? 14;
+    return FALLBACK_LEAD_TIME_DAYS['specialist'] ?? 28;
+  if (equipment.tier === 'T3') return FALLBACK_LEAD_TIME_DAYS['T3'] ?? 28;
+  if (equipment.tier === 'T2') return FALLBACK_LEAD_TIME_DAYS['T2'] ?? 14;
   return 0;
 }
 

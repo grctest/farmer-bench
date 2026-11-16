@@ -106,27 +106,27 @@ const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
 
 const DEFAULT_PRICE_PROFILES: Readonly<Record<string, MarketPriceProfile>> = {
   corn: {
-    basePriceCents: BASE_PRICES_CENTS.corn ?? 500,
+    basePriceCents: BASE_PRICES_CENTS['corn'] ?? 500,
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   soybean: {
-    basePriceCents: BASE_PRICES_CENTS.soybean ?? 1200,
+    basePriceCents: BASE_PRICES_CENTS['soybean'] ?? 1200,
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   wheat: {
-    basePriceCents: BASE_PRICES_CENTS.wheat ?? 600,
+    basePriceCents: BASE_PRICES_CENTS['wheat'] ?? 600,
     preHarvestPeakDay: 85,
     harvestPeakDay: 130,
   },
   oats: {
-    basePriceCents: BASE_PRICES_CENTS.oats ?? 350,
+    basePriceCents: BASE_PRICES_CENTS['oats'] ?? 350,
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },
   barley: {
-    basePriceCents: BASE_PRICES_CENTS.barley ?? 450,
+    basePriceCents: BASE_PRICES_CENTS['barley'] ?? 450,
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },

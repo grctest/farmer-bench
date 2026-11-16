@@ -48,7 +48,12 @@ import {
   type ToolStatus,
   toolStatusForCode,
 } from '../tools/registry-types.ts';
-import { classifyToolError, isKnownToolCode } from '../tools/tool-codes.ts';
+import {
+  classifyToolError,
+  isKnownToolCode,
+  requireToolResultCode,
+  type ToolResultCode,
+} from '../tools/tool-codes.ts';
 import {
   boundToolResultData,
   observationWithSessionContext,
@@ -205,12 +210,10 @@ export interface ToolSession {
   } | null;
 }
 
-/** Structured tool envelope exchanged between dispatcher callers. */
-export interface ToolEnvelope {
-  readonly ok: boolean;
+/** Fields shared by every tool envelope, independent of the outcome. */
+interface ToolEnvelopeBase {
   readonly status: ToolStatus;
-  readonly code: string;
-  readonly data: unknown;
+  readonly code: ToolResultCode;
   readonly stateHash: string;
   readonly navCents: number;
   readonly roundsUsed: number;
@@ -223,6 +226,47 @@ export interface ToolEnvelope {
     readonly queuedWorkOrderIds: readonly string[];
     readonly unfinishedWorkOrderIds: readonly string[];
   };
+}
+
+/** Structured failure payload carried by a rejected or errored envelope. */
+export interface ToolFailureData {
+  readonly reason?: string;
+  readonly message?: string;
+  readonly tool?: string;
+  readonly issues?: readonly {
+    readonly path: string;
+    readonly message: string;
+  }[];
+  readonly harness?: boolean;
+}
+
+/** Structured tool envelope exchanged between dispatcher callers.
+ *
+ * `ok` is a literal discriminant. Narrowing on it refines `data` from opaque
+ * `unknown` to a typed failure payload without a cast. `TData` lets callers
+ * that know the invoked tool opt into a typed success payload while the
+ * default keeps existing consumers source-compatible; use object payload
+ * shapes for `TData`, since the failure branch intersects it with
+ * `ToolFailureData`.
+ */
+export type ToolEnvelope<TData = unknown> = ToolEnvelopeBase &
+  (
+    | { readonly ok: true; readonly data: TData }
+    | { readonly ok: false; readonly data: TData & ToolFailureData }
+  );
+
+/** Narrows an envelope to its successful branch for `.filter`/`.every` calls. */
+export function isSuccessfulEnvelope<TData>(
+  envelope: ToolEnvelope<TData>,
+): envelope is ToolEnvelope<TData> & { ok: true } {
+  return envelope.ok === true;
+}
+
+/** Narrows an envelope to its failed branch for `.filter`/`.every` calls. */
+export function isFailedEnvelope<TData>(
+  envelope: ToolEnvelope<TData>,
+): envelope is ToolEnvelope<TData> & { ok: false } {
+  return envelope.ok === false;
 }
 
 /** Initializes session from the supplied inputs, applying required defaults. */
@@ -425,13 +469,18 @@ function snapshotCached(session: ToolSession): RunSnapshot {
   return snap;
 }
 
-/** Builds a tool response with the current state hash, NAV, and phase limits. */
-function envelope(
+/** Builds a tool response with the current state hash, NAV, and phase limits.
+ *
+ * The single assertion below is confined to this factory: `ok` is a boolean at
+ * construction time but is always one literal at runtime, so the result is a
+ * member of the `ToolEnvelope` union.
+ */
+function envelope<TData>(
   session: ToolSession,
   ok: boolean,
   code: string,
-  data: unknown,
-): ToolEnvelope {
+  data: TData,
+): ToolEnvelope<TData> {
   const snap = snapshotCached(session);
   const status = toolStatusForCode(code);
   const phase = sessionPhase(session);
@@ -439,14 +488,14 @@ function envelope(
   return {
     ok,
     status,
-    code,
+    code: requireToolResultCode(code),
     data,
     stateHash: snap.stateHash,
     navCents: snap.navCents,
     roundsUsed: session.roundsUsed,
     roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
     availableTools: availableTools(session),
-  };
+  } as ToolEnvelope<TData>;
 }
 
 /** Structured rejection options exchanged between dispatcher helpers. */
@@ -604,8 +653,10 @@ async function invokeToolInternal(
       { chargeRound: countRound },
     );
   }
-  if (callId !== undefined && session.idempotency.has(callId)) {
-    return session.idempotency.get(callId) as ToolEnvelope;
+  const cached =
+    callId === undefined ? undefined : session.idempotency.get(callId);
+  if (cached !== undefined) {
+    return cached;
   }
   const phase = sessionPhase(session);
   const tick = session.run.state.clock.ticks;
@@ -613,7 +664,12 @@ async function invokeToolInternal(
   const result = invokeToolCore(session, name, args, callId, countRound);
   const projected = observationWithSessionContext(session, name, result.data);
   const data = boundToolResultData(projected);
-  const final = data === result.data ? result : { ...result, data };
+  const final: ToolEnvelope =
+    data === result.data
+      ? result
+      : result.ok
+        ? { ...result, data }
+        : { ...result, data: data as ToolFailureData };
   recordTranscriptEntry(session, {
     tick,
     phase,
@@ -905,7 +961,7 @@ export function invokeToolCore(
       Object.hasOwn(args, 'reflect')
     ) {
       session.reflectionRequested =
-        (args as Record<string, unknown>).reflect === true;
+        (args as Record<string, unknown>)['reflect'] === true;
     }
   } else if (name !== 'update_memory') {
     recordReflectionActivity(
@@ -946,7 +1002,7 @@ export function invokeToolCore(
         sleep: {
           // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
           // alongside the executed outcome; providers key off the preview.
-          ...asRecord(toolData.sleep ?? {}),
+          ...asRecord(toolData['sleep'] ?? {}),
           requestedDays: requestedSleep.wakeInDays,
           simulatedDays: outcome.simulatedDays,
           reflectionsSkipped: outcome.reflectionsSkipped,

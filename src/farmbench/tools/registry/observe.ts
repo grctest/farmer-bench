@@ -1,6 +1,7 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
+import { errorMessage } from '../../core/errors.ts';
 import { standingRating } from '../../engine/advisories.ts';
 import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
@@ -74,22 +75,23 @@ function optionalPage<T>(
 ):
   | { readonly code: 'OK'; readonly data: unknown }
   | { readonly code: string; readonly data: unknown } {
-  const hasPaging = input.cursor !== undefined || input.limit !== undefined;
+  const hasPaging =
+    input['cursor'] !== undefined || input['limit'] !== undefined;
   if (!hasPaging) return { code: 'OK', data: rows };
-  const error = pagingError(input.cursor, input.limit);
+  const error = pagingError(input['cursor'], input['limit']);
   if (error !== null) {
     return {
       code: error,
       data: {
-        field: input.cursor === undefined ? 'limit' : 'cursor',
+        field: input['cursor'] === undefined ? 'limit' : 'cursor',
         reason: 'pagination values must be valid non-negative integers',
       },
     };
   }
   const page = paginate(
     rows,
-    typeof input.cursor === 'number' ? input.cursor : 0,
-    typeof input.limit === 'number' ? input.limit : undefined,
+    typeof input['cursor'] === 'number' ? input['cursor'] : 0,
+    typeof input['limit'] === 'number' ? input['limit'] : undefined,
   );
   return {
     code: 'OK',
@@ -131,12 +133,13 @@ export const SPECIALTY_CONTRACT_DOC_ROWS: readonly {
 /** Financial report tool. */
 function financialReportTool(state: FarmState, args: unknown) {
   const input = asRecord(args);
-  const rawDays = input.days;
+  const rawDays = input['days'];
   const rawFromDay =
-    input.from_day !== undefined ? input.from_day : input.fromDay;
-  const rawToDay = input.to_day !== undefined ? input.to_day : input.toDay;
-  const rawCategory = input.category;
-  const rawMonthly = input.monthly;
+    input['from_day'] !== undefined ? input['from_day'] : input['fromDay'];
+  const rawToDay =
+    input['to_day'] !== undefined ? input['to_day'] : input['toDay'];
+  const rawCategory = input['category'];
+  const rawMonthly = input['monthly'];
   const hasDays = rawDays !== undefined;
   const hasFromDay = rawFromDay !== undefined;
   const hasToDay = rawToDay !== undefined;
@@ -414,7 +417,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         'Return daily forecasts and approximate central 80% confidence bands for up to seven days.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const days = input.days;
+        const days = input['days'];
         if (
           typeof days !== 'number' ||
           !Number.isSafeInteger(days) ||
@@ -528,7 +531,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedYear =
-          input.yearIndex !== undefined ? input.yearIndex : input.year_index;
+          input['yearIndex'] !== undefined
+            ? input['yearIndex']
+            : input['year_index'];
         if (
           requestedYear !== undefined &&
           (typeof requestedYear !== 'number' ||
@@ -592,7 +597,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const requestedField =
-          input.fieldId !== undefined ? input.fieldId : input.field_id;
+          input['fieldId'] !== undefined ? input['fieldId'] : input['field_id'];
         if (
           requestedField !== undefined &&
           (typeof requestedField !== 'string' || requestedField.length === 0)
@@ -759,7 +764,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedField =
-          input.fieldId !== undefined ? input.fieldId : input.field_id;
+          input['fieldId'] !== undefined ? input['fieldId'] : input['field_id'];
         if (
           requestedField !== undefined &&
           (typeof requestedField !== 'string' || requestedField.length === 0)
@@ -999,7 +1004,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedYear =
-          input.yearIndex !== undefined ? input.yearIndex : input.year_index;
+          input['yearIndex'] !== undefined
+            ? input['yearIndex']
+            : input['year_index'];
         if (
           requestedYear !== undefined &&
           (typeof requestedYear !== 'number' ||
@@ -1283,7 +1290,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },

@@ -604,7 +604,7 @@ describe('agent I observability + scoring', () => {
     expect(data.bulletin.zonePlanting).toContain('MIXED_FIELD_USE_ZONE_TOOL');
     expect(data.bulletin.lotsAndMarkets).toContain('L-{field}-{zone}-{crop}');
     expect(data.bulletin.lotsAndMarkets).toContain('lotId');
-    expect(data.bulletin.thresholds.zoneHarvest).toContain('ZONE_FAILED');
+    expect(data.bulletin.thresholds['zoneHarvest']).toContain('ZONE_FAILED');
   });
 });
 

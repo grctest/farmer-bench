@@ -105,7 +105,9 @@ export function createPlantingWorkOrder(
     );
   }
   const replantRequested =
-    input.replant === true || input.replant === 'true' || input.replant === 1;
+    input['replant'] === true ||
+    input['replant'] === 'true' ||
+    input['replant'] === 1;
   const failedStand = field.cropStand?.stage === 'failed';
   if (field.cropStand !== undefined && !failedStand) {
     return {
@@ -235,8 +237,8 @@ export function createPlantingWorkOrder(
     };
   }
   const seedUnits =
-    typeof input.seedUnits === 'number'
-      ? input.seedUnits
+    typeof input['seedUnits'] === 'number'
+      ? input['seedUnits']
       : numberArg(input, 'seed_units');
   const seedRate = crop.planting.seed_rates[0];
   if (!Number.isFinite(seedUnits) || seedUnits <= 0 || seedRate === undefined) {
@@ -247,10 +249,10 @@ export function createPlantingWorkOrder(
     };
   }
   const planterDepthValue =
-    input.planterDepthIn ??
-    input.planterDepth ??
-    input.depthIn ??
-    input.depth_in;
+    input['planterDepthIn'] ??
+    input['planterDepth'] ??
+    input['depthIn'] ??
+    input['depth_in'];
   if (
     planterDepthValue !== undefined &&
     (typeof planterDepthValue !== 'number' ||
@@ -268,9 +270,9 @@ export function createPlantingWorkOrder(
     };
   }
   const targetPopulationValue =
-    input.targetPopulationPerAcre ??
-    input.targetPopulation ??
-    input.target_population;
+    input['targetPopulationPerAcre'] ??
+    input['targetPopulation'] ??
+    input['target_population'];
   if (
     targetPopulationValue !== undefined &&
     (typeof targetPopulationValue !== 'number' ||
@@ -439,7 +441,7 @@ export function createPlantingWorkOrder(
   const meterSetting =
     stringArgAny(input, 'meterSetting', 'meter_setting', 'meter') || undefined;
   const downForceRaw =
-    input.downForcePsi ?? input.down_force_psi ?? input.downForce;
+    input['downForcePsi'] ?? input['down_force_psi'] ?? input['downForce'];
   if (
     downForceRaw !== undefined &&
     (typeof downForceRaw !== 'number' ||
@@ -456,7 +458,7 @@ export function createPlantingWorkOrder(
     };
   }
   const tenderRaw =
-    input.tenderCleanoutVerified ?? input.tender_cleanout_verified;
+    input['tenderCleanoutVerified'] ?? input['tender_cleanout_verified'];
   const tenderCleanoutVerified =
     tenderRaw === undefined
       ? undefined
@@ -464,7 +466,7 @@ export function createPlantingWorkOrder(
   const contractId =
     stringArgAny(input, 'contractId', 'contract_id', 'contract') || undefined;
   const finalOverrideRaw =
-    input.finalPlantingOverride ?? input.final_planting_override;
+    input['finalPlantingOverride'] ?? input['final_planting_override'];
   const finalPlantingOverride =
     finalOverrideRaw === undefined
       ? undefined
@@ -472,7 +474,9 @@ export function createPlantingWorkOrder(
         finalOverrideRaw === 'true' ||
         finalOverrideRaw === 1;
   const weightRaw =
-    input.implementWeightKg ?? input.implement_weight_kg ?? input.weightKg;
+    input['implementWeightKg'] ??
+    input['implement_weight_kg'] ??
+    input['weightKg'];
   if (
     weightRaw !== undefined &&
     (typeof weightRaw !== 'number' ||
@@ -490,7 +494,9 @@ export function createPlantingWorkOrder(
     };
   }
   const tyreRaw =
-    input.tyrePressureKpa ?? input.tyre_pressure_kpa ?? input.tyrePressure;
+    input['tyrePressureKpa'] ??
+    input['tyre_pressure_kpa'] ??
+    input['tyrePressure'];
   if (
     tyreRaw !== undefined &&
     (typeof tyreRaw !== 'number' ||
@@ -601,10 +607,10 @@ export function createPlantingWorkOrder(
   // Frost gate (05): tender crops planted into forecast frost need an explicit
   // override and risk a failed stand. Warning-vs-gate: cold is a warning,
   // forecast frost is a gate.
-  const frostOverrideRaw = input.frostOverride ?? input.frost_override;
+  const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
-  const forecastRaw = input.forecastMinC ?? input.forecast_min_c;
+  const forecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
   let forecastMinC: number | undefined =
     typeof forecastRaw === 'number' ? forecastRaw : undefined;
   if (
@@ -757,7 +763,9 @@ function createZonedPlantingWorkOrder(
   const fieldId = field.id;
   const cropId = crop.id;
   const replantRequested =
-    input.replant === true || input.replant === 'true' || input.replant === 1;
+    input['replant'] === true ||
+    input['replant'] === 'true' ||
+    input['replant'] === 1;
   if (!field.trafficable) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
@@ -767,10 +775,11 @@ function createZonedPlantingWorkOrder(
   }
   const catalogMaxYield = crop.yield_ceiling?.quantity ?? 0;
   const populationRaw =
-    input.populationFactor ?? input.population_factor ?? undefined;
+    input['populationFactor'] ?? input['population_factor'] ?? undefined;
   const populationFactor =
     typeof populationRaw === 'number' ? populationRaw : undefined;
-  const rowSpacingRaw = input.rowSpacingM ?? input.row_spacing_m ?? undefined;
+  const rowSpacingRaw =
+    input['rowSpacingM'] ?? input['row_spacing_m'] ?? undefined;
   const rowSpacingM =
     typeof rowSpacingRaw === 'number' ? rowSpacingRaw : undefined;
   if (
@@ -852,8 +861,8 @@ function createZonedPlantingWorkOrder(
     return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
   }
   const seedUnits =
-    typeof input.seedUnits === 'number'
-      ? input.seedUnits
+    typeof input['seedUnits'] === 'number'
+      ? input['seedUnits']
       : numberArg(input, 'seed_units');
   if (!Number.isFinite(seedUnits) || seedUnits <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { field: 'seedUnits' } };
@@ -882,11 +891,11 @@ function createZonedPlantingWorkOrder(
     seedUnit: seedRate.unit,
     populationFactor: populationFactor ?? popFactor,
     ...(replantRequested ? { replant: true as const } : {}),
-    ...(typeof input.seedLotId === 'string'
-      ? { seedLotId: input.seedLotId }
+    ...(typeof input['seedLotId'] === 'string'
+      ? { seedLotId: input['seedLotId'] }
       : {}),
-    ...(typeof input.seedSkuId === 'string'
-      ? { seedSkuId: input.seedSkuId }
+    ...(typeof input['seedSkuId'] === 'string'
+      ? { seedSkuId: input['seedSkuId'] }
       : {}),
     ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
   };

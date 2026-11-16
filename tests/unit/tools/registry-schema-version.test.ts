@@ -46,10 +46,10 @@ describe('tool schema version and dry_run surface', () => {
     for (const tool of plainTools) {
       const schema = schemas.find((entry) => entry.name === tool.name);
       expect(schema).toBeDefined();
-      const properties = schema?.inputSchema.properties as
+      const properties = schema?.inputSchema['properties'] as
         | Record<string, unknown>
         | undefined;
-      expect(properties?.dry_run).toBeUndefined();
+      expect(properties?.['dry_run']).toBeUndefined();
     }
   });
 });

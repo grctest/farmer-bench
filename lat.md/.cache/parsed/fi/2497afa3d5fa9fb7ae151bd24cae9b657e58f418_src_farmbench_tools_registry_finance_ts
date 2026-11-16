@@ -1,2 +1,2 @@
-v6:2eb8d88577e5ed823bc31256a04cafc56af23fcf
-{"path":"src/farmbench/tools/registry/finance.ts","symbols":[{"name":"financeToolEntries","kind":"const","startLine":79,"endLine":1498,"signature":"const financeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1608939999969152,"hashMs":0.0434979999990901,"cacheReadMs":2.0731750000013562,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":6.1689599999990605}}
+v6:d6d631059b9e1fb846331da5e8c4c5cb12d1ea86
+{"path":"src/farmbench/tools/registry/finance.ts","symbols":[{"name":"financeToolEntries","kind":"const","startLine":81,"endLine":1544,"signature":"const financeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.2151000000003478,"hashMs":0.052000000000134605,"cacheReadMs":0.24040000000013606,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":6.8521999999998116}}

@@ -39,12 +39,12 @@ export function parseCanonicalEnvelope<T>(
     throw new TypeError('canonical envelope must be an object');
   }
   const record = value as Record<string, unknown>;
-  if (record.version !== CANONICAL_VERSION) {
+  if (record['version'] !== CANONICAL_VERSION) {
     throw new TypeError(
-      `unsupported canonical version: ${String(record.version)}`,
+      `unsupported canonical version: ${String(record['version'])}`,
     );
   }
-  if (typeof record.kind !== 'string' || record.kind.length === 0) {
+  if (typeof record['kind'] !== 'string' || record['kind'].length === 0) {
     throw new TypeError('canonical envelope kind must be a non-empty string');
   }
   if (!Object.hasOwn(record, 'payload')) {
@@ -54,8 +54,8 @@ export function parseCanonicalEnvelope<T>(
   // opaque type, decoded by the caller that knows T.
   return {
     version: CANONICAL_VERSION,
-    kind: record.kind,
-    payload: record.payload as T,
+    kind: record['kind'],
+    payload: record['payload'] as T,
   };
 }
 

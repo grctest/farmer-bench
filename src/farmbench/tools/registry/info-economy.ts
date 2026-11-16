@@ -1,5 +1,7 @@
 /** Defines the information-economy tools: sensors, scouting, trials, plans and forecasts. */
+
 import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   FARM_EVENT_OFFERS,
@@ -225,7 +227,7 @@ function parseMarketingPlanCrops(
   input: Record<string, unknown>,
   state: FarmState,
 ) {
-  const raw = input.crops ?? input.targets;
+  const raw = input['crops'] ?? input['targets'];
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new TypeError('crops or targets must be a non-empty array');
   }
@@ -235,7 +237,8 @@ function parseMarketingPlanCrops(
     const plantedAcres = state.fields
       .filter((field) => field.cropStand?.cropId === cropId)
       .reduce((total, field) => total + field.acres, 0);
-    const target = item.targetPriceCentsPerUnit ?? item.target_price_cents;
+    const target =
+      item['targetPriceCentsPerUnit'] ?? item['target_price_cents'];
     const crop: MarketingPlanCrop = {
       cropId,
       plannedAcres: numberArg(
@@ -713,7 +716,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           ),
         );
         const hasPagination =
-          input.cursor !== undefined || input.limit !== undefined;
+          input['cursor'] !== undefined || input['limit'] !== undefined;
         if (!hasPagination) {
           return {
             state,
@@ -887,7 +890,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         if (state.finance.cashCents < trial.costCents) {
@@ -999,7 +1002,8 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const notes = typeof input.notes === 'string' ? input.notes : undefined;
+        const notes =
+          typeof input['notes'] === 'string' ? input['notes'] : undefined;
         const info = readInfo(state);
         let plan: ReturnType<typeof createMarketingPlanRecord>;
         try {
@@ -1014,7 +1018,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         return {
@@ -1132,7 +1136,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         const submissions = [
@@ -1174,7 +1178,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const input = asRecord(args);
-        const includeErrors = input.includeErrors === true;
+        const includeErrors = input['includeErrors'] === true;
         const info = readInfo(state);
         const report = forecastCalibrationReport(
           info.forecastSubmissions,

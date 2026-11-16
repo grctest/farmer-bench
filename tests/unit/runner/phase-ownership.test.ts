@@ -127,12 +127,12 @@ describe('end_phase wake_in_days sleep', () => {
     expect(session.run.state.clock.phase).toBe('morning');
     expect(session.run.state.clock.day).toBe(4);
     const sleep = (result.data as { sleep?: Record<string, unknown> }).sleep;
-    expect(sleep?.requestedDays).toBe(3);
-    expect(sleep?.simulatedDays).toBe(3);
+    expect(sleep?.['requestedDays']).toBe(3);
+    expect(sleep?.['simulatedDays']).toBe(3);
     // Nightly activity trips reflection eligibility daily; sleep suppresses
     // those windows instead of waking (recorded, not lost).
-    expect(sleep?.reflectionsSkipped).toBeGreaterThan(0);
-    expect(sleep?.wakeReason).toEqual({ reason: 'completed' });
+    expect(sleep?.['reflectionsSkipped']).toBeGreaterThan(0);
+    expect(sleep?.['wakeReason']).toEqual({ reason: 'completed' });
   }, 120_000);
 
   test('sleep clamps to the session horizon', async () => {
@@ -147,9 +147,9 @@ describe('end_phase wake_in_days sleep', () => {
     expect(result.code).toBe('OK');
     expect(session.run.state.clock.day).toBe(3);
     const sleep = (result.data as { sleep?: Record<string, unknown> }).sleep;
-    expect(sleep?.requestedDays).toBe(7);
-    expect(sleep?.clampedToDays).toBe(2);
-    expect(sleep?.simulatedDays).toBe(2);
+    expect(sleep?.['requestedDays']).toBe(7);
+    expect(sleep?.['clampedToDays']).toBe(2);
+    expect(sleep?.['simulatedDays']).toBe(2);
   }, 120_000);
 
   test('dispatcher and direct sleep reach the same state', async () => {

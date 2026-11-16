@@ -174,12 +174,12 @@ describe('species curves, age classes and reproduction', () => {
     expect(ageClassForAge('broiler', 70)).toBe('mature');
     expect(ageClassForAge('feedlot', 100)).toBe('grower');
     expect(weightAtAgeKg('feedlot', 0)).toBe(
-      SPECIES_GROWTH_CURVES.feedlot?.birthWeightKg ?? 0,
+      SPECIES_GROWTH_CURVES['feedlot']?.birthWeightKg ?? 0,
     );
   });
 
   test('growth curve reaches market weight and FCR rises with weight', () => {
-    const curve = SPECIES_GROWTH_CURVES.swine;
+    const curve = SPECIES_GROWTH_CURVES['swine'];
     if (curve === undefined) throw new Error('missing swine curve');
     expect(weightAtAgeKg('swine', curve.daysToMarket)).toBeCloseTo(
       curve.marketWeightKg,
@@ -195,7 +195,7 @@ describe('species curves, age classes and reproduction', () => {
   });
 
   test('reproduction transitions use species gestation and litter size', () => {
-    const sow = REPRODUCTION_CURVES.sow;
+    const sow = REPRODUCTION_CURVES['sow'];
     if (sow === undefined) throw new Error('missing sow curve');
     let stage = advanceReproduction({
       species: 'sow',
@@ -264,7 +264,7 @@ describe('genetics and herd structure', () => {
     expect(
       selectionIndex(
         progeny,
-        DEFAULT_SELECTION_GOALS.beef_cow_calf?.traitWeights ?? {},
+        DEFAULT_SELECTION_GOALS['beef_cow_calf']?.traitWeights ?? {},
       ),
     ).toBeGreaterThan(0);
     expect(
@@ -276,7 +276,7 @@ describe('genetics and herd structure', () => {
     const recs = selectMatings({
       sires: [sire],
       dams: [dam],
-      goal: DEFAULT_SELECTION_GOALS.beef_cow_calf ?? {
+      goal: DEFAULT_SELECTION_GOALS['beef_cow_calf'] ?? {
         traitWeights: { weaning_weight: 1 },
       },
     });
