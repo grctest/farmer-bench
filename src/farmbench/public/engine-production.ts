@@ -1,7 +1,7 @@
 // @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: production. */
 export { createAgronomySystem } from '../engine/agronomy.ts';
-export { applyCropWorkOrderCompletion } from '../engine/crop-operations.ts';
+export { applyCropWorkOrderCompletion } from '../engine/crop-completion.ts';
 export type {
   CropHarvestReport,
   HarvestLotInput,

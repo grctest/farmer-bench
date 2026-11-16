@@ -2,9 +2,12 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { seedLotEstablishmentFactor } from '../../../src/farmbench/engine/crop-completion.ts';
+import {
+  applyCropWorkOrderCompletion,
+  seedLotEstablishmentFactor,
+} from '../../../src/farmbench/engine/crop-completion.ts';
 import { plantingSeedbedFactor } from '../../../src/farmbench/engine/crop-interventions.ts';
-import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
+
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { deliverDueInputOrders } from '../../../src/farmbench/engine/input-market.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -18,7 +21,7 @@ import {
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import { evaluateVerificationCheck } from '../../../src/farmbench/engine/verification.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 const catalog = await loadCatalogBundle();
 

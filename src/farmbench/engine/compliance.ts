@@ -27,10 +27,10 @@ import type {
   FertilizerApplicationRecord,
 } from './state/types.ts';
 
-/** Calculates the penalty incurred for filing after the deadline. */
-export const SYNTHETIC_NMP_FILING_FEE_CENTS = 0;
-/** Shared legacy nmp filing fee cents constant used across compliance calculations. */
-export const LEGACY_NMP_FILING_FEE_CENTS = 8_000;
+export {
+  LEGACY_NMP_FILING_FEE_CENTS,
+  SYNTHETIC_NMP_FILING_FEE_CENTS,
+} from './compliance-constants.ts';
 
 /** Returns completed nutrient-basis fertilizer applications in canonical order. */
 export function completedFertilizerApplications(

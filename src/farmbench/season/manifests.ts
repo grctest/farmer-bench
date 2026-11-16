@@ -156,7 +156,10 @@ export async function writeSeasonManifest(
     JSON.stringify(bundle, null, 2),
   );
   if (!created) {
-    const existing: unknown = JSON.parse(await readFile(path, 'utf8'));
+    const existing = decodeJsonArtifact(
+      await readFile(path, 'utf8'),
+      `season manifest ${path}`,
+    );
     if (canonicalStringify(existing) !== canonicalStringify(bundle)) {
       throw new Error(
         `Season manifest already exists with different content: ${path}`,

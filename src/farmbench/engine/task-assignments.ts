@@ -12,7 +12,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { WorkerState } from './labor.ts';
-import { onboardingRampDays } from './labour-management.ts';
+import { onboardingRampDays } from './labour-ramp.ts';
 import { evaluateWorkSafety } from './safety.ts';
 import {
   FOUNDATION_BOUNDS,

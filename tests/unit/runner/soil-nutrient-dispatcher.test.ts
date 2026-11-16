@@ -2,10 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import {
-  applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
-} from '../../../src/farmbench/engine/crop-operations.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {

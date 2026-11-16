@@ -4,10 +4,8 @@ import {
   bookContractor,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
-import {
-  applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
-} from '../../engine/crop-operations.ts';
+import { applyCropWorkOrderCompletion } from '../../engine/crop-completion.ts';
+import { applyFieldOperationCompletion } from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -994,7 +992,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           const crops = context?.catalog?.crops;
           if (crops !== undefined) {
             const syntheticOrder = {
-              id: `WO-CONTRACTOR-HARVEST`,
+              id: 'WO-CONTRACTOR-HARVEST',
               operation: 'harvest' as const,
               fieldId: field.id,
               acres: field.acres,

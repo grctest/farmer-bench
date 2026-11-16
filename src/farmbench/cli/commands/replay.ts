@@ -1,4 +1,6 @@
 /** Replays a saved run and checks the regenerated state against its recorded result. */
+
+import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import {
   cursorFrame,
   diffFrames,
@@ -87,7 +89,10 @@ export async function runReplay(
           day: entry.day,
           phase: entry.phase,
           tick: entry.tick,
-          payload: JSON.parse(entry.payload),
+          payload: decodeJsonArtifact(
+            entry.payload,
+            `day log ${runId}:${entry.day}/${entry.phase}`,
+          ),
         }));
         const snapshots = store.listSnapshots(runId);
         const score = store.readRunScore(runId);

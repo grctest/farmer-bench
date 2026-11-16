@@ -647,7 +647,8 @@ export function weedToolDecision(input: {
       allowed: false,
       code: 'WEED_TOO_LARGE_FOR_MECHANICAL',
       efficacy: 0,
-      detail: `mechanical control cannot kill large weeds; scenic drive that spreads seed`,
+      detail:
+        'mechanical control cannot kill large weeds; scenic drive that spreads seed',
     };
   }
   if (input.tool === 'weeder' && input.stage === 'small') {

@@ -5,6 +5,7 @@ import {
   canonicalStringifyCached,
   sha256HexUtf8,
 } from '../core/canonical.ts';
+import { PHASES } from '../engine/clock.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
@@ -32,6 +33,29 @@ import {
   writeSnapshotImpl,
 } from './snapshot-storage.ts';
 import { closeStatementCache, statementsFor } from './statement-cache.ts';
+
+/** Validates a persisted run status against the closed protocol set. */
+function parseRunStatus(value: unknown): RunMeta['status'] {
+  if (value === 'running' || value === 'completed' || value === 'failed') {
+    return value;
+  }
+  throw new PersistedDataError(
+    'INVALID_PERSISTED_DATA',
+    `unsupported run status: ${String(value)}`,
+  );
+}
+
+/** Validates a persisted clock phase against the canonical phase list. */
+function parsePersistedPhase(value: unknown): FarmState['clock']['phase'] {
+  const phase = PHASES.find((candidate) => candidate === value);
+  if (phase === undefined) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `unsupported clock phase: ${String(value)}`,
+    );
+  }
+  return phase;
+}
 
 /** Structured run meta exchanged between run store callers. */
 export interface RunMeta {
@@ -354,7 +378,7 @@ export function openRunStore(
           seed: row.seed,
           catalogHash: row.catalog_hash,
           createdAt: row.created_at,
-          status: row.status as RunMeta['status'],
+          status: parseRunStatus(row.status),
         },
         state,
       };
@@ -1092,7 +1116,7 @@ function listSnapshotsImpl(
       clock: {
         yearIndex: row.year_index,
         day: row.day,
-        phase: row.phase as FarmState['clock']['phase'],
+        phase: parsePersistedPhase(row.phase),
         ticks: row.tick,
       },
       stateHash: row.state_hash,

@@ -32,7 +32,7 @@ import {
   stockingDensityAuHa,
 } from './housing-grazing.ts';
 import { postLedgerEntry } from './ledger.ts';
-import { HERD_HOUSING_CAPS, updateLivestock } from './livestock.ts';
+import type { LivestockGroup, LivestockUpdate } from './livestock.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
@@ -41,6 +41,7 @@ import {
   milkResponseToFeedKg,
 } from './livestock-breeding.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import {
   bodyConditionScore,
   feedHazard,
@@ -96,6 +97,11 @@ export interface LivestockHerdTickContext {
   notices: NoticeState[];
   ledger: FarmState['ledger'];
   detailGenetics: FarmState['genetics'];
+  /** Supplied by the owner module so this tick module never imports it back. */
+  readonly updateLivestock: (
+    group: LivestockGroup,
+    update: LivestockUpdate,
+  ) => LivestockGroup;
 }
 
 /** Thermal, water-freeze and mineral reserve updates for one herd tick. */
@@ -638,7 +644,7 @@ export function advanceHerdForTick(
     });
     const tankTempC = tank.tankTempC;
     const tankDumpShareValue = tank.dumpShare;
-    const updated = updateLivestock(
+    const updated = tick.updateLivestock(
       {
         ...herd,
         ...(diseaseAdvance.herd.disease === undefined

@@ -5,6 +5,7 @@ import { rollEvents } from '../../../src/farmbench/engine/events.ts';
 import {
   productionEstimate,
   updateLivestock,
+  updateLivestockExtended,
 } from '../../../src/farmbench/engine/livestock.ts';
 
 // @lat: [[unit-engine#Engine unit tests#livestock]]
@@ -26,6 +27,28 @@ describe('livestock', () => {
     expect(next.feedReserveKg).toBeLessThan(group.feedReserveKg);
     expect(next.head).toBeLessThanOrEqual(group.head);
     expect(productionEstimate(next)).toBeGreaterThan(0);
+  });
+
+  test('an empty group produces nothing instead of one head of output', () => {
+    const empty = {
+      id: 'H-EMPTY',
+      speciesId: 'layer',
+      head: 0,
+      feedReserveKg: 100,
+      waterReserveL: 100,
+      healthPct: 90,
+      ageDays: 30,
+      conditionScore: 3,
+      reproductionStatus: 'lactating' as const,
+    };
+    const next = updateLivestockExtended(empty, {
+      feedKgPerHead: 0.12,
+      waterLPerHead: 0.3,
+      mortalityRate: 0,
+    });
+    expect(next.head).toBe(0);
+    expect(next.productUnits).toBe(0);
+    expect(next.manureKg).toBe(0);
   });
 
   test('starvation raises mortality and lowers health', () => {

@@ -1,5 +1,7 @@
 /** Provisional soil grading, compaction-physics and stone effects . */
-import gradingCatalog from '../catalog/data/realism/grading.json';
+import gradingCatalog from '../catalog/data/realism/grading.json' with {
+  type: 'json',
+};
 
 /**
  * the soil-class yield ceiling table lives in

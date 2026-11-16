@@ -747,7 +747,7 @@ function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
       code: 'FUEL_GELLING_RISK',
       message:
         `Summer-grade diesel in ${machine.machineId} risks gelling on a ` +
-        `freezing day; winter grade protects cold starts`,
+        'freezing day; winter grade protects cold starts',
     });
   }
   return next;

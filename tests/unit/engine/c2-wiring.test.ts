@@ -5,10 +5,8 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { uniform } from '../../../src/farmbench/core/rng.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { createNeighbourState } from '../../../src/farmbench/engine/community.ts';
-import {
-  applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
-} from '../../../src/farmbench/engine/crop-operations.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -21,10 +19,8 @@ import {
   fieldWeather,
 } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import {
-  createFertilizerWorkOrder,
-  createPlantingWorkOrder,
-} from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
+import { createFertilizerWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 const catalog = await loadCatalogBundle();
 

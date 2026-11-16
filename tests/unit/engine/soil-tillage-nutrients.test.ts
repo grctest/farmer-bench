@@ -3,14 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
   nitrogenFruitSetFactor,
   nutrientCalibrationHooks,
 } from '../../../src/farmbench/engine/crop-nutrients.ts';
-import {
-  applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
-} from '../../../src/farmbench/engine/crop-operations.ts';
+import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   type SplitNStage,
@@ -32,7 +30,7 @@ import {
   establishmentBonusPct,
   MAX_ESTABLISHMENT_BONUS,
 } from '../../../src/farmbench/engine/yield.ts';
-import { createLimeWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createLimeWorkOrder } from '../../../src/farmbench/tools/registry-work-order-lime.ts';
 
 const SOIL_CLASSES = ['A+', 'A', 'B+', 'B', 'C'] as const;
 

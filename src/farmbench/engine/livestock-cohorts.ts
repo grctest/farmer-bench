@@ -115,8 +115,11 @@ function phaseIdx(phase: string): number {
       return 1;
     case 'evening':
       return 2;
-    default:
+    case 'night':
       return 3;
+    default: {
+      throw new RangeError(`unsupported phase: ${phase}`);
+    }
   }
 }
 

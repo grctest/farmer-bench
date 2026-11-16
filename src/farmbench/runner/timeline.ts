@@ -111,6 +111,28 @@ export interface TranscriptTimelineEntry {
   readonly seq?: number;
 }
 
+/** Shape-checks one decoded transcript timeline entry from an external file. */
+export function isTranscriptTimelineEntry(
+  value: unknown,
+): value is TranscriptTimelineEntry {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    Number.isSafeInteger(record['tick']) &&
+    Number.isSafeInteger(record['yearIndex']) &&
+    Number.isSafeInteger(record['day']) &&
+    typeof record['phase'] === 'string' &&
+    Number.isSafeInteger(record['round']) &&
+    typeof record['promptFingerprint'] === 'string' &&
+    Array.isArray(record['toolCalls']) &&
+    record['toolCalls'].every((call) => typeof call === 'string') &&
+    (record['errorCode'] === null || typeof record['errorCode'] === 'string') &&
+    (record['seq'] === undefined || Number.isSafeInteger(record['seq']))
+  );
+}
+
 /**
  * Exports provider-day transcript rounds into the chronological timeline
  * without future data: entries carry only their recorded tick and calls.

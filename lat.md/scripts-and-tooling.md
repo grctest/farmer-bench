@@ -10,6 +10,12 @@ Architecture, size, orphan, new-system, and security scripts encode structural r
 
 [[scripts/check-architecture.ts]] enforces dependency direction, and [[scripts/check-file-length.ts]] plus [[scripts/check-function-length.ts]] bound size. [[scripts/check-orphan-modules.ts]] catches unwired modules, [[scripts/check-new-system.ts]] validates new system registration, and [[scripts/check-security.ts]] scans for secret exposure.
 
+## Static type and module gates
+
+Three compiler-backed scripts extend the aggregate `check` beyond lint and `tsc`.
+
+[[scripts/check-import-cycles.ts]] rejects runtime import cycles while allowing type-only edges. [[scripts/check-floating-promises.ts]] uses the repository TypeScript program to reject promise-valued expression statements (the compiler-resolved type avoids the `fc.assert` false positives of Biome's nursery rule). [[scripts/check-unused-exports.ts]] is a ratchet against unreferenced exported values, with the accepted baseline in [[scripts/unused-exports-baseline.json]]; `bun run unused-exports --update` commits a smaller baseline after dead code is removed. `biome.json` promotes `noUselessElse`, `noUnusedTemplateLiteral`, `noParameterAssign`, and `useNumberToFixedDigitsArgument` to errors, keeps `noConsole`/`noShadow` as warnings, and pins formatter defaults so Biome upgrades cannot silently reformat the tree.
+
 ## Catalog and methodology
 
 Catalog lint, methodology checks, validity gates, and the realities matrix keep data and claims consistent.

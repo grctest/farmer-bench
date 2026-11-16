@@ -73,10 +73,11 @@ export function speciesForLivestockProduct(productId: string): string | null {
 
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
 export function sellLivestockProduct(
-  state: FarmState,
+  initialState: FarmState,
   args: unknown,
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
+  let state = initialState;
   const input = asRecord(args);
   const productId = stringArg(input, 'product');
   if (input['priceCents'] !== undefined) {

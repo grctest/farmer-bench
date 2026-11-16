@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createRun } from '../engine/facade.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import {
   type BatchCall,
   createSession,
@@ -448,7 +449,7 @@ export async function readHumanBaselineRecords(
     }
     throw error;
   }
-  const parsed: unknown = JSON.parse(text);
+  const parsed = decodeJsonArtifact(text, `human baseline records ${path}`);
   if (!Array.isArray(parsed) || !parsed.every(isHumanBaselineRecord)) {
     throw new TypeError(`Invalid human baseline records: ${path}`);
   }

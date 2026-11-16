@@ -162,7 +162,7 @@ const result = {
   },
 };
 console.log(
-  `livestock-cohorts tick (1500 layers + 2500 broilers + 40 dairy): ` +
+  'livestock-cohorts tick (1500 layers + 2500 broilers + 40 dairy): ' +
     `p50=${result.ms.p50.toFixed(2)}ms p95=${result.ms.p95.toFixed(2)}ms ` +
     `mean=${result.ms.mean.toFixed(2)}ms max=${result.ms.max.toFixed(2)}ms`,
 );

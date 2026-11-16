@@ -52,6 +52,12 @@ Caches are bounded, grids have LOD, and run evidence has retention limits.
 
 [[src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB]] caps grid memory and [[src/farmbench/persistence/run-store.ts#PROVIDER_TURN_RETENTION]] bounds provider evidence. [[src/farmbench/core/rng.ts#uniform]] reuses a bounded prefix cache, and [[src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache]] scopes memo state per world.
 
+## Cycle-free module graph
+
+The runtime import graph in `src/` is acyclic; type-only imports are excluded.
+
+Shared primitives live in leaf modules such as [[src/farmbench/engine/lease-shared.ts]], [[src/farmbench/engine/livestock-constants.ts]], [[src/farmbench/engine/labour-ramp.ts]], [[src/farmbench/engine/compliance-constants.ts]], and [[src/farmbench/tools/registry/info-common.ts]]. Where a tick module needs an owner-module function, it is supplied through the context (for example `updateLivestock` on [[src/farmbench/engine/livestock-tick.ts#LivestockHerdTickContext]]) rather than imported back. [[scripts/check-import-cycles.ts]] enforces this on every `check`.
+
 ## Compile-time strictness
 
 Strict flags make dynamic access and silent fall-through visible at compile time.

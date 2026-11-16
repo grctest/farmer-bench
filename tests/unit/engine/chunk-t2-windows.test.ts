@@ -7,7 +7,8 @@ import {
   chillingHoursSincePlanting,
   dayLengthHours,
 } from '../../../src/farmbench/engine/agronomy.ts';
-import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+
 import {
   buildStripField,
   plantZone,
@@ -22,7 +23,7 @@ import {
   plantingDateYieldFactor,
   timingSlopeForCrop,
 } from '../../../src/farmbench/engine/timing-curves.ts';
-import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 /** All 15 catalog crops resolve a timing slope (corn_early via alias; cover_mix
  * carries a slope but no final date by design — non-insured, slope-only). */

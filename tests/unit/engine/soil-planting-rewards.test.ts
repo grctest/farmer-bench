@@ -1,14 +1,15 @@
 /** Soil and planting rewards: poor soil and planting choices are committable and priced, good choices are rewarded. */
+
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
   downForceEstablishmentFactor,
   plateMeterEstablishmentFactor,
   seedLotEstablishmentFactor,
-} from '../../../src/farmbench/engine/crop-operations.ts';
+} from '../../../src/farmbench/engine/crop-completion.ts';
+import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -31,10 +32,8 @@ import {
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import { evaluateVerificationCheck } from '../../../src/farmbench/engine/verification.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import {
-  createLimeWorkOrder,
-  createPlantingWorkOrder,
-} from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createLimeWorkOrder } from '../../../src/farmbench/tools/registry-work-order-lime.ts';
+import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 /** Plant order. */
 function plantOrder(
@@ -457,7 +456,7 @@ describe('lime capability and incorporation', () => {
       progressPct: 100,
     };
     const { applyCropWorkOrderCompletion: applyCompletion } = await import(
-      '../../../src/farmbench/engine/crop-operations.ts'
+      '../../../src/farmbench/engine/crop-completion.ts'
     );
     const limed = applyCompletion(
       applied.state,

@@ -11,6 +11,7 @@ import {
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   emergencyMicroLoanDrawCents,
   emergencyMicroLoanInterestCents,
+  isCreditProduct,
   ratingFromSignals,
   requiresCommercialDenial,
   requiresRatingB,
@@ -47,6 +48,15 @@ import {
 
 // @lat: [[unit-engine#Engine unit tests#credit products]]
 describe('credit products', () => {
+  test('unknown credit products are rejected before underwriting', () => {
+    expect(isCreditProduct('operating_line')).toBe(true);
+    expect(isCreditProduct('supplier_credit')).toBe(true);
+    expect(isCreditProduct('made_up')).toBe(false);
+    expect(() => creditDecision('A', 100_000, 'made_up')).toThrow(
+      'unsupported credit product: made_up',
+    );
+  });
+
   test('a rating-C farm reaches the cheaper product only after a documented denial and lag', () => {
     const bare = creditDecision('C', 100_000, 'government_direct');
     expect(bare.approved).toBe(false);

@@ -300,8 +300,9 @@ export function adviceObservation(
     throw new RangeError('advice noise must be finite');
   }
   const spread = 1 - source.accuracy;
+  const noiseScale = truth === 0 ? 1 : truth;
   const value =
-    truth * (1 + source.bias) + noise * spread * Math.abs(truth || 1);
+    truth * (1 + source.bias) + noise * spread * Math.abs(noiseScale);
   const rounded = Math.round(value * 100) / 100;
   return {
     sourceId: source.id,

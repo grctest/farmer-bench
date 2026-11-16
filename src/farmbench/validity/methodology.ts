@@ -98,7 +98,7 @@ function withdrawalDiscipline(): { pass: boolean; detail: string } {
   const cleared = checkLivestockSaleAllowed('methodology-herd', [treatment], 8);
   return {
     pass: !blocked.allowed && cleared.allowed,
-    detail: `blocked at tick 4, clear at tick 8`,
+    detail: 'blocked at tick 4, clear at tick 8',
   };
 }
 

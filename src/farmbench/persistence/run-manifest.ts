@@ -25,6 +25,28 @@ export interface RunManifest {
   readonly perturbationProfile?: PerturbationProfileId;
 }
 
+/** Shape-checks a decoded run manifest before provenance comparison. */
+function isRunManifest(value: unknown): value is RunManifest {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record['runId'] === 'string' &&
+    typeof record['stateHash'] === 'string' &&
+    typeof record['catalogHash'] === 'string' &&
+    typeof record['createdAt'] === 'string' &&
+    (record['rulesetId'] === undefined ||
+      typeof record['rulesetId'] === 'string') &&
+    (record['difficulty'] === undefined ||
+      typeof record['difficulty'] === 'string') &&
+    (record['observabilityLevel'] === undefined ||
+      typeof record['observabilityLevel'] === 'string') &&
+    (record['perturbationProfile'] === undefined ||
+      typeof record['perturbationProfile'] === 'string')
+  );
+}
+
 // @lat: [[persistence#Persistence#Manifests and archives]]
 /** Writes a manifest with the current state hash. */
 export async function writeRunManifest(
@@ -34,7 +56,7 @@ export async function writeRunManifest(
   catalogHash: string,
 ): Promise<void> {
   const provenance = runProvenanceFromState(state);
-  const manifest: RunManifest = {
+  const manifest = {
     runId,
     stateHash: canonicalHash(state),
     catalogHash,
@@ -43,7 +65,7 @@ export async function writeRunManifest(
     difficulty: provenance.difficulty,
     observabilityLevel: provenance.observabilityLevel,
     perturbationProfile: provenance.perturbationProfile,
-  };
+  } satisfies RunManifest;
   await writeFileAtomic(
     join(runDirectory, 'manifest.json'),
     JSON.stringify(manifest, null, 2),
@@ -59,10 +81,12 @@ export async function verifyRunManifest(
 ): Promise<boolean> {
   try {
     const raw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
-    const manifest = decodeJsonArtifact(
+    const decoded = decodeJsonArtifact(
       raw,
       `run manifest ${runDirectory}/manifest.json`,
-    ) as RunManifest;
+    );
+    if (!isRunManifest(decoded)) return false;
+    const manifest = decoded;
     const provenance = runProvenanceFromState(state);
     const provenanceMatches =
       (manifest.rulesetId === undefined ||

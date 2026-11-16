@@ -215,7 +215,13 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const rawYields = input['yields'] ?? input['yieldsBuPerAcre'];
         const yieldsBuPerAcre = Array.isArray(rawYields)
-          ? rawYields.map((value) => Number(value))
+          ? rawYields.map((value) =>
+              typeof value === 'number'
+                ? value
+                : typeof value === 'string'
+                  ? Number(value)
+                  : Number.NaN,
+            )
           : [];
         if (
           yieldsBuPerAcre.length === 0 ||

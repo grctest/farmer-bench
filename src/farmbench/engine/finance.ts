@@ -13,6 +13,7 @@ import {
   DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroLoanInterestCents,
+  isCreditProduct,
 } from './credit.ts';
 import { applyEffects } from './effects.ts';
 import {
@@ -414,7 +415,10 @@ export function settleDueCreditDisbursements(
   let next = state;
   for (const item of due) {
     const amountCents = item.amountCents ?? 0;
-    const product = item.productId as CreditProduct;
+    const rawProduct = item.productId ?? '';
+    const product: CreditProduct = isCreditProduct(rawProduct)
+      ? rawProduct
+      : 'operating_line';
     const termDays = CREDIT_PRODUCT_TERM_DAYS[product] ?? 365;
     const funds = next.programsState?.funds ?? {};
     const storedRate = funds[creditDisbursementRateKey(item.id)];

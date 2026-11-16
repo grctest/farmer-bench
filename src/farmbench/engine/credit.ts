@@ -6,6 +6,7 @@
  * commercial credit denial is on record, a filed cash-flow projection and farm
  * plan, and the published processing lag. Everything else is priced by rating.
  */
+import { FarmBenchValidationError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -14,16 +15,25 @@ import type { FarmState } from './state/types.ts';
 export type CreditRating = 'A' | 'B' | 'C' | 'D';
 
 /** Products an agent can request from the lender or a supplier. */
-export type CreditProduct =
-  | 'operating_line'
-  | 'equipment_term'
-  | 'emergency_micro'
-  | 'government_direct'
-  | 'government_direct_ownership'
-  | 'government_guaranteed'
-  | 'storage_facility'
-  | 'dealer_financing'
-  | 'supplier_credit';
+export const CREDIT_PRODUCTS = [
+  'operating_line',
+  'equipment_term',
+  'emergency_micro',
+  'government_direct',
+  'government_direct_ownership',
+  'government_guaranteed',
+  'storage_facility',
+  'dealer_financing',
+  'supplier_credit',
+] as const;
+
+/** Named credit product variant used across lending and supplier finance. */
+export type CreditProduct = (typeof CREDIT_PRODUCTS)[number];
+
+/** True when a string is a registered credit product. */
+export function isCreditProduct(value: string): value is CreditProduct {
+  return (CREDIT_PRODUCTS as readonly string[]).includes(value);
+}
 
 /** Products that are refused until a commercial denial is on record. */
 const REQUIRES_COMMERCIAL_DENIAL: ReadonlySet<CreditProduct> = new Set([
@@ -174,7 +184,12 @@ export function creditDecision(
   if (!Number.isFinite(amountCents) || amountCents < 0) {
     throw new RangeError('credit amount must be finite and non-negative');
   }
-  const product = requestedProduct as CreditProduct;
+  if (!isCreditProduct(requestedProduct)) {
+    throw new FarmBenchValidationError(
+      `unsupported credit product: ${requestedProduct}`,
+    );
+  }
+  const product = requestedProduct;
 
   if (product === 'government_direct') {
     if (prerequisites.commercialDenialOnRecord !== true) {

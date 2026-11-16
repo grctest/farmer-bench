@@ -632,59 +632,55 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     expect(newlyCompletedZones(half, done)).toEqual(['Z-2', 'Z-3']);
   });
 
-  test('above the cell cap falls back to permille bands with a logged note', () => {
-    const warnings: string[] = [];
-    const original = console.warn;
-    console.warn = (message?: unknown, ...rest: unknown[]): void => {
-      warnings.push(String(message));
-      void rest;
-    };
-    try {
-      const hugePlan = planOperation(
-        { acres: 40, widthM: 200, lengthM: 809 },
-        implement,
-      );
-      const huge = activateWorkOrder(
-        reserveWorkOrder(
-          createWorkOrder({
-            id: 'WO-C-HUGE',
-            operation: 'till',
-            fieldId: 'F-001',
-            acres: 40,
-            plan: hugePlan,
-            createdTick: 0,
-            zones: [
-              { id: 'Z-1', acres: 20 },
-              { id: 'Z-2', acres: 20 },
-            ],
-            cellM: 1,
-          }),
-          'M-001',
-          'W-001',
-        ),
-        0,
-      );
-      // 40 acres at 1 m is ~161k cells, above the 100k cap.
-      expect(coverageGridForOrder(huge)).toBeNull();
-      const advanced = advanceWorkOrder(huge, 20 / huge.areaRateAcH, 1);
-      expect(
-        warnings.some((warning) =>
-          warning.includes(WORK_ORDER_MASK_FALLBACK_NOTE),
-        ),
-      ).toBe(true);
-      expect(advanced.coverage?.doneRuns).toEqual(
-        permilleBandsForProgress(
-          advanced.zones ?? [],
-          advanced.zoneProgress ?? {},
-        ),
-      );
-      expect(doneAcresOf(advanced)).toBeCloseTo(20, 9);
-      expect(advanced.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 0 });
-      expect(() => assertCoverageInvariants(advanced)).not.toThrow();
-      expect(WORK_ORDER_MASK_CELL_CAP).toBeGreaterThan(0);
-    } finally {
-      console.warn = original;
-    }
+  test('above the cell cap falls back to permille bands with a note', () => {
+    const notes: string[] = [];
+    const hugePlan = planOperation(
+      { acres: 40, widthM: 200, lengthM: 809 },
+      implement,
+    );
+    const huge = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-C-HUGE',
+          operation: 'till',
+          fieldId: 'F-001',
+          acres: 40,
+          plan: hugePlan,
+          createdTick: 0,
+          zones: [
+            { id: 'Z-1', acres: 20 },
+            { id: 'Z-2', acres: 20 },
+          ],
+          cellM: 1,
+        }),
+        'M-001',
+        'W-001',
+      ),
+      0,
+    );
+    // 40 acres at 1 m is ~161k cells, above the 100k cap.
+    expect(coverageGridForOrder(huge)).toBeNull();
+    const advanced = advanceWorkOrder(
+      huge,
+      20 / huge.areaRateAcH,
+      1,
+      (note) => {
+        notes.push(note);
+      },
+    );
+    expect(
+      notes.some((note) => note.includes(WORK_ORDER_MASK_FALLBACK_NOTE)),
+    ).toBe(true);
+    expect(advanced.coverage?.doneRuns).toEqual(
+      permilleBandsForProgress(
+        advanced.zones ?? [],
+        advanced.zoneProgress ?? {},
+      ),
+    );
+    expect(doneAcresOf(advanced)).toBeCloseTo(20, 9);
+    expect(advanced.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 0 });
+    expect(() => assertCoverageInvariants(advanced)).not.toThrow();
+    expect(WORK_ORDER_MASK_CELL_CAP).toBeGreaterThan(0);
   });
 });
 

@@ -4,10 +4,8 @@ import type { CropCatalog } from '../../catalog/schemas.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
 import { runNightAutomations } from '../automation.ts';
 import type { SimClock } from '../clock.ts';
-import {
-  applyCropWorkOrderCompletion,
-  applyFieldOperationCompletion,
-} from '../crop-operations.ts';
+import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
+import { applyFieldOperationCompletion } from '../crop-operations.ts';
 import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { workerAvailable } from '../labor.ts';

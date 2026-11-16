@@ -462,8 +462,11 @@ export function applyZoneDECommit(
       };
       return applySpilloverProducer(next, field.id, completedClock, seed);
     }
-    default:
-      return state;
+    default: {
+      throw new RangeError(
+        `unsupported zone operation: ${String(order.operation)}`,
+      );
+    }
   }
 }
 

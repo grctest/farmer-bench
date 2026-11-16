@@ -7,8 +7,8 @@ import {
   forageWeatherFactor,
   pollinationFactor,
 } from './bees.ts';
+import { advanceFieldCrop } from './crop-completion.ts';
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
-import { advanceFieldCrop } from './crop-operations.ts';
 import {
   advanceStoredCropQuality,
   alfalfaStandAgeFactor,

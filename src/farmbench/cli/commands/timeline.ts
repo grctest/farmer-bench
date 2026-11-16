@@ -1,7 +1,11 @@
 /** Replays a saved run and checks the regenerated state against its recorded result. */
 import { summarizeRecordedEvents } from '../../engine/events.ts';
+import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import { buildFullReplayTimeline } from '../../runner/replay-cursor.ts';
-import type { TranscriptTimelineEntry } from '../../runner/timeline.ts';
+import {
+  isTranscriptTimelineEntry,
+  type TranscriptTimelineEntry,
+} from '../../runner/timeline.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
 // @lat: [[cli-commands#CLI commands#Replay, timeline, and diff]]
@@ -22,7 +26,10 @@ export async function runTimeline(
           day: entry.day,
           phase: entry.phase,
           tick: entry.tick,
-          payload: JSON.parse(entry.payload),
+          payload: decodeJsonArtifact(
+            entry.payload,
+            `day log ${runId}:${entry.day}/${entry.phase}`,
+          ),
           seq: entry.seq,
         }));
         const storedTranscript = store.listTranscriptEntries(runId);
@@ -38,11 +45,12 @@ export async function runTimeline(
         let transcriptWarning: string | undefined;
         try {
           const raw = await Bun.file(transcriptPath).json();
-          if (Array.isArray(raw)) {
-            transcriptEntries = raw as TranscriptTimelineEntry[];
+          if (Array.isArray(raw) && raw.every(isTranscriptTimelineEntry)) {
+            transcriptEntries = raw;
             if (transcriptEntries.length > 0) transcriptSource = 'file';
           } else {
-            transcriptWarning = 'transcript.json is not a JSON array';
+            transcriptWarning =
+              'transcript.json is not an array of transcript timeline entries';
           }
         } catch (error) {
           transcriptEntries = [];

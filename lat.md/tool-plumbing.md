@@ -32,7 +32,7 @@ Hive briefings, seam upserts, and stand plans keep apiary state consistent.
 
 Per-operation work-order tools keep planting, harvest, lime, termination, activation, and zones separate.
 
-[[src/farmbench/tools/registry-work-order-activation.ts]], [[src/farmbench/tools/registry-work-order-harvest.ts]], [[src/farmbench/tools/registry-work-order-lime.ts]], [[src/farmbench/tools/registry-work-order-terminate.ts]], and [[src/farmbench/tools/registry-work-order-zones.ts]] hold their handlers, while [[src/farmbench/tools/registry-work-orders.ts]] wires the shared group.
+[[src/farmbench/tools/registry-work-order-activation.ts]], [[src/farmbench/tools/registry-work-order-harvest.ts]], [[src/farmbench/tools/registry-work-order-lime.ts]], and [[src/farmbench/tools/registry-work-order-zones.ts]] hold their handlers, while [[src/farmbench/tools/registry-work-orders.ts]] wires the shared group and owns the zoned-terminate builder so the hub/split import stays one-directional.
 
 ## System tool groups
 

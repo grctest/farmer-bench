@@ -1036,12 +1036,3 @@ export function applyFieldOperationCompletion(
     ],
   };
 }
-
-export {
-  advanceFieldCrop,
-  applyCropWorkOrderCompletion,
-  downForceEstablishmentFactor,
-  plateMeterEstablishmentFactor,
-  residueKgHaForHarvest,
-  seedLotEstablishmentFactor,
-} from './crop-completion.ts';

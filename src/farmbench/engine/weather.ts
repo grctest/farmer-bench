@@ -644,21 +644,6 @@ export function applyClimateRegime(
   };
 }
 
-/** Probability that a low-lying field collects a damaging frost pocket. */
-export function frostPocketRisk(input: {
-  readonly relativeElevationM: number;
-  readonly frostPocketOffsetC?: number;
-  readonly soilSaturation?: number;
-}): number {
-  if (!Number.isFinite(input.relativeElevationM)) {
-    throw new RangeError('relative elevation must be finite');
-  }
-  const low = Math.max(0, -input.relativeElevationM);
-  const pocket = Math.max(0, input.frostPocketOffsetC ?? 0);
-  const wet = Math.max(0, Math.min(1, input.soilSaturation ?? 0));
-  return Math.max(0, Math.min(1, low / 10 + pocket / 6 + wet * 0.2));
-}
-
 /** Structured frost harvest gate exchanged between weather callers. */
 export interface FrostHarvestGate {
   readonly gated: boolean;

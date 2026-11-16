@@ -202,7 +202,7 @@ console.log(
   `memory heap ${memBefore.toFixed(1)}MB -> ${memAfter.toFixed(1)}MB (delta ${memDeltaMb.toFixed(2)}MB)`,
 );
 console.log(
-  `budgets: standard p95 <= baseline x1.1; realism_v1 full p95 <= 500ms/tick (provisional)`,
+  'budgets: standard p95 <= baseline x1.1; realism_v1 full p95 <= 500ms/tick (provisional)',
 );
 
 if (jsonPath !== null) {

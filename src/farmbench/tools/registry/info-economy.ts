@@ -17,7 +17,6 @@ import {
 import {
   addInfoDays,
   type ForecastVariable,
-  type InfoEconomyExtension,
   infoDate,
   type MarketingPlanCrop,
 } from '../../engine/info-state.ts';
@@ -30,7 +29,6 @@ import {
   subscriptionDefinition,
   subscriptionNoiseMultiplier,
 } from '../../engine/info-subscriptions.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   createForecastSubmission,
   createMarketingPlanRecord,
@@ -64,6 +62,14 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import {
+  addOwnerHours,
+  MAX_OWNER_WORK_HOURS_PER_DAY,
+  ownerHoursToday,
+  payCash,
+  readInfo,
+  withInfo,
+} from './info-common.ts';
 import { infoEventsToolEntries } from './info-events.ts';
 import {
   appendFieldScoutingObservation,
@@ -75,83 +81,19 @@ import {
   toStripTrialState,
 } from './info-records.ts';
 
-type NetworkState = NonNullable<
-  NonNullable<FarmState['extendedSystems']>['infoNetwork']
-> &
-  InfoEconomyExtension;
+export {
+  addOwnerHours,
+  MAX_OWNER_WORK_HOURS_PER_DAY,
+  type NetworkState,
+  ownerHoursToday,
+  payCash,
+  readInfo,
+  withInfo,
+} from './info-common.ts';
 
-/** Shared with split registry modules (`info-events.ts`, `info-value.ts`). */
-export const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
 const MAX_SENSORS = 40;
 const MAX_SUBSCRIPTIONS = 12;
 const MAX_STRIP_TRIALS = 12;
-
-/** Read info. */
-export function readInfo(state: FarmState): NetworkState {
-  return (state.extendedSystems?.infoNetwork ?? { rumours: 0 }) as NetworkState;
-}
-
-/** With info. */
-export function withInfo(state: FarmState, info: NetworkState): FarmState {
-  return {
-    ...state,
-    extendedSystems: {
-      ...state.extendedSystems,
-      infoNetwork: info,
-    },
-  };
-}
-
-/** Owner hours today. */
-export function ownerHoursToday(state: FarmState): number {
-  return state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
-}
-
-/** Add owner hours. */
-export function addOwnerHours(state: FarmState, hours: number): FarmState {
-  const wellbeing = state.extendedSystems?.wellbeing;
-  if (wellbeing === undefined || hours <= 0) return state;
-  return {
-    ...state,
-    extendedSystems: {
-      ...state.extendedSystems,
-      wellbeing: {
-        ...wellbeing,
-        workedHoursToday: (wellbeing.workedHoursToday ?? 0) + hours,
-      },
-    },
-  };
-}
-
-/** Pay cash. */
-export function payCash(
-  state: FarmState,
-  amountCents: number,
-  memo: string,
-  accountId = 'professional_fees',
-): FarmState {
-  if (amountCents <= 0) return state;
-  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
-    {
-      accountId,
-      direction: 'debit',
-      amountCents,
-    },
-    {
-      accountId: 'cash',
-      direction: 'credit',
-      amountCents,
-    },
-  ]);
-  return {
-    ...state,
-    ledger,
-    finance: {
-      ...state.finance,
-      cashCents: accountBalanceCents(ledger, 'cash'),
-    },
-  };
-}
 
 /** Owner hours error. */
 function ownerHoursError(

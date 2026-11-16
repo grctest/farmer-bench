@@ -171,7 +171,10 @@ function applyProportionalFieldEffect(
       fields[fieldIndex] = { ...field, residueKgHa: 0 };
       return { ...state, fields };
     }
-    default:
-      return state;
+    default: {
+      throw new RangeError(
+        `unsupported zone operation: ${String(order.operation)}`,
+      );
+    }
   }
 }

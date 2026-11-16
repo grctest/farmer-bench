@@ -236,7 +236,7 @@ if (import.meta.main) {
     stream(`[${finding.severity}] ${finding.message}`);
   }
   if (!audit.ok) {
-    throw new Error(`Security audit found high-severity findings`);
+    throw new Error('Security audit found high-severity findings');
   }
   console.log(
     `Security audit passed: ${audit.scannedFiles} files, ${audit.dependencyCount} direct dependencies, ${audit.findings.length} non-blocking finding(s).`,

@@ -1,4 +1,5 @@
 /** Perennial crop lifecycle. */
+
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -6,7 +7,8 @@ import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/
 import {
   advanceFieldCrop,
   applyCropWorkOrderCompletion,
-} from '../../../src/farmbench/engine/crop-operations.ts';
+} from '../../../src/farmbench/engine/crop-completion.ts';
+
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   assertLedgerBalanced,

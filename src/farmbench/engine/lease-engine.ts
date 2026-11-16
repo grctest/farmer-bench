@@ -2,7 +2,7 @@
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
-import { landlordStandingDelta, leaseInstallments } from './leases.ts';
+import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
 import type { MarketState } from './markets.ts';
 import { adjustReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';

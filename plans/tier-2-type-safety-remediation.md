@@ -1,6 +1,6 @@
 # TypeScript / JavaScript Best-Practices Audit (project-wide)
 
-**Status:** audit findings with concrete remediation steps. Proposals live here until implemented; `lat.md/` is updated only when code lands.
+**Status:** implemented. All findings below were addressed; see "Implementation outcome" at the end. `lat.md/` is updated only for implemented state.
 
 **Scope:** all of `src/` (engine, tools, runner, providers, season, persistence, catalog, cli, core), with `tests/` and `scripts/` where they interact with the findings. This supersedes the earlier Tier 2 remediation doc: that work is **implemented** (closed `ToolResultCode` union, discriminated `ToolEnvelope`, `errorMessage()` extraction, sealed-record assertion point, four strict flags on) and verified by `tsc`, `biome`, golden hashes, and the full suite. What follows is everything *else* the codebase still leaves on the table.
 
@@ -195,4 +195,26 @@ Also pin the silently load-bearing formatter defaults so Biome upgrades cannot r
 
 ## Prior work (Tier 2) — implemented and verified
 
-Strict flags (`noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, `noPropertyAccessFromIndexSignature`) are on with 0 errors; 3 dead declarations removed; 1,339 index-signature accesses migrated by compiler-API codemod; `errorMessage()` replaced 30 casts; sealed-record casts confined to one assertion point; `ToolResultCode` is a closed union validated at the dispatcher seam; `ToolEnvelope` is a discriminated union with guards and a regenerated API manifest. `bun run types`, `lint`, `arch`, `catalog`, `api:check`, `release-check`, and golden suites pass. Known pre-existing failures unrelated to this audit: 13 suite failures in untouched areas (stale `docs/reference` counts, lockfile drift, archive fixtures) and the `file-size` gate tripped by `finance.ts`, already over-limit at HEAD.
+Strict flags (`noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, `noPropertyAccessFromIndexSignature`) are on with 0 errors; 3 dead declarations removed; 1,339 index-signature accesses migrated by compiler-API codemod; `errorMessage()` replaced 30 casts; sealed-record casts confined to one assertion point; `ToolResultCode` is a closed union validated at the dispatcher seam; `ToolEnvelope` is a discriminated union with guards and a regenerated API manifest.
+
+## Implementation outcome
+
+Every finding in this audit was implemented and verified.
+
+| Finding | Implementation |
+|---|---|
+| H1 (7 runtime cycles) | Broke all seven with leaf modules (`lease-shared.ts`, `livestock-constants.ts`, `labour-ramp.ts`, `compliance-constants.ts`, `info-common.ts`) and by relocating the zoned-terminate builder into the hub and removing hub re-exports. Added `scripts/check-import-cycles.ts` to `check`; value-edge Tarjan now reports **0 cycles**. |
+| H2 (`head || 1`) | `livestock.ts` now uses `?? 1`; regression test asserts a zero-head group produces zero output. |
+| M1 (zone defaults) | Both zone-commit switches now throw `RangeError` on unknown operations. |
+| M2 (engine `console.warn`) | `advanceWorkOrder` accepts an optional `onNote` callback; engine no longer writes to `console`; the test asserts the note via the callback. |
+| M3 (unguarded JSON.parse) | Four sites now use `decodeJsonArtifact` with path context. |
+| M4 (unvalidated casts) | Added `parseRunStatus`, `parsePersistedPhase`, `isRunManifest`, `isTranscriptTimelineEntry`, `isCreditProduct` and used them at every cited boundary. |
+| M5 (`phaseIdx`) | Explicit `night` case; unknown phases throw `RangeError`. |
+| M6 (dead export) | Removed `frostPocketRisk`; added `scripts/check-unused-exports.ts` with a 264-entry ratchet baseline, wired into `check`. |
+| M7 (Biome) | Promoted `noUselessElse`, `noUnusedTemplateLiteral`, `noParameterAssign`, `useNumberToFixedDigitsArgument` to `error` after fixing 13 sites; `noConsole`/`noShadow` set to `warn`; formatter defaults pinned. Nursery `noFloatingPromises` rejected in favour of `scripts/check-floating-promises.ts` (compiler-based, 0 hits) wired into `check`. |
+| M8 (JSON attribute) | `soil-grading.ts` import now uses `with { type: 'json' }`. |
+| L1 (zero-noise scale) | `info-network.ts` uses an explicit `noiseScale` with documented zero handling. |
+| L2 (`Number(Symbol)`) | `finance-filings.ts` converts only numbers/strings and maps other input to `NaN`, which the existing finiteness guard rejects. |
+| L3 (`satisfies`) | `run-config.ts` spatial/fallback constants and `run-manifest.ts` now use `satisfies`; code tuples keep literals while checking `readonly string[]`. |
+
+**Verification:** `types`, `lint`, `arch`, `orphans`, `unused-exports`, `floating-promises`, `cycles`, `catalog`, `realities:check`, `checklist:check`, `methodology:check`, `api:check`, `release-check`, and `golden` all pass. Full suite: 2,313 pass, 3 skip, 13 fail — the identical pre-existing failure set (stale `docs/reference`, lockfile drift, archive fixtures); two new regression tests pass. `file-size` and `security` remain red for pre-existing environment reasons (git dubious ownership; `package.json`/`bun.lock` dependency drift), both untouched by this work. `lat check` remains unavailable in this environment.

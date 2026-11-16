@@ -16,7 +16,7 @@ import {
   payCash,
   readInfo,
   withInfo,
-} from './info-economy.ts';
+} from './info-common.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 /** Shared info events tool entries constant used across info events calculations. */

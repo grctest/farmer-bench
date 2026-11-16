@@ -20,7 +20,7 @@ Forecasts carry intervals and confidence so agents can plan under uncertainty.
 
 Fields see local variation: hail swaths, drift exposure, and per-cell weather inputs.
 
-[[src/farmbench/engine/weather.ts#fieldWeather]] derives field conditions, and [[src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay]] plus [[src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs]] apply spatial effects. Hail and drift damage feed crop and spray outcomes. [[src/farmbench/engine/weather.ts#fieldLocationFromId]] assigns a stable position, [[src/farmbench/engine/weather.ts#hailSwathIntensity]] and [[src/farmbench/engine/weather.ts#hailDamageForField]] price a swath, [[src/farmbench/engine/weather.ts#frostPocketRisk]] and [[src/farmbench/engine/weather.ts#frostHarvestGate]] gate frost-sensitive work, and [[src/farmbench/engine/weather.ts#driftSetbackDistanceM]] with [[src/farmbench/engine/weather.ts#driftDepositionFactor]] model downwind drift.
+[[src/farmbench/engine/weather.ts#fieldWeather]] derives field conditions, and [[src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay]] plus [[src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs]] apply spatial effects. Hail and drift damage feed crop and spray outcomes. [[src/farmbench/engine/weather.ts#fieldLocationFromId]] assigns a stable position, [[src/farmbench/engine/weather.ts#hailSwathIntensity]] and [[src/farmbench/engine/weather.ts#hailDamageForField]] price a swath, [[src/farmbench/engine/weather.ts#frostHarvestGate]] gates frost-sensitive work, and [[src/farmbench/engine/weather.ts#driftSetbackDistanceM]] with [[src/farmbench/engine/weather.ts#driftDepositionFactor]] model downwind drift.
 
 ## Climate regimes
 

@@ -34,18 +34,18 @@ export interface RunConfigSelection {
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
 // @lat: [[design-decisions#Design decisions#Realism behind data presence]]
 /** Legacy-identical spatial defaults for `standard` (no zones, no grid). */
-export const STANDARD_SPATIAL: SpatialConfig = {
+export const STANDARD_SPATIAL = {
   cellM: 10,
   zonesEnabled: false,
   gridEnabled: false,
-};
+} as const satisfies SpatialConfig;
 
 /** Full-fidelity defaults for `realism_v1` (zones + 1m grid). */
-export const REALISM_SPATIAL: SpatialConfig = {
+export const REALISM_SPATIAL = {
   cellM: 1,
   zonesEnabled: true,
   gridEnabled: true,
-};
+} as const satisfies SpatialConfig;
 
 const VALID_RULESETS: ReadonlySet<string> = new Set(['standard', 'realism_v1']);
 const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
@@ -57,7 +57,7 @@ const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
 /** Parses a ruleset id, failing closed on unknown values. */
 export function parseRulesetId(value: string): RulesetId {
   if (!VALID_RULESETS.has(value)) {
-    throw new RangeError(`--ruleset must be one of standard, realism_v1.`);
+    throw new RangeError('--ruleset must be one of standard, realism_v1.');
   }
   return value as RulesetId;
 }
@@ -126,33 +126,28 @@ export function resolveLivestockDetail(
 }
 
 /** Shared fallback shock multiplier constant used across run config calculations. */
-export const FALLBACK_SHOCK_MULTIPLIER: Readonly<
-  Record<DifficultyTier, number>
-> = {
+export const FALLBACK_SHOCK_MULTIPLIER = {
   standard: 1,
   hard: 1.5,
   stress: 2.5,
-};
+} as const satisfies Readonly<Record<DifficultyTier, number>>;
 
 /**
  * Fallback parcel-quality multiplier by difficulty. Standard is frozen at 1;
  * harder tiers reduce owned-parcel market values.
  */
-export const FALLBACK_PARCEL_QUALITY: Readonly<Record<DifficultyTier, number>> =
-  {
-    standard: 1,
-    hard: 0.9,
-    stress: 0.8,
-  };
+export const FALLBACK_PARCEL_QUALITY = {
+  standard: 1,
+  hard: 0.9,
+  stress: 0.8,
+} as const satisfies Readonly<Record<DifficultyTier, number>>;
 
 /** Shared fallback starting capital constant used across run config calculations. */
-export const FALLBACK_STARTING_CAPITAL: Readonly<
-  Record<DifficultyTier, number>
-> = {
+export const FALLBACK_STARTING_CAPITAL = {
   standard: 10_000_000,
   hard: 6_500_000,
   stress: 4_000_000,
-};
+} as const satisfies Readonly<Record<DifficultyTier, number>>;
 
 /** Shared fallback observability constant used across run config calculations. */
 export const FALLBACK_OBSERVABILITY: Readonly<

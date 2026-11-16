@@ -39,12 +39,12 @@ import {
 import { fieldWeather, weatherForRunDay } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
+import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
+import { createLimeWorkOrder } from '../registry-work-order-lime.ts';
+import { createPlantingWorkOrder } from '../registry-work-order-planting.ts';
 import {
   createFertilizerWorkOrder,
-  createHarvestWorkOrder,
   createIrrigateWorkOrder,
-  createLimeWorkOrder,
-  createPlantingWorkOrder,
   createSprayWorkOrder,
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,

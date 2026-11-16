@@ -30,7 +30,7 @@ export const CANONICAL_TOOL_ERROR_CODES = [
   'INSUFFICIENT_CASH',
   'INVENTORY_SHORT',
   'HARNESS_ERROR',
-] as const;
+] as const satisfies readonly string[];
 
 /** Named canonical tool-error code variant used across the runner/tools boundary. */
 export type CanonicalToolErrorCode =
@@ -73,7 +73,7 @@ export const BOUNDARY_RESULT_CODES = [
   'HARNESS_ERROR',
   'NOT_FOUND',
   'OK',
-] as const;
+] as const satisfies readonly string[];
 
 /** Boundary-emitted result code variant. */
 export type BoundaryResultCode = (typeof BOUNDARY_RESULT_CODES)[number];
@@ -334,7 +334,7 @@ export const TOOL_RESULT_CODES = [
   'WELL_CAPACITY_EXCEEDED',
   'WITHDRAWAL_ACTIVE',
   'WRONG_PHASE',
-] as const;
+] as const satisfies readonly string[];
 
 /** Handler-emitted result code variant. */
 export type HandlerToolResultCode = (typeof TOOL_RESULT_CODES)[number];

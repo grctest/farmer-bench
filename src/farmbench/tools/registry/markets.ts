@@ -78,7 +78,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'E',
       description:
         'Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected.',
-      invoke: (state, args, context) => {
+      invoke: (initialState, args, context) => {
+        let state = initialState;
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
         // Lien lock: pledged collateral without a recorded release cannot

@@ -337,7 +337,7 @@ export function signForwardContract(
     const ledger = postLedgerEntry(
       next.ledger,
       next.clock,
-      `Min-price floor fee`,
+      'Min-price floor fee',
       [
         { accountId: 'marketing', direction: 'debit', amountCents: feeCents },
         { accountId: 'cash', direction: 'credit', amountCents: feeCents },

@@ -586,13 +586,21 @@ export const WORK_ORDER_MASK_CELL_CAP = 100_000;
 export const WORK_ORDER_MASK_RUN_CAP = 512;
 /** Widened run-coordinate bound for true cell masks (permille bands use ≤100). */
 export const MAX_COVERAGE_COLS = 100_000;
-/** Stable fallback note (asserted by tests via console.warn spy). */
+/** Stable fallback note (asserted by tests via the advanceWorkOrder note callback). */
 export const WORK_ORDER_MASK_FALLBACK_NOTE =
   '[work-orders] mask cap exceeded; falling back to permille bands';
 
-/** Emits the §C fallback note (warn so it surfaces in tick logs). */
-function noteMaskFallback(orderId: string, reason: string): void {
-  console.warn(`${WORK_ORDER_MASK_FALLBACK_NOTE}: ${orderId} (${reason})`);
+/** Emits the §C fallback note through the caller-supplied sink.
+ *
+ * Engine code stays free of global I/O; callers decide whether to warn, log,
+ * or collect the note as telemetry evidence.
+ */
+function noteMaskFallback(
+  orderId: string,
+  reason: string,
+  onNote: ((message: string) => void) | undefined,
+): void {
+  onNote?.(`${WORK_ORDER_MASK_FALLBACK_NOTE}: ${orderId} (${reason})`);
 }
 
 /**
@@ -748,6 +756,7 @@ export function advanceWorkOrder(
   order: WorkOrderState,
   hours: number,
   tick: number,
+  onNote?: (message: string) => void,
 ): WorkOrderState {
   if (order.status !== 'active') {
     throw new TypeError(`cannot advance a ${order.status} work order`);
@@ -830,7 +839,7 @@ export function advanceWorkOrder(
     void impliedAcres;
     const encoded = encodeMaskRuns(grid, mask);
     if (encoded.length > WORK_ORDER_MASK_RUN_CAP) {
-      noteMaskFallback(order.id, `${encoded.length} runs over cap`);
+      noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote);
       doneRuns = permilleBandsForProgress(zones, zoneProgress);
     } else {
       doneRuns = encoded;
@@ -841,7 +850,7 @@ export function advanceWorkOrder(
     const cells =
       cellM > 0 ? areaSqM / (cellM * cellM) : Number.POSITIVE_INFINITY;
     if (cells > WORK_ORDER_MASK_CELL_CAP) {
-      noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`);
+      noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`, onNote);
     }
     doneRuns = permilleBandsForProgress(zones, zoneProgress);
   }

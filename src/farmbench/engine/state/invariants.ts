@@ -13,7 +13,7 @@ import { clockAtTick, PHASES } from '../clock.ts';
 import {
   LEGACY_NMP_FILING_FEE_CENTS,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
-} from '../compliance.ts';
+} from '../compliance-constants.ts';
 import {
   isFertilizerProductId,
   isNitrogenFertilizerProductId,

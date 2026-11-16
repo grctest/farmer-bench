@@ -18,7 +18,7 @@ import {
   walkPivotInspection,
   winterisationStatus,
 } from '../../../src/farmbench/engine/water-rights.ts';
-import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 const catalog = await loadCatalogBundle();
 
