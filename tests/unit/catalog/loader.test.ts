@@ -134,4 +134,11 @@ describe('catalog bundle loader', () => {
     safeStorageMoisture.min = 12;
     expect(hashCatalogBundle(changed)).not.toBe(loaded.hash);
   });
+  test('reuses the process bundle until a fresh load is requested', async () => {
+    const cached = await loadCatalogBundle();
+    expect(await loadCatalogBundle()).toBe(cached);
+    const fresh = await loadCatalogBundle({ fresh: true });
+    expect(fresh).not.toBe(cached);
+    expect(fresh.hash).toBe(cached.hash);
+  });
 });

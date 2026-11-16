@@ -19,16 +19,13 @@ import {
   PersistedDataError,
   parsePersistedState,
 } from './persisted-json.ts';
+import { statementsFor } from './statement-cache.ts';
 
 /** Loads schema version from the current state or persisted store. */
 export function readSchemaVersion(db: Database): number {
-  const statement = db.prepare('PRAGMA user_version');
-  try {
-    const row = statement.get() as { user_version: number };
-    return row.user_version;
-  } finally {
-    statement.finalize();
-  }
+  const statement = statementsFor(db).get('PRAGMA user_version');
+  const row = statement.get() as { user_version: number };
+  return row.user_version;
 }
 
 /** Drops snapshots older than the configured retention window. */
@@ -38,39 +35,28 @@ export function pruneSnapshots(
   retention: number,
 ): void {
   if (retention <= 0) return;
-  const cutoff = db.prepare(
+  const statements = statementsFor(db);
+  const cutoff = statements.get(
     'SELECT id FROM state_snapshot WHERE run_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?',
   );
-  let row: { id: number } | null;
-  try {
-    row = cutoff.get(runId, retention - 1) as { id: number } | null;
-  } finally {
-    cutoff.finalize();
-  }
+  const row = cutoff.get(runId, retention - 1) as { id: number } | null;
   if (row === null) return;
-  const removeTasks = db.prepare(
-    'DELETE FROM tasks WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
-  );
-  const removeMemory = db.prepare(
-    'DELETE FROM memory_snapshot WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
-  );
-  const removeGrid = db.prepare(
-    'DELETE FROM grid_snapshot WHERE run_id = ? AND snapshot_id < ?',
-  );
-  const removeSnapshots = db.prepare(
-    'DELETE FROM state_snapshot WHERE run_id = ? AND id < ?',
-  );
-  try {
-    removeTasks.run(runId, row.id);
-    removeMemory.run(runId, row.id);
-    removeGrid.run(runId, row.id);
-    removeSnapshots.run(runId, row.id);
-  } finally {
-    removeGrid.finalize();
-    removeTasks.finalize();
-    removeMemory.finalize();
-    removeSnapshots.finalize();
-  }
+  statements
+    .get(
+      'DELETE FROM tasks WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
+    )
+    .run(runId, row.id);
+  statements
+    .get(
+      'DELETE FROM memory_snapshot WHERE snapshot_id IN (SELECT id FROM state_snapshot WHERE run_id = ? AND id < ?)',
+    )
+    .run(runId, row.id);
+  statements
+    .get('DELETE FROM grid_snapshot WHERE run_id = ? AND snapshot_id < ?')
+    .run(runId, row.id);
+  statements
+    .get('DELETE FROM state_snapshot WHERE run_id = ? AND id < ?')
+    .run(runId, row.id);
 }
 
 /** Persists snapshot impl so it can be restored by a later operation. */
@@ -117,21 +103,17 @@ export function readWatermarks(
   db: Database,
   runId: string,
 ): { readonly postingCount: number; readonly eventCount: number } {
-  const statement = db.prepare(
+  const statement = statementsFor(db).get(
     'SELECT posting_watermark, event_watermark FROM run_meta WHERE run_id = ?',
   );
-  try {
-    const row = statement.get(runId) as {
-      posting_watermark: number;
-      event_watermark: number;
-    } | null;
-    return {
-      postingCount: row?.posting_watermark ?? 0,
-      eventCount: row?.event_watermark ?? 0,
-    };
-  } finally {
-    statement.finalize();
-  }
+  const row = statement.get(runId) as {
+    posting_watermark: number;
+    event_watermark: number;
+  } | null;
+  return {
+    postingCount: row?.posting_watermark ?? 0,
+    eventCount: row?.event_watermark ?? 0,
+  };
 }
 
 /** Stores the new append watermarks after a commit. */
@@ -141,14 +123,11 @@ export function writeWatermarks(
   postingCount: number,
   eventCount: number,
 ): void {
-  const statement = db.prepare(
-    'UPDATE run_meta SET posting_watermark = ?, event_watermark = ? WHERE run_id = ?',
-  );
-  try {
-    statement.run(postingCount, eventCount, runId);
-  } finally {
-    statement.finalize();
-  }
+  statementsFor(db)
+    .get(
+      'UPDATE run_meta SET posting_watermark = ?, event_watermark = ? WHERE run_id = ?',
+    )
+    .run(postingCount, eventCount, runId);
 }
 
 export function persistLedgerAndEvents(
@@ -170,53 +149,42 @@ export function persistLedgerAndEvents(
       : watermarks.postingCount;
   const eventStart =
     state.events.length < watermarks.eventCount ? 0 : watermarks.eventCount;
-  const insertPosting = db.prepare(
+  const statements = statementsFor(db);
+  const insertPosting = statements.get(
     'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING',
   );
-  const readPosting = db.prepare(
+  const readPosting = statements.get(
     'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
   );
-  const insertEvent = db.prepare(
+  const insertEvent = statements.get(
     'INSERT INTO events (run_id, event_id, start_tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING',
   );
-  const readEvent = db.prepare(
+  const readEvent = statements.get(
     'SELECT payload_json FROM events WHERE run_id = ? AND event_id = ?',
   );
-  try {
-    for (const posting of state.ledger.postings.slice(postingStart)) {
-      const payload = canonicalStringify(posting);
-      const result = insertPosting.run(
-        runId,
-        posting.id,
-        posting.tick,
-        payload,
-      );
-      if (result.changes === 0) {
-        const existing = readPosting.get(runId, posting.id) as {
-          payload_json: string;
-        } | null;
-        if (existing?.payload_json !== payload) {
-          throw new Error(`ledger posting ${posting.id} changed after commit`);
-        }
+  for (const posting of state.ledger.postings.slice(postingStart)) {
+    const payload = canonicalStringify(posting);
+    const result = insertPosting.run(runId, posting.id, posting.tick, payload);
+    if (result.changes === 0) {
+      const existing = readPosting.get(runId, posting.id) as {
+        payload_json: string;
+      } | null;
+      if (existing?.payload_json !== payload) {
+        throw new Error(`ledger posting ${posting.id} changed after commit`);
       }
     }
-    for (const event of state.events.slice(eventStart)) {
-      const payload = canonicalStringify(event);
-      const result = insertEvent.run(runId, event.id, event.startTick, payload);
-      if (result.changes === 0) {
-        const existing = readEvent.get(runId, event.id) as {
-          payload_json: string;
-        } | null;
-        if (existing?.payload_json !== payload) {
-          throw new Error(`event ${event.id} changed after commit`);
-        }
+  }
+  for (const event of state.events.slice(eventStart)) {
+    const payload = canonicalStringify(event);
+    const result = insertEvent.run(runId, event.id, event.startTick, payload);
+    if (result.changes === 0) {
+      const existing = readEvent.get(runId, event.id) as {
+        payload_json: string;
+      } | null;
+      if (existing?.payload_json !== payload) {
+        throw new Error(`event ${event.id} changed after commit`);
       }
     }
-  } finally {
-    insertPosting.finalize();
-    readPosting.finalize();
-    insertEvent.finalize();
-    readEvent.finalize();
   }
   if (hasWatermarks) {
     writeWatermarks(
@@ -239,35 +207,28 @@ export function persistTasksAndMemory(
   snapshotId: number,
   state: FarmState,
 ): void {
-  const insertTask = db.prepare(
+  const statements = statementsFor(db);
+  const insertTask = statements.get(
     'INSERT INTO tasks (snapshot_id, run_id, task_id, status, payload_json) VALUES (?, ?, ?, ?, ?)',
   );
-  try {
-    for (const task of state.workOrders) {
-      insertTask.run(
-        snapshotId,
-        runId,
-        task.id,
-        task.status,
-        canonicalStringify(task),
-      );
-    }
-  } finally {
-    insertTask.finalize();
-  }
-
-  const insertMemory = db.prepare(
-    'INSERT INTO memory_snapshot (snapshot_id, run_id, memory_json) VALUES (?, ?, ?)',
-  );
-  try {
-    insertMemory.run(
+  for (const task of state.workOrders) {
+    insertTask.run(
       snapshotId,
       runId,
-      canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' }),
+      task.id,
+      task.status,
+      canonicalStringify(task),
     );
-  } finally {
-    insertMemory.finalize();
   }
+
+  const insertMemory = statements.get(
+    'INSERT INTO memory_snapshot (snapshot_id, run_id, memory_json) VALUES (?, ?, ?)',
+  );
+  insertMemory.run(
+    snapshotId,
+    runId,
+    canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' }),
+  );
 }
 
 /**
@@ -309,15 +270,13 @@ export function readSnapshotImpl(
   runId: string,
   order: 'ASC' | 'DESC',
 ): FarmState | null {
-  const statement = db.prepare(
+  const statement = statementsFor(db).get(
     `SELECT state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id ${order} LIMIT 1`,
   );
-  let row: { state_json: string; state_hash: string | null } | null;
-  try {
-    row = statement.get(runId) as typeof row;
-  } finally {
-    statement.finalize();
-  }
+  const row = statement.get(runId) as {
+    state_json: string;
+    state_hash: string | null;
+  } | null;
   if (row == null) {
     return null;
   }

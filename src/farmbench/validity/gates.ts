@@ -82,6 +82,18 @@ export interface ArchiveGateEvidence {
   readonly checksumValid: boolean;
   readonly requiredRecordsPresent: boolean;
   readonly reportMatchesSavedScore: boolean;
+  /** Root hash recorded in the archive manifest, when available. */
+  readonly rootHash?: string;
+}
+
+/** Optional independent verifiers: gates recompute instead of trusting flags. */
+export interface ValidityVerifiers {
+  /** Recomputes the published seed-set commitment from the seed manifest. */
+  readonly recomputeCommittedSeedSetHash?: () => string | null;
+  /** Re-verifies one archive; null means verification could not run. */
+  readonly verifyArchive?: (
+    runId: string,
+  ) => { readonly checksumValid: boolean; readonly rootHash?: string } | null;
 }
 
 /** Structured golden coverage evidence exchanged between gates callers. */
@@ -169,11 +181,17 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
 /** Evaluates all nine gates in stable V1-V9 order. */
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
+  verifiers: ValidityVerifiers = {},
 ): readonly ValidityGateResult[] {
   return [
     gate(
       'V1',
-      evidence.v1 === undefined ? missing() : evaluateFairness(evidence.v1),
+      evidence.v1 === undefined
+        ? missing()
+        : evaluateFairness(
+            evidence.v1,
+            verifiers.recomputeCommittedSeedSetHash,
+          ),
     ),
     gate(
       'V2',
@@ -185,7 +203,7 @@ export function evaluateValidityGates(
       'V3',
       evidence.v3 === undefined
         ? missing()
-        : evaluateArchives(evidence.v3.archives),
+        : evaluateArchives(evidence.v3.archives, verifiers.verifyArchive),
     ),
     gate(
       'V4',
@@ -228,10 +246,13 @@ export function validityReleaseReport(
 }
 
 /** Evaluate fairness. */
-function evaluateFairness(evidence: {
-  readonly committedSeedSetHash: string;
-  readonly models: readonly FairnessModelEvidence[];
-}): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+function evaluateFairness(
+  evidence: {
+    readonly committedSeedSetHash: string;
+    readonly models: readonly FairnessModelEvidence[];
+  },
+  recomputeCommittedSeedSetHash?: () => string | null,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const models = evidence.models;
   const mismatches = models.filter(
     (model) =>
@@ -247,15 +268,24 @@ function evaluateFairness(evidence: {
       model.observability !== models[0]?.observability ||
       model.perturbation !== models[0]?.perturbation,
   );
+  const expectedSeedSetHash =
+    recomputeCommittedSeedSetHash === undefined
+      ? undefined
+      : recomputeCommittedSeedSetHash();
+  const commitmentVerified =
+    expectedSeedSetHash === undefined ||
+    (expectedSeedSetHash !== null &&
+      expectedSeedSetHash === evidence.committedSeedSetHash);
   const pass =
     evidence.committedSeedSetHash.length > 0 &&
     models.length > 0 &&
-    mismatches.length === 0;
+    mismatches.length === 0 &&
+    commitmentVerified;
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation)`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; models=${models.length}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation)${expectedSeedSetHash === undefined ? '' : '; commitment independently recomputed'}`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified}; models=${models.length}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
   };
 }
 
@@ -305,13 +335,27 @@ function evaluateOutcomes(
 /** Evaluate archives. */
 function evaluateArchives(
   archives: readonly ArchiveGateEvidence[],
+  verifyArchive?: (
+    runId: string,
+  ) => { readonly checksumValid: boolean; readonly rootHash?: string } | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
-  const failed = archives.filter(
-    (archive) =>
+  const failed = archives.filter((archive) => {
+    if (
       !archive.checksumValid ||
       !archive.requiredRecordsPresent ||
-      !archive.reportMatchesSavedScore,
-  );
+      !archive.reportMatchesSavedScore
+    ) {
+      return true;
+    }
+    if (verifyArchive === undefined) return false;
+    const verified = verifyArchive(archive.runId);
+    if (verified === null || verified.checksumValid !== true) return true;
+    return (
+      verified.rootHash !== undefined &&
+      archive.rootHash !== undefined &&
+      verified.rootHash !== archive.rootHash
+    );
+  });
   return {
     pass: archives.length > 0 && failed.length === 0,
     evidence:

@@ -63,3 +63,9 @@ Harness faults and degraded telemetry are retained as bounded, typed attempt evi
 Clock progression and sleep live in one module, leaving the dispatcher focused on tool calls.
 
 [[src/farmbench/runner/phase-advance.ts#advanceSessionPhase]] commits a completed phase, and [[src/farmbench/runner/phase-advance.ts#advanceInteractivePhase]] handles evening→night→morning cascades. [[src/farmbench/runner/phase-advance.ts#advanceSleepDays]] bounds multi-day sleep, while [[src/farmbench/runner/phase-advance.ts#workOrderDiagnostics]] and [[src/farmbench/runner/phase-advance.ts#phaseRoundsUsed]] supply commit diagnostics.
+
+## Observation and result caching
+
+Prompt observations are cached by state identity and options, and result sizing avoids full serialization.
+
+[[src/farmbench/engine/observe.ts#cachedObservation]] reuses one view per state/options pair with bounded eviction. [[src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes]] conservatively sizes results before [[src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData]] serializes an oversized payload.

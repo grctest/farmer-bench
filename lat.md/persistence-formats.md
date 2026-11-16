@@ -45,3 +45,9 @@ Schema migrations live in one forward-only table, separate from store reads and 
 Row-level snapshot, watermark, ledger/event, and task/memory storage live outside the store facade.
 
 [[src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl]] writes a snapshot with ledger/events and task/memory rows, and [[src/farmbench/persistence/snapshot-storage.ts#pruneSnapshots]] applies retention. [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]] verifies stored hashes on read, while [[src/farmbench/persistence/snapshot-storage.ts#readSnapshotImpl]] returns the newest or oldest state.
+
+## Prepared statement cache
+
+Hot insert paths reuse prepared statements for the lifetime of one store handle.
+
+[[src/farmbench/persistence/statement-cache.ts#StatementCache]] caches SQL text to statements, and [[src/farmbench/persistence/statement-cache.ts#statementsFor]] scopes a cache to one `Database`. [[src/farmbench/persistence/statement-cache.ts#closeStatementCache]] finalizes statements before the connection closes; ledger/event inserts, transcript appends, day logs, and snapshot rows use it.

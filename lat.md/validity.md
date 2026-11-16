@@ -33,3 +33,9 @@ Adversarial probes prove simple strategies cannot beat the scoring policy.
 Profiles now isolate persistence samples and include distribution and machine metadata.
 
 [[src/farmbench/validity/performance.ts#runPerformanceProfile]] commits each persistence sample against a fresh store, reports min/stdev and peak heap on [[src/farmbench/validity/performance.ts#PerformanceSample]], and records CPU model and load average on [[src/farmbench/validity/performance.ts#PerformanceProfile]]. The grid case checks [[src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync]] against [[src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline]] for parity.
+
+## Independent verifiers
+
+Gates accept optional verifiers so published evidence is recomputed, not trusted.
+
+[[src/farmbench/validity/gates.ts#ValidityVerifiers]] supplies an independent seed-commitment recomputation and archive verifier. [[src/farmbench/validity/gates.ts#evaluateValidityGates]] compares recomputed roots and commitments; a missing verifier result fails closed.

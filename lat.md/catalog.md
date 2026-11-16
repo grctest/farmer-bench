@@ -15,3 +15,9 @@ One hashed bundle loads every domain table deterministically.
 Explicit selections for ruleset, space, detail, difficulty, and observability shape each run.
 
 [[src/farmbench/engine/run-config.ts#resolveRunConfig]] resolves the canonical config from catalog values, [[src/farmbench/engine/run-config.ts#applyRunConfigToState]] applies it to the opening farm, and [[src/farmbench/engine/facade.ts#createRun]] wires both into new runs. Difficulty changes capital and event frequency, observability changes fidelity, and spatial or livestock detail change resolution — none of them change rules or scoring semantics.
+
+## Catalog cache
+
+Catalog loading reuses a validated bundle until the data files change.
+
+[[src/farmbench/catalog/loader.ts#loadCatalogBundle]] fingerprints sorted catalog paths with mtimes and sizes, and [[src/farmbench/catalog/loader.ts#clearCatalogCache]] resets the process cache for tests. Passing `{ fresh: true }` bypasses the cache while preserving the same content hash.

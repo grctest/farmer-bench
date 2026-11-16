@@ -14,6 +14,59 @@ import { clockAtTick, type Phase } from './clock.ts';
 /** Maximum notice records exposed to an agent; older notices stay in state. */
 const MAX_OBSERVED_NOTICES = 100;
 
+/** Per-state observation cache; state identity changes on every mutation. */
+const OBSERVATION_CACHE = new WeakMap<FarmState, Map<string, Observation>>();
+const OBSERVATION_CACHE_LIMIT = 16;
+
+/** Builds a stable cache key from the observation options that change output. */
+function observationCacheKey(options: ObservationOptions): string {
+  const transcript = options.transcript;
+  // Include every entry (not just the tail): the session transcript is
+  // append-only, but a caller may pass an arbitrary array and a length-only
+  // key could return a view built from different content.
+  const transcriptKey =
+    transcript === undefined
+      ? 'tx:none'
+      : `tx:${transcript
+          .map(
+            (entry) =>
+              `${entry.tick}:${entry.round}:${entry.errorCode ?? ''}:${entry.toolCalls.join(',')}`,
+          )
+          .join('|')}`;
+  return [
+    options.includeYesterday === false ? 'yesterday:off' : 'yesterday:on',
+    options.navCents === undefined ? 'nav:auto' : `nav:${options.navCents}`,
+    transcriptKey,
+  ].join('|');
+}
+
+/**
+ * Returns a cached observation for one state/options pair.
+ *
+ * The cache is identity-keyed: a new state object (any mutation) gets a new
+ * entry, so a cached view can never mix two states. Eviction is bounded FIFO.
+ */
+export function cachedObservation(
+  state: FarmState,
+  options: ObservationOptions = {},
+): Observation {
+  let cache = OBSERVATION_CACHE.get(state);
+  if (cache === undefined) {
+    cache = new Map();
+    OBSERVATION_CACHE.set(state, cache);
+  }
+  const key = observationCacheKey(options);
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const observation = buildObservation(state, options);
+  if (cache.size >= OBSERVATION_CACHE_LIMIT) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  cache.set(key, observation);
+  return observation;
+}
+
 import { buildFinancialReport } from './financial-report.ts';
 import {
   zoneBriefingAlerts,

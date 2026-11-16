@@ -31,6 +31,7 @@ import {
   readSnapshotImpl,
   writeSnapshotImpl,
 } from './snapshot-storage.ts';
+import { closeStatementCache, statementsFor } from './statement-cache.ts';
 
 /** Structured run meta exchanged between run store callers. */
 export interface RunMeta {
@@ -276,6 +277,7 @@ export function openRunStore(
     }
   } catch (error) {
     try {
+      closeStatementCache(db);
       db.close();
     } catch (closeError) {
       throw new AggregateError(
@@ -763,6 +765,7 @@ export function openRunStore(
     },
     /** Closes the SQLite connection owned by this store. */
     close() {
+      closeStatementCache(db);
       db.close();
     },
   };
@@ -942,25 +945,21 @@ function appendTranscriptEntriesImpl(
   runId: string,
   entries: readonly PersistedTranscriptEntry[],
 ): number | null {
-  const statement = db.prepare(
+  const statement = statementsFor(db).get(
     'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   let lastId: number | null = null;
-  try {
-    for (const entry of entries) {
-      const result = statement.run(
-        runId,
-        entry.tick,
-        entry.phase,
-        entry.round,
-        canonicalStringify(entry.toolCalls),
-        entry.errorCode,
-        new Date().toISOString(),
-      );
-      lastId = Number(result.lastInsertRowid);
-    }
-  } finally {
-    statement.finalize();
+  for (const entry of entries) {
+    const result = statement.run(
+      runId,
+      entry.tick,
+      entry.phase,
+      entry.round,
+      canonicalStringify(entry.toolCalls),
+      entry.errorCode,
+      new Date().toISOString(),
+    );
+    lastId = Number(result.lastInsertRowid);
   }
   return lastId;
 }
@@ -1142,19 +1141,15 @@ function appendDayLogImpl(
   tick: number,
   payload: unknown,
 ): number {
-  const statement = db.prepare(
+  const statement = statementsFor(db).get(
     'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
   );
-  try {
-    const result = statement.run(
-      runId,
-      day,
-      phase,
-      tick,
-      canonicalStringify(payload),
-    );
-    return Number(result.lastInsertRowid);
-  } finally {
-    statement.finalize();
-  }
+  const result = statement.run(
+    runId,
+    day,
+    phase,
+    tick,
+    canonicalStringify(payload),
+  );
+  return Number(result.lastInsertRowid);
 }

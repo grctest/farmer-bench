@@ -8,7 +8,7 @@
 import { canonicalHash } from '../core/canonical.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import {
-  buildObservation,
+  cachedObservation,
   type Observation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
@@ -120,7 +120,7 @@ export function buildDayPrompt(
     options.observability ?? session.observability ?? 'full';
   const perturbation = options.perturbation ?? 'baseline';
   const observation = applyObservability(
-    buildObservation(session.run.state, {
+    cachedObservation(session.run.state, {
       ...(options.transcript === undefined
         ? {}
         : { transcript: options.transcript }),

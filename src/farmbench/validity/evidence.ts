@@ -151,11 +151,14 @@ export async function collectArchiveEvidence(
   const rows: ArchiveGateEvidence[] = [];
   for (const input of inputs) {
     let runId = input.runId;
-    let manifest: { readonly runId?: unknown } | null = null;
+    let manifest: {
+      readonly runId?: unknown;
+      readonly rootHash?: unknown;
+    } | null = null;
     try {
       manifest = JSON.parse(
         await readFile(join(input.directory, 'archive.json'), 'utf8'),
-      ) as { readonly runId?: unknown };
+      ) as { readonly runId?: unknown; readonly rootHash?: unknown };
     } catch {
       manifest = null;
     }
@@ -177,6 +180,9 @@ export async function collectArchiveEvidence(
       checksumValid,
       requiredRecordsPresent: input.requiredRecordsPresent ?? checksumValid,
       reportMatchesSavedScore: input.reportMatchesSavedScore ?? false,
+      ...(typeof manifest?.rootHash === 'string'
+        ? { rootHash: manifest.rootHash }
+        : {}),
     });
   }
   return rows;

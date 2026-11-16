@@ -1,5 +1,8 @@
 /** Loads all domain catalogs into one validated, deterministically hashed bundle. */
-import { canonicalHash } from '../core/canonical.ts';
+import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
@@ -111,7 +114,70 @@ const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 // @lat: [[architecture#Architecture#Run lifecycle]]
 // @lat: [[navigation#Navigation guide#Data and configuration]]
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
-export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
+/** Options for catalog loading; `fresh` bypasses the process cache. */
+export interface LoadCatalogOptions {
+  readonly fresh?: boolean;
+}
+
+interface CachedCatalogBundle {
+  readonly fingerprint: string;
+  readonly bundle: LoadedCatalogBundle;
+}
+
+const CATALOG_DATA_DIR = fileURLToPath(new URL('./data/', import.meta.url));
+let catalogCache: CachedCatalogBundle | null = null;
+
+/** Lists every catalog JSON file relative to the data directory. */
+async function listCatalogFiles(
+  directory: string,
+  prefix = '',
+): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const relative =
+      prefix.length === 0 ? entry.name : `${prefix}/${entry.name}`;
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await listCatalogFiles(full, relative)));
+    } else if (entry.name.endsWith('.json')) {
+      files.push(relative);
+    }
+  }
+  return files;
+}
+
+/** Fingerprints the catalog data by sorted path + mtime + size. */
+async function catalogFingerprint(): Promise<string> {
+  const files = (await listCatalogFiles(CATALOG_DATA_DIR)).sort(
+    compareCodeUnits,
+  );
+  const parts: string[] = [];
+  for (const file of files) {
+    const info = await stat(join(CATALOG_DATA_DIR, file));
+    parts.push(`${file}:${info.mtimeMs}:${info.size}`);
+  }
+  return canonicalHash({ dataDir: CATALOG_DATA_DIR, files: parts });
+}
+
+/** Clears the process cache; tests that mutate catalog data should call this. */
+export function clearCatalogCache(): void {
+  catalogCache = null;
+}
+
+export async function loadCatalogBundle(
+  loadOptions: LoadCatalogOptions = {},
+): Promise<LoadedCatalogBundle> {
+  // The fingerprint is sorted (path order) and includes mtimes, so a changed
+  // catalog file invalidates the cache even when the process stays alive.
+  const fingerprint =
+    loadOptions.fresh === true ? null : await catalogFingerprint();
+  if (
+    fingerprint !== null &&
+    catalogCache !== null &&
+    catalogCache.fingerprint === fingerprint
+  ) {
+    return catalogCache.bundle;
+  }
   const [
     calendar,
     crops,
@@ -177,7 +243,7 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     loadSupplyShockCatalog(),
     loadChainsCatalog(),
   ]);
-  return buildCatalogBundle({
+  const bundle = buildCatalogBundle({
     calendar,
     crops,
     products,
@@ -210,6 +276,10 @@ export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
     supplyShocks,
     chains,
   });
+  if (fingerprint !== null) {
+    catalogCache = { fingerprint, bundle };
+  }
+  return bundle;
 }
 
 /** Validates cross-catalog references and attaches a deterministic content hash. */

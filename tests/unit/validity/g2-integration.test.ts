@@ -229,12 +229,13 @@ describe('G2 exploit, dominance and validity evidence', () => {
         reportMatchesSavedScore: true,
       },
     ]);
-    expect(archives).toEqual([
+    expect(archives).toMatchObject([
       {
         runId: 'g2-archive',
         checksumValid: true,
         requiredRecordsPresent: true,
         reportMatchesSavedScore: true,
+        rootHash: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     ]);
     expect(

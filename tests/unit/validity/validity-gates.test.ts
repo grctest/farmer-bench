@@ -69,4 +69,57 @@ describe('validity gates', () => {
     expect(firstRun.finalHash).toBe(secondRun.finalHash);
     expect(firstRun.navCents).toBe(secondRun.navCents);
   }, 120_000);
+  test('V1: independent commitment recomputation fails closed on mismatch', () => {
+    const evidence = {
+      v1: {
+        committedSeedSetHash: 'seeds',
+        models: [v1Model('a'), v1Model('b')],
+      },
+    };
+    const matching = evaluateValidityGates(evidence, {
+      recomputeCommittedSeedSetHash: () => 'seeds',
+    }).find((gate) => gate.id === 'V1');
+    expect(matching?.pass).toBe(true);
+    expect(matching?.evidence).toContain('independently recomputed');
+
+    const mismatched = evaluateValidityGates(evidence, {
+      recomputeCommittedSeedSetHash: () => 'other-seeds',
+    }).find((gate) => gate.id === 'V1');
+    expect(mismatched?.pass).toBe(false);
+
+    const unavailable = evaluateValidityGates(evidence, {
+      recomputeCommittedSeedSetHash: () => null,
+    }).find((gate) => gate.id === 'V1');
+    expect(unavailable?.pass).toBe(false);
+  });
+
+  test('V3: archive verifier recomputes checksums and roots', () => {
+    const archive = {
+      runId: 'run-a',
+      checksumValid: true,
+      requiredRecordsPresent: true,
+      reportMatchesSavedScore: true,
+      rootHash: 'root-a',
+    };
+    const evidence = { v3: { archives: [archive] } };
+    const unverified = evaluateValidityGates(evidence).find(
+      (gate) => gate.id === 'V3',
+    );
+    expect(unverified?.pass).toBe(true);
+
+    const verified = evaluateValidityGates(evidence, {
+      verifyArchive: () => ({ checksumValid: true, rootHash: 'root-a' }),
+    }).find((gate) => gate.id === 'V3');
+    expect(verified?.pass).toBe(true);
+
+    const badRoot = evaluateValidityGates(evidence, {
+      verifyArchive: () => ({ checksumValid: true, rootHash: 'root-b' }),
+    }).find((gate) => gate.id === 'V3');
+    expect(badRoot?.pass).toBe(false);
+
+    const unavailable = evaluateValidityGates(evidence, {
+      verifyArchive: () => null,
+    }).find((gate) => gate.id === 'V3');
+    expect(unavailable?.pass).toBe(false);
+  });
 });
