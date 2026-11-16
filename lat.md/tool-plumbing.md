@@ -45,3 +45,9 @@ Clock, foundation, information economy, events, records, land auctions, machiner
 Machinery configuration, logistics, and operations tools manage fleets and workloads.
 
 [[src/farmbench/tools/registry/machinery-configure.ts]] and [[src/farmbench/tools/registry/machinery-logistics.ts]] cover fleet setup and movement, while [[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] covers operational commands. [[src/farmbench/providers/cli.ts#runModelsCli]] exposes provider discovery and preflight to operators.
+
+## Livestock action tables
+
+Core, husbandry, and follow-up livestock handlers dispatch through explicit action tables.
+
+[[src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock]] keeps herd lookup and scoping, then dispatches feed/collect/water/sell through a handler table. [[src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry]] and [[src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups]] do the same for breeding/health and follow-up actions, preserving every action alias.

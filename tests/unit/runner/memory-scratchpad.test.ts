@@ -21,6 +21,7 @@ async function createMemorySession(
   > = {
     commitPhase(_runId, _day, _phase, _tick, _payload, state) {
       persistedStates.push(state);
+      return undefined;
     },
     checkpointRun() {
       return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };

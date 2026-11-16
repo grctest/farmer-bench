@@ -10,11 +10,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
-import {
-  normalizeRunUsage,
-  type RunUsage,
-  RunUsageSchema,
-} from './run-usage.ts';
+import { type RunUsage, RunUsageSchema } from './run-usage.ts';
 
 export {
   normalizeRunUsage,

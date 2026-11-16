@@ -21,6 +21,9 @@ const fileList = execFileSync(
 
 const oversizedFiles: { readonly path: string; readonly lines: number }[] = [];
 for (const filePath of fileList) {
+  // The knowledge graph is prose, not code: long test specs are legitimate and
+  // must not force artificial splits of source modules.
+  if (filePath.startsWith('lat.md/')) continue;
   const contents = readFileSync(resolve(filePath));
   if (contents.includes(0)) continue;
   const text = contents.toString('utf8');

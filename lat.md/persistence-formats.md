@@ -39,3 +39,9 @@ Realism grid rasters persist beside state snapshots so replay restores exact tru
 Schema migrations live in one forward-only table, separate from store reads and writes.
 
 [[src/farmbench/persistence/migrations.ts#MIGRATIONS]] is the ordered migration list; [[src/farmbench/persistence/run-store.ts#openRunStore]] applies missing versions transactionally and records the schema version. Keep migration order stable and add new versions at the end.
+
+## Snapshot storage module
+
+Row-level snapshot, watermark, ledger/event, and task/memory storage live outside the store facade.
+
+[[src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl]] writes a snapshot with ledger/events and task/memory rows, and [[src/farmbench/persistence/snapshot-storage.ts#pruneSnapshots]] applies retention. [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]] verifies stored hashes on read, while [[src/farmbench/persistence/snapshot-storage.ts#readSnapshotImpl]] returns the newest or oldest state.

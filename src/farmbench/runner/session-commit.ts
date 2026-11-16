@@ -38,7 +38,7 @@ export function snapshotSessionGrid(
 /** Merges newly created row IDs into the session's durable watermarks. */
 function mergeCommittedCheckpoint(
   current: RunCheckpoint | null | undefined,
-  committed: CommitPhaseResult | void,
+  committed: CommitPhaseResult | undefined,
 ): RunCheckpoint | null {
   if (committed === undefined) return current ?? null;
   return {

@@ -20,7 +20,7 @@ Live, local, scripted, and mock adapters share the same normalized behavior.
 
 A provider day loops phases and rounds with fresh prompts, bounded retries, and explicit failure outcomes.
 
-[[src/farmbench/providers/session.ts#runProviderDay]] assembles prompts with [[src/farmbench/providers/session.ts#buildDayPrompt]], sized by [[src/farmbench/providers/session.ts#discoverObservationChars]]. Tool calls are parsed by [[src/farmbench/providers/session.ts#parseToolCallsFromText]], prompt identity is pinned by [[src/farmbench/providers/session.ts#PROMPT_TEMPLATE_HASH]], and parity is checked by [[src/farmbench/providers/session.ts#comparePromptParity]].
+[[src/farmbench/providers/session.ts#runProviderDay]] assembles prompts with [[src/farmbench/providers/prompt.ts#buildDayPrompt]], sized by [[src/farmbench/providers/session.ts#discoverObservationChars]]. Tool calls are parsed by [[src/farmbench/providers/prompt.ts#parseToolCallsFromText]], prompt identity is pinned by [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH]], and parity is checked by [[src/farmbench/providers/session.ts#comparePromptParity]].
 
 ## Fidelity and perturbation
 
@@ -33,3 +33,9 @@ Observability and perturbation change what the model sees, never canonical state
 Retries are bounded, aborts respected, and every attempt leaves transcript evidence.
 
 [[src/farmbench/providers/session.ts#ProviderDayOptions]] carries retry and telemetry knobs, and [[src/farmbench/providers/session.ts#ProviderDayResult]] records usage, failures, and degraded context. [[src/farmbench/providers/session.ts#compareToolSchemaParity]] catches adapter schema drift, while [[src/farmbench/providers/transport.ts#DEFAULT_PROVIDER_TIMEOUT_MS]] bounds calls.
+
+## Prompt module
+
+Prompt assembly and tool-call parsing are isolated from the provider day loop.
+
+[[src/farmbench/providers/prompt.ts#buildDayPrompt]] builds the prompt window, [[src/farmbench/providers/prompt.ts#parseToolCallsFromText]] parses fenced calls, and [[src/farmbench/providers/prompt.ts#providerToolsForSession]] projects phase-available schemas. [[src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN]] and [[src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH]] are re-exported from the session for compatibility.

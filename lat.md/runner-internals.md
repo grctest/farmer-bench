@@ -57,3 +57,9 @@ Provider concurrency and phase commits are isolated, tested modules rather than 
 Harness faults and degraded telemetry are retained as bounded, typed attempt evidence.
 
 [[src/farmbench/core/errors.ts#harnessFaultFrom]] converts thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] bounds the retained list. Provider-day results carry [[src/farmbench/providers/session.ts#ProviderDayResult]] fault and warning arrays into the attempt manifest for diagnosis.
+
+## Phase advancement module
+
+Clock progression and sleep live in one module, leaving the dispatcher focused on tool calls.
+
+[[src/farmbench/runner/phase-advance.ts#advanceSessionPhase]] commits a completed phase, and [[src/farmbench/runner/phase-advance.ts#advanceInteractivePhase]] handles evening→night→morning cascades. [[src/farmbench/runner/phase-advance.ts#advanceSleepDays]] bounds multi-day sleep, while [[src/farmbench/runner/phase-advance.ts#workOrderDiagnostics]] and [[src/farmbench/runner/phase-advance.ts#phaseRoundsUsed]] supply commit diagnostics.

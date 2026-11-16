@@ -26,4 +26,4 @@ Only clean completed and bankrupt outcomes rank; everything else is auditable bu
 
 Terminal failures keep their own class so context limits are not mistaken for harness bugs.
 
-[[src/farmbench/season/orchestration.ts#seasonFailureClass]] preserves `context_overflow` as a distinct failure class while still excluding it from ranking. Attempt manifests also carry bounded harness faults and non-fatal telemetry warnings for diagnosis.
+[[src/farmbench/season/attempt.ts#seasonFailureClass]] preserves `context_overflow` as a distinct failure class while still excluding it from ranking. Attempt manifests also carry bounded harness faults and non-fatal telemetry warnings for diagnosis.

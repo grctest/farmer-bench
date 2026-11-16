@@ -33,3 +33,9 @@ Small pilots size variance, while human cohorts anchor difficulty.
 Leaderboards and reports rank only rankable manifests and carry validity evidence.
 
 [[src/farmbench/season/reports.ts#buildSeasonLeaderboard]] ranks models and [[src/farmbench/season/reports.ts#buildSeasonReport]] assembles totals. [[src/farmbench/season/reports.ts#collectSeasonEvidence]] gathers audit evidence, and [[src/farmbench/season/reports.ts#writeSeasonReport]] persists the result.
+
+## Attempt execution module
+
+Attempt loops, harness recovery, provenance, and archive sealing live in one module.
+
+[[src/farmbench/season/attempt.ts#executeAttempt]] runs one declared attempt, and [[src/farmbench/season/attempt.ts#recordHarnessFailure]] seals a harness failure manifest. [[src/farmbench/season/attempt.ts#fallbackHarnessManifest]] provides a non-rankable recovery manifest, while [[src/farmbench/season/attempt.ts#seasonFailureClass]] owns the published failure mapping.

@@ -1,21 +1,9 @@
-/** Function-length/complexity gate (CS-01) with an explicit exception ratchet. */
+/** Function-length gate (CS-01). No exception ratchet: split functions instead. */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const MAX_FUNCTION_LINES = 800;
-const EXCEPTIONS = new Map<string, number>([
-  ['src/farmbench/providers/session.ts:runProviderDay', 650],
-  ['src/farmbench/persistence/run-store.ts:openRunStore', 520],
-  ['src/farmbench/tools/livestock/registry-livestock.ts:manageLivestock', 1150],
-  [
-    'src/farmbench/tools/livestock/registry-livestock-husbandry.ts:manageLivestockHusbandry',
-    1100,
-  ],
-  [
-    'src/farmbench/tools/livestock/registry-livestock-followups.ts:manageLivestockFollowups',
-    950,
-  ],
-]);
+const EXCEPTIONS = new Map<string, number>();
 
 /** File-level ratchet for nested functions whose names are not stable. */
 const FILE_EXCEPTIONS = new Map<string, number>();

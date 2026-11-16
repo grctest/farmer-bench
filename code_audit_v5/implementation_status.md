@@ -17,6 +17,7 @@ What was implemented in this pass, what was deliberately deferred, and the verif
 | CP-03/CP-19 (partial) | Grid Night-close parity + benchmark case | `validity/performance.ts` | Sync vs sharded parity asserted once; sharded case profiled. |
 | CP-09 (partial) | File-size gate restored; `check` widened | `persistence/migrations.ts`, `runner/run-usage.ts`, `persistence/run-store.ts`, `runner/results.ts`, `package.json` | `run-store.ts` and `results.ts` are under 1,500 lines. `check` now runs security, methodology, API-manifest, and release checks. |
 | CP-14 (partial) | Scheduler indexes fields/machines once per pass | `engine/scheduler/index.ts` | Deterministic output preserved; tests green. |
+| CP-07/CP-08 | God-file splits and livestock action tables | `providers/prompt.ts`, `season/attempt.ts`, `runner/phase-advance.ts`, `persistence/snapshot-storage.ts`, livestock registries | Dispatcher 1429→1092, provider session 1467→1088, orchestration 1346→668, run-store 1450→1160. All three livestock switches use handler tables; zero function-length exceptions. |
 
 ---
 
@@ -26,7 +27,6 @@ What was implemented in this pass, what was deliberately deferred, and the verif
 |-----|--------------------------|----------------|
 | CP-01/CP-02 | Bounded hot state changes state hashes and is a comparability break; needs a new ruleset version, migration, and golden review. | Land a `stateRetentionPolicyHash` + archived digest behind `realism_v2`/`state_v2`; regenerate goldens with a comparability note. |
 | CP-06 | Independently verifying evidence changes public gate inputs and archive verification call sites across reports, season, and validity tests. | Add optional verifier callbacks to `evaluateValidityGates`; make archive/seed roots recomputable inside the gate; update evidence fixtures. |
-| CP-07/CP-08 | Remaining god files (`dispatcher.ts`, `providers/session.ts`, `season/orchestration.ts`) and 950–1,150-line action switches need branch-parity tests before extraction. | Extract dispatcher session/phase/invoke and provider prompt/loop/telemetry with barrel re-exports; convert livestock switches to action tables with an action-coverage test. |
 | CP-10 | Prepared-statement caching touches every store method and needs a durability review. | Introduce a per-store statement cache finalized on `close()`, starting with ledger/event inserts and transcript appends. |
 | CP-13 | A process catalog cache risks stale fixtures in tests and hides data changes. | Add an opt-in cache keyed by `(dataDir, mtimes)` with `{ fresh: true }`; assert hash-input ordering. |
 | CP-15 | Observation/result caching changes hit-rate behavior and needs prompt-parity regression coverage. | Cache observation bodies by `(tick, stateIdentity, options)` and add a cheap size estimator for `boundToolResultData`. |
@@ -45,7 +45,7 @@ Commands run via `npx bun@1.3.14` in this environment (Bun is not installed glob
 | `tsc --noEmit` | Pass |
 | `biome check src tests scripts` | Pass (6 warnings: `void` in a union type; no errors) |
 | `check-file-length.ts` | Pass (1,499 files under 1,500) |
-| `check-function-length.ts` | Pass (5 pre-existing ratcheted exceptions remain) |
+| `check-function-length.ts` | Pass (0 exceptions) |
 | `check-architecture.ts` | Pass (212 engine files) |
 | `check-orphan-modules.ts` | Pass (212 engine files) |
 | `catalog_lint.ts` | Pass |
@@ -66,7 +66,7 @@ Commands run via `npx bun@1.3.14` in this environment (Bun is not installed glob
 
 ## Residual risks
 
-1. **Function-length exceptions** still allow a 1,150-line livestock handler. The gate is green, but CP-08 remains the largest review risk.
+1. **Remaining large modules:** `runner/results.ts` (~1,475) and `persistence/run-store.ts` (~1,160) are under the gate but still carry multiple concerns; further splits should move leaderboard/report IO and remaining snapshot facade methods.
 2. **State growth** is unchanged. Long-run latency still slopes upward; CP-01/CP-02 are the highest-value remaining work.
 3. **Evidence trust** is unchanged. Gates remain consistency checks until CP-06 lands.
 4. **`void` union warning** on `commitPhase` return is intentional to keep existing mocks assignable; a follow-up can migrate mocks to return explicit results and remove the union.
