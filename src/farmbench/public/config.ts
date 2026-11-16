@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: config. */
 export type {
   LogContext,

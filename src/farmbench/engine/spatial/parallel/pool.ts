@@ -36,6 +36,7 @@ export interface NightCloseResult {
   readonly fallback: boolean;
 }
 
+// @lat: [[spatial-realism#Spatial realism#Parallel determinism and caching]]
 /** Single-threaded reference — the `--workers=0` bit-identical fallback. */
 export function nightCloseSync(input: NightCloseInput): NightCloseResult {
   return {

@@ -97,6 +97,7 @@ import {
 } from './parallel/snapshot-delta.ts';
 import { cellDelta, hailSwathForDay } from './weather-field.ts';
 
+// @lat: [[spatial-realism#Spatial realism#Grid snapshots]]
 /** Ticks per crop year (4 phases x 365 days); per-tick demand slice. */
 export const GRID_TICKS_PER_YEAR = 1460;
 
@@ -203,6 +204,7 @@ function storeKey(seed: string, fieldId: string): string {
   return `${seed}::${fieldId}`;
 }
 
+// @lat: [[spatial-realism#Spatial realism#Grid truth]]
 /** True when the grid tick does anything for this state. */
 export function gridTickEnabled(state: FarmState): boolean {
   if (state.runConfig?.rulesetId === 'standard') return false;

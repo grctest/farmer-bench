@@ -5,6 +5,7 @@ export interface HouseholdState {
   readonly offFarmIncomeCents: number;
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner wellbeing]]
 /** Calculates the household cash draw charged to the farm each day. */
 export function householdDrawCentsPerDay(drawCentsPerMonth: number): number {
   if (!Number.isFinite(drawCentsPerMonth) || drawCentsPerMonth < 0) {

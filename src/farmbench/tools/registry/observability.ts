@@ -1052,6 +1052,7 @@ const getCropGuide: OrderedToolDefinition = {
   },
 };
 
+// @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getFieldStatus,

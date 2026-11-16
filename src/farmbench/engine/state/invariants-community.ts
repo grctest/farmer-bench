@@ -3,6 +3,7 @@ import { CARE_TASKS, MAX_CARE_TASK_RECORDS } from '../care.ts';
 import { PHASES } from '../clock.ts';
 import type { FarmState } from './types.ts';
 
+// @lat: [[invariants#Invariants#Livestock and community]]
 /** Validates first-class neighbours and community relationships. */
 export function assertCommunity(state: FarmState): void {
   const neighbours = state.neighbours ?? [];

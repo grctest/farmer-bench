@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<ManagementZoneCatalog>(
   ManagementZoneCatalogSchema,
 );
 
+// @lat: [[catalog-loaders#Catalog loaders#Chains, parcels, and zones]]
 /** Loads the bundled management-zone catalog. */
 export async function loadManagementZoneCatalog(): Promise<ManagementZoneCatalog> {
   const dir = fileURLToPath(

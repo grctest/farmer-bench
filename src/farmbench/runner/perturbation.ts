@@ -26,6 +26,7 @@ export interface InterfacePerturbation {
   readonly areaUnit: 'acres' | 'hectares';
 }
 
+// @lat: [[runner-internals#Runner internals#Session snapshots and perturbation]]
 /** Shared perturbation profiles constant used across perturbation calculations. */
 export const PERTURBATION_PROFILES: Readonly<
   Record<PerturbationProfileId, InterfacePerturbation>

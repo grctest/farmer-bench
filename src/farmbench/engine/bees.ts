@@ -113,6 +113,7 @@ export interface BeeUpdate {
   readonly forageWeather?: number;
 }
 
+// @lat: [[livestock#Livestock and apiary#Apiary]]
 /** Advances a colony by one day. */
 export function updateColony(
   colony: ColonyState,

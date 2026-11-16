@@ -27,6 +27,7 @@ function boundedId(value: string): boolean {
   return value.trim().length > 0 && value.length <= 64;
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Apiary upkeep]]
 /** Parses optional hive-move briefing fields shared by place/reposition. */
 export function parseHiveBriefing(
   input: Record<string, unknown>,

@@ -58,6 +58,7 @@ export function discoverRetainedEvidence(
   return record;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Errata and retention]]
 /**
  * Only a verified harness error can be replaced, and only on the same seed.
  * The original evidence record is retained beside its replacement.

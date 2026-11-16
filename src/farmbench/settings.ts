@@ -50,6 +50,7 @@ const validateRawSettings = sharedAjv.compile<RawSettings>(RawSettingsSchema);
 /** Severity threshold controlling which log records are emitted. */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+// @lat: [[public-api#Public API and runtime#Settings]]
 /** Validated runtime settings: resolved paths, defaults, and optional behavior flags. */
 export interface FarmBenchSettings {
   readonly dataDir: string;
@@ -70,6 +71,7 @@ export interface FarmBenchSettings {
   readonly perturbation?: PerturbationProfileId;
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Settings and logging]]
 /** Resolves a run seed according to the configured seed mode. */
 export function resolveSeed(
   settings: Pick<FarmBenchSettings, 'seedMode'>,

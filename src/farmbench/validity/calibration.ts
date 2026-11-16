@@ -35,6 +35,7 @@ export interface CalibrationRecord extends CropRevenue {
   readonly disposition: 'pass' | 'documented' | 'incompatible-units';
 }
 
+// @lat: [[validity#Validity#Calibration and performance]]
 /**
  * Interim revenue guardrails in cents per acre. These are broad sanity
  * bounds, explicitly not USDA calibration: any crop outside them is

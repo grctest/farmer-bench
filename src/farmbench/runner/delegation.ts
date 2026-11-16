@@ -82,6 +82,7 @@ export interface DelegationManager {
 
 const DEFAULT_MAX_CALLS_PER_TASK = 6;
 
+// @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
 /** Scores instruction specificity without pretending to understand intent. */
 export function scoreDelegationInstruction(
   instruction: string,

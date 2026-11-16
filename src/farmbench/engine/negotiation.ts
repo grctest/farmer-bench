@@ -144,6 +144,7 @@ export function counterQuoteForRound(input: {
   return Math.round(opening + (reservation - opening) * progress);
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
 /** Creates a seeded, bounded negotiation session with a hidden reservation price. */
 export function createNegotiationSession(
   input: NegotiationOpenInput,

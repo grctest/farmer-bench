@@ -19,6 +19,7 @@ import {
   type VerifyCheckKind,
 } from './state/foundation-seams.ts';
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Chain audit and verification]]
 /**
  * Operation each check kind verifies behind. Standalone audits (feed_audit,
  * calibration_check) name no field operation; chunks own their evaluation.

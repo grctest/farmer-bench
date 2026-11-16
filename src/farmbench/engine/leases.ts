@@ -26,6 +26,7 @@ export function leaseNoticeRequiredDay(): number {
   return 185;
 }
 
+// @lat: [[land-water#Land, leases, and water#Leases]]
 /**
  * Checks whether the lease continues into another term under its renewal
  * rules. Canonical wrapper over lease-engine's leaseRenewsAutomatically;

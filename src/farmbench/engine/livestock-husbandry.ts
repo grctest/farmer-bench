@@ -89,6 +89,7 @@ function clockOrdinalOf(yearIndex: number, day: number): number {
   return yearIndex * 365 + day;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 /**
  * Nightly husbandry discipline for one herd. Every penalty is gated on the
  * corresponding management handle (feedLot, parasiteProgramme, brooderTempC

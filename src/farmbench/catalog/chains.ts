@@ -48,6 +48,7 @@ export type ChainsCatalog = import('@sinclair/typebox').Static<
   typeof ChainsCatalogSchema
 >;
 
+// @lat: [[catalog-loaders#Catalog loaders#Chains, parcels, and zones]]
 /** Loads and validates the bundled lifecycle-chain data file. */
 export async function loadChainsCatalog(): Promise<ChainsCatalog> {
   const dir = fileURLToPath(new URL('./data/chains/', import.meta.url));

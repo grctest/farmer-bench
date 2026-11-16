@@ -36,6 +36,7 @@ const PRODUCT_RESIDUE_SPECIES: Readonly<Record<string, readonly string[]>> = {
   'spent-hens': ['layer'],
 };
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Whether the product is subject to a sale-side residue test. */
 export function residueTestRequired(productId: string): boolean {
   return RESIDUE_TESTED_PRODUCTS.has(productId);

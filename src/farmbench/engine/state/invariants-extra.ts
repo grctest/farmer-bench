@@ -1,6 +1,7 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 import type { FarmState } from './types.ts';
 
+// @lat: [[invariants#Invariants#Foundation and extra]]
 /** Validates scheduled input-delivery records. */
 export function assertScheduledItems(state: FarmState): void {
   for (const item of state.scheduled) {

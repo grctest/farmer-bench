@@ -64,6 +64,7 @@ const RENEGOTIATION_STATUSES: ReadonlySet<string> = new Set([
 
 const MAX_ROUND5_ENTRIES = 400;
 
+// @lat: [[invariants#Invariants#Sensing, water, waste, manure]]
 /** Runs every optional sensing, marketing and water structural check. */
 export function assertSensingMarketingWaterState(state: FarmState): void {
   assertSensors(state.sensors);

@@ -8,6 +8,7 @@ import { applyEffects } from '../effects.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Lifecycle and household]]
 /** Applies monthly structures wear from weather and use. */
 export function structuresWearNight(
   state: FarmState,

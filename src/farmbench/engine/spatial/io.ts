@@ -170,6 +170,7 @@ export interface NightCloseBench {
   readonly hash: string;
 }
 
+// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /**
  * Benchmarks a Night close over `cells` worth of synthetic work: runs the
  * per-cell close arithmetic (`q_day = prod Q_c^s_c`) across every dirty

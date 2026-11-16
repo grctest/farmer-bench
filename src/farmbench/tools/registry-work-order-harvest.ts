@@ -25,6 +25,7 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Initializes harvest work order from the supplied inputs, applying required defaults. */
 export function createHarvestWorkOrder(
   state: FarmState,

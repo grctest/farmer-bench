@@ -32,6 +32,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared info advice tool entries constant used across info advice calculations. */
 export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
   {

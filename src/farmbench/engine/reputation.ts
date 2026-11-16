@@ -13,6 +13,7 @@ import type {
   ReputationState,
 } from './state/types.ts';
 
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Well-known counterparty keys used by the shipped tool surface. */
 export const COUNTERPARTY = {
   elevator: 'elevator',

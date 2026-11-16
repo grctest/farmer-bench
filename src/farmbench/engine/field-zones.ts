@@ -21,6 +21,7 @@ export interface ZoneSoil {
 
 /** Shared field zones min constant used across field zones calculations. */
 export const FIELD_ZONES_MIN = 1;
+// @lat: [[spatial-realism#Spatial realism#Field zones]]
 /** Shared field zones max constant used across field zones calculations. */
 export const FIELD_ZONES_MAX = 6;
 /** Shared zone yield potential min constant used across field zones calculations. */

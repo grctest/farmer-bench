@@ -33,6 +33,7 @@ export function upkeepReserve(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
 /** Categories deferred-upkeep debt accrues in. */
 export const UPKEEP_CATEGORIES = [
   'machinery',

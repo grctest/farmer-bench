@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type RealismCatalog, RealismCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Registers and realism data]]
 /** Loads the bundled realism catalogs that tune simulation behavior. */
 export async function loadRealismCatalogs(): Promise<RealismCatalog[]> {
   const dir = fileURLToPath(new URL('./data/realism/', import.meta.url));

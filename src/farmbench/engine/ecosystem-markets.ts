@@ -2,6 +2,7 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import type { EcosystemMarketRecordState } from './state/types.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Ecosystem markets]]
 /** Provisional annual credit yield per acre by programme kind. */
 export const ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR: Readonly<
   Record<EcosystemProgram['kind'], number>

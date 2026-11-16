@@ -5,6 +5,7 @@
  */
 import type { CalibrationBand } from './calibration.ts';
 
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology]]
 /** Bands added after the options/markets/events/finance waves landed. */
 export const LATE_CALIBRATION_BANDS: readonly CalibrationBand[] = [
   {

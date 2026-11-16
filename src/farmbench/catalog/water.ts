@@ -86,6 +86,7 @@ export function waterSourceCostCents(
   );
 }
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /**
  * Chooses the cheapest source that can physically deliver the required annual
  * volume, preferring reliable wells when costs are close.

@@ -34,6 +34,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared market channels tool entries constant used across market channels calculations. */
 export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
   {

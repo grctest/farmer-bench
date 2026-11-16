@@ -37,6 +37,7 @@ export interface AdviceSource {
   readonly sellsRecommendation: boolean;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Advice and rumours]]
 /**
  * The published source table.
  *

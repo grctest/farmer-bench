@@ -45,6 +45,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /** Maps a livestock product to the herd species whose welfare prices it. */
 export function speciesForLivestockProduct(productId: string): string | null {
   switch (productId) {

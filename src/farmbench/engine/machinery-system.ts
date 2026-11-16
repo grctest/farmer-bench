@@ -63,6 +63,7 @@ const FALLBACK_BURN_L_PER_H: Readonly<Record<string, number>> = {
 /** Extra breakdown probability while running summer fuel in freezing weather. */
 const COLD_START_UPSET_PCT = 0.05;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Creates the system that applies machine wear and breakdowns to active work. */
 export function createMachinerySystem(
   options: MachinerySystemOptions = {},
@@ -767,6 +768,7 @@ function machineryLedgerDebtPoints(state: FarmState): number {
  * carries the additive laidUp seam. Standard is a byte-identical no-op.
  */
 export const MACHINE_LAY_UP_COST_CENTS = 8_500;
+// @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Shared machine lay up notice constant used across machinery system calculations. */
 export const MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP';
 

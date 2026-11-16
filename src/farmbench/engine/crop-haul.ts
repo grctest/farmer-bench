@@ -10,6 +10,7 @@ import type { FarmState } from './state/types.ts';
 /** Provisional elevator handling fee (cents/bu) for hauled grain. */
 const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
 /** Moves a grain lot into elevator storage, posting the handling fee. */
 export function applyHaulWorkOrder(
   state: FarmState,

@@ -8,6 +8,7 @@ export interface ProviderTool {
   readonly inputSchema: Record<string, unknown>;
 }
 
+// @lat: [[providers#Providers#Provider contract]]
 /** Structured provider request exchanged between types callers. */
 export interface ProviderRequest {
   readonly model: string;
@@ -50,6 +51,7 @@ export type ProviderErrorCode =
   | 'CONTEXT_OVERFLOW'
   | 'UNKNOWN';
 
+// @lat: [[error-model#Error model#Provider failures]]
 /** Classified provider failure with a stable machine-readable code. */
 export class ProviderError extends Error {
   readonly code: ProviderErrorCode;

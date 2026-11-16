@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: catalog. */
 export { loadAnimalCatalog, parseAnimalCatalog } from '../catalog/animals.ts';
 export { loadApiaryCatalog, parseApiaryCatalog } from '../catalog/apiary.ts';

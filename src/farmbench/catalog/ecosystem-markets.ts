@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<EcosystemMarketCatalog>(
   EcosystemMarketCatalogSchema,
 );
 
+// @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]
 /** Loads the bundled ecosystem-market catalog. */
 export async function loadEcosystemMarketCatalog(): Promise<EcosystemMarketCatalog> {
   const dir = fileURLToPath(

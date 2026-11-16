@@ -40,6 +40,7 @@ type RepairEffect = Extract<
   { readonly kind: 'repair_tile' }
 >;
 
+// @lat: [[crop-operations#Crop operations#Interventions]]
 /** Seedbed yield factor from planter depth, target population and down-force. */
 export function plantingSeedbedFactor(input: {
   readonly cropId: string;

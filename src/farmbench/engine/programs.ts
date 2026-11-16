@@ -11,6 +11,7 @@ export interface ProgramApplication {
   readonly stackingConflict: boolean;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
 /** Checks whether the farm qualifies for the selected support program. */
 export function programApproved(application: ProgramApplication): boolean {
   return (

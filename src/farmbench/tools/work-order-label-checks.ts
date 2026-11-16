@@ -80,6 +80,7 @@ function sprayWarningForLabelReason(
   }
 }
 
+// @lat: [[tool-domains#Tool domains#Work-order tools]]
 /** Evaluates every spray label cut and returns the flagged state plus warnings. */
 export function applySprayLabelChecks(input: {
   readonly state: FarmState;

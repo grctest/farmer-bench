@@ -17,6 +17,7 @@ export interface MilkingResult {
   readonly blockReason: 'OK' | 'WITHDRAWAL' | 'TEMPERATURE' | 'SCC';
 }
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 /** Standard 305-day lactation curve as a fraction of peak yield. */
 export function lactationCurveFraction(daysInMilk: number): number {
   if (!Number.isFinite(daysInMilk) || daysInMilk < 0) {

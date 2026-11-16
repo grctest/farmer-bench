@@ -43,6 +43,7 @@ export type CommunityStandingBand =
 export const COMMUNITY_MIN_STANDING = 0;
 /** Shared community max standing constant used across community calculations. */
 export const COMMUNITY_MAX_STANDING = 100;
+// @lat: [[community-welfare#Community and welfare#Community standing]]
 /** Shared community default standing constant used across community calculations. */
 export const COMMUNITY_DEFAULT_STANDING = 50;
 

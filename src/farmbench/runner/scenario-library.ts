@@ -57,6 +57,7 @@ function detectionSweepScenarios(): readonly ScenarioDef[] {
   }));
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Personas and scenarios]]
 /** Seed scenario library spanning every registered lifecycle driver. */
 export const SCENARIOS: readonly ScenarioDef[] = [
   {

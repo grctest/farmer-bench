@@ -27,6 +27,7 @@
  * moistureMm and 1e-6 on quality channels.
  */
 
+// @lat: [[spatial-internals#Spatial internals#Cell kernels]]
 /** Absolute tolerance for per-cell equality vs the scalar oracle. */
 export const CELL_EPSILON = 1e-4;
 /** Relative tolerance for field-mean equality vs the scalar oracle. */

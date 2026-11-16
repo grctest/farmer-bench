@@ -56,6 +56,7 @@ export interface BlockingReport {
   readonly seedSetHash: string;
 }
 
+// @lat: [[validity#Validity#Nightly harness]]
 /**
  * Nightly gate size (M9-06): the scheduled nightly run executes 20,000
  * randomized invariant examples. Smaller counts are smoke samples only and

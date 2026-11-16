@@ -362,6 +362,7 @@ export function validateZonePlant(
   };
 }
 
+// @lat: [[spatial-realism#Spatial realism#Field zones]]
 /**
  * Plants a zone stand. Zone-scoped `ZONE_OCCUPIED` replaces the legacy
  * whole-field `FIELD_OCCUPIED`; a neighbor zone planting never blocks this
@@ -918,6 +919,7 @@ export function rotationPenaltyForZone(
   };
 }
 
+// @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
 /** Legume N credit (lb/ac) for the preceding crop on a zone. */
 export function legumeNCreditForCrop(cropId: string): number {
   return LEGUME_N_CREDIT_LB_AC[cropId] ?? 0;

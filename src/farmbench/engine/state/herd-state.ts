@@ -24,6 +24,7 @@ import type {
 } from './herd-care-state.ts';
 import type { AnimalState, CohortState } from './realism-contracts.ts';
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 // REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
 // `standard` leaves them absent, which is legacy-identical because canonical
 // JSON omits absent keys.

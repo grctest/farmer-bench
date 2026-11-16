@@ -12,6 +12,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /**
  * Handles FEC/drench/footbath/fly-control/housing-check/programme-status.
  * Returns null when the action is not a parasite action (pure move, POST).

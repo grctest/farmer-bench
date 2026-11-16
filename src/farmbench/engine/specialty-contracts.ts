@@ -8,6 +8,7 @@
  * licence breach that a seeded stewardship audit can fine.
  */
 
+// @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
 /** Result of settling a specialty contract at its contract price. */
 export function contractSettlementCents(
   quantity: number,

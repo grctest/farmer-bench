@@ -2,6 +2,8 @@
 import type { SimClock } from './clock.ts';
 import type { InventoryLotState, StructureState } from './state/types.ts';
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /**
  * T4 bin-prep economics (provisional — mirrors drying.ts; extension-service
  * magnitudes pending calibration). Fresh prep = swept/aerated within

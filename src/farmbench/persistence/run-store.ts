@@ -55,9 +55,12 @@ export interface PersistedTranscriptEntry {
   readonly errorCode: string | null;
 }
 
+// @lat: [[design-decisions#Design decisions#Resource discipline]]
 /** Maximum provider-turn rows retained per run (oldest are dropped first). */
 export const PROVIDER_TURN_RETENTION = 5_000;
 
+// @lat: [[persistence#Persistence#Run store]]
+// @lat: [[provenance-integrity#Provenance and integrity#Snapshot integrity]]
 /** Structured run store exchanged between run store callers. */
 export interface RunStore {
   readonly db: Database;
@@ -388,6 +391,8 @@ export interface RunStoreOptions {
   readonly snapshotRetention?: number;
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[navigation#Navigation guide#Persistence and providers]]
 export function openRunStore(path: string): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(

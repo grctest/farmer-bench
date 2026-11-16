@@ -56,6 +56,7 @@ export interface CropEconomicIndicators {
   readonly machineHoursPerHa: number | null;
 }
 
+// @lat: [[catalog-loaders#Catalog loaders#Economics and events]]
 /** Returns the gross revenue per acre implied by the catalog yield and base price. */
 export function grossRevenueCentsPerAcre(crop: CropDefinition): number | null {
   const yieldCeiling = crop.yield_ceiling;

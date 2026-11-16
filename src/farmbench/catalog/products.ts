@@ -171,6 +171,7 @@ export const ProductManifestSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
 /** TypeBox schema validating the product catalog section of the catalog. */
 export const ProductCatalogSchema = Type.Object(
   {

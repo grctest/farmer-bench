@@ -1,3 +1,4 @@
+// @lat: [[core-primitives#Core primitives#Calendar]]
 /** Provides the fixed crop-year calendar and date, season, weekday, and daylight conversions. */
 /** Frozen crop-year length in days. Owner: core/calendar.ts. */
 export const DAYS_PER_CROP_YEAR = 365;
@@ -34,6 +35,7 @@ export interface CalendarDate {
   readonly day: number;
 }
 
+// @lat: [[simulation#Simulation core#Absolute day and horizons]]
 /** Converts a clock coordinate into a zero-based absolute run day.
  *
  * The engine clock is one-based per crop year; attempt horizons and sleep

@@ -1,6 +1,8 @@
 /** Defines the bounded, schema-checked agent memory state stored with a farm run. */
 import { compareCodeUnits } from '../core/canonical.ts';
 
+// @lat: [[agent-memory#Agent memory#Memory sections]]
+// @lat: [[engine-support#Engine support utilities#Memory and physics]]
 export const MEMORY_SECTIONS = [
   'plans',
   'commitments',
@@ -33,6 +35,7 @@ export const MEMORY_SECTION_CHARACTER_LIMIT = 4000;
 /** Maximum characters retained in the within-day scratchpad. */
 export const MEMORY_SCRATCHPAD_CHARACTER_LIMIT = 4000;
 
+// @lat: [[agent-memory#Agent memory#Archival]]
 /**
  * Maximum archived values retained per run. Older values are dropped first so
  * the archive remains bounded while pagination and retrieval stay linear.
@@ -343,6 +346,7 @@ function parseMemoryEntryPatch(input: unknown): EntryPatchValidationResult {
   return { ok: true, patch: parsedPatch };
 }
 
+// @lat: [[agent-memory#Agent memory#Updates and patches]]
 /** Validates the supported atomic patch shape before memory is changed. */
 export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
   if (!isRecord(input)) {
@@ -632,6 +636,7 @@ export function emptyMemory(): MemoryState {
   return { sections: {}, scratchpad: '', archive: [] };
 }
 
+// @lat: [[agent-memory#Agent memory#Scratchpad lifecycle]]
 /** Clears within-day notes while retaining cross-day memory sections. */
 export function clearScratchpad(
   memory: MemoryState,

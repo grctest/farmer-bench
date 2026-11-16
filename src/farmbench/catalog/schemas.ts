@@ -38,6 +38,7 @@ const DateWindowSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// @lat: [[catalog-domains#Catalog domains#Schema and validation]]
 /** Canonical crop IDs; filenames and registry keys must match. */
 export const CROP_IDS = [
   'corn',

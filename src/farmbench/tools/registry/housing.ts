@@ -375,6 +375,7 @@ function invokeRotatePasture(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared housing tool entries constant used across housing calculations. */
 export const housingToolEntries: readonly OrderedToolDefinition[] = [
   {

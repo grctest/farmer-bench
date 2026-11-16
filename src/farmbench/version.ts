@@ -1,3 +1,4 @@
+// @lat: [[public-api#Public API and runtime#Versioning]]
 /** Exposes the package version used by the CLI and run metadata. */
 /** Package version surfaced by the CLI and stamped into run metadata. */
 export const VERSION = '0.1.0';

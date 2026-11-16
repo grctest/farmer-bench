@@ -2,6 +2,7 @@
 import { clockAtTick, PHASES, type SimClock } from '../clock.ts';
 import type { FarmState } from './types.ts';
 
+// @lat: [[invariants#Invariants#Sensing, water, waste, manure]]
 /** Validates waste collection dates and spill records. */
 export function assertWasteState(state: FarmState): void {
   const waste = state.extendedSystems?.waste;

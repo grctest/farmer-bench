@@ -5,6 +5,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared documents tool entries constant used across documents calculations. */
 export const documentsToolEntries: readonly OrderedToolDefinition[] = [
   {

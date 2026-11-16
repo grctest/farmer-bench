@@ -267,6 +267,7 @@ export function buildGridRefForField(input: {
   };
 }
 
+// @lat: [[engine-support#Engine support utilities#Scenario and seed commitment]]
 /** Builds the exact canonical starting farm frozen in */
 export function buildStartingState(
   catalog: LoadedCatalogBundle,

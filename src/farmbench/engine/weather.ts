@@ -12,6 +12,7 @@ import type { ClimateRegimeState, ClimateState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { FROST_TENDER_CROPS } from './water-rights.ts';
 
+// @lat: [[weather#Weather and climate#Daily weather]]
 /** Structured daily weather exchanged between weather callers. */
 export interface DailyWeather {
   readonly day: number;
@@ -35,6 +36,7 @@ export interface DailyWeather {
 /** Neutral relative humidity (%) used when a weather day carries no RH reading. */
 export const NEUTRAL_RELATIVE_HUMIDITY_PCT = 65;
 
+// @lat: [[weather#Weather and climate#Forecasts]]
 /** Structured forecast interval exchanged between weather callers. */
 export interface ForecastInterval {
   readonly p10: number;
@@ -334,6 +336,7 @@ export interface FieldWeatherProfile {
 /** Multi-year climate regimes layered over the monthly normals. */
 export type ClimateRegime = 'neutral' | 'drought' | 'wet' | 'heat' | 'cool';
 
+// @lat: [[weather#Weather and climate#Field weather]]
 /** Applies per-field spatial variability to a regional daily weather value. */
 export function fieldWeather(
   weather: DailyWeather,
@@ -383,6 +386,7 @@ export function fieldWeather(
   };
 }
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 /**
  * Deterministic climate regime for a crop year. Year zero stays neutral so the
  * shipped baseline scenario and replay goldens are unchanged; later years draw

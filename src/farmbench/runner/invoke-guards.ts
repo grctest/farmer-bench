@@ -18,6 +18,7 @@
  * Owner: runner/. Sync: keep this table truthful until advanceOnce lands.
  */
 
+// @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /** Whether a call is blocked on a terminated (bankrupt) run.
  *
  * `reflect` stays callable so a run can close out; `get_*` reads stay

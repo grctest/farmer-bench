@@ -2,6 +2,7 @@
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Scale ticket. */
 export interface ScaleTicket {
   readonly grossBu: number;

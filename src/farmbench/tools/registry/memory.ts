@@ -295,6 +295,7 @@ function readMemory(
   return paginateMemory(selectedMemory, query.cursor, query.limit);
 }
 
+// @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared memory tool entries constant used across memory calculations. */
 export const memoryToolEntries: readonly OrderedToolDefinition[] = [
   {

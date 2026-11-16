@@ -123,6 +123,7 @@ export function slipForOperator(
   return slipRate(worker.fatigue, 0);
 }
 
+// @lat: [[scheduler#Work scheduling#Scheduling loop]]
 /**
  * True when the operator may run the operation (mirrors booking gates).
  *

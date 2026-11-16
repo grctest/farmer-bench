@@ -404,6 +404,7 @@ const WIRED_E2_TOOL_NAMES: ReadonlySet<string> = new Set([
   'get_elevator_slots',
 ]);
 
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 export const foundationToolEntries: readonly OrderedToolDefinition[] =
   PLACEHOLDER_TOOLS.map((entry) => ({
     order: entry.order,

@@ -40,6 +40,7 @@ export type ScalarTarget =
       readonly field: 'head' | 'valueCents';
     };
 
+// @lat: [[engine-support#Engine support utilities#Effects and commands]]
 /** Ledger-posting effect: carries a memo plus balanced entries for postLedgerEntry. */
 export interface PostEffect {
   readonly type: 'post';

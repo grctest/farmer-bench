@@ -38,6 +38,7 @@ export interface CareTaskSpec {
   readonly dutyId?: string;
 }
 
+// @lat: [[community-welfare#Community and welfare#Animal care]]
 /** Published time/cost/health outcome for each husbandry action. */
 export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
   feed: { label: 'Feed herd', hours: 0.5, costCents: 0, healthDelta: 0.5 },

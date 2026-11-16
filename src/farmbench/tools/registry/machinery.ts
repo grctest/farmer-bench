@@ -90,6 +90,8 @@ function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
   return pending + (leadTimeDays > 0 ? 1 : 0);
 }
 
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared machinery tool entries constant used across machinery calculations. */
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {

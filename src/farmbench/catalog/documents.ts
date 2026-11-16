@@ -25,6 +25,7 @@ export function parseDocumentsCatalog(value: unknown): DocumentsCatalog {
 /** Maximum retrievable document body in words. */
 export const MAX_DOCUMENT_WORDS = 5000;
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
 /** Counts whitespace-separated words in a document body. */
 export function countDocumentWords(body: string): number {
   const words = body

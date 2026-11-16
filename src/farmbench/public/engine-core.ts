@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: core. */
 export {
   CALIBRATION_INTERVAL_DAYS,

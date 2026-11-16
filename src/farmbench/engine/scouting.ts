@@ -14,6 +14,7 @@ import {
 import type { FarmState, FieldState } from './state/types.ts';
 import { fieldWeather, weatherForRunDay } from './weather.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Scouting]]
 /** Fixed call-out fee for a scouting visit, in cents. */
 export const SCOUTING_BASE_FEE_CENTS = 1_500;
 

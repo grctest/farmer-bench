@@ -35,6 +35,7 @@ import {
   withHiveMoveStressNotice,
 } from './registry-apiary-upkeep.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 export function manageBeesPlace(
   state: FarmState,
   input: Record<string, unknown>,

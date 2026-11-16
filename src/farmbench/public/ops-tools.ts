@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Operations facets]]
 /** Generated operational public facet: tools. */
 export type { DryRunPreview } from '../tools/dry-run.ts';
 export {

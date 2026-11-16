@@ -31,6 +31,7 @@ export function seasonProgressPath(dataDir: string, seasonId: string): string {
   return join(dirname(seasonManifestPath(dataDir, seasonId)), 'progress.jsonl');
 }
 
+// @lat: [[season-workflows#Season workflows#Progress and resume]]
 /** Appends one JSONL progress record with a durable sync. */
 export async function appendSeasonProgress(
   dataDir: string,

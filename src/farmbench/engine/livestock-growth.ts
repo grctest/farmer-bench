@@ -32,6 +32,7 @@ export interface SpeciesGrowthCurve {
   readonly lifespanDays: number;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** Shared species growth curves constant used across livestock growth calculations. */
 export const SPECIES_GROWTH_CURVES: Readonly<
   Record<string, SpeciesGrowthCurve>

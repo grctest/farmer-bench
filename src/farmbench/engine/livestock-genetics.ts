@@ -11,6 +11,7 @@
 /** Calibrated maximum acceptable inbreeding coefficient (percent). */
 import { compareCodeUnits } from '../core/canonical.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 export const DEFAULT_MAX_INBREEDING_PCT = 6.25;
 
 /** Calibrated annual replacement rates by enterprise. */

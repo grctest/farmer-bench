@@ -315,6 +315,7 @@ export interface UpkeepLedgerState {
   readonly items: readonly UpkeepItem[];
 }
 
+// @lat: [[state-model#State model#Core and extensions]]
 /** Required farm core: always present, fully read-only.
  *
  * Purpose: the state every system may read without existence checks.
@@ -445,6 +446,10 @@ export interface ExtendedFarmSystems {
   readonly upkeep?: UpkeepLedgerState;
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[design-decisions#Design decisions#Immutable state]]
+// @lat: [[design-decisions#Design decisions#Realism behind data presence]]
+// @lat: [[simulation#Simulation core#Farm state and invariants]]
 /** Structured farm state exchanged between types callers.
  *
  * FarmCore carries the always-present simulation truth; every other

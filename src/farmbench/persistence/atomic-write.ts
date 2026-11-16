@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { link, open, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+// @lat: [[persistence-formats#Persistence formats#Atomic writes]]
 /** Writes `contents` to `path` atomically (temp + fsync + rename). */
 export async function writeFileAtomic(
   path: string,

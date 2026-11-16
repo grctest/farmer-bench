@@ -1,3 +1,4 @@
+// @lat: [[public-api#Public API and runtime#API surface]]
 /** Generated public API facet: engine. */
 export type {
   AdvisorReport,

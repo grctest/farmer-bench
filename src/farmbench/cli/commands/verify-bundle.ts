@@ -1,6 +1,7 @@
 /** Verifies a portable run bundle from saved checksums without extracting it. */
 import { verifyRunBundle } from '../../persistence/archive.ts';
 
+// @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
 /** Verifies a portable run bundle from saved checksums without extracting it. */
 export async function runVerifyBundleCommand(
   bundlePath: string,

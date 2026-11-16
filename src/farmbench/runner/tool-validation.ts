@@ -26,6 +26,8 @@ type ToolArgValidation =
       }[];
     };
 
+// @lat: [[error-model#Error model#Validation boundaries]]
+// @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /**
  * Validates agent arguments at the boundary, before any handler runs.
  *

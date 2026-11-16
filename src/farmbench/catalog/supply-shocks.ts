@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<SupplyShockCatalog>(
   SupplyShockCatalogSchema,
 );
 
+// @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]
 /** Loads the bundled supply-shock catalog. */
 export async function loadSupplyShockCatalog(): Promise<SupplyShockCatalog> {
   const dir = fileURLToPath(new URL('./data/supply-shocks/', import.meta.url));

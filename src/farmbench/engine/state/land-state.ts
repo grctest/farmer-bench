@@ -10,6 +10,7 @@ import type {
   RockTrapState,
 } from './foundation-seams.ts';
 
+// @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
 export type Tenure = 'leased' | 'owned';
 
 /** Structured land parcel state exchanged between types callers. */

@@ -27,6 +27,7 @@ export interface SaleEligibility {
   readonly blockingTreatmentId: string | null;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health]]
 /** Records a treatment course with its label withdrawal period. */
 export function recordTreatment(
   groupId: string,

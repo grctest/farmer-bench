@@ -28,6 +28,7 @@ export interface ChainNotice {
   readonly message: string;
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Chains and sale paths]]
 /** Season stage for a chain on a calendar day. */
 export function chainSeasonStage(
   chain: Pick<LifecycleChain, 'seasonStartDay' | 'seasonEndDay'>,

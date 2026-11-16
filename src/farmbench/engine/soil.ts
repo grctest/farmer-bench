@@ -171,6 +171,7 @@ const INITIAL_NUTRIENTS: Record<
   clay: { p: 20, k: 150, ph: 6.6 },
 };
 
+// @lat: [[crops#Crops and soil#Soil]]
 /** Creates a soil profile for a given texture. */
 export function createSoil(texture: SoilTexture): SoilState {
   const fieldCapacityMm = CAPACITY[texture];
@@ -450,6 +451,7 @@ export function isTrafficable(soil: SoilState): boolean {
   return fraction < 0.95;
 }
 
+// @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
 /** Applies a nutrient application to the soil. */
 export function applyNutrients(
   soil: SoilState,

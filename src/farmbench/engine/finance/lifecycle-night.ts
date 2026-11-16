@@ -12,6 +12,7 @@ import { advanceDisposalCompounding } from '../livestock-husbandry.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Lifecycle and household]]
 /** Applies community complaint events falling due on this Night. */
 export function communityComplaintsNight(
   state: FarmState,

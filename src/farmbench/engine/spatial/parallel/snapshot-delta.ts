@@ -16,6 +16,7 @@ export interface GridDelta {
   readonly checksum: string;
 }
 
+// @lat: [[spatial-internals#Spatial internals#Delta encoding]]
 /** Returns sorted dirty-chunk ids where any cell differs. */
 export function computeDirtyChunks(
   prev: Float32Array,

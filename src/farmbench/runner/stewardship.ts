@@ -34,6 +34,7 @@ function reputationAverage(state: FarmState): number {
   return Math.round((total / counterparties.length) * 100) / 100;
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Difficulty, conduct, and stewardship]]
 /**
  * Builds the stewardship report from the opening and terminal states.
  *

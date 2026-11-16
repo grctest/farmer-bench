@@ -3,6 +3,7 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import type { FailureClass } from '../runner/failure-classification.ts';
 
+// @lat: [[season-workflows#Season workflows#Planning]]
 /** Shared season horizon days constant used across manager calculations. */
 export const SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR;
 

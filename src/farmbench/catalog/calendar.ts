@@ -58,6 +58,7 @@ const validateCalendarCatalogSchema = sharedAjv.compile<CalendarCatalog>(
   CalendarCatalogSchema,
 );
 
+// @lat: [[catalog-loaders#Catalog loaders#Calendar, crops, varieties]]
 /** Loads and validates the fixed dated checkpoints shipped with the benchmark. */
 export async function loadCalendarCatalog(): Promise<CalendarCatalog> {
   const input: unknown = await Bun.file(

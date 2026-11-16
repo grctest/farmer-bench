@@ -12,6 +12,7 @@
 /** Basis points expressed as a fraction (100 bps = 1%). */
 const BPS = 10_000;
 
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Returns the bid/ask spread in cents; a crossed market reports zero. */
 export function bidAskSpreadCents(bidCents: number, askCents: number): number {
   requireFiniteNonNegative(bidCents, 'bid');

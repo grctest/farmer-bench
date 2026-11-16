@@ -25,6 +25,7 @@ const PHASE_CAP_CENTS: Record<AncillaryPhase, number> = {
   night: 3000,
 };
 
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /** Returns the published ancillary income cap for a phase. */
 export function phaseAncillaryCapCents(phase: AncillaryPhase): number {
   const cap = PHASE_CAP_CENTS[phase];

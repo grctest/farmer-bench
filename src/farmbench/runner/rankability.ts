@@ -1,6 +1,7 @@
 /** One rankability and exclusion policy shared by cards, manifests, and gates. */
 import type { FailureClass } from './failure-classification.ts';
 
+// @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 /** Minimum ranked attempts before a model is published without a small-n flag. */
 export const MIN_RANKED_ATTEMPTS = 5;
 

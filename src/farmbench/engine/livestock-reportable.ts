@@ -1,6 +1,7 @@
 /** Reportable livestock disease standstill and depopulation decisions. */
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 /** Shared reportable pathogens constant used across livestock reportable calculations. */
 export const REPORTABLE_PATHOGENS = [
   'foot_and_mouth',

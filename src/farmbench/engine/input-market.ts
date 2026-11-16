@@ -70,6 +70,7 @@ export function commodityReferenceMovePct(
   return ((marketPriceCents - profileBaseCents) / profileBaseCents) * 100;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
 /**
  * Macro-adjusted unit price: the base quote scaled by the input index's
  * commodity and energy betas. Null/unknown indices pass through unchanged.

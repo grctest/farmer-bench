@@ -40,6 +40,7 @@ export function dryingCostCents(
   return cost;
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
 /** Returns the maximum moisture level that can be stored safely. */
 export function safeStorageMoisture(
   moisturePct: number,
@@ -50,6 +51,7 @@ export function safeStorageMoisture(
   return moisturePct <= maxMoisturePct;
 }
 
+// @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Estimates dry-matter-preserving shrink and cost for drying a grain lot. */
 export function estimateDrying(
   quantityBu: number,

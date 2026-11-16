@@ -56,6 +56,7 @@ export interface ZoneCommitResult {
   } | null;
 }
 
+// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /**
  * Commits one completed zone: stamps the idempotent bit and, for
  * C-owned ops, applies the proportional field effect. D/E-gated ops only

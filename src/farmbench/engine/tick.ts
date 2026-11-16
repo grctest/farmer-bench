@@ -10,6 +10,8 @@ import { advancePhase } from './clock.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[design-decisions#Design decisions#Comparability contracts]]
+// @lat: [[simulation#Simulation core#Tick ordering]]
 /** Shared canonical system order constant used across tick calculations. */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
@@ -53,6 +55,9 @@ export interface RunTickOptions {
   readonly validate?: boolean;
 }
 
+// @lat: [[architecture#Architecture#Rulesets and comparability]]
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[navigation#Navigation guide#Simulation and state]]
 /** Advances the clock, runs registered systems in canonical order, then checks invariants.
  *
  * When expected is supplied, the caller's system set must match it exactly (same

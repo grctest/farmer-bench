@@ -4,6 +4,7 @@ import { milkSccDiscountFactor } from './dairy-operations.ts';
 import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
 import type { NoticeState } from './state/types.ts';
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Body condition and hazards]]
 /** Body condition score 1–5. */
 export function bodyConditionScore(kgLive: number, kgTarget: number): number {
   const ratio = kgLive / kgTarget;

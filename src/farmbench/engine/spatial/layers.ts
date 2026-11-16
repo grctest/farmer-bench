@@ -18,6 +18,7 @@ import {
   type GridRef,
 } from './grid.ts';
 
+// @lat: [[spatial-realism#Spatial realism#Grid truth]]
 /** Shared quality channels constant used across layers calculations. */
 export const QUALITY_CHANNELS = [
   'water',

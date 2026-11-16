@@ -42,6 +42,7 @@ export interface OllamaProviderOptions {
   readonly effectiveContextTokens?: number;
 }
 
+// @lat: [[providers#Providers#Adapters]]
 /** Local Ollama LLM provider adapter implementing the shared provider contract. */
 export class OllamaProvider implements ProviderAdapter {
   readonly name = 'ollama';

@@ -225,6 +225,8 @@ function financialReportTool(state: FarmState, args: unknown) {
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Observation and memory]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared observe tool entries constant used across observe calculations. */
 export const observeToolEntries: readonly OrderedToolDefinition[] = [
   {

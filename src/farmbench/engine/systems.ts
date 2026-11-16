@@ -93,6 +93,8 @@ export function catalogSystemOptions(
   };
 }
 
+// @lat: [[design-decisions#Design decisions#Comparability contracts]]
+// @lat: [[simulation#Simulation core#Tick ordering]]
 /** Names the exact system set createStandardSystems builds for the same options.
  *
  * Purpose: the single contract for tick completeness — runTick asserts the

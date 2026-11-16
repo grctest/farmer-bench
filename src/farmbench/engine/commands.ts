@@ -4,6 +4,7 @@ import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[engine-support#Engine support utilities#Effects and commands]]
 /** Structured command plan exchanged between commands callers. */
 export interface CommandPlan<Data> {
   readonly effects: readonly Effect[];

@@ -15,6 +15,8 @@ import {
 import type { FarmState } from '../engine/state/types.ts';
 import type { ToolSession } from './dispatcher.ts';
 
+// @lat: [[runner-internals#Runner internals#Phase control and reflection]]
+// @lat: [[simulation#Simulation core#Sleep and multi-day advance]]
 /** Hard bound for end_day-style cascades: four phases plus one spare tick.
  *
  * A correct cascade always terminates in at most four transitions; anything

@@ -47,6 +47,7 @@ export interface DailyMortalityResult {
   readonly causes: readonly string[];
 }
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 /** Reference feed value (cents/kg) at which quality is considered nominal. */
 export const NOMINAL_FEED_VALUE_CENTS_PER_KG = 30;
 

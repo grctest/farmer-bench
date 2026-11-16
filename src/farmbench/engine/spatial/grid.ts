@@ -12,6 +12,7 @@
  * every cross-chunk reduction sorts by chunk id first.
  */
 
+// @lat: [[spatial-realism#Spatial realism#Grid truth]]
 export const CHUNK_CELLS = 64;
 
 /** Named cell m variant used across grid. */

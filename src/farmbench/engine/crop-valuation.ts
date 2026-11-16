@@ -29,6 +29,7 @@ export function provisionalCropSeedCostCents(input: {
   return costCents;
 }
 
+// @lat: [[crop-operations#Crop operations#Valuation and moisture]]
 /** Estimates the current asset value of planted crops that have not yet been harvested. */
 export function growingCropValueCents(stand: CropStand, acres: number): number {
   if (stand.stage === 'failed') return 0;

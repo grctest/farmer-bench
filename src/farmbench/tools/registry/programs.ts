@@ -47,6 +47,7 @@ export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
 /** ARC/PLC election deadline (day of crop year). Provisional. */
 export const ARC_PLC_DEADLINE_DAY = 306;
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared programs tool entries constant used across programs calculations. */
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
   {

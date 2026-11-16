@@ -14,6 +14,7 @@ import {
 } from '../crop-valuation.ts';
 import type { FarmState } from '../state/types.ts';
 
+// @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
 /** Values the zone-stand slice of one field, or null when it has no zone stands. */
 export function zoneCropValues(
   state: FarmState,

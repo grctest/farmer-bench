@@ -24,6 +24,8 @@ export interface SeasonManifestBundle {
   readonly sealStatus?: 'sealed' | 'legacyUnsealed';
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Manifest and result sealing]]
+// @lat: [[season-workflows#Season workflows#Manifests and sealing]]
 /**
  * Binds one attempt's scored content: canonical hash over the manifest core
  * (identity, outcome, score hashes, usage, provenance). Recomputed by

@@ -3,6 +3,7 @@ import { writeRunArchiveManifest } from '../../persistence/archive.ts';
 import { writeRunManifest } from '../../persistence/run-manifest.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
+// @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
 /** Creates an archive bundle for the selected completed run. */
 export async function runArchiveRun(
   dir: string,

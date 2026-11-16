@@ -121,6 +121,7 @@ export interface TranscriptEntry {
   readonly responseEvidence?: ResponseEvidence;
 }
 
+// @lat: [[providers#Providers#Retries, telemetry, and evidence]]
 /** Structured provider day result exchanged between session callers. */
 export interface ProviderDayResult {
   readonly transcript: readonly TranscriptEntry[];
@@ -274,6 +275,7 @@ const PROMPT_TEMPLATE_LINES = [
 /** Serialized observation bodies keyed by state identity + view version. */
 const OBSERVATION_BODY_CACHE = new WeakMap<object, Map<string, string>>();
 
+// @lat: [[providers#Providers#Session loop]]
 /** Canonical hash of the fixed prompt scaffold, excluding dynamic context. */
 export const PROMPT_TEMPLATE_HASH = canonicalHash({
   version: PROMPT_TEMPLATE_VERSION,
@@ -654,6 +656,8 @@ export function providerToolsForSession(
   return tools;
 }
 
+// @lat: [[navigation#Navigation guide#Persistence and providers]]
+// @lat: [[scoring#Scoring and benchmark#Season orchestration]]
 /**
  * Drives one full recorded day through the provider: morning to night with
  * per-phase prompts, recorded transcript windows, and explicit failure

@@ -6,6 +6,7 @@ import type { SimClock } from './clock.ts';
 import type { SoilTexture } from './soil.ts';
 import { createSoil, type SoilState, soilTestPpmToKgHa } from './soil.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Soil testing]]
 /** Shared soil test cost cents per composite constant used across soil test calculations. */
 export const SOIL_TEST_COST_CENTS_PER_COMPOSITE = 1_500;
 /** Shared soil test sample depth cm constant used across soil test calculations. */

@@ -10,6 +10,7 @@ export function first<T>(values: readonly T[]): T | undefined {
   return values[0];
 }
 
+// @lat: [[core-primitives#Core primitives#Numerics, errors, and fallbacks]]
 /** Returns the first element or throws a RangeError naming the hole. */
 export function firstOrThrow<T>(values: readonly T[], label: string): T {
   const value = values[0];

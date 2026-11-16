@@ -21,6 +21,7 @@ export interface PassInterval {
   readonly lengthM: number;
 }
 
+// @lat: [[spatial-internals#Spatial internals#Coverage masks]]
 /**
  * Rasterizes pass intervals into `mask` (1 = worked, accumulates with
  * `add`). Returns the number of newly worked cells. Marks every touched

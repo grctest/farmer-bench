@@ -20,6 +20,7 @@ import {
 /** Provisional CRP rental payment (cents/acre/year). */
 export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared leases tool entries constant used across leases calculations. */
 export const leasesToolEntries: readonly OrderedToolDefinition[] = [
   {

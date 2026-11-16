@@ -78,6 +78,7 @@ export type Parcel = Static<typeof ParcelSchema>;
 /** Validated parcel catalog record derived from its TypeBox schema. */
 export type ParcelCatalog = Static<typeof ParcelCatalogSchema>;
 
+// @lat: [[catalog-loaders#Catalog loaders#Chains, parcels, and zones]]
 /** Canonical leased acres on the starting farm. */
 export const STARTING_LEASED_ACRES = 40;
 

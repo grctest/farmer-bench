@@ -24,6 +24,7 @@ export interface SensorDefinition {
   readonly description: string;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Sensors and subscriptions]]
 /**
  * Published hardware catalog.
  *

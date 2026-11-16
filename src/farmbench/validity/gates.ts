@@ -10,6 +10,8 @@ import {
 const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
 /** Expected reference horizon: a full crop year of four-phase ticks. */
 const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
+// @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
+// @lat: [[validity#Validity#Publication gates]]
 export type ValidityGateId =
   | 'V1'
   | 'V2'
@@ -129,6 +131,7 @@ export interface SecurityGateEvidence {
   readonly exposedSecrets: readonly string[];
 }
 
+// @lat: [[design-decisions#Design decisions#Evidence over claims]]
 /** All sections are optional: missing evidence fails closed, never passes. */
 export interface ValidityEvidence {
   readonly v1?: {

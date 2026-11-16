@@ -4,6 +4,7 @@
  */
 
 import type { SimClock } from '../clock.ts';
+// @lat: [[state-seams#State seams#Herds, community, and compliance]]
 /** Feed-quality reading retained for ration checks and reports. */
 export interface HerdFeedQualityState {
   /** Overall usable-feed share 0..1. */

@@ -1,6 +1,7 @@
 /** Exports a saved run to a portable archive file. */
 import { exportRunBundle } from '../../persistence/archive.ts';
 
+// @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
 /** Exports a saved run to a portable archive file. */
 export async function runExportRun(
   dir: string,

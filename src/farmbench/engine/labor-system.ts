@@ -371,6 +371,7 @@ function applyHouseholdNight(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /** Creates the daily workforce system that updates hours and settles night wages. */
 export function createLaborSystem(): TickSystem {
   return {

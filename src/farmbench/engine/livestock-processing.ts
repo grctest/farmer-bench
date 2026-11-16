@@ -10,6 +10,8 @@
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 export const AUCTION_BID_SPREAD_FRACTION = 0.16;
 
 /** Base auction commission (basis points) before seller-history discounts. */

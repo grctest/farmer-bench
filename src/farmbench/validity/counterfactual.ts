@@ -88,6 +88,7 @@ function comparison(
   };
 }
 
+// @lat: [[validity#Validity#Exploits, metamorphic, and counterfactual]]
 /**
  * Compares two archived outcomes. The official record is validated and its
  * content hash is checked, but neither record is written or re-executed.

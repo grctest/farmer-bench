@@ -17,6 +17,7 @@ export interface LogContext {
   readonly request_id?: string;
 }
 
+// @lat: [[public-api#Public API and runtime#Logging]]
 /** Minimal structured logger: severity-filtered JSONL emission with redaction. */
 export interface StructuredLogger {
   log(level: LogLevel, message: string, context?: LogContext): void;
@@ -29,6 +30,7 @@ export interface LoggerOptions {
   readonly writeLine?: (line: string) => void;
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Settings and logging]]
 /** Creates the operator logger with level filtering and secret redaction. */
 export function createLogger(options: LoggerOptions): StructuredLogger {
   const secrets = options.secrets ?? [];

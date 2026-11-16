@@ -14,6 +14,7 @@ export function applyCertifiedDiscount(
   return baseRate * certifiedRateMultiplier(certified);
 }
 
+// @lat: [[environmental-systems#Environmental systems#Worker safety]]
 /** Calculates the likelihood of a safety hazard under current conditions. */
 export function safetyHazardRate(certified: boolean, baseRate: number): number {
   return applyCertifiedDiscount(baseRate, certified);

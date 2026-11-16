@@ -35,6 +35,7 @@ export function setWorkerSchedule(
   );
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Hiring, morale, and comp]]
 /** Estimates the likelihood that a worker will resign under current conditions. */
 export function resignationRisk(fatigue: number, payLate: boolean): number {
   const base = fatigue / 100;

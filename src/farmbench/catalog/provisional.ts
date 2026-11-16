@@ -43,6 +43,7 @@ function provisional(
   };
 }
 
+// @lat: [[catalog-domains#Catalog domains#Registers and realism data]]
 /**
  * Known provisional numbers shipped in code and catalogs. Every entry names
  * its owner area, tracking issue and source-register binding so no estimate

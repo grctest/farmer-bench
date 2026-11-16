@@ -4,6 +4,7 @@ import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 
+// @lat: [[scheduler#Work scheduling#Capacity]]
 /**
  * Loads-math canonical (cross-chunk agreement, 23 ↔ 25): bushels→loads
  * conversion lives in exactly one place — `truckLoadsForBushels` in

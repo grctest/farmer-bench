@@ -25,6 +25,7 @@ function paymentShortfallCents(state: FarmState, amountCents: number): number {
   );
 }
 
+// @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Posts lease rent installments on the two canonical payment days. */
 export function leaseRentNight(
   state: FarmState,

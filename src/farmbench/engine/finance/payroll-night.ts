@@ -10,6 +10,7 @@ import { payrollPenaltyCents } from '../labour-management.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Insurance and payroll]]
 /** Posts the incremental nightly late penalty on overdue payroll. */
 export function payrollPenaltyNight(
   state: FarmState,

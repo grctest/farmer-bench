@@ -28,6 +28,7 @@ import {
 } from './scripted.ts';
 import { median } from './stats.ts';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Lifecycle drivers]]
 /** Named lifecycle driver id variant used across lifecycle drivers. */
 export type LifecycleDriverId =
   | 'noop_loop'

@@ -20,6 +20,7 @@ export const REVIEW_WINDOW_CLOSE_DAY = 30;
 /** Day the operating line comes due and the second review window opens. */
 export const OPERATING_LINE_DUE_DAY = 275;
 
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** Advance rate applied to eligible collateral in the borrowing base. */
 export const ADVANCE_RATE_PCT = 0.7;
 

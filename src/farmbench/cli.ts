@@ -61,6 +61,7 @@ Commands:
  verify-bundle Verify a portable run bundle without extracting it
 `;
 
+// @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Routes supported CLI commands while keeping output and errors injectable for tests. */
 export async function runCli(
   args: string[],

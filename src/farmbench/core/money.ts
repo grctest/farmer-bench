@@ -1,6 +1,7 @@
 /** Provides safe integer money arithmetic, exact rounding, allocation, and formatting. */
 declare const moneyBrand: unique symbol;
 
+// @lat: [[core-primitives#Core primitives#Money and rounding]]
 /** Named money variant used across money. */
 export type Money = number & { readonly [moneyBrand]: 'Money' };
 

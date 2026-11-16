@@ -18,6 +18,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared inputs tool entries constant used across inputs calculations. */
 export const inputsToolEntries: readonly OrderedToolDefinition[] = [
   {

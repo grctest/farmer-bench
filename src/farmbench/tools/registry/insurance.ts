@@ -26,6 +26,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared insurance tool entries constant used across insurance calculations. */
 export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -38,6 +38,7 @@ const NUTRIENTS: readonly CropNutrient[] = [
   'potassium',
 ];
 
+// @lat: [[crop-operations#Crop operations#Nutrient uptake and settlement]]
 /**
  * Vegetative-vs-fruit-set coupling for pumpkins/dry beans: excess N grows
  * vine/vegetation instead of fruit/pod set. Returns a 0..1 fruit-set factor
@@ -127,6 +128,7 @@ export function nutrientCalibrationHooks(): {
   };
 }
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Uptake shapes]]
 /** Applies GDD-distributed crop demand and returns Liebig nutrient sufficiency. */
 export function applyCropNutrientUptake(
   soil: SoilState,

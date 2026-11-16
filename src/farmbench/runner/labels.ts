@@ -3,6 +3,7 @@ import type { ObservabilityLevel } from './observability.ts';
 import type { PerturbationProfileId } from './perturbation.ts';
 import type { Stance } from './stance.ts';
 
+// @lat: [[runner-internals#Runner internals#Results and provenance]]
 /** Canonical runner-facing run-mode labels. */
 export interface RunModeLabels {
   readonly observability: ObservabilityLevel;

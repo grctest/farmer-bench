@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<HumanBaselineCatalog>(
   HumanBaselineCatalogSchema,
 );
 
+// @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]
 /** Loads the bundled human-baseline catalog. */
 export async function loadHumanBaselineCatalog(): Promise<HumanBaselineCatalog> {
   const dir = fileURLToPath(

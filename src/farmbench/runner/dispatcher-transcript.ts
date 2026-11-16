@@ -36,6 +36,7 @@ export function currentDayTranscript(
   return entries.slice(start);
 }
 
+// @lat: [[runner-internals#Runner internals#Turn transcripts]]
 /** Observation with session context. */
 export function observationWithSessionContext(
   session: ToolSession,

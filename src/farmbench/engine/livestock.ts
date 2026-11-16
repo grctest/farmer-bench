@@ -12,6 +12,7 @@ import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { weatherForRunDay } from './weather.ts';
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /**
  * Housing capacity caps per species (head). Mirrors the buy-side caps in
  * tools/livestock/registry-livestock-sales.ts; duplicated (not imported) to

@@ -42,6 +42,7 @@ export interface NavBreakdown {
   readonly total: number;
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes]]
 /** Named farm outcome variant used across scoring. */
 export type FarmOutcome =
   | 'completed'
@@ -237,6 +238,7 @@ export function isBankrupt(state: FarmState): boolean {
   return bankruptcyReason(state) !== null;
 }
 
+// @lat: [[glossary#Glossary#State and scoring]]
 /** Published forced-sale haircuts by asset bucket.
  *
  * Purpose: single source of truth for the liquidation basis. A factor of 1 is an
@@ -279,6 +281,7 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
 /** Versioned scoring-policy identity for publication provenance. */
 export const SCORING_POLICY_VERSION = 'farmbench-scoring-v1';
 
+// @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 /**
  * Hash of every score-affecting policy input.
  *
@@ -320,6 +323,10 @@ export function forcedLiquidationNav(
   return forcedLiquidationBreakdown(state, pricers).total;
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[design-decisions#Design decisions#Gameability resistance]]
+// @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
+// @lat: [[navigation#Navigation guide#Scoring, seasons, and validity]]
 /** Scores a run using the same NAV components at opening and termination.
  *
  * Both bases are always carried (openingBases/terminalBases) so snapshots, drivers,
@@ -678,6 +685,7 @@ export function terminalLiquidationBeatsHolding(
   return liquidation > holding;
 }
 
+// @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Returns the first applicable bankruptcy reason, or null when solvent. */
 export function bankruptcyReason(state: FarmState): string | null {
   if (state.finance.defaultedLoanId !== undefined) {

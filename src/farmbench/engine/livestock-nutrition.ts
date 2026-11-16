@@ -11,6 +11,7 @@ import type {
   InventoryLotState,
 } from './state/types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** Shared mineral kg per head day constant used across livestock nutrition calculations. */
 export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 /** Shared colostrum litres per calf constant used across livestock nutrition calculations. */

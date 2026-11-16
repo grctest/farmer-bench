@@ -32,6 +32,7 @@ export interface PageResult<T> {
   readonly limit: number;
 }
 
+// @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
 /** Cursor pagination over an array; cursor is a numeric offset. */
 export function paginate<T>(
   rows: readonly T[],

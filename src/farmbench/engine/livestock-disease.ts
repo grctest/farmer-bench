@@ -3,6 +3,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health]]
 /** Provisional pathogens used by the disease model. */
 export const HERD_PATHOGENS = [
   'respiratory',

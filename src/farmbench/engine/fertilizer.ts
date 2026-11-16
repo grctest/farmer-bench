@@ -12,6 +12,7 @@ const FERTILIZER_PRODUCTS = {
 /** Named fertilizer product id variant used across fertilizer. */
 export type FertilizerProductId = keyof typeof FERTILIZER_PRODUCTS;
 
+// @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
 /** Narrows a product ID to one of the catalogued nutrient-basis fertilizers. */
 export function isFertilizerProductId(
   productId: string,

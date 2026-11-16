@@ -31,6 +31,7 @@ export interface SourceCoverage {
   readonly missing: readonly string[];
 }
 
+// @lat: [[catalog-domains#Catalog domains#Registers and realism data]]
 /**
  * Source rows grounded in shipped code, catalogs and the user-supplied packet.
  * URLs and retrieval dates stay null until an external retrieval is actually

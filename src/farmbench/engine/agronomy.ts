@@ -166,6 +166,7 @@ function driftRecently(
   );
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Seeded per-day pest pressure components (weeds/insects/disease). */
 export function pestPressureComponents(
   seed: string,
@@ -254,6 +255,7 @@ export function fieldPestQuality(
 /** Soil temperature below which wheat accumulates full chilling hours. */
 const CHILLING_SOIL_TEMP_C = 7;
 
+// @lat: [[crops#Crops and soil#Crop development]]
 /** Day length in hours from day of year at a latitude. */
 export function dayLengthHours(dayOfYear: number, latitudeDeg: number): number {
   if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {

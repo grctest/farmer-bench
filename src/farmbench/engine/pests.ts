@@ -16,6 +16,7 @@ export interface PestUpdate {
   readonly fungicideEfficacy: number;
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /** Advances pest pressure by one day, applying treatment efficacy. */
 export function advancePestPressure(
   pressure: PestPressure,

@@ -96,6 +96,8 @@ export function manifestsToResultRecords(
   );
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
+// @lat: [[season-workflows#Season workflows#Reports]]
 /**
  * Builds a median-NAV leaderboard directly from executed attempt manifests.
  *

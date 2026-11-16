@@ -17,6 +17,7 @@ import { recordDefaultReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
 /** Shared forward premium bps constant used across marketing contracts calculations. */
 export const FORWARD_PREMIUM_BPS = 450;
 /** Shared forward shortfall penalty cents per unit constant used across marketing contracts calculations. */

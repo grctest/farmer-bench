@@ -12,6 +12,8 @@ export interface FieldHarvestMoistureInput {
   readonly weatherDays: readonly DailyWeather[];
 }
 
+// @lat: [[crop-operations#Crop operations#Valuation and moisture]]
+// @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Estimates standing grain moisture from maturity through the harvest day. */
 export function estimateFieldHarvestMoisturePct(
   input: FieldHarvestMoistureInput,

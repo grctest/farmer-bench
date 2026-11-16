@@ -12,6 +12,7 @@ export interface CanonicalEnvelope<T> {
   readonly payload: T;
 }
 
+// @lat: [[state-model#State model#Canonical envelopes]]
 /** Wraps a domain payload in a versioned canonical envelope. */
 export function toCanonical<T>(kind: string, payload: T): CanonicalEnvelope<T> {
   if (kind.length === 0) {

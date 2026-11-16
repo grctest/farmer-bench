@@ -12,6 +12,7 @@ import {
 import { acresForZoneCreate } from './registry-work-order-zones.ts';
 import { createOperationWorkOrder } from './registry-work-orders.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Creates a lime work order backed by delivered lime inventory (tons). */
 export function createLimeWorkOrder(
   state: FarmState,

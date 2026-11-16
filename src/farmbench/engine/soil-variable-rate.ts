@@ -65,6 +65,7 @@ export interface ManagementZone {
   readonly organicMatterPct: number;
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Variable rate]]
 /**
  * Builds 1..maxZones management zones by sorting samples on phosphorus and
  * splitting them into equal-acre quantile groups. Zones are deterministic for

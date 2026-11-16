@@ -26,6 +26,7 @@ function definitionsFrom(
   return context?.catalog?.certifications.certifications ?? [];
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared certification tool entries constant used across certification calculations. */
 export const certificationToolEntries: readonly OrderedToolDefinition[] = [
   {

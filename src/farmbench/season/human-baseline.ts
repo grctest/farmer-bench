@@ -16,6 +16,7 @@ import {
 /** Named human cohort variant used across human baseline. */
 export type HumanCohort = 'novice' | 'experienced' | 'expert';
 
+// @lat: [[season-workflows#Season workflows#Pilots and human baselines]]
 /** Shared human cohorts constant used across human baseline calculations. */
 export const HUMAN_COHORTS: readonly HumanCohort[] = [
   'novice',

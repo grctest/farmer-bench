@@ -146,6 +146,7 @@ export function hasActiveSubscription(
   );
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Sensors and subscriptions]]
 /** Returns the combined noise multiplier from active subscriptions. */
 export function subscriptionNoiseMultiplier(
   subscriptions: readonly ActiveSubscription[] | undefined,

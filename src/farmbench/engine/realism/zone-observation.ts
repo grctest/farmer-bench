@@ -31,6 +31,7 @@ export function zoneWorkOrderSlice(order: WorkOrderState): ZoneWorkOrderSlice {
   };
 }
 
+// @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
 /** Zone briefing deltas with cause chains; empty in standard. */
 export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
   return buildZoneAlerts(state).map((alert) => ({

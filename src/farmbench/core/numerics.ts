@@ -7,6 +7,7 @@ export function assertFiniteNumber(value: number, name = 'value'): number {
   return Object.is(value, -0) ? 0 : value;
 }
 
+// @lat: [[core-primitives#Core primitives#Numerics, errors, and fallbacks]]
 /** Rounds a finite binary64 value to an integer, resolving exact ties to even. */
 export function roundHalfEven(value: number, name = 'value'): number {
   assertFiniteNumber(value, name);

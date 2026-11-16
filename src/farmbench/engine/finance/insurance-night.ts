@@ -10,6 +10,7 @@ import { indemnityCents, insuranceSubsidyCents } from '../insurance-engine.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Insurance and payroll]]
 /** Bills insurance premiums due today, posting the farmer-paid share only. */
 export function insuranceBillingNight(
   state: FarmState,

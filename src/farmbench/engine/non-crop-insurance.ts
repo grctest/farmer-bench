@@ -25,6 +25,7 @@ export function nonCropPremiumCents(
   return Math.max(0, Math.round(sumInsuredCents * rate));
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 /**
  * Coinsurance payout: an under-insured structure recovers only the share of
  * the loss that the carried sum insured represents against the required sum.

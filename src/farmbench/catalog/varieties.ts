@@ -10,6 +10,7 @@ import {
 } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Calendar, crops, varieties]]
 /** Loads the bundled crop-variety catalog. */
 export async function loadVarietyCatalog(): Promise<VarietyCatalog> {
   const dir = fileURLToPath(new URL('./data/varieties/', import.meta.url));

@@ -7,6 +7,7 @@ export interface YieldPotentialInputs {
   readonly populationFactor: number;
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Computes yield potential before daily quality stresses. */
 export function yieldPotential(inputs: YieldPotentialInputs): number {
   return (

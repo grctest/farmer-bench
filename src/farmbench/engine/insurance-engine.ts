@@ -23,6 +23,7 @@ export interface InsurancePolicy {
   readonly settledCents?: number;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 /** Creates an insurance policy from the selected coverage and premium terms. */
 export function createInsurancePolicy(input: {
   policyId: string;

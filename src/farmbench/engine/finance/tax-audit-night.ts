@@ -13,6 +13,7 @@ import type { FarmState } from '../state/types.ts';
 import { estimatedTaxDue } from '../tax.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Resolves the force-majeure waiver and runs the annual tax audit. */
 export function taxAuditNight(
   state: FarmState,

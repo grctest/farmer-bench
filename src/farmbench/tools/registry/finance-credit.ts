@@ -75,6 +75,7 @@ function deniedForRating(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared finance-credit tool entries constant. */
 export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
   {

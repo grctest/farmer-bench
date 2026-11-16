@@ -2,6 +2,8 @@
 
 This directory defines the high-level concepts, business logic, and architecture of this project using markdown. It is managed by [lat.md](https://www.npmjs.com/package/lat.md) — a tool that anchors source code to these definitions.
 
+Source modules carry `// @lat: [[section]]` backlinks to the section that describes their behavior. Start with [[navigation]] when changing a subsystem.
+
 - [[architecture]] — module layers, run lifecycle, rulesets.
 - [[simulation]] — tick order, phase clock, determinism, state.
 - [[tools]] — tool registry, dispatcher sessions, observations.

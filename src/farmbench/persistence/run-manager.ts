@@ -58,6 +58,7 @@ export interface OpenedRun {
   close(): Promise<void>;
 }
 
+// @lat: [[persistence#Persistence#Manifests and archives]]
 /** Creates a run directory, acquires its lock, and initializes the store. */
 export async function createManagedRun(
   options: RunManagerOptions,

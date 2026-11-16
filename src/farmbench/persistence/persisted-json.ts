@@ -9,6 +9,8 @@
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
+// @lat: [[persistence-formats#Persistence formats#Persisted JSON]]
+// @lat: [[provenance-integrity#Provenance and integrity#Snapshot integrity]]
 /** Raised when persisted evidence is malformed or fails its integrity check. */
 export class PersistedDataError extends Error {
   readonly code: 'INVALID_PERSISTED_DATA' | 'STATE_HASH_MISMATCH';
@@ -69,6 +71,7 @@ export function decodeJsonArtifact(raw: string, label: string): unknown {
   }
 }
 
+// @lat: [[error-model#Error model#Validation boundaries]]
 /** Parses and structurally validates a persisted farm state. */
 export function parsePersistedState(value: unknown): FarmState {
   const state = requireRecord(value, 'state');

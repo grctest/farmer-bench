@@ -28,6 +28,7 @@ export interface OperationPlan {
 
 const ACRES_PER_HECTARE = 2.4710538147;
 
+// @lat: [[engine-support#Engine support utilities#Memory and physics]]
 /** Computes pass geometry, area rate, and time from */
 export function planOperation(
   field: FieldGeometry,

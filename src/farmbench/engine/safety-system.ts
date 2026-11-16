@@ -1,6 +1,7 @@
 /** Runs recurring safety risk and incident processing in the simulation. */
 import { applyCertifiedDiscount } from './safety.ts';
 
+// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /** Returns the incident rate used to model farm safety events. */
 export function safetyIncidentRate(
   certified: boolean,

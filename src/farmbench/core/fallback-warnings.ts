@@ -10,6 +10,8 @@ export interface FallbackWarning {
 
 const storage = new AsyncLocalStorage<FallbackWarning[]>();
 
+// @lat: [[core-primitives#Core primitives#Numerics, errors, and fallbacks]]
+// @lat: [[error-model#Error model#Fallback warnings]]
 /** Runs a callback with a warning sink scoped to the current async context. */
 export function withFallbackWarnings<T>(
   warnings: FallbackWarning[],

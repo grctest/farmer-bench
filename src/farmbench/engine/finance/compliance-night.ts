@@ -13,6 +13,7 @@ import { recordViolationReputation } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /** Runs the nightly inspection lottery over uninspected violations. */
 export function inspectionLotteryNight(
   state: FarmState,

@@ -7,6 +7,7 @@
 import type { SimClock } from '../clock.ts';
 import type { SeedLotState } from './foundation-seams.ts';
 
+// @lat: [[state-seams#State seams#Field and records]]
 /** Structured exploit evidence exchanged between types callers. */
 export interface ExploitEvidence {
   readonly code: string;

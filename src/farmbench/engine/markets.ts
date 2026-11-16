@@ -41,6 +41,7 @@ export interface FuturesPosition {
   readonly marginCents: number;
 }
 
+// @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /** Initial margin as a share of position notional. Provisional. */
 export const FUTURES_INITIAL_MARGIN_RATE = 0.08;
 
@@ -177,6 +178,7 @@ const DAILY_MEAN_REVERSION = 0.12;
 const PRE_HARVEST_PREMIUM = 0.04;
 const HARVEST_DISCOUNT = 0.1;
 
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
 /** Initializes market state from the supplied inputs, applying required defaults. */
 export function createMarketState(
   basePricesCents: Readonly<Record<string, number>> = {},

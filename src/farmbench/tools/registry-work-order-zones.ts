@@ -20,6 +20,7 @@ import {
 } from '../engine/physics.ts';
 import { stringArgAny } from './registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Structured zone acres like exchanged between registry work order zones callers. */
 export interface ZoneAcresLike {
   readonly id: string;

@@ -28,6 +28,7 @@ export interface ChainAuditReport {
   readonly lastAuditDay: number | null;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Chain audit and verification]]
 /** Chain audit report. */
 export function chainAuditReport(state: FarmState): ChainAuditReport {
   const records = state.chainAudit?.records ?? [];

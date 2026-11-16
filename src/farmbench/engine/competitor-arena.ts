@@ -30,6 +30,7 @@ const DAILY_RETURN_BPS: Readonly<
   aggressive: 5,
 };
 
+// @lat: [[events-markets#Markets and risks#Supply shocks and competitors]]
 /** Deterministic zero-centered jitter in [-1, 1] from stable input text. */
 export function competitorJitter(key: string): number {
   const digest = canonicalHash({ competitorJitter: key });

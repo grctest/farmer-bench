@@ -18,6 +18,7 @@ const PLAY_SCRIPT_SPEC: CliFlagSpec = {
   parse: (value) => value,
 };
 
+// @lat: [[cli-and-operations#CLI and operations#Human play]]
 /** Runs the human play loop or a non-interactive command script. */
 export async function runPlayCommand(
   args: readonly string[],

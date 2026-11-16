@@ -31,6 +31,7 @@ export interface DispatcherScriptedResult {
   readonly perturbationProfile?: PerturbationProfileId;
 }
 
+// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /** Runs up to the requested number of no-op years, stopping at bankruptcy. */
 export async function runDispatcherNoopYears(
   seed: string,

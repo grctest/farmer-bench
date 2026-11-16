@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type OptionsCatalog, OptionsCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /** Loads the bundled options catalog. */
 export async function loadOptionsCatalog(): Promise<OptionsCatalog> {
   const dir = fileURLToPath(new URL('./data/options/', import.meta.url));

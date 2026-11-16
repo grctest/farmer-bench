@@ -41,6 +41,7 @@ export interface SpeciesRation {
   readonly forbidden?: readonly RationProduct[];
 }
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /**
  * Documented complete rations per species. Swine need base grain + protein
  * + roots + mineral (the "forgot soy" trap); dairy needs a TMR (mixed

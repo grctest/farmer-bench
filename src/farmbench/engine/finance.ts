@@ -23,6 +23,7 @@ import {
 } from './lender.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
 
+// @lat: [[finance#Finance and capital#Credit and debt]]
 /** Borrows against the operating line and posts the cash/debt entries. */
 export function borrowOperatingLine(
   state: FarmState,

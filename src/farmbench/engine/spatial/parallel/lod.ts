@@ -29,9 +29,11 @@ export interface LodDecision {
 
 /** Shared layer bytes constant used across lod calculations. */
 export const LAYER_BYTES = 4;
+// @lat: [[spatial-internals#Spatial internals#Level of detail]]
 /** Shared default max grid mb constant used across lod calculations. */
 export const DEFAULT_MAX_GRID_MB = 256;
 
+// @lat: [[design-decisions#Design decisions#Resource discipline]]
 /** Estimates grid memory for `cells × layers` Float32 rasters. */
 export function estimateGridMB(cells: number, layers: number): number {
   if (!Number.isSafeInteger(cells) || cells < 0)

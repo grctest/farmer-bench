@@ -1,3 +1,4 @@
+// @lat: [[error-model#Error model#Error taxonomy]]
 /** Defines stable protocol error codes, messages, and typed error classes.
  *
  * Throw-kind convention (enforced in review):
@@ -104,6 +105,7 @@ export interface FarmBenchErrorOptions {
   readonly cause?: unknown;
 }
 
+// @lat: [[core-primitives#Core primitives#Numerics, errors, and fallbacks]]
 /** Carries a stable protocol error code, operator-readable message, and optional hint. */
 export class FarmBenchError extends Error {
   readonly code: ErrorCode;

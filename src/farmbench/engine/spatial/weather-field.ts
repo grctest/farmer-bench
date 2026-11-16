@@ -56,6 +56,7 @@ export interface SwathGeometry {
   readonly active: boolean;
 }
 
+// @lat: [[weather#Weather and climate#Field weather]]
 /**
  * Deterministic hail-swath geometry for a field/day. A hail day is drawn
  * once per field/day (salt 40); the swath is a seeded cross-field band so

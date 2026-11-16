@@ -73,6 +73,8 @@ import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
 import { ARC_PLC_DEADLINE_DAY, ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared finance tool entries constant used across finance calculations. */
 export const financeToolEntries: readonly OrderedToolDefinition[] = [
   {

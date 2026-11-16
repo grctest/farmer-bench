@@ -52,6 +52,7 @@ export interface ProviderPreflightOptions {
 
 const DEFAULT_PROMPT = 'FarmBench provider preflight.';
 
+// @lat: [[providers#Providers#Adapters]]
 /** Checks credentials, model availability, context metadata, and tool schemas. */
 export async function preflightProvider(
   adapter: ProviderAdapter,

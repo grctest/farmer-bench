@@ -3,6 +3,7 @@ import { verifyRunArchiveManifest } from '../../persistence/archive.ts';
 import { verifyRunManifest } from '../../persistence/run-manifest.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
+// @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
 /** Verifies a saved run by checking its manifest and archived data for consistency. */
 export async function runVerifyRun(
   dir: string,

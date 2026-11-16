@@ -50,6 +50,7 @@ export interface InventoryLot {
   readonly harvestReport?: CropHarvestReport;
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Estimates moisture after air-drying for a given number of days. */
 export function drydownMoisture(
   initialMoisturePct: number,

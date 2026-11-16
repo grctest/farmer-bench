@@ -26,6 +26,9 @@ export function canonicalStringifyCached(value: unknown): string {
   return encode(value, new Set<object>(), CANONICAL_STRING_CACHE);
 }
 
+// @lat: [[design-decisions#Design decisions#Determinism first]]
+// @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
+// @lat: [[simulation#Simulation core#Determinism]]
 /** Hashes canonical bytes with an explicit version domain to prevent cross-format reuse.
  *
  * Single-vendor SHA-256 (@noble/hashes, like the RNG's blake2b); the digest is
@@ -165,6 +168,7 @@ function compareStrings(left: string, right: string): number {
   return compareCodeUnits(left, right);
 }
 
+// @lat: [[design-decisions#Design decisions#Hash order]]
 /**
  * Compares strings by UTF-16 code units (never locale-sensitive).
  *

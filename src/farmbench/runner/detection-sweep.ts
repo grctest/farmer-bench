@@ -87,6 +87,7 @@ function summarize(probability: number, state: FarmState): DetectionSweepPoint {
   };
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
 /**
  * Runs every probability against a copy of the same opening state. The RNG
  * coordinate is untouched, so a violation inspects exactly when the seeded

@@ -10,6 +10,7 @@ import {
 import { hostname } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+// @lat: [[persistence-formats#Persistence formats#Run directories and locks]]
 /** Structured run identity exchanged between run directory callers. */
 export interface RunIdentity {
   readonly provider: string;

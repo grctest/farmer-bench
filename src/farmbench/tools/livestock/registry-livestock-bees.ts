@@ -23,6 +23,7 @@ import {
   manageBeesTreat,
   manageBeesWater,
 } from './registry-livestock-bees-actions.ts';
+// @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Applies the requested changes to bees and reports the resulting state. */
 export function manageBees(
   state: FarmState,

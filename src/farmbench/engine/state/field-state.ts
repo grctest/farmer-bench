@@ -22,6 +22,7 @@ import type {
 } from './foundation-seams.ts';
 import type { GridRef, ZoneState } from './realism-contracts.ts';
 
+// @lat: [[state-seams#State seams#Field and records]]
 /** Structured field state exchanged between types callers. */
 export interface FieldState {
   readonly id: string;

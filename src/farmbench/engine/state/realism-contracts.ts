@@ -1,6 +1,7 @@
 /** Frozen realism contracts (frozen contracts — read-only; changes via RFC). */
 import type { SpatialCellM } from './advanced-systems-state.ts';
 
+// @lat: [[state-seams#State seams#Realism contracts]]
 /**
  * Sub-field agronomic unit (field zones owner). 1..6 per field in realism_v1;
  * a legacy field maps logically to one zone covering field.acres.

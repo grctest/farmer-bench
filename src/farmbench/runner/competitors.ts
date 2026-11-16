@@ -88,6 +88,7 @@ const DAILY_RETURN_BPS: Readonly<Record<CompetitorBehaviour, number>> = {
   aggressive: 4,
 };
 
+// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**
  * Advances every NPC by one deterministic market day. Price strength scales
  * returns; aggressive farms carry more downside and less cash. No competitor

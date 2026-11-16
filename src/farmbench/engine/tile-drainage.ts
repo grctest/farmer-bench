@@ -69,6 +69,7 @@ export function tileInstallationCostCents(
   return Math.round(acres * system.installCostCentsPerAcre);
 }
 
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 /** Installs tile on a field, returning the updated drainage record. */
 export function installTile(
   field: FieldDrainage,

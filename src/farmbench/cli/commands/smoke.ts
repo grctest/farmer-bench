@@ -25,6 +25,7 @@ const SMOKE_SEED_SPEC: CliFlagSpec = {
     '--seed requires a non-empty value of at most 128 characters.',
 };
 
+// @lat: [[cli-commands#CLI commands#Catalog and smoke]]
 /** Runs a deterministic one-day clock/CLI smoke test (not a scored simulation). */
 export async function runSmokeCommand(
   args: readonly string[],

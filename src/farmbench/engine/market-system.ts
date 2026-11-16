@@ -86,6 +86,7 @@ export interface MarketSystemOptions {
   readonly supplyShockFrequencyMultiplier?: number;
 }
 
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
 /** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
   grainHandling?: GrainHandlingCatalog,

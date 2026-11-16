@@ -4,6 +4,7 @@ import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
 import { decodeJsonArtifact, PersistedDataError } from './persisted-json.ts';
 
+// @lat: [[persistence-formats#Persistence formats#Grid snapshots]]
 /** Persists grid records for one state snapshot. */
 export function persistGridSnapshots(
   db: Database,

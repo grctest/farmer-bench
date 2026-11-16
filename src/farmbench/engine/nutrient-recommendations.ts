@@ -32,6 +32,7 @@ const CORN_MRTN_BANDS = {
   corn: { minimumRateLbNPerAcre: 190, maximumRateLbNPerAcre: 200 },
 } as const;
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
 /** Returns soybean no-routine nitrogen guidance without implying a calibrated zero rate. */
 export function soybeanNitrogenGuidance(): SoybeanNitrogenGuidance {
   return {

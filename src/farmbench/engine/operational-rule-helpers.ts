@@ -3,6 +3,7 @@ import { transactionRoundTripLossCents as frictionRoundTripLossCents } from './t
 
 export { wasteCollectionDue } from './waste-system.ts';
 
+// @lat: [[engine-support#Engine support utilities#Rules and calibration]]
 /** Ranks paused work orders for automatic resumption. */
 export function workOrderResumePriority(priorities: readonly number[]): number {
   return Math.max(...priorities, 0);

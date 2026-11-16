@@ -4,6 +4,7 @@ import { buildFullReplayTimeline } from '../../runner/replay-cursor.ts';
 import type { TranscriptTimelineEntry } from '../../runner/timeline.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
+// @lat: [[cli-commands#CLI commands#Replay, timeline, and diff]]
 /** Replays a saved run and checks the regenerated state against its recorded result. */
 export async function runTimeline(
   dir: string,

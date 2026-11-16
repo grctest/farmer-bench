@@ -71,6 +71,8 @@ import {
 import { attemptContentHash, writeSeasonManifest } from './manifests.ts';
 import { appendSeasonProgress, readResumableManifests } from './progress.ts';
 
+// @lat: [[provenance-integrity#Provenance and integrity#Cross-linking]]
+// @lat: [[scoring#Scoring and benchmark#Season orchestration]]
 /** Structured attempt manifest exchanged between orchestration callers. */
 export interface AttemptManifest {
   readonly runId: string;
@@ -392,6 +394,8 @@ function fallbackHarnessManifest(
   return { ...core, contentHash: attemptContentHash(core) };
 }
 
+// @lat: [[architecture#Architecture#Module layers]]
+// @lat: [[navigation#Navigation guide#Scoring, seasons, and validity]]
 /**
  * Executes every declared attempt once: no retries, no reruns, no restarts.
  * Attempts run in stable runId order with bounded parallelism; results keep

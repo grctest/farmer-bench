@@ -181,6 +181,7 @@ export function seedPoundsPerBushel(cropId: string): number | null {
   return bushelCrop === undefined ? null : BUSHEL_WEIGHT_POUNDS[bushelCrop];
 }
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** Converts one catalog seed rate to a seeds-per-acre count when metadata exists. */
 export function seedRateSeedsPerAcre(
   cropId: string,

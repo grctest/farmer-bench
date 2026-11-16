@@ -27,6 +27,7 @@ export function cropHistorySequence(
   return (history ?? []).map((record) => record.cropId);
 }
 
+// @lat: [[land-water#Land, leases, and water#Crop history and rotation]]
 /** Years since the crop last appeared, or null on new ground. */
 export function yearsSinceHistoryCrop(
   history: readonly FieldHistoryRecord[] | undefined,

@@ -14,6 +14,7 @@ export interface NitrogenApplication {
 /** Fall anhydrous is gated on soil below 10 C at application. */
 export const FALL_ANHYDROUS_MAX_SOIL_TEMP_C = 10;
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 /** True when a fall anhydrous application meets the temperature gate. */
 export function fallAnhydrousAllowed(
   application: NitrogenApplication,

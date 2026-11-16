@@ -305,6 +305,7 @@ export interface ConductInput {
   readonly opening?: FarmState;
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Difficulty, conduct, and stewardship]]
 /**
  * Derives the full conduct profile. It is a pure read over FarmState: no
  * mutation, no RNG draw, no host time, and no effect on NAV.

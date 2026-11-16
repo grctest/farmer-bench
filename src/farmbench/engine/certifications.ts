@@ -38,6 +38,7 @@ export function certificationOrdinal(clock: SimClock): number {
   return clock.yearIndex * 365 + clock.day;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Certifications]]
 /** Effective status given the clock; stored status is a fallback only. */
 export function certificationStatus(
   application: CertificationApplicationState,

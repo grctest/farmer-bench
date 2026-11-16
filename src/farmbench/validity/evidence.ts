@@ -43,6 +43,7 @@ export interface ValidityEvidenceInput {
   readonly security?: SecurityGateEvidence;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Automated evidence assembly]]
 /** Builds only the evidence sections that were supplied. */
 export function buildValidityEvidence(
   input: ValidityEvidenceInput,

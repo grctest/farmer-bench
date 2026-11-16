@@ -51,6 +51,7 @@ export function auPerHeadForSpecies(speciesId: string): number {
   return AU_PER_HEAD_BY_SPECIES[speciesId] ?? 1.0;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 /** Daily pasture regrowth in kg/ha from rain and nitrogen. */
 export function pastureGrowthKgHa(
   rainMm: number,

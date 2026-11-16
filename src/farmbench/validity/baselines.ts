@@ -23,6 +23,7 @@ export interface Beatability {
   readonly marginCents: number;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Baselines]]
 /**
  * Runs operator baselines: deterministic reference results per driver that
  * heuristics must beat. Baselines never touch provider adapters.

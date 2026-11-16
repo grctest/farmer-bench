@@ -9,6 +9,7 @@ export interface TaxInputs {
   readonly estimatedPaymentsCents: number;
 }
 
+// @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Calculates income subject to tax after allowed adjustments. */
 export function taxableIncome(inputs: TaxInputs): number {
   return Math.max(0, inputs.incomeCents - inputs.deductionsCents);

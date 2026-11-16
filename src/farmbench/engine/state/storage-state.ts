@@ -4,6 +4,7 @@
  */
 import type { QualityGrade, SeedLotState } from './foundation-seams.ts';
 
+// @lat: [[state-seams#State seams#Field and records]]
 /** Structured structure state exchanged between storage state callers. */
 export interface StructureState {
   id: string;

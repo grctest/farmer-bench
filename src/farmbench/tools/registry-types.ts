@@ -98,6 +98,7 @@ export const PHASE_CODES: Readonly<Record<string, string>> = {
   reflection: 'R',
 };
 
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /** Checks whether a tool's phase declaration includes the current phase. */
 export function isToolAvailableInPhase(
   tool: ToolDefinition,

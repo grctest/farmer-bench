@@ -38,6 +38,7 @@ export interface FinancialLifecycleResult {
   readonly expiredRenegotiationIds: readonly string[];
 }
 
+// @lat: [[finance#Finance and capital#Lifecycles and reports]]
 /**
  * Nightly lifecycle sweep: expiring options are exercised or expired at the
  * current mark, negotiation offers time out, ecosystem contracts settle or

@@ -90,6 +90,7 @@ const SHAPES: Readonly<Record<string, CropUptakeShapes>> = {
   },
 };
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Uptake shapes]]
 /** Structured crop uptake baseline exchanged between nutrient demand callers. */
 export interface CropUptakeBaseline {
   readonly targetYield: number;

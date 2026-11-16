@@ -7,6 +7,7 @@
  * share them without new persisted state.
  */
 
+// @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
 export const HONEY_EXTRACTION_KG_PER_WORKER_DAY = 200;
 

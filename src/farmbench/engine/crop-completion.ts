@@ -1090,6 +1090,7 @@ function applyHarvestCompletion(
   };
 }
 
+// @lat: [[crops#Crops and soil#Crop development]]
 export function applyCropWorkOrderCompletion(
   state: FarmState,
   order: WorkOrderState,

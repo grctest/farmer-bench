@@ -156,6 +156,7 @@ const SHOCK_STATUSES: ReadonlySet<string> = new Set([
   'cancelled',
 ]);
 
+// @lat: [[invariants#Invariants#Advanced systems]]
 /** Runs every optional advanced-systems check. */
 export function assertAdvancedSystemsState(state: FarmState): void {
   assertRunConfig(state.runConfig);

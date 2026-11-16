@@ -13,11 +13,13 @@
 import Ajv, { type ValidateFunction } from 'ajv';
 import { FarmBenchValidationError } from '../core/errors.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Schema and validation]]
 /** Shared Ajv instance; compile once per schema via the module-level call. */
 export const sharedAjv = new Ajv({ allErrors: true, strict: true });
 
 const compiled = new Map<object, ValidateFunction>();
 
+// @lat: [[error-model#Error model#Validation boundaries]]
 /** Validates a value against a schema, returning it typed or throwing.
  *
  * The single audited assertion point for catalog-shaped input: the guard

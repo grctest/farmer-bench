@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type GeneticsCatalog, GeneticsCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Animals, apiary, genetics]]
 /** Loads the bundled genetics catalog. */
 export async function loadGeneticsCatalog(): Promise<GeneticsCatalog> {
   const dir = fileURLToPath(new URL('./data/genetics/', import.meta.url));

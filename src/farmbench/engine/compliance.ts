@@ -212,6 +212,7 @@ function withApplications(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
 /**
  * Compliance Night sweeper: filed-but-late reports auto-post their
  * penaltyCents plus a reputation hit through recordViolationReputation.

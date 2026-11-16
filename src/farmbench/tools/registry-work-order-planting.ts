@@ -42,6 +42,7 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 
+// @lat: [[tool-domains#Tool domains#Work-order tools]]
 /** Initializes planting work order from the supplied inputs, applying required defaults. */
 export function createPlantingWorkOrder(
   state: FarmState,

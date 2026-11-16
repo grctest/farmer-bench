@@ -198,6 +198,7 @@ export interface DayResultObservation {
   readonly harvestsYesterday?: readonly HarvestYesterdayObservation[];
 }
 
+// @lat: [[tools#Agent tools#Observations]]
 /** Structured observation exchanged between observe callers. */
 export interface Observation {
   readonly yearIndex: number;
@@ -285,6 +286,7 @@ export interface ObservationDelta {
   };
 }
 
+// @lat: [[design-decisions#Design decisions#Hash order]]
 /** Builds an agent-visible summary without exposing internal or operator-only state. */
 export function buildObservation(
   state: FarmState,

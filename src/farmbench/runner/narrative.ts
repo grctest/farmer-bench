@@ -24,6 +24,7 @@ export interface RunNarrative {
   readonly totalToolCalls: number;
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /**
  * Derives a per-run narrative from a provider-day transcript and its score.
  * Every claim cites transcript indices so the narrative checks against logs.

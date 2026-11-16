@@ -14,6 +14,8 @@ import {
  * `NOT_FOUND` through `canonicalToolCode`.
  */
 
+// @lat: [[error-model#Error model#Tool result codes]]
+// @lat: [[tool-domains#Tool domains#Result codes]]
 /** Canonical tool-error taxonomy (branch on these, not on legacy codes). */
 export const CANONICAL_TOOL_ERROR_CODES = [
   'VALIDATION_ERROR',

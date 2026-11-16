@@ -22,6 +22,7 @@ export function isInsolvent(
   return debtCents > Math.round((thresholdBps / 10000) * assetsCents);
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Insolvency and support]]
 /** Liquidation priority for an asset type; lower number = liquidated first. */
 export function liquidationPriority(assetType: string): number {
   const order: readonly [string, number][] = [

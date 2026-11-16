@@ -72,6 +72,7 @@ export function soilClassYieldTableProvenance(): {
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Varieties and soil grading]]
 /** Yield ceiling multiplier for a parcel soil class (unknown classes neutral). */
 export function soilClassYieldMultiplier(
   soilClass: string | undefined,

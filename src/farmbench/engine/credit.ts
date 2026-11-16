@@ -157,6 +157,7 @@ export function creditRatePct(
   return primePct + creditRateSpreadPct(rating);
 }
 
+// @lat: [[finance#Finance and capital#Credit and debt]]
 /**
  * Determines whether requested credit satisfies the lender's underwriting rules.
  *

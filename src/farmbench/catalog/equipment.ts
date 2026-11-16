@@ -3,6 +3,7 @@ import { type Static, Type } from '@sinclair/typebox';
 import { CropIdSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** Field, transport and facility operations that require a machine chain. */
 export const EQUIPMENT_OPERATIONS = [
   'till',

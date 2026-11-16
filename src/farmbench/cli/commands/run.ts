@@ -61,6 +61,7 @@ const RUN_SPECS = [
   ),
 ];
 
+// @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
 export async function runRunCommand(
   args: readonly string[],

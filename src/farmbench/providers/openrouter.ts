@@ -57,6 +57,7 @@ function assertOpenRouterClient(
   }
 }
 
+// @lat: [[providers#Providers#Adapters]]
 /** Hosted OpenRouter LLM provider adapter implementing the shared provider contract. */
 export class OpenRouterProvider implements ProviderAdapter {
   readonly name = 'openrouter';

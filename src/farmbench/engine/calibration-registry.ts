@@ -2,6 +2,7 @@
 
 export type CalibrationConfidence = 'low' | 'medium' | 'high';
 
+// @lat: [[engine-support#Engine support utilities#Rules and calibration]]
 /** Numeric acceptance band for a calibration value. */
 export interface CalibrationBand {
   readonly min: number;

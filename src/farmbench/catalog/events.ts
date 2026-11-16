@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type EventsCatalog, EventsCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Economics and events]]
 /** Loads the bundled event catalog used to schedule farm events. */
 export async function loadEventsCatalog(): Promise<EventsCatalog> {
   const dir = fileURLToPath(new URL('./data/events/', import.meta.url));

@@ -63,6 +63,7 @@ export type ManureApplicationMethod =
   | 'incorporated_within_1_to_4_days'
   | 'surface_broadcast';
 
+// @lat: [[environmental-systems#Environmental systems#Manure application]]
 /** Applies the packet's provisional December 21-April 1 calendar restriction. */
 export function isWithinProvisionalWinterManureBan(
   cropYearDay: number,

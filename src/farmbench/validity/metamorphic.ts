@@ -164,6 +164,7 @@ function overstockMonotone(): boolean {
   );
 }
 
+// @lat: [[validity#Validity#Exploits, metamorphic, and counterfactual]]
 /** The enumerated metamorphic suite. */
 export const METAMORPHIC_RELATIONS: readonly MetamorphicRelation[] = [
   {

@@ -184,6 +184,7 @@ function thermalReserveForHerd(
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /** Advances one herd and writes shared tick state back to its context. */
 export function advanceHerdForTick(
   herd: HerdState,

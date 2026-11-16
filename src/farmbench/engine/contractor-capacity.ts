@@ -70,6 +70,7 @@ export const CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5;
 /** Fraction of a locked booking forfeited when the agent cancels before use. */
 export const CONTRACTOR_CANCELLATION_PCT = 0.15;
 
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Returns the base rate in cents for a service. */
 export function contractorBaseRateCents(service: ContractorService): number {
   const base = BASE_RATE_CENTS[service];

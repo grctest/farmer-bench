@@ -18,6 +18,7 @@ import { canonicalHash } from '../core/canonical.ts';
 import { median as pilotMedian } from '../runner/stats.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
+// @lat: [[season-workflows#Season workflows#Pilots and human baselines]]
 /** Official pilot run count: odd so the median is a real attempt. */
 export const PILOT_OFFICIAL_N = 5;
 

@@ -1,3 +1,5 @@
+// @lat: [[api-barrels#API barrels#Top-level barrels]]
+// @lat: [[public-api#Public API and runtime#API surface]]
 /** Public API router; generated facet barrels hold the export lists. */
 export * from './public/catalog.ts';
 export * from './public/config.ts';

@@ -33,6 +33,7 @@ export function gradeDiscountFromPriceCents(
 /** Backward-compatible alias; prefer the intent-named price helper. */
 export const gradeDiscountCents = gradeDiscountFromPriceCents;
 
+// @lat: [[enterprise-economics#Enterprise economics#Chains and sale paths]]
 /** Returns a quality-adjusted price per unit. */
 export function qualityAdjustedPriceCents(
   priceCentsPerUnit: number,

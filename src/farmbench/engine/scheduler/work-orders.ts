@@ -10,6 +10,7 @@ import type {
 } from '../state/foundation-seams.ts';
 import type { ResumeConditions } from './carry-over.ts';
 
+// @lat: [[scheduler#Work scheduling#Work orders]]
 /** Shared work order operations constant used across work orders calculations. */
 export const WORK_ORDER_OPERATIONS = [
   'till',
@@ -571,6 +572,7 @@ export function failWorkOrder(
 /** Acres → square metres (exact per international acre). */
 const ACRES_TO_SQM = 4046.8564224;
 
+// @lat: [[scheduler#Work scheduling#Coverage and zones]]
 /**
  * Cell-mask caps (Phase 2 §C risk control).
  * Above `WORK_ORDER_MASK_CELL_CAP` total cells — or above
@@ -1055,6 +1057,7 @@ export function isOverdue(order: WorkOrderState, currentDay: number): boolean {
   );
 }
 
+// @lat: [[scheduler#Work scheduling#Scheduling loop]]
 /**
  * Preempts lower-priority active orders holding the incoming order's
  * machine: preempted orders pause with the machine released for immediate

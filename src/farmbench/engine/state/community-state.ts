@@ -4,6 +4,7 @@
  * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
  */
 
+// @lat: [[state-seams#State seams#Herds, community, and compliance]]
 export type NeighbourKind =
   | 'farm'
   | 'beekeeper'

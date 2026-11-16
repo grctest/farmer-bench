@@ -12,6 +12,7 @@ import {
   type ToolSession,
 } from './dispatcher.ts';
 
+// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /** Structured play session exchanged between play callers. */
 export interface PlaySession {
   readonly session: ToolSession;

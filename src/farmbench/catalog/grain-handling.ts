@@ -64,6 +64,7 @@ const GrainHandlingProfileSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** TypeBox schema validating the grain handling catalog section of the catalog. */
 export const GrainHandlingCatalogSchema = Type.Object(
   {

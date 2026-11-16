@@ -14,6 +14,7 @@ import { applyEffects } from './effects.ts';
 import { accountBalanceCents } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /** Provisional weekly collection cadence assumed when no hauler schedule is on file. */
 export const WASTE_COLLECTION_INTERVAL_DAYS = 7;
 

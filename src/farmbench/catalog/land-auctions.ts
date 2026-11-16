@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<LandAuctionCatalog>(
   LandAuctionCatalogSchema,
 );
 
+// @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
 /** Loads the bundled land-auction catalog. */
 export async function loadLandAuctionCatalog(): Promise<LandAuctionCatalog> {
   const dir = fileURLToPath(new URL('./data/land-auctions/', import.meta.url));

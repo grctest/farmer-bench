@@ -26,6 +26,7 @@ export interface LeaseAgreement {
   readonly lastRenegotiatedDay?: number;
 }
 
+// @lat: [[land-water#Land, leases, and water#Leases]]
 /** Creates a land-lease record from the negotiated lease terms. */
 export function createLeaseAgreement(input: {
   leaseId: string;

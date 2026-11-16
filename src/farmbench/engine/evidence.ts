@@ -10,6 +10,7 @@ export interface ExploitEvidenceInput {
   readonly detail: string;
 }
 
+// @lat: [[engine-support#Engine support utilities#Advisories and evidence]]
 /** Records suspected exploit evidence as an immutable, non-scoring state fact. */
 export function recordExploitEvidence(
   state: FarmState,

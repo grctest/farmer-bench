@@ -63,6 +63,8 @@ import {
   scheduleHaulBooking,
 } from './logistics.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared markets tool entries constant used across markets calculations. */
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   {

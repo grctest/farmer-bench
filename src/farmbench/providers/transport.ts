@@ -8,6 +8,7 @@
  */
 import { ProviderError } from './types.ts';
 
+// @lat: [[providers#Providers#Retries, telemetry, and evidence]]
 /** Default inference-request bound applied when the request omits timeoutMs. */
 export const DEFAULT_PROVIDER_TIMEOUT_MS = 120_000;
 
@@ -33,6 +34,7 @@ export interface ProviderTimeoutOptions {
   readonly onTimeout?: () => void;
 }
 
+// @lat: [[providers#Providers#Adapters]]
 /**
  * Races a provider promise against its timeout and operator abort.
  *

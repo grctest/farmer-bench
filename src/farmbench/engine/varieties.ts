@@ -90,6 +90,7 @@ export const VARIETIES: readonly Variety[] = [
   },
 ];
 
+// @lat: [[enterprise-economics#Enterprise economics#Varieties and soil grading]]
 /** Lists varieties registered for a crop. */
 export function varietiesForCrop(cropId: string): Variety[] {
   return VARIETIES.filter((variety) => variety.cropId === cropId);

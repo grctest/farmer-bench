@@ -27,6 +27,7 @@ export interface RelativeNavEvidence {
   readonly rows: ReturnType<typeof relativeNavRanking>;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Archive and drift comparison]]
 /** Summarizes the farm's rank beside NPCs without changing the score. */
 export function relativeNavEvidence(
   farmNavCents: number,

@@ -6,6 +6,7 @@ import type { StripTrialRecord } from './info-state.ts';
 import type { FieldState } from './state/types.ts';
 import { varietiesForCrop } from './varieties.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Strip trials]]
 /** Fixed setup fee for an on-farm strip trial, in cents. */
 export const STRIP_TRIAL_BASE_FEE_CENTS = 5_000;
 

@@ -9,6 +9,7 @@
  * the dry calm window that suits spraying often also suits harvest.
  */
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
 /** Error code every refusal in this module reports. */
 export const LABEL_VIOLATION_CODE = 'LABEL_VIOLATION';
 

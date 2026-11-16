@@ -16,6 +16,7 @@ export interface GameEvent {
   readonly affectedSystems: readonly string[];
 }
 
+// @lat: [[events-markets#Markets and risks#Events]]
 /** Checks whether an event is currently active under its schedule and conditions. */
 export function isEventActive(
   events: readonly EventState[],

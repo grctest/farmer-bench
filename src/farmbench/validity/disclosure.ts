@@ -33,6 +33,7 @@ export interface SeedDisclosureReport {
   readonly pass: boolean;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Capabilities and disclosure]]
 /** Verifies a commitment and proves the seed is absent from public artifacts. */
 export function assertSeedDisclosure(
   input: SeedDisclosureInput,

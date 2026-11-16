@@ -9,6 +9,7 @@ export interface ErrataRecord {
   readonly requiresRerun: boolean;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Errata and retention]]
 /**
  * Issued errata. Empty today: no reporting bugs have been confirmed against
  * saved records. Rule changes always require new runs; errata only correct

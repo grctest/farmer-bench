@@ -54,6 +54,8 @@ import {
   checkZoneSprayBlocks,
 } from './work-order-label-checks.ts';
 
+// @lat: [[tool-domains#Tool domains#Work-order tools]]
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 export type { ResolvedZoneRequest } from './registry-work-order-zones.ts';
 export { activateOperationWorkOrder };
 

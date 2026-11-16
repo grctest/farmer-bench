@@ -40,6 +40,7 @@ function withApplications(
   };
 }
 
+// @lat: [[community-welfare#Community and welfare#Cooperatives]]
 /** Settles scheduled co-op capital calls as cash into co-op equity. */
 export function settleDueCoopCapitalCalls(
   state: FarmState,

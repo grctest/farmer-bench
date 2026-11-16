@@ -8,6 +8,7 @@
 import { isAbsolute, resolve } from 'node:path';
 import type { RunStore, RunStoreReader } from '../persistence/run-store.ts';
 
+// @lat: [[cli-commands#CLI commands#Single-run helper]]
 /** Resolves the run database path, refusing to escape the run directory. */
 export function resolveRunDbPath(dir: string): string {
   const root = isAbsolute(dir) ? dir : resolve(dir);

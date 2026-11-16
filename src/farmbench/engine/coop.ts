@@ -7,6 +7,7 @@
  * event loses the equity while unpaid grain checks stay exposed.
  */
 
+// @lat: [[community-welfare#Community and welfare#Cooperatives]]
 /** Share of a patronage distribution paid in cash rather than as equity. */
 export const PATRONAGE_CASH_PCT = 0.5;
 

@@ -27,6 +27,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared specialty market tool entries constant used across markets specialty calculations. */
 export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
   {

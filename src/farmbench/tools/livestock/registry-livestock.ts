@@ -52,6 +52,7 @@ import {
 import { manageLivestockFollowups } from './registry-livestock-followups.ts';
 import { manageLivestockHusbandry } from './registry-livestock-husbandry.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Applies the requested changes to livestock and reports the resulting state. */
 export function manageLivestock(
   state: FarmState,

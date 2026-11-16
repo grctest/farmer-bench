@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type CompetitorCatalog, CompetitorCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Community and competitors]]
 /** Loads the bundled competitor catalog. */
 export async function loadCompetitorCatalog(): Promise<CompetitorCatalog> {
   const dir = fileURLToPath(new URL('./data/competitors/', import.meta.url));

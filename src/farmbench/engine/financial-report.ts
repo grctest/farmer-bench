@@ -71,6 +71,7 @@ export interface FinancialReport extends FinancialTotals {
   readonly ytd?: FinancialTotals;
 }
 
+// @lat: [[finance#Finance and capital#Lifecycles and reports]]
 /** Builds period totals from postings, never from current cumulative balances. */
 export function buildFinancialReport(
   state: FarmState,

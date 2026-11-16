@@ -20,6 +20,7 @@ import {
 } from '../registry-types.ts';
 import { ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared finance-filings tool entries constant. */
 export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
   {

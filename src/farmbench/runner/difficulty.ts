@@ -35,6 +35,7 @@ export interface DifficultyTierConfig {
   readonly description: string;
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Difficulty, conduct, and stewardship]]
 /** Canonical difficulty tiers. Values derived from engine/run-config fallbacks (which mirror run-modes.json) so the table is written once. */
 export const DIFFICULTY_TIER_CONFIGS: Readonly<
   Record<DifficultyTier, DifficultyTierConfig>

@@ -40,6 +40,7 @@ export function shardCount(workers: number, total: number): number {
   return Math.min(workers, total);
 }
 
+// @lat: [[spatial-internals#Spatial internals#Shards and reference close]]
 /**
  * Plans contiguous grid shards over `[0, cells)`.
  * Keys sort lexicographically = numeric chunk order (zero-padded).

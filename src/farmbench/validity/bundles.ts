@@ -23,6 +23,7 @@ export interface ArchiveComparison {
   readonly identical: boolean;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Archive and drift comparison]]
 /** Compares two archive manifests without extracting or re-executing them. */
 export function compareRunArchives(
   official: RunArchive,

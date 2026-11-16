@@ -47,6 +47,7 @@ export interface WelfareReport {
   readonly issues: readonly string[];
 }
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 /** Maps a score to its published welfare band. */
 export function welfareBand(score: number): WelfareBand {
   const bounded = clamp(score);

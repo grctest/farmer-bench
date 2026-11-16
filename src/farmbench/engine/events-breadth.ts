@@ -44,6 +44,7 @@ export const EVENT_MAGNITUDES: Readonly<
   trespass: { low: 0.25, high: 0.75 },
 };
 
+// @lat: [[events-markets#Markets and risks#Event magnitude and breadth]]
 /** Severity fallback when an event has no explicit magnitude band. */
 export function eventMagnitude(eventId: string, severity: string): number {
   const band = EVENT_MAGNITUDES[eventId];

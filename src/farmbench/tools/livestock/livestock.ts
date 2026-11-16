@@ -3,6 +3,7 @@
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { buyLivestock, manageLivestock } from './registry-livestock.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared livestock tool entries constant used across livestock calculations. */
 export const livestockToolEntries: readonly OrderedToolDefinition[] = [
   {

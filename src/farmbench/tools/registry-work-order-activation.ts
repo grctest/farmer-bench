@@ -47,6 +47,7 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Activates an operation's queued work order when its prerequisites are satisfied. */
 export function activateOperationWorkOrder(
   state: FarmState,

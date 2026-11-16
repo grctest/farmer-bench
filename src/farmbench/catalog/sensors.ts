@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type SensorCatalog, SensorCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /** Loads the bundled sensor catalog used by the information-economy stream. */
 export async function loadSensorCatalog(): Promise<SensorCatalog> {
   const dir = fileURLToPath(new URL('./data/sensors/', import.meta.url));

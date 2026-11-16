@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type LabourMarketCatalog, LabourMarketSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** Loads the bundled labour-market catalog used to configure workforce rules. */
 export async function loadLabourMarketCatalog(): Promise<LabourMarketCatalog> {
   const dir = fileURLToPath(new URL('./data/labour/', import.meta.url));

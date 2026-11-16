@@ -23,6 +23,7 @@ export function median(values: readonly number[]): number {
   );
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
 /**
  * Median terminal NAV across model runs.
  *

@@ -1,3 +1,4 @@
+// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**
  * Declares the prompt-only conduct stance used to label provider runs.
  *

@@ -17,6 +17,7 @@ export interface CliFlagSpec {
   readonly missingMessage?: string;
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Parses flag/value pairs against the spec table.
  *
  * Throws TypeError(`Unknown ${command} option: ...`) for unknown flags and

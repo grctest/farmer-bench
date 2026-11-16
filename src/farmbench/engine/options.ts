@@ -23,6 +23,7 @@ export interface OptionSettlement {
   readonly reason: 'exercised' | 'expired' | 'closed';
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
 /** Option premium per underlying unit from the published catalog percentage. */
 export function optionPremiumCentsPerUnit(
   contract: OptionContractDefinition,

@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: misc. */
 export type { AncillaryPhase } from '../engine/ancillary-income.ts';
 export {

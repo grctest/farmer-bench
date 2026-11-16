@@ -14,6 +14,7 @@ export interface PropertyTaxActivity {
   readonly paymentShortfallCents: number;
 }
 
+// @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Accrues owned-land tax and pays the two canonical annual installments. */
 export function applyPropertyTax(
   state: FarmState,

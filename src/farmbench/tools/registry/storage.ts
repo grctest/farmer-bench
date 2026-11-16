@@ -73,6 +73,7 @@ function resolveDryer(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared storage tool entries constant used across storage calculations. */
 export const storageToolEntries: readonly OrderedToolDefinition[] = [
   {

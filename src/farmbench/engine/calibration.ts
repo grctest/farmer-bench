@@ -1,3 +1,4 @@
+// @lat: [[engine-support#Engine support utilities#Rules and calibration]]
 // @intentional-unwired: public helper surface for calibration reports and tests.
 /**
  * Computes adjustments to machinery costs and performance from calibration.

@@ -5,6 +5,7 @@ import type {
 } from '../catalog/schemas.ts';
 import type { FarmState, ManureFacilityInstanceState } from './state/types.ts';
 
+// @lat: [[environmental-systems#Environmental systems#Manure management]]
 /** Shared mmp animal unit threshold constant used across manure management calculations. */
 export const MMP_ANIMAL_UNIT_THRESHOLD = 500;
 /** Shared mmp initial filing fee cents constant used across manure management calculations. */

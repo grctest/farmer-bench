@@ -18,6 +18,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Harvests available honey after checking phase, colony, and withdrawal constraints. */
 export function harvestApiaryHoney(
   state: FarmState,

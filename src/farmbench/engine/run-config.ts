@@ -31,6 +31,8 @@ export interface RunConfigSelection {
   readonly profileIds?: readonly string[];
 }
 
+// @lat: [[architecture#Architecture#Rulesets and comparability]]
+// @lat: [[design-decisions#Design decisions#Realism behind data presence]]
 /** Legacy-identical spatial defaults for `standard` (no zones, no grid). */
 export const STANDARD_SPATIAL: SpatialConfig = {
   cellM: 10,
@@ -104,6 +106,7 @@ export function resolveSpatialConfig(
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 /** Resolves livestock fidelity with legacy-identical default (`herd`). */
 export function resolveLivestockDetail(
   ruleset: RulesetId,
@@ -183,6 +186,8 @@ export const FALLBACK_OBSERVABILITY: Readonly<
   },
 };
 
+// @lat: [[catalog#Catalogs and run configuration#Run configuration]]
+// @lat: [[navigation#Navigation guide#Data and configuration]]
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
  * Unknown labels fail closed instead of silently falling back to standard.

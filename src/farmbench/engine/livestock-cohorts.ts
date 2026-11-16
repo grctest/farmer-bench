@@ -58,6 +58,7 @@ import type {
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { HerdState } from './state/types.ts';
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Cohort and animal limits]]
 /** Full per-head table up to this many head; above it use sentinels. */
 export const FULL_INDIVIDUAL_TABLE_CAP = 2_500;
 /** Sentinel sample size for flocks above the full-table cap. */

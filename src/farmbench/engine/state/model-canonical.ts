@@ -44,6 +44,7 @@ export interface StateModelMap {
 /** Named state model kind variant used across model canonical. */
 export type StateModelKind = keyof StateModelMap;
 
+// @lat: [[state-model#State model#Model canonicalization]]
 /** Wraps one domain model in the versioned canonical envelope. */
 export function toModelCanonical<K extends StateModelKind>(
   kind: K,

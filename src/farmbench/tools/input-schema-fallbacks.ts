@@ -6,6 +6,7 @@
  */
 import raw from './input-schema-fallbacks.json' with { type: 'json' };
 
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /** Observed closed argument surface per tool. */
 export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>

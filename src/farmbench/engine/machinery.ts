@@ -9,6 +9,7 @@ export interface MachineWearInput {
   readonly wearFactor: number;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Shared machine service interval hours constant used across machinery calculations. */
 export const MACHINE_SERVICE_INTERVAL_HOURS = 100;
 const PROVISIONAL_SERVICE_PARTS_RATE = 0.02;
@@ -534,6 +535,7 @@ export const FUEL_BULK_DISCOUNT_TIERS = [
   { minLitres: 500, discountRate: 0.02 },
 ] as const;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /** Discount rate (0..1) for a yard diesel delivery of the given size. */
 export function fuelBulkDiscountRate(litres: number): number {
   if (!Number.isFinite(litres) || litres < 0) {
@@ -828,6 +830,7 @@ export interface AuctionSettlement {
   readonly netCents: number;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Net equipment-sale proceeds after the 3% commission and transport maths. */
 export function auctionSettlement(
   grossCents: number,

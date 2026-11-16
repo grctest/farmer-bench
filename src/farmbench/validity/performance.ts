@@ -23,6 +23,7 @@ export interface PerformanceBudget {
   readonly description: string;
 }
 
+// @lat: [[validity#Validity#Calibration and performance]]
 /** Wall-clock budgets for hot paths; values are provisional guardrails. */
 export const PERFORMANCE_BUDGETS: readonly PerformanceBudget[] = [
   { label: 'tick', maxMs: 50, description: 'single 12-system tick' },

@@ -8,6 +8,7 @@
  * inventory test), not creating a new top-level registry-*.ts file.
  */
 
+// @lat: [[tool-plumbing#Tool plumbing#Apiary upkeep]]
 export { apiaryToolEntries } from './apiary.ts';
 export { beesToolEntries } from './bees.ts';
 export { livestockToolEntries } from './livestock.ts';

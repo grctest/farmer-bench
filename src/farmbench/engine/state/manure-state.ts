@@ -6,6 +6,7 @@
 
 import type { SimClock } from '../clock.ts';
 
+// @lat: [[state-seams#State seams#Manure and advanced systems]]
 export interface NutrientManagementFieldPlan {
   readonly fieldId: string;
   readonly plannedNitrogenRateLbAc: number;
@@ -46,6 +47,7 @@ export interface AnnualNitrogenApplicationRecordFiling {
   readonly annualRecordDeadlineEnforcement: 'unconfigured';
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure management]]
 /** Structured manure application record exchanged between types callers. */
 export interface ManureApplicationRecord {
   readonly id: string;

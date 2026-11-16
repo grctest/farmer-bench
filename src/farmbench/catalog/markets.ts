@@ -8,6 +8,7 @@ import {
 } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
 /** Loads the single markets catalog file and validates it. */
 export async function loadMarketCatalog(): Promise<MarketCatalog> {
   const directory = fileURLToPath(new URL('./data/markets/', import.meta.url));

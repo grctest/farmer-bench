@@ -42,6 +42,7 @@ import { postUnderpaymentPenalty, postYearEndTaxExtension } from '../tax.ts';
 import { advanceWasteNightTick } from '../waste-system.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Lending and covenants]]
 /** Accrues interest legs and covers negative cash from the operating line. */
 export function interestAccrualNight(
   state: FarmState,

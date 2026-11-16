@@ -17,6 +17,7 @@ export const INSURANCE_RATES: readonly InsuranceRate[] = [
   { coverageLevel: 0.85, grossBaseRate: 0.105, subsidy: 0.38 },
 ];
 
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** Calculates the premium charged for the selected insurance coverage. */
 export function insurancePremium(
   coverageLevel: number,

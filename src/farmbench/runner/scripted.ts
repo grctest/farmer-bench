@@ -38,6 +38,7 @@ import {
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
+// @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
 /** Named scripted execution path variant used across scripted. */
 export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 

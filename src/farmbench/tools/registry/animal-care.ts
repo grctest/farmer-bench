@@ -185,6 +185,7 @@ function recordHerdMovementInState(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared animal care tool entries constant used across animal care calculations. */
 export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
   {

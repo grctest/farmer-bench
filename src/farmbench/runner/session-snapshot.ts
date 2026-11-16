@@ -62,6 +62,7 @@ export function cloneGridStore(
   return cloned;
 }
 
+// @lat: [[runner-internals#Runner internals#Session snapshots and perturbation]]
 /** Captures every mutable session seam covered by batch rollback. */
 export function snapshotSessionMutable(
   session: ToolSession,

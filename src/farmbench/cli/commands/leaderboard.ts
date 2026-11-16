@@ -14,6 +14,7 @@ function isMissingArtifact(error: unknown): boolean {
   return cause !== undefined && isMissingArtifact(cause);
 }
 
+// @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
 /** Loads and displays scored runs for the requested season. */
 export async function runLeaderboard(
   seasonId: string,

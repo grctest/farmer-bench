@@ -80,6 +80,7 @@ const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|s
 
 Runs a committed model season and writes the manifest and report automatically.`;
 
+// @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Runs a committed season matrix and writes its manifest and report. */
 export async function runSeasonCli(
   args: readonly string[],

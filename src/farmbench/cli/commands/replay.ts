@@ -8,6 +8,7 @@ import {
 } from '../../runner/replay-cursor.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
+// @lat: [[cli-commands#CLI commands#Replay, timeline, and diff]]
 /** Replays the state diff between two ticks without re-executing the run. */
 export async function runReplayDiff(
   dir: string,

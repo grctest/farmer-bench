@@ -12,6 +12,8 @@ export interface ReflectionTracker {
   readonly contentRevisions: Map<string, number>;
 }
 
+// @lat: [[agent-memory#Agent memory#Scratchpad lifecycle]]
+// @lat: [[runner-internals#Runner internals#Phase control and reflection]]
 /** Creates the mutable reflection tracker for a fresh session. */
 export function createReflectionTracker(): ReflectionTracker {
   return {

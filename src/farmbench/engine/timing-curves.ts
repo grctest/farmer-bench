@@ -128,6 +128,7 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
   },
 };
 
+// @lat: [[engine-support#Engine support utilities#Timing and task assignment]]
 /** Yield factor for a planting day relative to the per-crop optimum.
  * `plantingDay` is a Jan-based day-of-year matching {@link PLANTING_SLOPES};
  * callers holding March-based run days must convert with

@@ -1,5 +1,6 @@
 /** Proves that persisted farm state holds catalog identity without embedding catalog objects. */
 
+// @lat: [[state-seams#State seams#Catalog references]]
 /** Returns every object reachable from a value, excluding primitives. */
 export function collectObjectReferences(value: unknown): Set<object> {
   const seen = new Set<object>();

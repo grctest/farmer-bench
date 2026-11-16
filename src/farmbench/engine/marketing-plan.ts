@@ -62,6 +62,7 @@ export function normalizeMarketingPlanCrop(
   };
 }
 
+// @lat: [[marketing-channels#Marketing channels#Marketing plans]]
 /** Builds a validated marketing plan with a monotonic revision number. */
 export function createMarketingPlanRecord(input: {
   readonly clock: SimClock;

@@ -29,6 +29,7 @@ interface ZoneLike {
   readonly cropStand?: { readonly cropId: string } | undefined;
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Books a zone-scoped or fanned-out terminate order. */
 export function createZonedTerminateWorkOrder(
   state: FarmState,

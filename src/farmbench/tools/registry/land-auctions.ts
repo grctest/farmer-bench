@@ -72,6 +72,7 @@ function catalogLotStatus(
   return code === 'AUCTION_CLOSED' ? 'closed' : 'open';
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 /** Shared land auctions tool entries constant used across land auctions calculations. */
 export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
   {

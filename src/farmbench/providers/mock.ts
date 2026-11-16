@@ -9,6 +9,7 @@ import {
   promptFingerprint,
 } from './types.ts';
 
+// @lat: [[providers#Providers#Adapters]]
 /** Deterministic in-process mock provider for tests and local benchmark runs. */
 export class MockProvider implements ProviderAdapter {
   readonly name = 'mock';

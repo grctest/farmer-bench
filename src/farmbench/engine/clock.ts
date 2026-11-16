@@ -3,6 +3,7 @@ import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
 
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
+// @lat: [[simulation#Simulation core#Phase clock]]
 /** Named phase variant used across clock. */
 export type Phase = (typeof PHASES)[number];
 
@@ -76,6 +77,7 @@ export function initialClock(): SimClock {
   return { yearIndex: 0, day: 1, phase: 'morning', ticks: 0 };
 }
 
+// @lat: [[simulation#Simulation core#Absolute day and horizons]]
 /** Reconstructs the calendar clock for a tick counted from year zero. */
 export function clockAtTick(tick: number): SimClock {
   if (!Number.isSafeInteger(tick) || tick < 0) {

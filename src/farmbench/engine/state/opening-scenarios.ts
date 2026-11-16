@@ -18,6 +18,7 @@ export interface OpeningScenario {
   readonly note: string;
 }
 
+// @lat: [[state-model#State model#Opening scenarios]]
 /** Stable id of the canonical opening used by every comparable run. */
 export const CANONICAL_OPENING_ID = 'standard';
 

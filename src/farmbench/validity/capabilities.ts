@@ -78,6 +78,7 @@ function probeNoOracleTools(): CapabilityProbe {
   };
 }
 
+// @lat: [[validity-evidence#Validity evidence#Capabilities and disclosure]]
 /** Runs every forbidden-capability probe and reports the matrix. */
 export function capabilityMatrix(): readonly CapabilityProbe[] {
   return [probeNoSystemTools(), probeNoSecretSchemas(), probeNoOracleTools()];

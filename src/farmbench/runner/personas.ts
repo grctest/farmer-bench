@@ -18,6 +18,7 @@ import {
 } from './dispatcher.ts';
 import type { Stance } from './stance.ts';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Personas and scenarios]]
 /** Shared persona ids constant used across personas calculations. */
 export const PERSONA_IDS = [
   'scout',

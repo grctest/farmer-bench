@@ -56,6 +56,7 @@ function applyCashLedger(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared community tool entries constant used across community calculations. */
 export const communityToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -164,6 +164,7 @@ function ambiguousAlerts(
   return alerts;
 }
 
+// @lat: [[providers#Providers#Fidelity and perturbation]]
 /**
  * Returns an agent-safe observation for the requested fidelity level.
  * `full` returns the input unchanged; every other level is a pure copy.

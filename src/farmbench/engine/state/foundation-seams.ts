@@ -1,5 +1,6 @@
 /** Foundation seams for the possible-actions wave: optional, JSON-safe, bounded placeholders. Chunks own mechanics; this file owns shapes + whitelists only. */
 
+// @lat: [[state-seams#State seams#Manure and advanced systems]]
 /** Bounded caps for every foundation seam array/map. Chunks must not exceed these. */
 export const FOUNDATION_BOUNDS = {
   maxTankMixIds: 4,

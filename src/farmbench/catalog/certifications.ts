@@ -8,6 +8,7 @@ import {
 } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]
 /** Loads the certification catalog file and validates it. */
 export async function loadCertificationCatalog(): Promise<CertificationCatalog> {
   const directory = fileURLToPath(

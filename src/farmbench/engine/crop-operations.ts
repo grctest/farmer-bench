@@ -56,6 +56,7 @@ import {
   fieldWeather,
 } from './weather.ts';
 
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
 /** Shared zero nutrient uptake constant used across crop operations calculations. */
 export const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
   nitrogenKgHa: 0,

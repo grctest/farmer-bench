@@ -26,6 +26,7 @@ export type HousingKind =
   | 'brooder'
   | 'pen';
 
+// @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 /** Shared housing kinds constant used across housing calculations. */
 export const HOUSING_KINDS: readonly HousingKind[] = [
   'freerange',

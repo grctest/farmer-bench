@@ -18,6 +18,7 @@ function clampPct(value: number): number {
   return Math.max(0, Math.min(200, value));
 }
 
+// @lat: [[marketing-channels#Marketing channels#Direct channels]]
 /** A channel's headline premium scaled by standing (0..100). */
 export function directPremiumPct(
   headlinePremiumPct: number,

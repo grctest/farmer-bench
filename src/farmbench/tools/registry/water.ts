@@ -28,6 +28,7 @@ function sourceToEngine(source: {
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared water tool entries constant used across water calculations. */
 export const waterToolEntries: readonly OrderedToolDefinition[] = [
   {

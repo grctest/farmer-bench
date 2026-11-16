@@ -39,6 +39,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /** Reports processor slot queue without requiring a herd id. */
 export function manageProcessorQueue(
   state: FarmState,
@@ -64,6 +65,7 @@ export function manageProcessorQueue(
   return { state, code: 'OK', data: plan };
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Handles growth, reserves, genetics, auction and processor-delivery actions. */
 export function manageLivestockDepth(
   state: FarmState,

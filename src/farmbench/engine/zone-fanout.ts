@@ -27,6 +27,7 @@ function lookupAcres(
   return zones.find((zone) => zone.id === id)?.acres ?? null;
 }
 
+// @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
 /** Parses `zoneId | zones[] | zone_ids[]` scope; absent keys => whole field. */
 export function parseZoneScope(
   fieldZones: readonly ZoneWithCrop[],

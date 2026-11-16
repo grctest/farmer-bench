@@ -41,6 +41,7 @@ const phaseOrder: Record<string, number> = {
   night: 3,
 };
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /** Returns recorded day logs and events in chronological order without causal attribution. */
 export function buildRunTimeline(
   input: RunTimelineInput,

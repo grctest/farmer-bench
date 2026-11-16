@@ -74,6 +74,7 @@ export type GrazingErrorCode =
 export const PASTURE_GROWTH_START_DAY = 1;
 /** Shared pasture growth end day constant used across grazing calculations. */
 export const PASTURE_GROWTH_END_DAY = 245;
+// @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 /** Full rest days before a grazed paddock may be re-entered. */
 export const PADDOCK_REST_DAYS_REQUIRED = 21;
 /** Residual below this after a bout counts as overgrazing. */

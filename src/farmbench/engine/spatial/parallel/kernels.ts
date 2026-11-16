@@ -51,6 +51,7 @@ export function herdShardSum(args: HerdKernelArgs): number {
   return acc;
 }
 
+// @lat: [[spatial-internals#Spatial internals#Shards and reference close]]
 /**
  * Full single-threaded Night-close reference. `pool.ts` `--workers=0`
  * fallback calls exactly this (then divides identically), so the fallback

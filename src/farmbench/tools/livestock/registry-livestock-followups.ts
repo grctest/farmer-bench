@@ -43,6 +43,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Manage livestock followups. */
 export function manageLivestockFollowups(
   state: FarmState,

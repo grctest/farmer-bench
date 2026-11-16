@@ -1127,6 +1127,7 @@ const competitorsTool: OrderedToolDefinition = {
   },
 };
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared advanced systems tool entries constant used across advanced systems calculations. */
 export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,

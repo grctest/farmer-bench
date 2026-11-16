@@ -1,6 +1,8 @@
 /** Implements stateless seed-addressed random draws and probability distributions. */
 import { blake2b } from '@noble/hashes/blake2.js';
 
+// @lat: [[design-decisions#Design decisions#Determinism first]]
+// @lat: [[simulation#Simulation core#Determinism]]
 /** Canonical RNG stream names isolating stochastic domains for replay stability. */
 export const RNG_STREAMS = [
   'weather',
@@ -74,6 +76,7 @@ export type RNGStream = (typeof RNG_STREAMS)[number];
 const MAX_POISSON_MEAN = 700;
 const MAX_GAMMA_ATTEMPTS = 10_000;
 
+// @lat: [[design-decisions#Design decisions#Resource discipline]]
 /** Generates a stateless uniform draw addressed by seed, stream, day, phase, and index. */
 export function uniform(
   seed: string,

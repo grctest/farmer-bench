@@ -63,6 +63,7 @@ export function potatoBlightPressure(input: {
   );
 }
 
+// @lat: [[crop-operations#Crop operations#Quality grading]]
 /** Quality multiplier from potato late-blight pressure. */
 export function potatoBlightQuality(pressure: number): number {
   assertFinite(pressure, 'blight pressure');

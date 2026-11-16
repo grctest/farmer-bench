@@ -3,6 +3,7 @@ import { resumeConditionsMet } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { transactionRoundTripLossCents as frictionRoundTripLossCents } from './transaction-friction.ts';
 import { upkeepReserve } from './upkeep.ts';
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Returns the contractor charge rate used for the requested operation. */
 export function contractorRate(
   baseCents: number,

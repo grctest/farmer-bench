@@ -60,6 +60,7 @@ export interface SprayTicketCompleteness {
   readonly readBackConfirmed: boolean;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
 /** Scores ticket completeness: read-back counts only when confirmed. */
 export function sprayTicketCompleteness(
   effectData: SprayTicketEffect | undefined,

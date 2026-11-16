@@ -2,6 +2,7 @@
 import { assertSafeInteger } from './money.ts';
 import { assertFiniteNumber, roundHalfEven } from './numerics.ts';
 
+// @lat: [[core-primitives#Core primitives#Units]]
 /** Canonical unit vocabularies by dimension (area, mass, volume, temperature, GDD).
  *
  * Purpose: the single spelling authority for every unit string in catalog

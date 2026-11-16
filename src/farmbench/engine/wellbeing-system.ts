@@ -58,6 +58,7 @@ function clamp(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner wellbeing]]
 /**
  * Advances owner wellbeing by one day.
  *

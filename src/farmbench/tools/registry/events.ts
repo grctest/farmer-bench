@@ -13,6 +13,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared events tool entries constant used across events calculations. */
 export const eventsToolEntries: readonly OrderedToolDefinition[] = [
   {

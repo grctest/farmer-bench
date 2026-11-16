@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type FinanceCatalog, FinanceCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
 /** Loads the bundled finance catalog used to configure financial rules. */
 export async function loadFinanceCatalog(): Promise<FinanceCatalog> {
   const dir = fileURLToPath(new URL('./data/finance/', import.meta.url));

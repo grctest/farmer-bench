@@ -135,6 +135,7 @@ export interface DailyQualityInputs {
   ];
 }
 
+// @lat: [[crops#Crops and soil#Crop development]]
 /** Creates a crop stand with explicit provisional yield factors and empty daily history. */
 export function createCropStand(input: CropStandInput): CropStand {
   if (!Number.isFinite(input.baseTempC)) {

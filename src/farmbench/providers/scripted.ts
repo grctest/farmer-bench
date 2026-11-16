@@ -47,6 +47,7 @@ export interface ScriptedProviderOptions {
   readonly models?: readonly ProviderModel[];
 }
 
+// @lat: [[providers#Providers#Adapters]]
 /** Replays scripted turns with the same normalized contract as live adapters. */
 export class ScriptedProvider implements ProviderAdapter {
   readonly name: string;

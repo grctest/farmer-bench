@@ -29,6 +29,7 @@ export interface UpkeepComparison {
   readonly levelChanged: Record<UpkeepCategory, boolean>;
 }
 
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Compares two upkeep ledgers (empty arrays mean "no ledger"). */
 export function compareUpkeepLedgers(
   a: readonly UpkeepItem[],

@@ -47,6 +47,7 @@ export interface ArchiveLimits {
   readonly maxBundleBytes?: number;
 }
 
+// @lat: [[persistence-formats#Persistence formats#Archives and bundles]]
 /** Default limits: generous for real runs, bounded so a hostile bundle fails. */
 export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxEntries: 10_000,
@@ -120,6 +121,7 @@ function checkpointSqlite(runDirectory: string): void {
   }
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Archive roots]]
 /** Builds an archive manifest for a run directory. */
 export async function buildRunArchive(
   runDirectory: string,
@@ -193,6 +195,8 @@ async function walk(
   }
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[persistence#Persistence#Manifests and archives]]
 /** Writes a checksum manifest for a finalized run directory. */
 export async function writeRunArchiveManifest(
   runDirectory: string,

@@ -18,6 +18,7 @@ export interface MovementInput {
   readonly animalIds?: readonly string[];
 }
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 /** Raised movement-ledger cap with pagination (livestock). */
 export const HERD_MOVEMENT_CAP = 256;
 /** Default page size for movement observations. */

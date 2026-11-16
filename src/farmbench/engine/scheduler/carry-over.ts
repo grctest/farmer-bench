@@ -12,6 +12,7 @@
 import type { WorkOrderState } from './work-orders.ts';
 import { isOverdue, sortWorkOrders } from './work-orders.ts';
 
+// @lat: [[scheduler#Work scheduling#Carry-over and resume]]
 /** Days a machine stays committed to a paused order before it goes stale. */
 export const MACHINE_HOLD_DAYS = 5;
 

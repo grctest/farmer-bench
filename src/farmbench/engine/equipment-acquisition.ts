@@ -2,6 +2,7 @@
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
 import type { FarmState, MachineState } from './state/types.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Adds a purchased machine to farm assets and records its acquisition cost. */
 export function buyMachine(
   state: FarmState,

@@ -22,6 +22,7 @@ export interface WaterSourceLike {
   readonly energyCostCentsPerKwh: number;
 }
 
+// @lat: [[land-water#Land, leases, and water#Water rights]]
 /** Litres represented by one millimetre of water spread over one acre. */
 export const LITRES_PER_ACRE_MM = 4_046.8564224;
 
@@ -199,6 +200,7 @@ export function acquireWaterRight(
   };
 }
 
+// @lat: [[land-water#Land, leases, and water#Irrigation timing]]
 /** Well capacity expressed as millimetres of applied depth over the requested acres. */
 export function wellCapacityMm(well: WellCapacityState, acres: number): number {
   if (!Number.isFinite(acres) || acres <= 0) return 0;

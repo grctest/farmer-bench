@@ -151,6 +151,7 @@ export interface InfoEconomyExtension {
   readonly forecastSubmissions?: readonly ForecastSubmission[];
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Information dating]]
 /** Converts a clock-shaped value to an information record date. */
 export function infoDate(yearIndex: number, day: number): InfoDate {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {

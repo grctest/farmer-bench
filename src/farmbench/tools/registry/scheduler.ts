@@ -89,6 +89,7 @@ const WORK_ORDER_ID_ANY_OF = {
   ],
 } as const;
 
+// @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared scheduler tool entries constant used across scheduler calculations. */
 export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -13,6 +13,7 @@ import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
+// @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /** Settles cooperative patronage once per crop year. */
 export function patronageNight(
   state: FarmState,

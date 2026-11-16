@@ -7,6 +7,7 @@ import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
 import { upkeepDebtByCategory } from './upkeep.ts';
 
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** T8 Night deferred-upkeep accrual (realism_v1 only, observer posting). */
 export function applyUpkeepDeferredAccrual(
   state: FarmState,

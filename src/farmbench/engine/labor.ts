@@ -12,6 +12,7 @@ export interface WorkerTrainingState {
   readonly lastTrainingDay: number;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /** Structured worker state exchanged between labor callers. */
 export interface WorkerState {
   readonly id: string;

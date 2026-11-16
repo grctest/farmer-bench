@@ -96,6 +96,7 @@ function appendDeltaGenetics(
   return next;
 }
 
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 /**
  * Advances cohorts + individuals for one herd tick. `detail:"herd"` returns
  * the herd untouched (legacy-identical hashes). `"cohort"` ensures pen

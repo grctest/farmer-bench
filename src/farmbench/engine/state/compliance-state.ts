@@ -6,6 +6,7 @@
 
 import type { SimClock } from '../clock.ts';
 
+// @lat: [[state-seams#State seams#Herds, community, and compliance]]
 export interface CertificationApplicationState {
   readonly id: string;
   readonly certificationId: string;

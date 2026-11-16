@@ -31,6 +31,7 @@ const EFFECT_VERIFY = new Set<string>(
   FOUNDATION_EFFECT_WHITELISTS.verifyChecks as readonly string[],
 );
 
+// @lat: [[invariants#Invariants#Foundation and extra]]
 /** Runs every optional foundation-seam structural check. */
 export function assertFoundationSeams(state: FarmState): void {
   assertFieldSeams(state);

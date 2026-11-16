@@ -35,6 +35,7 @@ export interface ChoreSpec {
   readonly escalationBelowSkill?: number;
 }
 
+// @lat: [[engine-support#Engine support utilities#Timing and task assignment]]
 /** Shared task kind specs constant used across task assignments calculations. */
 export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
   night_check: {

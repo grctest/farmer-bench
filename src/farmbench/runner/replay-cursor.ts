@@ -59,6 +59,7 @@ export interface FrameDiff {
   readonly workOrderDeltas: readonly WorkOrderDelta[];
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /** Opens a step-through cursor over a run's committed snapshots. */
 export function openReplayCursor(
   store: RunStoreReader,

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type RunModesCatalog, RunModesCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /** Loads the bundled run-modes catalog. */
 export async function loadRunModesCatalog(): Promise<RunModesCatalog> {
   const dir = fileURLToPath(new URL('./data/run-modes/', import.meta.url));

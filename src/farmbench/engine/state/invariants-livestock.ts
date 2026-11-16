@@ -164,6 +164,7 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
   }
 }
 
+// @lat: [[invariants#Invariants#Livestock and community]]
 /** Checks livestock counts and condition values for consistency. */
 export function assertLivestock(state: FarmState): void {
   assertHousingInvariants(state);

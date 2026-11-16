@@ -50,6 +50,8 @@ import {
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Field and animals]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared field work tool entries constant used across field work calculations. */
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
   {

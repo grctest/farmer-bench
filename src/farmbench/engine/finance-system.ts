@@ -63,6 +63,8 @@ export interface FinanceSystemOptions {
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
 }
 
+// @lat: [[design-decisions#Design decisions#Hash order]]
+// @lat: [[finance#Finance and capital#Night settlement]]
 /** Finance system: nightly household draw, interest, insurance, leases, tax, and upkeep. */
 export function createFinanceSystem(
   options: FinanceSystemOptions = {},

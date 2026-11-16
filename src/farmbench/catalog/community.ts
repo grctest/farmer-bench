@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type CommunityCatalog, CommunityCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Community and competitors]]
 /** Loads the bundled community catalog used to seed the starting neighbours. */
 export async function loadCommunityCatalog(): Promise<CommunityCatalog> {
   const dir = fileURLToPath(new URL('./data/community/', import.meta.url));

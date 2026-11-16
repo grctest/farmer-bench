@@ -5,6 +5,7 @@ import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { type CropCatalog, CropCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Calendar, crops, varieties]]
 /** Loads one file per crop, checks filename-to-ID agreement, and validates the catalog. */
 export async function loadCropCatalog(): Promise<CropCatalog> {
   const directory = fileURLToPath(new URL('./data/crops/', import.meta.url));

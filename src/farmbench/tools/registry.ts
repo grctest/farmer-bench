@@ -207,6 +207,8 @@ function withRequiredArgs(
   };
 }
 
+// @lat: [[navigation#Navigation guide#Tools and agent behavior]]
+// @lat: [[tools#Agent tools#Tool registry]]
 /** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   const sorted = [...orderedTools].sort(

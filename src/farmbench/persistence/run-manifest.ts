@@ -25,6 +25,7 @@ export interface RunManifest {
   readonly perturbationProfile?: PerturbationProfileId;
 }
 
+// @lat: [[persistence#Persistence#Manifests and archives]]
 /** Writes a manifest with the current state hash. */
 export async function writeRunManifest(
   runDirectory: string,

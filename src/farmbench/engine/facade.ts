@@ -72,6 +72,9 @@ export interface RunSnapshot {
   readonly navBasis: NavBasis;
 }
 
+// @lat: [[architecture#Architecture#Module layers]]
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[catalog#Catalogs and run configuration#Run configuration]]
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   const catalog = options.catalog ?? (await loadCatalogBundle());
@@ -202,6 +205,7 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   };
 }
 
+// @lat: [[navigation#Navigation guide#Simulation and state]]
 /** Advances one phase-end tick. Systems are added milestone by milestone.
  *
  * The default assembly is the standard system set for the run catalog; its exact
@@ -267,6 +271,7 @@ export function endPhase(
   };
 }
 
+// @lat: [[design-decisions#Design decisions#Immutable state]]
 /** Returns the canonical hash and NAV for the current state.
  *
  * NAV follows the same terminal-basis rule as scoring: bankrupt states report
@@ -292,6 +297,7 @@ export function snapshot(run: FarmRun): RunSnapshot {
   return snap;
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 /** Hashes the complete canonical state. */
 export function stateHash(state: FarmState): string {
   return canonicalHashCached(state);

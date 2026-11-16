@@ -12,6 +12,7 @@ function sha256Hex(value: string): string {
   return sha256HexUtf8(value);
 }
 
+// @lat: [[engine-support#Engine support utilities#Scenario and seed commitment]]
 /** Creates a public commitment for an operator-held season seed. */
 export function commitSeasonSeed(seed: string, salt = ''): string {
   if (typeof seed !== 'string' || seed.length === 0) {

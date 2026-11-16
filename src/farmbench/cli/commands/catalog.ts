@@ -1,3 +1,4 @@
+// @lat: [[cli-commands#CLI commands#Catalog and smoke]]
 /** Handles catalog subcommands and reports load failures without throwing. */
 export async function runCatalogCommand(
   args: readonly string[],

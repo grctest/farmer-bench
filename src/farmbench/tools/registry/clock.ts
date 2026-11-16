@@ -6,6 +6,7 @@ import {
 } from '../../engine/observe.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 /** Shared clock tool entries constant used across clock calculations. */
 export const clockToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -24,6 +24,7 @@ export function openingNavCents(state: FarmState): number {
   return navFor(state, 'holding').cents;
 }
 
+// @lat: [[state-model#State model#NAV views]]
 /** Computes one NAV basis for a state, labeling the result with its basis. */
 export function navFor(state: FarmState, basis: NavBasis): NavValue {
   const total =

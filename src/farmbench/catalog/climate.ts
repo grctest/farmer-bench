@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type ClimateCatalog, ClimateCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 /** Loads the bundled climate catalog. */
 export async function loadClimateCatalog(): Promise<ClimateCatalog> {
   const dir = fileURLToPath(new URL('./data/climate/', import.meta.url));

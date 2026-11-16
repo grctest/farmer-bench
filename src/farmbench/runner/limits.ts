@@ -5,6 +5,7 @@
  * may lower these, never raise them.
  */
 
+// @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /** Maximum serialized tool-argument payload in bytes. */
 export const MAX_ARGS_BYTES = 64 * 1024;
 

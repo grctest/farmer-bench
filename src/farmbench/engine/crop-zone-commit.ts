@@ -81,6 +81,7 @@ function writeZones(
   };
 }
 
+// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /**
  * Applies one zone's D/E effect for a completed zone. Idempotent: callers
  * guarantee `zoneId` is newly completed (commit-bit-first); re-entry with an

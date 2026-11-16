@@ -8,6 +8,7 @@ export type FailureClass =
   | 'harness_error'
   | 'context_overflow';
 
+// @lat: [[runner-internals#Runner internals#Failure classification]]
 /** Observable response facts used to classify a day without guessing. */
 export interface ResponseEvidence {
   readonly channel: 'native' | 'text' | 'none';

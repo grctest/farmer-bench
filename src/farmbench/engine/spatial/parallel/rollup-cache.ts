@@ -42,6 +42,8 @@ export interface RollupCache {
   readonly entries: Map<string, RollupCacheEntry>;
 }
 
+// @lat: [[design-decisions#Design decisions#Resource discipline]]
+// @lat: [[spatial-realism#Spatial realism#Parallel determinism and caching]]
 /** Creates an empty roll-up cache at version 0. */
 export function createRollupCache(): RollupCache {
   return {

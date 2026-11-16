@@ -155,6 +155,7 @@ export const RunUsageSchema = Type.Object(
 /** Validated run usage record derived from its TypeBox schema. */
 export type RunUsage = Static<typeof RunUsageSchema>;
 
+// @lat: [[runner-internals#Runner internals#Results and provenance]]
 /**
  * Normalizes provider usage into the result-card contract.
  *
@@ -186,6 +187,7 @@ export function normalizeRunUsage(usage: {
   };
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Cross-linking]]
 /** TypeBox schema validating the result provenance section of the catalog. */
 export const ResultProvenanceSchema = Type.Object(
   {
@@ -544,6 +546,7 @@ export interface ResultProvenanceInput {
   readonly spatialCellM?: ResultProvenance['spatialCellM'];
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Manifest and result sealing]]
 /** Builds and validates provenance from explicit configuration inputs. */
 export function buildResultProvenance(
   input: ResultProvenanceInput,

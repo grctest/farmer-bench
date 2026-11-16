@@ -11,6 +11,7 @@ const validate = sharedAjv.compile<NegotiationCatalog>(
   NegotiationCatalogSchema,
 );
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /** Loads the bundled negotiation catalog. */
 export async function loadNegotiationCatalog(): Promise<NegotiationCatalog> {
   const dir = fileURLToPath(new URL('./data/negotiation/', import.meta.url));

@@ -32,6 +32,7 @@ export interface BreedingWindow {
   readonly gestationDays: number;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 /** Breeding windows by species class. */
 export const BREEDING_WINDOWS: Readonly<Record<string, BreedingWindow>> = {
   cow: { minAgeDays: 450, minConditionScore: 2.5, gestationDays: 283 },

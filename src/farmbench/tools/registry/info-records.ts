@@ -22,6 +22,7 @@ function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 /** Maps an installed sensor to the bounded public `SensorState` seam. */
 export function toSensorState(sensor: InstalledSensor): SensorState {
   const kind: SensorState['kind'] =

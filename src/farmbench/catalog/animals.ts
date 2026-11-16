@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type AnimalCatalog, AnimalCatalogSchema } from './schemas.ts';
 import { validateCatalogValue } from './validate.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Animals, apiary, genetics]]
 /** Loads the single animals catalog file and validates it. */
 export async function loadAnimalCatalog(): Promise<AnimalCatalog> {
   const directory = fileURLToPath(new URL('./data/animals/', import.meta.url));

@@ -42,6 +42,8 @@ function clampMorale(morale: number): number {
   return Math.max(0, Math.min(100, Math.round(morale)));
 }
 
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared labor tool entries constant used across labor calculations. */
 export const laborToolEntries: readonly OrderedToolDefinition[] = [
   {

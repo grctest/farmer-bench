@@ -22,6 +22,7 @@ export interface DryRunPreview {
   readonly previewChanges: readonly string[];
 }
 
+// @lat: [[tool-domains#Tool domains#Dry run]]
 /** Executes a tool against cloned state and leaves the supplied state untouched. */
 export function invokeDryRun(
   tool: ToolDefinition,

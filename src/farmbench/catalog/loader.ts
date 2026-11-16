@@ -100,6 +100,7 @@ export interface CatalogBundle {
   readonly chains?: ChainsCatalog;
 }
 
+// @lat: [[catalog#Catalogs and run configuration#Catalog bundle]]
 /** A validated catalog bundle plus its stable content hash. */
 export interface LoadedCatalogBundle extends CatalogBundle {
   readonly hash: string;
@@ -107,6 +108,8 @@ export interface LoadedCatalogBundle extends CatalogBundle {
 
 const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[navigation#Navigation guide#Data and configuration]]
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
 export async function loadCatalogBundle(): Promise<LoadedCatalogBundle> {
   const [

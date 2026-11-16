@@ -28,6 +28,7 @@ interface ProviderModelsReport {
 const MODELS_HELP =
   'Usage: farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]';
 
+// @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Lists configured provider models and preflight state without starting a run. */
 export async function runModelsCli(
   args: readonly string[],

@@ -239,6 +239,7 @@ export function scheduleHaulBooking(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared logistics tool entries constant used across logistics calculations. */
 export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
   {

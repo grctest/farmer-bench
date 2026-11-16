@@ -6,6 +6,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Shared operations tool entries constant used across operations calculations. */
 export const operationsToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -416,6 +416,7 @@ function fileAnnualNitrogenApplicationRecords(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared compliance tool entries constant used across compliance calculations. */
 export const complianceToolEntries: readonly OrderedToolDefinition[] = [
   {

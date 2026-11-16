@@ -10,6 +10,7 @@ import type { EcosystemProgram } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
 import type { MandatoryPaymentFailureState } from '../state/types.ts';
 
+// @lat: [[finance#Finance and capital#Night settlement]]
 /** Published default nightly inspection probability. */
 export const DEFAULT_INSPECTION_PROBABILITY = 0.1;
 

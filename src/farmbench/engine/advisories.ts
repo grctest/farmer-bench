@@ -31,6 +31,7 @@ function cashBand(cashCents: number): 'short' | 'tight' | 'clear' {
   return 'clear';
 }
 
+// @lat: [[engine-support#Engine support utilities#Advisories and evidence]]
 /** Derives the farm standing from cash, debt and the outstanding line. */
 export function standingRating(state: {
   readonly cashCents: number;

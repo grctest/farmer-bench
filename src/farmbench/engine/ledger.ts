@@ -50,6 +50,7 @@ export interface LedgerState {
   readonly postings: readonly LedgerPosting[];
 }
 
+// @lat: [[finance#Finance and capital#Ledger]]
 /** Canonical chart of accounts; ids are referenced by every ledger posting. */
 export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'cash', name: 'Cash', type: 'asset' },

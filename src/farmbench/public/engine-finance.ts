@@ -1,3 +1,4 @@
+// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: finance. */
 export type {
   CertificationDefinition,

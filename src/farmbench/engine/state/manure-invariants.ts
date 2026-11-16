@@ -12,6 +12,7 @@ const APPLICATION_METHODS = new Set([
   'surface_broadcast',
 ]);
 
+// @lat: [[invariants#Invariants#Sensing, water, waste, manure]]
 /** Rejects malformed or chronologically inconsistent manure records. */
 export function assertManureApplicationRecords(
   records: readonly ManureApplicationRecord[] | undefined,

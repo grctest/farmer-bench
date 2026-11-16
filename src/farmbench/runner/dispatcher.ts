@@ -174,6 +174,7 @@ export interface SessionOptions {
   readonly gridSnapshots?: readonly GridSnapshotRecord[];
 }
 
+// @lat: [[tools#Agent tools#Dispatcher sessions]]
 /** Structured tool session exchanged between dispatcher callers. */
 export interface ToolSession {
   run: FarmRun;
@@ -937,6 +938,8 @@ function clampSleepToHorizon(
   return { ...request, wakeInDays: Math.max(1, remaining) };
 }
 
+// @lat: [[architecture#Architecture#Module layers]]
+// @lat: [[navigation#Navigation guide#Tools and agent behavior]]
 /** Dispatches a request to the tool handler and returns its result. */
 export function invokeTool(
   session: ToolSession,
