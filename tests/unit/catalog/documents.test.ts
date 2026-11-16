@@ -1,5 +1,6 @@
 /** Documents catalog retrieval. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   countDocumentWords,
   getDocument,
@@ -58,3 +59,10 @@ describe('documents catalog retrieval', () => {
     expect(() => parseDocumentsCatalog(duplicate)).toThrow(/duplicates/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MAX_DOCUMENT_WORDS).not.toBeAny();
+expectTypeOf(countDocumentWords).not.toBeAny();
+expectTypeOf(getDocument).not.toBeAny();
+expectTypeOf(loadDocumentsCatalog).not.toBeAny();
+expectTypeOf(parseDocumentsCatalog).not.toBeAny();

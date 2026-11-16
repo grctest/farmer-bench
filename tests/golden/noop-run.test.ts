@@ -1,5 +1,6 @@
 /** No-op crop-year replay. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import type { Phase } from '../../src/farmbench/engine/clock.ts';
 import {
   createRun,
@@ -69,3 +70,8 @@ describe('no-op crop-year replay', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();

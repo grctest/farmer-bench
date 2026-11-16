@@ -1,5 +1,6 @@
 /** Scheduler wired into tick. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
@@ -636,3 +637,18 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advancePhase).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createSchedulerSystem).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(queueWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();

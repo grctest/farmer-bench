@@ -13,6 +13,7 @@
  * - Night-close p95 ≤ 500ms in-tick (not just bench).
  */
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
@@ -678,3 +679,40 @@ describe('§B slot order: after scheduler, before livestock', () => {
     expect(fieldMean(entry.field, 'moistureMm')).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DEFAULT_CAPACITY_RESOURCES).not.toBeAny();
+expectTypeOf(GRID_LOD_NOTICE_CODE).not.toBeAny();
+expectTypeOf(applyCropNutrientUptake).not.toBeAny();
+expectTypeOf(applyGridTickToState).not.toBeAny();
+expectTypeOf(buildGridRefForField).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(cellDelta).not.toBeAny();
+expectTypeOf(cellsOfChunk).not.toBeAny();
+expectTypeOf(createAgronomySystem).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(createSchedulerSystem).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(cropNutrientYieldScale).not.toBeAny();
+expectTypeOf(cropPotentialNutrientUptakeKgHa).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(decodeFieldDelta).not.toBeAny();
+expectTypeOf(encodeFieldDelta).not.toBeAny();
+expectTypeOf(ensureFieldGrid).not.toBeAny();
+expectTypeOf(fieldMean).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(gridEntryFor).not.toBeAny();
+expectTypeOf(gridMoistureMean).not.toBeAny();
+expectTypeOf(gridTickEnabled).not.toBeAny();
+expectTypeOf(hailSwathForDay).not.toBeAny();
+expectTypeOf(hashCells).not.toBeAny();
+expectTypeOf(lastGridTickStats).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(resetGridTickStore).not.toBeAny();
+expectTypeOf(restoreFieldGrid).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(shardChunks).not.toBeAny();
+expectTypeOf(snapshotFieldGrid).not.toBeAny();
+expectTypeOf(updateSoil).not.toBeAny();
+expectTypeOf(zoneStripsForField).not.toBeAny();

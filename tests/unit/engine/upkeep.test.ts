@@ -1,5 +1,6 @@
 /** Upkeep reserve. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
@@ -102,3 +103,10 @@ describe('upkeep reserve', () => {
     expect(postUpkeepTimeWeightedAccrual(base, base.clock)).toBe(base);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(postUpkeepTimeWeightedAccrual).not.toBeAny();
+expectTypeOf(upkeepReserve).not.toBeAny();
+expectTypeOf(upkeepTimeWeightedDebtPoints).not.toBeAny();

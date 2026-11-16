@@ -1,5 +1,6 @@
 /** Farming realities matrix. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   parseRealityEvidence,
   parseRealityRegister,
@@ -129,3 +130,8 @@ describe('farming realities matrix', () => {
     ).toThrow('duplicate reality ID A1');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(parseRealityEvidence).not.toBeAny();
+expectTypeOf(parseRealityRegister).not.toBeAny();
+expectTypeOf(renderRealitiesMatrix).not.toBeAny();

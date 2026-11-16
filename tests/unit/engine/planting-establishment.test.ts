@@ -1,5 +1,6 @@
 /** Planting establishment: named seed lots, planter setup, down-force, final planting and contract decisions. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { seedLotEstablishmentFactor } from '../../../src/farmbench/engine/crop-completion.ts';
 import { plantingSeedbedFactor } from '../../../src/farmbench/engine/crop-interventions.ts';
@@ -760,3 +761,19 @@ describe('dispatcher: late bin-run vs early tested planting', () => {
     expect(lateYield).toBeLessThan(earlyYield);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CONTRACT_FALLBACK_FACTOR).not.toBeAny();
+expectTypeOf(FINAL_PLANTING_VOID_FACTOR).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(contractSettlementMode).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createPlantingWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(deliverDueInputOrders).not.toBeAny();
+expectTypeOf(evaluateVerificationCheck).not.toBeAny();
+expectTypeOf(finalPlantingCoverage).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(plantingSeedbedFactor).not.toBeAny();
+expectTypeOf(seedLotEstablishmentFactor).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Specialty + input depth: programme terms, slot reservation/consumption, deposit/cancel/refuge. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   SEED_ORDER_DEPOSIT_PCT,
@@ -290,3 +291,14 @@ describe('seed-order deposit, cancellation and refuge', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SEED_ORDER_DEPOSIT_PCT).not.toBeAny();
+expectTypeOf(SPECIALTY_PROGRAMME_TERMS).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(seedOrderDepositCents).not.toBeAny();
+expectTypeOf(seedOrderRefugeCheck).not.toBeAny();
+expectTypeOf(specialtyProgrammeTerms).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Pass-distance physics reference tables. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -192,3 +193,13 @@ describe('trafficability integration', () => {
     expect(dry.state.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(progressAcres).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Update_memory tool. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -466,3 +467,8 @@ describe('update_memory tool', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();

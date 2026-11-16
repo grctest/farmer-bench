@@ -1,5 +1,6 @@
 /** Numeric helpers. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   assertFiniteNumber,
   compensatedSum,
@@ -31,3 +32,13 @@ describe('numeric helpers', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertFiniteNumber).not.toBeAny();
+expectTypeOf(assertFiniteNumber).returns.toBeNumber();
+expectTypeOf(compensatedSum).not.toBeAny();
+expectTypeOf(compensatedSum).parameter(0).toEqualTypeOf<Iterable<number>>();
+expectTypeOf(compensatedSum).returns.toBeNumber();
+expectTypeOf(roundHalfEven).not.toBeAny();
+expectTypeOf(roundHalfEven).parameter(0).toBeNumber();
+expectTypeOf(roundHalfEven).returns.toBeNumber();

@@ -1,5 +1,6 @@
 /** Catalog cross-reference matrix. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   buildCatalogBundle,
   loadCatalogBundle,
@@ -201,3 +202,7 @@ describe('catalog cross-reference matrix', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildCatalogBundle).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

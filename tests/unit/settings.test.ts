@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { loadSettings } from '../../src/farmbench/settings.ts';
 
 // @lat: [[unit#Unit test suite#settings]]
@@ -53,3 +54,6 @@ describe('settings', () => {
     ).toThrow('without credentials');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadSettings).not.toBeAny();

@@ -9,6 +9,7 @@
  * - `standard` and whole-field orders keep the legacy warn-only path.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -362,3 +363,11 @@ describe('§E fertilize create: top-dress cut-off carries per-zone lines', () =>
     expect(data.zones?.map((zone) => zone.zoneId)).toEqual(['Z-01']);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(checkZoneSprayBlocks).not.toBeAny();
+expectTypeOf(createFertilizerWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSprayWorkOrder).not.toBeAny();
+expectTypeOf(isBlockingLabelReason).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

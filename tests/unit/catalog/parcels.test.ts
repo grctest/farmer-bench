@@ -1,5 +1,6 @@
 /** Parcel catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadParcelCatalog,
   parseParcelCatalog,
@@ -74,3 +75,8 @@ describe('parcel catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(STARTING_LEASED_ACRES).not.toBeAny();
+expectTypeOf(loadParcelCatalog).not.toBeAny();
+expectTypeOf(parseParcelCatalog).not.toBeAny();

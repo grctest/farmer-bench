@@ -8,7 +8,7 @@ Groups keep handlers and schemas near their domain while the registry assembles 
 
 Observation, observability, and memory tools ground the agent before acting.
 
-[[src/farmbench/tools/registry/observe.ts#observeToolEntries]] exposes farm and document reads, [[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]] exposes telemetry views, and [[src/farmbench/tools/registry/memory.ts#memoryToolEntries]] manages long-term notes.
+[[src/farmbench/tools/registry/observe.ts#observeToolEntries]] exposes farm and document reads, including live insurance-policy, owner-wellbeing, co-op-equity and safety status, [[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]] exposes telemetry views, and [[src/farmbench/tools/registry/memory.ts#memoryToolEntries]] manages long-term notes.
 
 ## Field and animals
 
@@ -20,7 +20,7 @@ Field work, work orders, housing, manure, livestock, apiary, and animal care cov
 
 Finance, credit, filings, insurance, programs, leases, and land auctions cover capital decisions.
 
-[[src/farmbench/tools/registry/finance.ts#financeToolEntries]] and [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] handle money, while [[src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries]] handles tax filings. [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]], [[src/farmbench/tools/registry/programs.ts#programsToolEntries]], and [[src/farmbench/tools/registry/leases.ts#leasesToolEntries]] cover risk.
+[[src/farmbench/tools/registry/finance.ts#financeToolEntries]] and [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] handle money, including the upcoming-obligations payable wall, while [[src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries]] handles tax filings. [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]], [[src/farmbench/tools/registry/programs.ts#programsToolEntries]], and [[src/farmbench/tools/registry/leases.ts#leasesToolEntries]] cover risk.
 
 ## Markets and logistics
 
@@ -38,4 +38,4 @@ Machinery, repair, auction, labor, payroll, and training tools keep capacity run
 
 Advice, information economy, certification, compliance, documents, events, community, water, and advanced systems complete the set.
 
-[[src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries]] and [[src/farmbench/tools/registry/info-value.ts#infoValueToolEntries]] sell information. [[src/farmbench/tools/registry/certification.ts#certificationToolEntries]], [[src/farmbench/tools/registry/compliance.ts#complianceToolEntries]], and [[src/farmbench/tools/registry/documents.ts#documentsToolEntries]] enforce rules. [[src/farmbench/tools/registry/events.ts#eventsToolEntries]], [[src/farmbench/tools/registry/community.ts#communityToolEntries]], [[src/farmbench/tools/registry/water.ts#waterToolEntries]], and [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] cover the rest.
+[[src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries]] and [[src/farmbench/tools/registry/info-value.ts#infoValueToolEntries]] sell information. [[src/farmbench/tools/registry/certification.ts#certificationToolEntries]], [[src/farmbench/tools/registry/compliance.ts#complianceToolEntries]], and [[src/farmbench/tools/registry/documents.ts#documentsToolEntries]] enforce rules. [[src/farmbench/tools/registry/events.ts#eventsToolEntries]], [[src/farmbench/tools/registry/community.ts#communityToolEntries]], [[src/farmbench/tools/registry/water.ts#waterToolEntries]], and [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] cover the rest. The advanced group also exposes climate history and non-scoring human-baseline records to the agent.

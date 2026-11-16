@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -352,3 +353,18 @@ describe('atomic manifests and paged replay', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ArchiveLimitError).not.toBeAny();
+expectTypeOf(PersistedDataError).not.toBeAny();
+expectTypeOf(acquireRunLock).not.toBeAny();
+expectTypeOf(buildRunArchive).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(forceReleaseRunLock).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(openReplayCursor).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(verifyRunArchiveManifest).not.toBeAny();
+expectTypeOf(writeRunArchiveManifest).not.toBeAny();
+expectTypeOf(writeRunManifest).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Command pipeline. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   type CommandDefinition,
@@ -122,3 +123,9 @@ describe('command pipeline', () => {
     expect(state.notices).toHaveLength(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(executeCommand).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

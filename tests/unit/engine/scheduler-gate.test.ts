@@ -1,5 +1,6 @@
 /** Scripted capacity gate: scheduled work respects machine and labour capacity. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
@@ -647,3 +648,21 @@ describe('scheduler activation and status gates', () => {
     expect(data.ownerStatus.unavailable).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateOperationWorkOrder).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advancePhase).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(operatorQualifiedForOperation).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(phaseCapacity).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(postWorkOrderCosts).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();
+expectTypeOf(schedulerToolEntries).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

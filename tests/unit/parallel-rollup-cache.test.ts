@@ -1,5 +1,6 @@
 /** §H/H1 roll-up cache correctness + H5 LOD enforcement. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   allocFieldGrid,
   fieldRollup,
@@ -140,3 +141,18 @@ describe('LOD enforcement (briefing warning live)', () => {
     expect(briefingWarning).toBeNull();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(allocFieldGrid).not.toBeAny();
+expectTypeOf(cachedFieldRollup).not.toBeAny();
+expectTypeOf(cachedZoneMean).not.toBeAny();
+expectTypeOf(createRollupCache).not.toBeAny();
+expectTypeOf(enforceLOD).not.toBeAny();
+expectTypeOf(fieldRollup).not.toBeAny();
+expectTypeOf(globalRollupCache).not.toBeAny();
+expectTypeOf(lodBriefingWarning).not.toBeAny();
+expectTypeOf(markRollupDirty).not.toBeAny();
+expectTypeOf(notifyZoneCommits).not.toBeAny();
+expectTypeOf(rollupCacheStats).not.toBeAny();
+expectTypeOf(rollupCacheVersion).not.toBeAny();
+expectTypeOf(zoneMean).not.toBeAny();

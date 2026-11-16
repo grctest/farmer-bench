@@ -1,5 +1,6 @@
 /** Initial golden vectors. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   canonicalHash,
   canonicalStringify,
@@ -28,3 +29,9 @@ describe('initial golden vectors', () => {
     expect(poisson(3, 'golden-seed', 'weather', 1, 'morning', 0)).toBe(4);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(canonicalHash).not.toBeAny();
+expectTypeOf(canonicalStringify).not.toBeAny();
+expectTypeOf(poisson).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import {
   buildRunArchive,
   exportRunBundle,
@@ -109,3 +110,11 @@ describe('run archive', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildRunArchive).not.toBeAny();
+expectTypeOf(exportRunBundle).not.toBeAny();
+expectTypeOf(importRunBundle).not.toBeAny();
+expectTypeOf(verifyRunArchive).not.toBeAny();
+expectTypeOf(verifyRunArchiveManifest).not.toBeAny();
+expectTypeOf(writeRunArchiveManifest).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Run facade. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
@@ -130,3 +131,12 @@ describe('run facade', () => {
     expect(navSnapshot(run)).toBe(nav);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(navSnapshot).not.toBeAny();
+expectTypeOf(restoreRun).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

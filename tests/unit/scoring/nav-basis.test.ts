@@ -6,6 +6,7 @@
  * with the score; failed attempts are excluded from ranking but preserved.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
@@ -109,3 +110,15 @@ describe('bankruptcy is authoritative for the terminal basis', () => {
     expect(manifest.excludedFromRanking).toBe(false);
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(assessNavAcrossStates).not.toBeAny();
+expectTypeOf(bankruptcyReason).not.toBeAny();
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(commitSeasonSeedSet).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(orchestrateSeason).not.toBeAny();
+expectTypeOf(planSeasonAttempts).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Finance Night subsystems are independently instantiable and preserve order. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -62,3 +63,10 @@ describe('finance night subsystems', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(householdDrawNight).not.toBeAny();
+expectTypeOf(insuranceSettlementNight).not.toBeAny();
+expectTypeOf(payrollPenaltyNight).not.toBeAny();
+expectTypeOf(structuresWearNight).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Manure application nutrient profiles. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
@@ -63,3 +64,9 @@ describe('manure application nutrient profiles', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(calculateManureNutrients).not.toBeAny();
+expectTypeOf(isManureApplicationMethod).not.toBeAny();
+expectTypeOf(isWithinProvisionalWinterManureBan).not.toBeAny();
+expectTypeOf(manureProfileIdForSpecies).not.toBeAny();

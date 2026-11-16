@@ -1,5 +1,6 @@
 /** Mitigation loops: thermal shelter, mineral balancing, BCS trend, hazard trigger. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
@@ -361,3 +362,19 @@ describe('feed-hazard lot trigger', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyMineralTick).not.toBeAny();
+expectTypeOf(bcsTrend).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(feedHazardLotNotice).not.toBeAny();
+expectTypeOf(feedHazardTrigger).not.toBeAny();
+expectTypeOf(herdDiscipline).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(mineralBalanceReport).not.toBeAny();
+expectTypeOf(mineralBalancingDose).not.toBeAny();
+expectTypeOf(mitigateThermalLoad).not.toBeAny();
+expectTypeOf(nextBcsHistory).not.toBeAny();
+expectTypeOf(shelterThermalRelief).not.toBeAny();
+expectTypeOf(thermalBandsForDay).not.toBeAny();

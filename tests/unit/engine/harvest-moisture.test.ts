@@ -1,5 +1,6 @@
 /** Field harvest moisture. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   estimateFieldHarvestMoisturePct,
   estimateFieldHarvestMoistureWithHumidityPct,
@@ -211,3 +212,9 @@ describe('aeration humidity source (M7-19)', () => {
     ).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(estimateFieldHarvestMoisturePct).not.toBeAny();
+expectTypeOf(estimateFieldHarvestMoistureWithHumidityPct).not.toBeAny();
+expectTypeOf(resolveAerationHumidity).not.toBeAny();

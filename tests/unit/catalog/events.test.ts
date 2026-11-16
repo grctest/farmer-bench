@@ -1,5 +1,6 @@
 /** Event catalog references. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadEventsCatalog,
   parseEventsCatalog,
@@ -63,3 +64,8 @@ describe('event catalog references', () => {
     expect(() => parseEventsCatalog(bad)).toThrow(/at least one system/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadEventsCatalog).not.toBeAny();
+expectTypeOf(parseEventsCatalog).not.toBeAny();
+expectTypeOf(totalAnnualHazard).not.toBeAny();

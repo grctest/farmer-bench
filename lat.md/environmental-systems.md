@@ -26,4 +26,4 @@ Waste collection, spills, and dead-stock deadlines are scheduled obligations wit
 
 Safety certifications, hazard rates, and incident records gate dangerous work.
 
-[[src/farmbench/engine/safety.ts#SAFETY_CERTIFICATIONS]] lists required certifications, and [[src/farmbench/engine/safety.ts#evaluateWorkSafety]] gates assignment. [[src/farmbench/engine/safety.ts#safetyHazardRate]] and [[src/farmbench/engine/safety.ts#recordSafetyIncident]] price and record incidents.
+[[src/farmbench/engine/safety.ts#SAFETY_CERTIFICATIONS]] lists required certifications, and [[src/farmbench/engine/safety.ts#evaluateWorkSafety]] gates assignment. [[src/farmbench/engine/safety.ts#safetyHazardRate]] and [[src/farmbench/engine/safety.ts#recordSafetyIncident]] price and record incidents. `get_safety_status` exposes required certifications, worker coverage, incident count, and recent safety and regulatory notices through [[src/farmbench/tools/registry/observe.ts#observeToolEntries]].

@@ -1,5 +1,6 @@
 /** Reserve quality, freezing, condition and mortality. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadRealismCatalogs } from '../../../src/farmbench/catalog/realism.ts';
 import {
   grazingDaysAvailable,
@@ -495,3 +496,42 @@ describe('disease, biosecurity and calibration inputs', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DEFAULT_SELECTION_GOALS).not.toBeAny();
+expectTypeOf(REPRODUCTION_CURVES).not.toBeAny();
+expectTypeOf(SPECIES_GROWTH_CURVES).not.toBeAny();
+expectTypeOf(advanceHerdDisease).not.toBeAny();
+expectTypeOf(advanceReproduction).not.toBeAny();
+expectTypeOf(ageClassForAge).not.toBeAny();
+expectTypeOf(auctionBidsFromPrice).not.toBeAny();
+expectTypeOf(auctionSale).not.toBeAny();
+expectTypeOf(clearHerdDisease).not.toBeAny();
+expectTypeOf(conditionDrift).not.toBeAny();
+expectTypeOf(dailyMortality).not.toBeAny();
+expectTypeOf(expectedProgeny).not.toBeAny();
+expectTypeOf(feedConversionAtWeight).not.toBeAny();
+expectTypeOf(feedQualityFromValue).not.toBeAny();
+expectTypeOf(grazingDaysAvailable).not.toBeAny();
+expectTypeOf(herdQuarantined).not.toBeAny();
+expectTypeOf(inbreedingCoefficient).not.toBeAny();
+expectTypeOf(loadRealismCatalogs).not.toBeAny();
+expectTypeOf(mortalityCheck).not.toBeAny();
+expectTypeOf(overstockingConditionPenalty).not.toBeAny();
+expectTypeOf(overstockingMortalityUplift).not.toBeAny();
+expectTypeOf(processorDeliveryAcceptance).not.toBeAny();
+expectTypeOf(processorDeliverySlots).not.toBeAny();
+expectTypeOf(projectAgeStructure).not.toBeAny();
+expectTypeOf(projectHerdStructure).not.toBeAny();
+expectTypeOf(replacementRate).not.toBeAny();
+expectTypeOf(reserveQualityReport).not.toBeAny();
+expectTypeOf(selectMatings).not.toBeAny();
+expectTypeOf(selectionIndex).not.toBeAny();
+expectTypeOf(silageQualityScore).not.toBeAny();
+expectTypeOf(speciesStageReport).not.toBeAny();
+expectTypeOf(stockingDensityAuHa).not.toBeAny();
+expectTypeOf(updateLivestock).not.toBeAny();
+expectTypeOf(vaccinateHerd).not.toBeAny();
+expectTypeOf(waterFreezeFraction).not.toBeAny();
+expectTypeOf(waterQualityFromTest).not.toBeAny();
+expectTypeOf(weightAtAgeKg).not.toBeAny();

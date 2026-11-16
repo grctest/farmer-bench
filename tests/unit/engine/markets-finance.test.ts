@@ -1,5 +1,6 @@
 /** Markets. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accrueInterest,
@@ -540,3 +541,24 @@ describe('finance', () => {
     expect(accrued.finance.debtCents).toBeGreaterThan(10000);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(accrueInterest).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(borrowOperatingLine).not.toBeAny();
+expectTypeOf(createMarketState).not.toBeAny();
+expectTypeOf(createMarketSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(forwardOfferPriceCents).not.toBeAny();
+expectTypeOf(marketPrice).not.toBeAny();
+expectTypeOf(qualityAdjustedPriceCents).not.toBeAny();
+expectTypeOf(repayOperatingLine).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(seasonalMarketFactor).not.toBeAny();
+expectTypeOf(sellSpot).not.toBeAny();
+expectTypeOf(settleDueForwardContracts).not.toBeAny();
+expectTypeOf(signForwardContract).not.toBeAny();
+expectTypeOf(stepMarketPrices).not.toBeAny();

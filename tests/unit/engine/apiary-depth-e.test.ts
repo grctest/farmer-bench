@@ -1,5 +1,6 @@
 /** Apiary quality and economics. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   buyerStanding,
@@ -216,3 +217,15 @@ describe('apiary quality and economics', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyerStanding).not.toBeAny();
+expectTypeOf(dryStorageSuitability).not.toBeAny();
+expectTypeOf(extractionLabour).not.toBeAny();
+expectTypeOf(forageIndex).not.toBeAny();
+expectTypeOf(geographyForageFactor).not.toBeAny();
+expectTypeOf(honeyGrade).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(repositionCost).not.toBeAny();

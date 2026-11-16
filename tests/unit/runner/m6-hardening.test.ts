@@ -1,5 +1,6 @@
 /** Failure lockout. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -222,3 +223,9 @@ describe('reflection and day end', () => {
     expect(session.roundsUsed).toBe(1);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeBatch).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

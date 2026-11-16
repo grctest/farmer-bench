@@ -1,5 +1,6 @@
 /** Soil nutrient properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   applyNutrientFlux,
@@ -238,3 +239,11 @@ describe('soil water properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyNutrientFlux).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(nitrogenStress).not.toBeAny();
+expectTypeOf(nutrientMassBalance).not.toBeAny();
+expectTypeOf(updateSoilWithFlux).not.toBeAny();
+expectTypeOf(waterStress).not.toBeAny();

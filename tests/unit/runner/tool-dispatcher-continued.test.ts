@@ -1,5 +1,6 @@
 /** Runner tool dispatcher continued: bankruptcy, ledger balance, phenology, nutrients and work orders. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
@@ -1060,3 +1061,19 @@ describe('tool dispatcher', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(applyNutrientFlux).not.toBeAny();
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(availableTools).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();

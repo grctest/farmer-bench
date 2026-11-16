@@ -1,5 +1,6 @@
 /** Supply-shock tick and lifecycle expiry: shock revalidation, automatic expiry, settlement and cleanup. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
@@ -463,3 +464,19 @@ describe('automatic lifecycle expiry and settlement', () => {
     assertLedgerBalanced(next.ledger);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(advanceFinancialLifecycles).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(createMarketSystem).not.toBeAny();
+expectTypeOf(createNegotiationSession).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSupplyShockRecord).not.toBeAny();
+expectTypeOf(createSupplyShockSystem).not.toBeAny();
+expectTypeOf(ecosystemCreditPaymentCents).not.toBeAny();
+expectTypeOf(ecosystemEnrollmentRecord).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(placeInputOrder).not.toBeAny();
+expectTypeOf(revalidateSupplyShockExposure).not.toBeAny();
+expectTypeOf(verifyEcosystemCredits).not.toBeAny();

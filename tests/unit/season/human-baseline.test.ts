@@ -1,5 +1,6 @@
 /** Human baseline and curriculum scenarios. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildHumanBaselineReport,
@@ -112,3 +113,10 @@ describe('human baseline and curriculum scenarios', () => {
     ).toThrow(/human records/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CURRICULUM_SCENARIOS).not.toBeAny();
+expectTypeOf(buildHumanBaselineReport).not.toBeAny();
+expectTypeOf(createHumanBaselineRecord).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(runCurriculumAttempt).not.toBeAny();

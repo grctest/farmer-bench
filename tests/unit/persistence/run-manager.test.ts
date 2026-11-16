@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { runResultFilePath } from '../../../src/farmbench/persistence/run-directory.ts';
@@ -217,3 +218,14 @@ describe('run manager', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createManagedRun).not.toBeAny();
+expectTypeOf(failManagedRun).not.toBeAny();
+expectTypeOf(finishManagedRun).not.toBeAny();
+expectTypeOf(inspectRun).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(loadRunResultRecords).not.toBeAny();
+expectTypeOf(reconcileManagedRunResult).not.toBeAny();
+expectTypeOf(runResultFilePath).not.toBeAny();

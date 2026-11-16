@@ -1,5 +1,6 @@
 /** Queue discipline. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -453,3 +454,25 @@ describe('queue discipline', () => {
     ).toEqual(['LATE', 'ONTIME']);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(OVERDUE_AUTO_CANCEL_DAYS).not.toBeAny();
+expectTypeOf(OVERDUE_BUMP_CAP).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createSchedulerSystem).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(isOverdue).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(longestWaitingQueued).not.toBeAny();
+expectTypeOf(overdueCancelDue).not.toBeAny();
+expectTypeOf(overdueDays).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(preemptForHigherPriority).not.toBeAny();
+expectTypeOf(queueWaitTicks).not.toBeAny();
+expectTypeOf(queueWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();
+expectTypeOf(selectNextQueuedOrder).not.toBeAny();
+expectTypeOf(sortWorkOrders).not.toBeAny();

@@ -26,4 +26,4 @@ Fields see local variation: hail swaths, drift exposure, and per-cell weather in
 
 Multi-year climate regimes shift baseline weather and are catalog-backed for realism.
 
-[[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes.
+[[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes. Agents read the active regime, bounded history, and catalog definition through `get_climate` in [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]].

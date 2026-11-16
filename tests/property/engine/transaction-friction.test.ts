@@ -1,5 +1,6 @@
 /** Transaction friction properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   appraisalResaleCents,
@@ -111,3 +112,9 @@ describe('transaction friction properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(appraisalResaleCents).not.toBeAny();
+expectTypeOf(machinePurchaseCents).not.toBeAny();
+expectTypeOf(openedInputResaleCents).not.toBeAny();
+expectTypeOf(roundTripNetCents).not.toBeAny();

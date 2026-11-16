@@ -1,5 +1,6 @@
 /** Specialty settlement postings, licence block, contract docs, input COD/ETA. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { plantingBlocked } from '../../../src/farmbench/engine/specialty-contracts.ts';
 import {
@@ -203,3 +204,10 @@ describe('input COD and ETA revision', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SPECIALTY_CONTRACT_DOC_ROWS).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(plantingBlocked).not.toBeAny();

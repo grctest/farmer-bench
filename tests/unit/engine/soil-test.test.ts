@@ -1,5 +1,6 @@
 /** Soil-test model. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
@@ -286,3 +287,17 @@ describe('soil-test model', () => {
     expect(surface[2]?.analytes.ph).toBe(7);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SOIL_TEST_ERROR_MODEL).not.toBeAny();
+expectTypeOf(addSoilTestBusinessDays).not.toBeAny();
+expectTypeOf(assertSoilTestRecord).not.toBeAny();
+expectTypeOf(assessSoilTestSamplingConditions).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(createSoilTestRecord).not.toBeAny();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(interpolateSoilTestIdw).not.toBeAny();
+expectTypeOf(soilTestCompositeCount).not.toBeAny();
+expectTypeOf(soilTestErrorModelForVersion).not.toBeAny();
+expectTypeOf(soilTestNitrateCredit).not.toBeAny();
+expectTypeOf(soilTestTurnaroundDays).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Result-size estimator and bounding behavior. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   boundToolResultData,
   estimateJsonBytes,
@@ -34,3 +35,8 @@ describe('tool result bounding', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MAX_TOOL_RESULT_BYTES).not.toBeAny();
+expectTypeOf(boundToolResultData).not.toBeAny();
+expectTypeOf(estimateJsonBytes).not.toBeAny();

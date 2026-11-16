@@ -6,6 +6,7 @@
  * always zero. Every gap assertion below fails on that tree and passes now.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -788,3 +789,25 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BIN_PREP_COST_CENTS).not.toBeAny();
+expectTypeOf(BIN_PREP_MULTIPLIER_BAITED).not.toBeAny();
+expectTypeOf(BIN_PREP_MULTIPLIER_PREPPED).not.toBeAny();
+expectTypeOf(BIN_PREP_MULTIPLIER_UNPREPPED).not.toBeAny();
+expectTypeOf(BIN_PREP_OWNER_HOURS).not.toBeAny();
+expectTypeOf(LOGISTICS_BAITED).not.toBeAny();
+expectTypeOf(LOGISTICS_PREPPED).not.toBeAny();
+expectTypeOf(OPEN_AIR_UNCOVERED_MULTIPLIER).not.toBeAny();
+expectTypeOf(OPEN_AIR_VERMIN_MULTIPLIER).not.toBeAny();
+expectTypeOf(applyStorageShrink).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(binPrepSpoilageMultiplier).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createMarketSystem).not.toBeAny();
+expectTypeOf(grainQualityDecayBu).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(openAirExposureLossBu).not.toBeAny();
+expectTypeOf(siloHeatingLossBu).not.toBeAny();
+expectTypeOf(storageToolEntries).not.toBeAny();
+expectTypeOf(wetBinSpoilageBu).not.toBeAny();

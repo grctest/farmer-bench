@@ -1,5 +1,6 @@
 /** 09 gaps: acquisition timing at the dispatcher. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import {
@@ -411,3 +412,10 @@ describe('09 gaps: auction economics and calibration ritual at the dispatcher', 
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

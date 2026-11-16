@@ -1,5 +1,6 @@
 /** Get_financial_report tool. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -173,3 +174,10 @@ describe('get_financial_report tool', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createLedgerState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();

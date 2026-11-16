@@ -1,5 +1,6 @@
 /** Within-day memory scratchpad. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { RunStore } from '../../../src/farmbench/persistence/run-store.ts';
@@ -152,3 +153,8 @@ describe('within-day memory scratchpad', () => {
     ).toBe('');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

@@ -1,6 +1,7 @@
 /** Plan 19 evidence coverage. */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { expectTypeOf } from 'expect-type';
 import {
   parseRealityEvidence,
   parseRealityRegister,
@@ -34,3 +35,7 @@ describe('Plan 19 evidence coverage', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(parseRealityEvidence).not.toBeAny();
+expectTypeOf(parseRealityRegister).not.toBeAny();

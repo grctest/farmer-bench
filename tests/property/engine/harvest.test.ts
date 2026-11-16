@@ -1,5 +1,6 @@
 /** Harvest quality properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   drydownMoisture,
@@ -61,3 +62,7 @@ describe('harvest quality properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(drydownMoisture).not.toBeAny();
+expectTypeOf(moistureDiscountCents).not.toBeAny();

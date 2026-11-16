@@ -1,5 +1,6 @@
 /** Weather generator. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   dailyWeather,
   fieldWeather,
@@ -343,3 +344,15 @@ describe('weather generator', () => {
     ).toBe(regional.relativeHumidityPct);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(NEUTRAL_RELATIVE_HUMIDITY_PCT).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(forecastWeather).not.toBeAny();
+expectTypeOf(forecastWeatherWithConfidence).not.toBeAny();
+expectTypeOf(relativeHumidityForDay).not.toBeAny();
+expectTypeOf(validateDailyWeather).not.toBeAny();
+expectTypeOf(validateRelativeHumidityPct).not.toBeAny();
+expectTypeOf(weatherMonthForRunDay).not.toBeAny();
+expectTypeOf(weatherYear).not.toBeAny();

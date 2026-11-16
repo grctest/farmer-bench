@@ -1,5 +1,6 @@
 /** Machinery. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   updateWorkerDay,
   workerAvailable,
@@ -125,3 +126,13 @@ describe('labor', () => {
     expect(workerAvailable(next, 8)).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyMachineWear).not.toBeAny();
+expectTypeOf(breakdownHazard).not.toBeAny();
+expectTypeOf(machineWorkRateFactor).not.toBeAny();
+expectTypeOf(refuelTank).not.toBeAny();
+expectTypeOf(repairMachine).not.toBeAny();
+expectTypeOf(rollBreakdown).not.toBeAny();
+expectTypeOf(updateWorkerDay).not.toBeAny();
+expectTypeOf(workerAvailable).not.toBeAny();

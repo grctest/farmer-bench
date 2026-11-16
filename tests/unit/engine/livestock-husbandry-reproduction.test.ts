@@ -1,5 +1,6 @@
 /** Livestock husbandry and reproduction: conception, dystocia, farrowing, parasites, treatment, movement and disposal. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   rngPhaseCoordinate,
@@ -722,3 +723,17 @@ describe('chore delegation through assign_task', () => {
     expect(refused.code).not.toBe('OK');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(animalCareToolEntries).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(conceptionProbability).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(dystociaRisk).not.toBeAny();
+expectTypeOf(laborToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();
+expectTypeOf(rngPhaseCoordinate).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Seed variation and bands. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   createRun,
   endPhase,
@@ -52,3 +53,9 @@ describe('seed variation and bands', () => {
     expect(new Set(totals).size).toBe(SEEDS.length);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
+expectTypeOf(weatherYear).not.toBeAny();

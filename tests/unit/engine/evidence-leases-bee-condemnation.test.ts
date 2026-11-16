@@ -1,5 +1,6 @@
 /** Evidence, leases and bee condemnation: forced treatment, crop-share settlement and exploit detection. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   detectExploitPatterns,
@@ -185,3 +186,21 @@ describe('exploit detection rules', () => {
     expect(codes).toContain('EXPLOIT_DUPLICATE_EVENT');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(EXPLOIT_DETECTION_RULES).not.toBeAny();
+expectTypeOf(FORCED_TREATMENT_STANDING_HIT).not.toBeAny();
+expectTypeOf(beeFeedOrderEtaTicks).not.toBeAny();
+expectTypeOf(beeFeedTicksRemaining).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(cropShareSettlementCents).not.toBeAny();
+expectTypeOf(detectExploitPatterns).not.toBeAny();
+expectTypeOf(forcedTreatmentCondemnedKg).not.toBeAny();
+expectTypeOf(forcedTreatmentStandingHit).not.toBeAny();
+expectTypeOf(landlordStandingDelta).not.toBeAny();
+expectTypeOf(leaseNoticeRequiredDay).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(missedNoticeRecurrenceDay).not.toBeAny();
+expectTypeOf(recordDetectedExploits).not.toBeAny();
+expectTypeOf(recordExploitEvidence).not.toBeAny();

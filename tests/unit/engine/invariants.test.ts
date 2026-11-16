@@ -1,5 +1,6 @@
 /** State invariants. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -122,3 +123,8 @@ describe('state invariants', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

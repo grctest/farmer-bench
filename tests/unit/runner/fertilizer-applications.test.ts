@@ -1,5 +1,6 @@
 /** Fertilizer application history. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -229,3 +230,9 @@ describe('fertilizer application history', () => {
     expect(session.run.state.finance.cashCents).toBe(initialCash);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Split-N growth-stage efficacy. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -422,3 +423,16 @@ describe('split-vs-upfront settling', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(createFertilizerWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(isFertilizerProductExpired).not.toBeAny();
+expectTypeOf(isSplitNStage).not.toBeAny();
+expectTypeOf(isTopDressPastCutoff).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(mixingPadSpillOutcome).not.toBeAny();
+expectTypeOf(splitNitrogenEfficacy).not.toBeAny();
+expectTypeOf(spreaderUniformityOutcome).not.toBeAny();
+expectTypeOf(ureaIncorporationEfficacy).not.toBeAny();

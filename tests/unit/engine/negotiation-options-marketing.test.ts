@@ -1,5 +1,6 @@
 /** Multi-round negotiation, options and structured marketing: offers, reservation prices, option settlement. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadNegotiationCatalog } from '../../../src/farmbench/catalog/negotiation.ts';
 import { loadOptionsCatalog } from '../../../src/farmbench/catalog/options.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -454,3 +455,29 @@ describe('/ action-tool execution', () => {
     ).toBe('UNKNOWN_CONTRACT');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(counterQuoteForRound).not.toBeAny();
+expectTypeOf(createMarketState).not.toBeAny();
+expectTypeOf(createNegotiationSession).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(expireNegotiationSession).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(loadNegotiationCatalog).not.toBeAny();
+expectTypeOf(loadOptionsCatalog).not.toBeAny();
+expectTypeOf(marketPrice).not.toBeAny();
+expectTypeOf(negotiationAgreedPriceCents).not.toBeAny();
+expectTypeOf(openOptionPosition).not.toBeAny();
+expectTypeOf(openingCounterQuoteCents).not.toBeAny();
+expectTypeOf(optionIntrinsicValueCents).not.toBeAny();
+expectTypeOf(optionMarginCallCents).not.toBeAny();
+expectTypeOf(optionMarginCents).not.toBeAny();
+expectTypeOf(optionMarkValueCents).not.toBeAny();
+expectTypeOf(optionPremiumCentsPerUnit).not.toBeAny();
+expectTypeOf(optionPremiumTotalCents).not.toBeAny();
+expectTypeOf(seededReservationPriceCents).not.toBeAny();
+expectTypeOf(settleOptionPosition).not.toBeAny();
+expectTypeOf(shouldExerciseOption).not.toBeAny();
+expectTypeOf(structuredMarketingPayoffCents).not.toBeAny();
+expectTypeOf(submitNegotiationOffer).not.toBeAny();

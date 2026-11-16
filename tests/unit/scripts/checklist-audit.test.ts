@@ -1,6 +1,7 @@
 /** Plan 14 farming-year checklist audit. */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { expectTypeOf } from 'expect-type';
 import {
   auditChecklist,
   auditChecklistWithMechanics,
@@ -58,3 +59,11 @@ describe('Plan 14 farming-year checklist audit', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(auditChecklist).not.toBeAny();
+expectTypeOf(auditChecklistWithMechanics).not.toBeAny();
+expectTypeOf(listTools).not.toBeAny();
+expectTypeOf(mechanicsForChecklistItem).not.toBeAny();
+expectTypeOf(parseFarmingYearChecklist).not.toBeAny();
+expectTypeOf(toolsForChecklistItem).not.toBeAny();

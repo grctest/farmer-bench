@@ -1,5 +1,6 @@
 /** People and animals: hired labour, satisfaction, livestock cohorts, training and task assignment. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   careStatus,
   emptyCareState,
@@ -304,3 +305,20 @@ describe('— people and animals', () => {
     expect(neighbour.standing).toBe(100);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(adjustReputation).not.toBeAny();
+expectTypeOf(applyCommunityComplaintEvents).not.toBeAny();
+expectTypeOf(careStatus).not.toBeAny();
+expectTypeOf(communityStandingBand).not.toBeAny();
+expectTypeOf(createNeighbourState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(emptyCareState).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(farmWelfare).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(herdWelfare).not.toBeAny();
+expectTypeOf(recordCareTask).not.toBeAny();
+expectTypeOf(reputationBand).not.toBeAny();
+expectTypeOf(reputationPriceMultiplier).not.toBeAny();
+expectTypeOf(welfareBand).not.toBeAny();

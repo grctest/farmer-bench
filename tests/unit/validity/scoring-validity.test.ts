@@ -1,5 +1,6 @@
 /** G scoring and validity acceptance. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -540,3 +541,57 @@ describe('G scoring and validity acceptance', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ERRATA_VERSION_POLICY).not.toBeAny();
+expectTypeOf(EXPLOIT_BOT_IDS).not.toBeAny();
+expectTypeOf(NIGHTLY_DRIVER_SAMPLES).not.toBeAny();
+expectTypeOf(NIGHTLY_EXAMPLE_COUNT).not.toBeAny();
+expectTypeOf(aggregatePreflightChecks).not.toBeAny();
+expectTypeOf(assertArchiveUnchanged).not.toBeAny();
+expectTypeOf(assertExploitBotCoverage).not.toBeAny();
+expectTypeOf(assertMetamorphicCoverage).not.toBeAny();
+expectTypeOf(assertPublicArtifactDisclosesNoSeed).not.toBeAny();
+expectTypeOf(assertReplacementOnlyForHarnessError).not.toBeAny();
+expectTypeOf(assertSeedDisclosure).not.toBeAny();
+expectTypeOf(buildLeaderboard).not.toBeAny();
+expectTypeOf(buildResultProvenance).not.toBeAny();
+expectTypeOf(buildRunNavAudit).not.toBeAny();
+expectTypeOf(buildRunReport).not.toBeAny();
+expectTypeOf(buildSeedDisclosure).not.toBeAny();
+expectTypeOf(canonicalHash).not.toBeAny();
+expectTypeOf(capabilityEnforcementReport).not.toBeAny();
+expectTypeOf(checkBudget).not.toBeAny();
+expectTypeOf(compareArchivedOutcomes).not.toBeAny();
+expectTypeOf(compareRunArchives).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createErrataRecord).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createRunResultRecord).not.toBeAny();
+expectTypeOf(createSealedRunResultRecord).not.toBeAny();
+expectTypeOf(detectAdapterDrift).not.toBeAny();
+expectTypeOf(discoverRetainedEvidence).not.toBeAny();
+expectTypeOf(evaluateBaselineReleaseGate).not.toBeAny();
+expectTypeOf(forcedLiquidationBreakdown).not.toBeAny();
+expectTypeOf(heuristicBeatsBaseline).not.toBeAny();
+expectTypeOf(indexRetainedEvidence).not.toBeAny();
+expectTypeOf(labelCounterfactualExperiment).not.toBeAny();
+expectTypeOf(liquidationWindowOpen).not.toBeAny();
+expectTypeOf(metamorphicCoverage).not.toBeAny();
+expectTypeOf(navAssetTotalCents).not.toBeAny();
+expectTypeOf(navLiabilityTotalCents).not.toBeAny();
+expectTypeOf(parseBaselineGateInput).not.toBeAny();
+expectTypeOf(promptParityGate).not.toBeAny();
+expectTypeOf(rebuildReportFromStoredScore).not.toBeAny();
+expectTypeOf(reconcileNavBreakdown).not.toBeAny();
+expectTypeOf(recoverPlantedReportingBug).not.toBeAny();
+expectTypeOf(resultProvenanceFingerprint).not.toBeAny();
+expectTypeOf(runExploitBotSuite).not.toBeAny();
+expectTypeOf(runMetamorphicSuite).not.toBeAny();
+expectTypeOf(runNightlyHarness).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();
+expectTypeOf(stripPrivateArtifactFields).not.toBeAny();
+expectTypeOf(terminalLiquidationBeatsHolding).not.toBeAny();
+expectTypeOf(terminalNavAssessment).not.toBeAny();
+expectTypeOf(validateRunResultRecord).not.toBeAny();
+expectTypeOf(verifySealedRunResultRecord).not.toBeAny();

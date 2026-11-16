@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import {
   exportRunBundle,
   verifyRunBundle,
@@ -68,3 +69,8 @@ describe('verify_run_bundle entrypoint', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(exportRunBundle).not.toBeAny();
+expectTypeOf(verifyRunBundle).not.toBeAny();
+expectTypeOf(writeRunArchiveManifest).not.toBeAny();

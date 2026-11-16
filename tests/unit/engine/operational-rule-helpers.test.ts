@@ -1,5 +1,6 @@
 /** Operational rule helpers. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   autoResumeAllowed,
   forcedTreatmentCondemnsLot,
@@ -24,3 +25,11 @@ describe('operational rule helpers', () => {
     expect(wasteCollectionDue(4, 3)).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(autoResumeAllowed).not.toBeAny();
+expectTypeOf(forceMajeureGranted).not.toBeAny();
+expectTypeOf(forcedTreatmentCondemnsLot).not.toBeAny();
+expectTypeOf(transactionRoundTripLossCents).not.toBeAny();
+expectTypeOf(wasteCollectionDue).not.toBeAny();
+expectTypeOf(workOrderResumePriority).not.toBeAny();

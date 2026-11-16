@@ -1,5 +1,6 @@
 /** Livestock tool depth (/02/03/05, ). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -279,3 +280,8 @@ describe('product quarantine path', () => {
     expect(result.code).toBe('QUARANTINE_BLOCK');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Machinery configuration, uptime and fuel logistics: option gating refuses invalid setups, lead times, breakdowns. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   calibrationOverdue,
@@ -924,3 +925,35 @@ describe('weight changes feed compaction through the existing seam', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(AUCTION_RELIST_COST_CENTS).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(auctionMeetsReserve).not.toBeAny();
+expectTypeOf(auctionRealisedGrossCents).not.toBeAny();
+expectTypeOf(breakdownHazard).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(calibrationOverdue).not.toBeAny();
+expectTypeOf(checkMachineConfigure).not.toBeAny();
+expectTypeOf(compactionUplift).not.toBeAny();
+expectTypeOf(createMachinerySystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(factoryOptionsAdjustments).not.toBeAny();
+expectTypeOf(fuelBulkDiscountRate).not.toBeAny();
+expectTypeOf(fuelDeliveryCostCents).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(machineDelivered).not.toBeAny();
+expectTypeOf(machineFuelBurnL).not.toBeAny();
+expectTypeOf(machinePhysicsForOrder).not.toBeAny();
+expectTypeOf(machineWeightFuelUpliftPct).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(planterSeedErrorPct).not.toBeAny();
+expectTypeOf(repairDowntimeDays).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(rollBreakdown).not.toBeAny();
+expectTypeOf(sprayerOverapplyPct).not.toBeAny();
+expectTypeOf(tyreFuelUpliftPct).not.toBeAny();

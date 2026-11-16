@@ -1,5 +1,6 @@
 /** T6 copper: cattle mineral poisons sheep (committable dose), sheep mineral is clean. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ensureIndividuals } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
@@ -449,3 +450,17 @@ describe('T6 two curves side by side (feed path untouched)', () => {
     ).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(COPPER_DOSING_PER_HEAD_CAP).not.toBeAny();
+expectTypeOf(COPPER_TOXICITY_WITHDRAWAL_DAYS).not.toBeAny();
+expectTypeOf(RATION_PRODUCTS).not.toBeAny();
+expectTypeOf(SPECIES_RATIONS).not.toBeAny();
+expectTypeOf(assessCopperPoisoning).not.toBeAny();
+expectTypeOf(assessFeedHazard).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(ensureIndividuals).not.toBeAny();
+expectTypeOf(evaluateRation).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();

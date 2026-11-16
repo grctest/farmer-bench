@@ -1,5 +1,6 @@
 /** Apiary tools. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
@@ -507,3 +508,9 @@ describe('apiary tools', () => {
     expect(repeat.state.apiary[0]?.placement).toBe('near_bloom');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(sellLivestockProduct).not.toBeAny();

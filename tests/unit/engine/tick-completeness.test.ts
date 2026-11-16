@@ -1,5 +1,6 @@
 /** Tick completeness: exact-set validation and the single standard assembly. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   createStandardSystems,
@@ -113,3 +114,11 @@ describe('tick completeness', () => {
     expect(() => endPhase(nightBad, [], undefined)).toThrow(/duplicate/i);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertSameSystemSet).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createStandardSystems).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(standardSystemNames).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Dispatcher scripted driver. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   createRun,
   endPhase,
@@ -27,3 +28,10 @@ describe('dispatcher scripted driver', () => {
     expect(snapshot(session.run).stateHash).toBe(dispatched.finalHash);
   }, 90_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(runDispatcherNoopYear).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();

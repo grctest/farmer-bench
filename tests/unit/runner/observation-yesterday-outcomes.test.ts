@@ -1,5 +1,6 @@
 /** Day-result outcome coverage beyond work-order/ledger/P&L (M6-05 remainder). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -83,3 +84,8 @@ describe('yesterday outcome coverage', () => {
     expect(observation.yesterday).not.toHaveProperty('failedWorkOrders');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

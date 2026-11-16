@@ -1,5 +1,6 @@
 /** Lender, insurance, contracts, compliance, farm programs and cooperative equity and patronage. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { filingPenaltyCents } from '../../../src/farmbench/engine/compliance.ts';
 import { coopEquityValueCents } from '../../../src/farmbench/engine/coop.ts';
 import { fsaPaymentCents } from '../../../src/farmbench/engine/fsa.ts';
@@ -30,3 +31,14 @@ describe('extended-systems finance advanced', () => {
     expect(coopEquityValueCents(1000, 0.2)).toBe(800);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(borrowingBaseCents).not.toBeAny();
+expectTypeOf(coinsurancePayoutCents).not.toBeAny();
+expectTypeOf(contaminationDowngrade).not.toBeAny();
+expectTypeOf(contractSettlementCents).not.toBeAny();
+expectTypeOf(coopEquityValueCents).not.toBeAny();
+expectTypeOf(covenantBreached).not.toBeAny();
+expectTypeOf(filingPenaltyCents).not.toBeAny();
+expectTypeOf(fsaPaymentCents).not.toBeAny();
+expectTypeOf(nonCropPremiumCents).not.toBeAny();

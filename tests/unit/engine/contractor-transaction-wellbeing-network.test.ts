@@ -1,5 +1,6 @@
 /** Contractor capacity, transaction friction, owner wellbeing and information network behaviour. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyContractorBookings,
   bookContractor,
@@ -441,3 +442,39 @@ describe('information network', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(adjustedRiskRate).not.toBeAny();
+expectTypeOf(advanceOwnerWellbeing).not.toBeAny();
+expectTypeOf(adviceObservation).not.toBeAny();
+expectTypeOf(adviceSource).not.toBeAny();
+expectTypeOf(applyContractorBookings).not.toBeAny();
+expectTypeOf(appraisalResaleCents).not.toBeAny();
+expectTypeOf(attendEvent).not.toBeAny();
+expectTypeOf(bidAskSpreadCents).not.toBeAny();
+expectTypeOf(bookContractor).not.toBeAny();
+expectTypeOf(cancellationPenaltyCents).not.toBeAny();
+expectTypeOf(contractorBaseRateCents).not.toBeAny();
+expectTypeOf(contractorBookedShare).not.toBeAny();
+expectTypeOf(contractorPoolCrewDays).not.toBeAny();
+expectTypeOf(contractorQuotedRateCents).not.toBeAny();
+expectTypeOf(contractorWeekQuote).not.toBeAny();
+expectTypeOf(createOwnerInjurySeam).not.toBeAny();
+expectTypeOf(createOwnerWellbeing).not.toBeAny();
+expectTypeOf(forwardDefaultOutcome).not.toBeAny();
+expectTypeOf(heroScheduleDetected).not.toBeAny();
+expectTypeOf(isOwnerUnavailable).not.toBeAny();
+expectTypeOf(knowledgeFlagReduction).not.toBeAny();
+expectTypeOf(machineFlipNetCents).not.toBeAny();
+expectTypeOf(machinePurchaseCents).not.toBeAny();
+expectTypeOf(nextWeekWithCapacity).not.toBeAny();
+expectTypeOf(openedInputResaleCents).not.toBeAny();
+expectTypeOf(ownerInjuryProbability).not.toBeAny();
+expectTypeOf(ownerStatus).not.toBeAny();
+expectTypeOf(ownerStatusPayload).not.toBeAny();
+expectTypeOf(regionalContractorIndex).not.toBeAny();
+expectTypeOf(roundTripNetCents).not.toBeAny();
+expectTypeOf(rumourItem).not.toBeAny();
+expectTypeOf(rumourReliability).not.toBeAny();
+expectTypeOf(transactionFeeCents).not.toBeAny();
+expectTypeOf(wellbeingBand).not.toBeAny();

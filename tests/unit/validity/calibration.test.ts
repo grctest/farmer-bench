@@ -1,5 +1,6 @@
 /** Calibration acceptance bands. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { buildDefaultCalibrationObservations } from '../../../scripts/calibration-report.ts';
 import { REQUIRED_SOURCE_CONSTANT_IDS } from '../../../src/farmbench/catalog/source-register.ts';
 import {
@@ -174,3 +175,18 @@ describe('calibration acceptance bands', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CALIBRATION_BANDS).not.toBeAny();
+expectTypeOf(CALIBRATION_SOURCE_EXCLUSIONS).not.toBeAny();
+expectTypeOf(REQUIRED_SOURCE_CONSTANT_IDS).not.toBeAny();
+expectTypeOf(assertCalibrationBand).not.toBeAny();
+expectTypeOf(assertCalibrationBands).not.toBeAny();
+expectTypeOf(assertCalibrationSourceCoverage).not.toBeAny();
+expectTypeOf(buildDefaultCalibrationObservations).not.toBeAny();
+expectTypeOf(calibrationAcceptanceGate).not.toBeAny();
+expectTypeOf(calibrationEvidence).not.toBeAny();
+expectTypeOf(evaluateCalibrationBand).not.toBeAny();
+expectTypeOf(evaluateCalibrationBands).not.toBeAny();
+expectTypeOf(summarizeCalibrationBands).not.toBeAny();
+expectTypeOf(summarizeCalibrationSourceCoverage).not.toBeAny();

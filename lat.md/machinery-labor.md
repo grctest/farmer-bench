@@ -18,7 +18,7 @@ Fuel burn, bulk discounts, tank reserves, and delivery costs shape operating exp
 
 ## Labor
 
-Workers carry skills, schedules, injuries, and pay that gate assignment.
+Workers carry skills, schedules, injuries, and pay that gate assignment. One-off chores include ditch/noxious-weed mowing and lane/culvert checks through `assign_task` in [[src/farmbench/tools/registry/labor.ts]].
 
 [[src/farmbench/engine/labor.ts#WorkerState]] is the worker record, and [[src/farmbench/engine/labor.ts#updateWorkerDay]] advances fatigue and pay. [[src/farmbench/engine/labor.ts#settleWorkerPay]] and [[src/farmbench/engine/labor.ts#workerAvailable]] gate availability, while [[src/farmbench/engine/labor-system.ts#createLaborSystem]] runs the daily crew pass.
 

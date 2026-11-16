@@ -1,5 +1,6 @@
 /** CanonicalStringify. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   canonicalHash,
   canonicalStringify,
@@ -63,3 +64,8 @@ describe('canonicalStringify', () => {
     expect(sha256HexUtf8('farmbench')).toHaveLength(64);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(canonicalHash).not.toBeAny();
+expectTypeOf(canonicalStringify).not.toBeAny();
+expectTypeOf(sha256HexUtf8).not.toBeAny();

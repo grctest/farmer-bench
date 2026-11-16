@@ -1,5 +1,6 @@
 /** Land auctions and rent renegotiation: auction bidding, acreage checks, calibration release gates. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { collectCalibrationClaims } from '../../../scripts/calibration-report.ts';
 import {
   buildCalibrationReport,
@@ -346,3 +347,17 @@ describe('calibration release gate', () => {
     expect(outOfBand.blockers[0]?.reason).toBe('out-of-band');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildCalibrationReport).not.toBeAny();
+expectTypeOf(calibrationReleaseGate).not.toBeAny();
+expectTypeOf(collectCalibrationClaims).not.toBeAny();
+expectTypeOf(commodityCycleIndex).not.toBeAny();
+expectTypeOf(createMarketState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(leaseAuctionReserveCentsPerAcre).not.toBeAny();
+expectTypeOf(neighbourAuctionBids).not.toBeAny();
+expectTypeOf(renegotiateLeaseRent).not.toBeAny();
+expectTypeOf(settleLeaseAuction).not.toBeAny();

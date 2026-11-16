@@ -1,5 +1,6 @@
 /** Markets, certification and contracts: labels, premiums, direct channels, defaults and appeals. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applicationViolationReasons,
   CROP_PROTECTION_LABELS,
@@ -417,3 +418,34 @@ describe('soil memory helpers', () => {
     ).toBeGreaterThan(0.5);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CROP_PROTECTION_LABELS).not.toBeAny();
+expectTypeOf(CROP_STAGE_LADDER).not.toBeAny();
+expectTypeOf(advanceWeedSeedbank).not.toBeAny();
+expectTypeOf(applicationViolationReasons).not.toBeAny();
+expectTypeOf(certificationExpectedRecords).not.toBeAny();
+expectTypeOf(certificationPremiumPct).not.toBeAny();
+expectTypeOf(certificationRecordsComplete).not.toBeAny();
+expectTypeOf(certificationStatus).not.toBeAny();
+expectTypeOf(createCertificationApplication).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(decayHerbicideCarryover).not.toBeAny();
+expectTypeOf(directCapacityRemaining).not.toBeAny();
+expectTypeOf(directLabourCostCents).not.toBeAny();
+expectTypeOf(directSalePriceCents).not.toBeAny();
+expectTypeOf(erosionLossKgHaPerYear).not.toBeAny();
+expectTypeOf(herdWithdrawalActive).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(matchingWithdrawalActive).not.toBeAny();
+expectTypeOf(plantBackMet).not.toBeAny();
+expectTypeOf(protectionProductLabel).not.toBeAny();
+expectTypeOf(recordCertificationPractice).not.toBeAny();
+expectTypeOf(recordViolation).not.toBeAny();
+expectTypeOf(residueTestOutcome).not.toBeAny();
+expectTypeOf(resolveCertificationSale).not.toBeAny();
+expectTypeOf(settleDueForwardContracts).not.toBeAny();
+expectTypeOf(signForwardContract).not.toBeAny();
+expectTypeOf(traceabilityComplete).not.toBeAny();
+expectTypeOf(updatePhosphorusStratification).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Co-op and lease Night wiring: capital calls, departure, failure, crop-share, renewal. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   capitalCallCents,
   coopDeparture,
@@ -221,3 +222,19 @@ describe('lease renewal on notice day', () => {
     expect(leaseRenewalTerms).toBeDefined();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(capitalCallCents).not.toBeAny();
+expectTypeOf(coopDeparture).not.toBeAny();
+expectTypeOf(coopFailureExposure).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(cropShareSettlement).not.toBeAny();
+expectTypeOf(financeToolEntries).not.toBeAny();
+expectTypeOf(landlordStandingDelta).not.toBeAny();
+expectTypeOf(leaseNoticeRequiredDay).not.toBeAny();
+expectTypeOf(leaseRenewalTerms).not.toBeAny();
+expectTypeOf(leaseRenews).not.toBeAny();
+expectTypeOf(leaseRenewsAutomatically).not.toBeAny();
+expectTypeOf(leasesToolEntries).not.toBeAny();

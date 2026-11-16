@@ -1,5 +1,6 @@
 /** Scripted whole-farm run. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   runScriptedFarmYear,
   runScriptedFarmYears,
@@ -83,3 +84,7 @@ describe('scripted whole-farm run', () => {
     expect(result.score.outcome).toBe('completed');
   }, 180_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(runScriptedFarmYear).not.toBeAny();
+expectTypeOf(runScriptedFarmYears).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Tax and compliance Night wiring: depreciation/expensing, sweeper, force majeure. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   complianceAppliedDay,
   complianceFiledDay,
@@ -155,3 +156,17 @@ describe('compliance seam codecs', () => {
     expect(complianceAppliedDay(apps, 'movement_records')).toBe(12);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(COMPLIANCE_FILING_REQUIREMENTS).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(complianceAppliedDay).not.toBeAny();
+expectTypeOf(complianceFiledDay).not.toBeAny();
+expectTypeOf(compliancePenalizedKey).not.toBeAny();
+expectTypeOf(complianceToolEntries).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(depreciationExpenseCents).not.toBeAny();
+expectTypeOf(evaluateComplianceFiling).not.toBeAny();
+expectTypeOf(expensingDeductionCents).not.toBeAny();
+expectTypeOf(underpaymentPenalty).not.toBeAny();

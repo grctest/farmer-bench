@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import {
   appendSeasonProgress,
   readSeasonProgress,
@@ -52,3 +53,8 @@ describe('season progress journal', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(appendSeasonProgress).not.toBeAny();
+expectTypeOf(readSeasonProgress).not.toBeAny();
+expectTypeOf(seasonProgressPath).not.toBeAny();

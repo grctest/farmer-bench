@@ -1,5 +1,6 @@
 /** Crop catalog acceptance. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCropCatalog } from '../../../src/farmbench/catalog/crops.ts';
 import {
   cropEconomicIndicators,
@@ -257,3 +258,15 @@ describe('catalog margin and break-even indicators', () => {
     expect(planter ?? 0).toBeLessThan(1);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CROP_IDS).not.toBeAny();
+expectTypeOf(celsiusDaysToFahrenheitDays).not.toBeAny();
+expectTypeOf(cropEconomicIndicators).not.toBeAny();
+expectTypeOf(fahrenheitDaysToCelsiusDays).not.toBeAny();
+expectTypeOf(grossRevenueCentsPerAcre).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(loadCropCatalog).not.toBeAny();
+expectTypeOf(provenanceGaps).not.toBeAny();
+expectTypeOf(representativeMachineHoursPerHa).not.toBeAny();
+expectTypeOf(seedCostCentsPerAcre).not.toBeAny();

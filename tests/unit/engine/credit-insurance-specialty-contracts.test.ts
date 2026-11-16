@@ -1,5 +1,6 @@
 /** Credit products, non-crop insurance, specialty contracts and seed intellectual-property terms. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyRatingEvent,
   creditDecision,
@@ -303,3 +304,42 @@ describe('specialty contracts and seed IP', () => {
     ).toBe(48_000);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(EMERGENCY_MICRO_LOAN_CAP_CENTS).not.toBeAny();
+expectTypeOf(applyRatingEvent).not.toBeAny();
+expectTypeOf(assetCovered).not.toBeAny();
+expectTypeOf(claimNoticeMet).not.toBeAny();
+expectTypeOf(claimPayoutCents).not.toBeAny();
+expectTypeOf(cleanoutComplete).not.toBeAny();
+expectTypeOf(cleanoutHoursRequired).not.toBeAny();
+expectTypeOf(coinsurancePayoutCents).not.toBeAny();
+expectTypeOf(coinsurancePenaltyFactor).not.toBeAny();
+expectTypeOf(contaminationDowngrade).not.toBeAny();
+expectTypeOf(contractSettlementCents).not.toBeAny();
+expectTypeOf(creditDecision).not.toBeAny();
+expectTypeOf(creditProcessingLagDays).not.toBeAny();
+expectTypeOf(creditProductAvailable).not.toBeAny();
+expectTypeOf(creditRatePct).not.toBeAny();
+expectTypeOf(creditRateSpreadPct).not.toBeAny();
+expectTypeOf(deductiblePayoutCents).not.toBeAny();
+expectTypeOf(emergencyMicroLoanDrawCents).not.toBeAny();
+expectTypeOf(emergencyMicroLoanInterestCents).not.toBeAny();
+expectTypeOf(failedLotPriceCents).not.toBeAny();
+expectTypeOf(identityPreservedSettlementCents).not.toBeAny();
+expectTypeOf(ipPremiumCents).not.toBeAny();
+expectTypeOf(isolationDistanceMet).not.toBeAny();
+expectTypeOf(maltingBarleySettlementCents).not.toBeAny();
+expectTypeOf(nonCropPolicyStatus).not.toBeAny();
+expectTypeOf(nonCropPremiumCents).not.toBeAny();
+expectTypeOf(offTypeToleranceMet).not.toBeAny();
+expectTypeOf(plantingBlocked).not.toBeAny();
+expectTypeOf(policyActive).not.toBeAny();
+expectTypeOf(ratingFromSignals).not.toBeAny();
+expectTypeOf(refugeComplianceMet).not.toBeAny();
+expectTypeOf(renewalPremiumCents).not.toBeAny();
+expectTypeOf(requiresCommercialDenial).not.toBeAny();
+expectTypeOf(requiresRatingB).not.toBeAny();
+expectTypeOf(seedOrderCancellationFeeCents).not.toBeAny();
+expectTypeOf(stewardshipAudit).not.toBeAny();
+expectTypeOf(underwriterInspection).not.toBeAny();

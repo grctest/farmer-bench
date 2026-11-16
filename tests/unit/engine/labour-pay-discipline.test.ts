@@ -1,5 +1,6 @@
 /** Pay, reliability and season discipline (split from `labour-verification-apiary.test.ts` for the file-size gate). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { expectedSeasonErrors } from '../../../src/farmbench/engine/labour-management.ts';
@@ -213,3 +214,13 @@ describe('pay, reliability and season discipline', () => {
     expect(over.code).toBe('VALIDATION_ERROR');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(cdlGateForHaul).not.toBeAny();
+expectTypeOf(contractorSpecPenaltyCents).not.toBeAny();
+expectTypeOf(createLaborSystem).not.toBeAny();
+expectTypeOf(expectedSeasonErrors).not.toBeAny();
+expectTypeOf(laborPayrollToolEntries).not.toBeAny();
+expectTypeOf(laborToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

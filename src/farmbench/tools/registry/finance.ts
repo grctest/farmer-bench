@@ -19,6 +19,7 @@ import {
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroLoanDrawCents,
 } from '../../engine/credit.ts';
+import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
   borrowOperatingLine,
   issueTermLoan,
@@ -713,6 +714,50 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             // (zero-debt) baseline through the consumed upkeep maths.
             debtVsClean: compareUpkeepLedgers(items, []),
           },
+        };
+      },
+    },
+  },
+  {
+    order: 26.5,
+    tool: {
+      name: 'get_upcoming_obligations',
+      domain: 'finance',
+      action: 'get_obligations',
+      phase: '*',
+      description:
+        'Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          horizonDays: { type: 'integer', minimum: 1, maximum: 365 },
+          horizon_days: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requested =
+          typeof input.horizonDays === 'number'
+            ? input.horizonDays
+            : typeof input.horizon_days === 'number'
+              ? input.horizon_days
+              : 30;
+        if (!Number.isInteger(requested) || requested < 1 || requested > 365) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'horizonDays',
+              reason: 'horizon must be an integer from 1 to 365 days',
+            },
+          };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: upcomingObligationItems(state, requested),
         };
       },
     },

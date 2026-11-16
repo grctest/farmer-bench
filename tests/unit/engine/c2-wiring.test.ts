@@ -1,5 +1,6 @@
 /** C2-01 storm tile blowouts and repair. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { uniform } from '../../../src/farmbench/core/rng.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
@@ -517,3 +518,22 @@ describe('C2-04 variety ordering and strip-trial linkage', () => {
     expect(trial.state.stripTrials?.[0]?.varietyId).toBe('corn_full_110rm');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(advanceClimateState).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyFieldOperationCompletion).not.toBeAny();
+expectTypeOf(createAgronomySystem).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createFertilizerWorkOrder).not.toBeAny();
+expectTypeOf(createNeighbourState).not.toBeAny();
+expectTypeOf(createPlantingWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(fieldLocationFromId).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(stormTileBlowoutProbability).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

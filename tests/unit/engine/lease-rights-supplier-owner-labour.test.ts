@@ -1,5 +1,6 @@
 /** Lease rights, supplier disruption, payment terms and unpriced owner labour. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   supplierConstrainedQuantity,
   supplierQuotedUnitPriceCents,
@@ -98,3 +99,18 @@ describe('owner labour remains unpriced', () => {
     expect(() => ownerLaborCostCents(-1)).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(LEASE_TERM_END_DAY).not.toBeAny();
+expectTypeOf(LEASE_TERM_START_DAY).not.toBeAny();
+expectTypeOf(OWNER_LABOR_COST_CENTS_PER_HOUR).not.toBeAny();
+expectTypeOf(createLeaseAgreement).not.toBeAny();
+expectTypeOf(leaseNoticeSchedule).not.toBeAny();
+expectTypeOf(leaseRentDueToday).not.toBeAny();
+expectTypeOf(leaseRightsForTerm).not.toBeAny();
+expectTypeOf(ownerLaborCostCents).not.toBeAny();
+expectTypeOf(ownerWorkOutcome).not.toBeAny();
+expectTypeOf(remainingContractedLeaseRentCents).not.toBeAny();
+expectTypeOf(supplierConstrainedQuantity).not.toBeAny();
+expectTypeOf(supplierQuotedUnitPriceCents).not.toBeAny();
+expectTypeOf(supplierRequiresCashOnDelivery).not.toBeAny();

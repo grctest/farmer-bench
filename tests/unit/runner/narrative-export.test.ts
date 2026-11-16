@@ -1,5 +1,6 @@
 /** Full transcript export with optional narrative summary. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import type { TranscriptEntry } from '../../../src/farmbench/providers/session.ts';
 import {
   exportTranscript,
@@ -100,3 +101,6 @@ describe('transcript export', () => {
     expect(exported.rounds).toEqual([]);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(exportTranscript).not.toBeAny();

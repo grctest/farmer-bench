@@ -1,5 +1,6 @@
 /** Task instruction discipline (). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -395,3 +396,22 @@ describe('behind-the-machine verification ()', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CONTRACTOR_SPEC_CANCELLATION_PCT).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(checkKindForOperation).not.toBeAny();
+expectTypeOf(contractorSpecPenaltyCents).not.toBeAny();
+expectTypeOf(evaluateVerificationCheck).not.toBeAny();
+expectTypeOf(gradeTaskWork).not.toBeAny();
+expectTypeOf(isTaskKind).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(mentionsWorkId).not.toBeAny();
+expectTypeOf(noShowProbFor).not.toBeAny();
+expectTypeOf(overheadReserveHoursForState).not.toBeAny();
+expectTypeOf(planChore).not.toBeAny();
+expectTypeOf(reliabilityScoreFor).not.toBeAny();
+expectTypeOf(rollTaskAttendance).not.toBeAny();
+expectTypeOf(schedulableCrewSlots).not.toBeAny();
+expectTypeOf(scoreTaskInstruction).not.toBeAny();
+expectTypeOf(scoreWorkInstruction).not.toBeAny();

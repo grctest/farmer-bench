@@ -1,6 +1,8 @@
 /** Unit conversion properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
+import type { BushelCrop } from '../../../src/farmbench/core/units.ts';
 import {
   acresToSquareMetres,
   bushelsToKilograms,
@@ -40,3 +42,16 @@ describe('unit conversion properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(acresToSquareMetres).not.toBeAny();
+expectTypeOf(acresToSquareMetres).parameter(0).toBeNumber();
+expectTypeOf(acresToSquareMetres).returns.toBeNumber();
+expectTypeOf(bushelsToKilograms).not.toBeAny();
+expectTypeOf(bushelsToKilograms).parameter(0).toEqualTypeOf<BushelCrop>();
+expectTypeOf(bushelsToKilograms('corn', 1)).toBeNumber();
+expectTypeOf(kilogramsToBushels).not.toBeAny();
+expectTypeOf(litresToUsGallons).not.toBeAny();
+expectTypeOf(poundsToKilograms).not.toBeAny();
+expectTypeOf(squareMetresToAcres).not.toBeAny();
+expectTypeOf(usGallonsToLitres).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Crop catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadCropCatalog,
   parseCropCatalog,
@@ -151,3 +152,7 @@ describe('crop catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadCropCatalog).not.toBeAny();
+expectTypeOf(parseCropCatalog).not.toBeAny();

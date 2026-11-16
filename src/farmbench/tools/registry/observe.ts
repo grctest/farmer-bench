@@ -4,6 +4,10 @@ import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { standingRating } from '../../engine/advisories.ts';
 import { communityReport } from '../../engine/community.ts';
 import { completedFertilizerApplications } from '../../engine/compliance.ts';
+import {
+  COOP_EQUITY_HAIRCUT_PCT,
+  coopEquityValueCents,
+} from '../../engine/coop.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { seededBriefingRumours } from '../../engine/info-network.ts';
@@ -17,12 +21,21 @@ import {
   marketPrice,
 } from '../../engine/markets.ts';
 import {
+  decodeNonCropPolicy,
+  NON_CROP_POLICY_PREFIX,
+  nonCropPremiumCents,
+  nonCropReEnrolledDay,
+  policyActive,
+  renewalPremiumCents,
+} from '../../engine/non-crop-insurance.ts';
+import {
   cornMRTNNitrogenBand,
   rotationNitrogenCredits,
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
 import { reputationReport } from '../../engine/reputation.ts';
+import { SAFETY_CERTIFICATIONS } from '../../engine/safety.ts';
 import {
   limeStaleStatus,
   soilClassYieldMultiplier,
@@ -1025,15 +1038,57 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_insurance',
       phase: '*',
-      description: 'Return insurance policies.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          fatigue: state.extendedSystems?.wellbeing?.fatigue ?? 0,
-          stress: state.extendedSystems?.wellbeing?.stress ?? 0,
-        },
-      }),
+      description:
+        'Return enrolled crop-insurance policies, premium totals, decoded non-crop policies, active status and recorded claim counts.',
+      invoke: (state) => {
+        const policies = state.insurance?.policies ?? [];
+        const applications = state.programsState?.applications ?? [];
+        const nonCropPolicies = applications
+          .map((application) =>
+            application.startsWith(NON_CROP_POLICY_PREFIX)
+              ? decodeNonCropPolicy(application)
+              : null,
+          )
+          .filter((policy) => policy !== null)
+          .map((policy) => {
+            const claims =
+              state.programsState?.funds?.[
+                `noncrop_claims_${policy.policyId}`
+              ] ?? 0;
+            const basePremiumCents = nonCropPremiumCents(
+              policy.sumInsuredCents,
+              policy.rate,
+            );
+            return {
+              ...policy,
+              active: policyActive(
+                policy.renewalDay,
+                state.clock.day,
+                nonCropReEnrolledDay(applications, policy.policyId),
+              ),
+              claims,
+              basePremiumCents,
+              renewalPremiumCents: renewalPremiumCents(
+                basePremiumCents,
+                claims,
+              ),
+            };
+          });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            policies,
+            policyCount: policies.length,
+            totalPremiumCents: policies.reduce(
+              (total, policy) => total + policy.premiumCents,
+              0,
+            ),
+            nonCropPolicies,
+            nonCropPolicyCount: nonCropPolicies.length,
+          },
+        };
+      },
     },
   },
   {
@@ -1087,11 +1142,31 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_safety',
       phase: '*',
-      description: 'Return safety status.',
+      description:
+        'Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.',
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { hazards: state.safety?.incidents ?? 0 },
+        data: {
+          hazards: state.safety?.incidents ?? 0,
+          requiredCertifications: [...SAFETY_CERTIFICATIONS],
+          workers: (state.labour?.workers ?? []).map((worker) => ({
+            id: worker.id,
+            role: worker.role,
+            certifications: SAFETY_CERTIFICATIONS.filter((certification) =>
+              (worker.certifications ?? []).includes(certification),
+            ),
+          })),
+          recentNotices: state.notices
+            .filter(
+              (notice) =>
+                notice.code === 'SAFETY_INCIDENT' ||
+                notice.code === 'ROAD_RESTRICTED' ||
+                notice.code === 'LABEL_VIOLATION' ||
+                notice.code === 'REGULATORY_BLOCK',
+            )
+            .slice(-5),
+        },
       }),
     },
   },
@@ -1102,11 +1177,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_wellbeing',
       phase: '*',
-      description: 'Return wellbeing status.',
+      description:
+        'Return owner wellbeing status: fatigue, stress, sleep debt, health band and availability.',
       invoke: (state) => ({
         state,
         code: 'OK',
-        data: { fatigue: 0, stress: 0 },
+        data: ownerStatusPayload({
+          wellbeing: state.extendedSystems?.wellbeing,
+          ownerInjury: state.extendedSystems?.ownerInjury,
+        }),
       }),
     },
   },
@@ -1133,12 +1212,28 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_coop',
       phase: '*',
-      description: 'Return co-op status.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: { equityCents: 0 },
-      }),
+      description:
+        'Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.',
+      invoke: (state) => {
+        const coop = state.extendedSystems?.coop;
+        const equityCents = coop?.equityCents ?? 0;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            equityCents,
+            equityValueCents: coopEquityValueCents(
+              equityCents,
+              COOP_EQUITY_HAIRCUT_PCT,
+            ),
+            haircutPct: COOP_EQUITY_HAIRCUT_PCT,
+            membershipShares: coop?.membershipShares ?? 0,
+            cashPatronageCents: coop?.cashPatronageCents ?? 0,
+            capitalCallCents: coop?.capitalCallCents ?? 0,
+            lastPatronageYearIndex: coop?.lastPatronageYearIndex,
+          },
+        };
+      },
     },
   },
   {

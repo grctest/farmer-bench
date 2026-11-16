@@ -26,7 +26,7 @@ A durable journal lets interrupted seasons resume without rerunning finished att
 
 Small pilots size variance, while human cohorts anchor difficulty.
 
-[[src/farmbench/season/pilot.ts#PILOT_OFFICIAL_N]] fixes pilot size and [[src/farmbench/season/pilot.ts#evaluatePilot]] summarizes results. [[src/farmbench/season/human-baseline.ts#HUMAN_COHORTS]] lists cohorts, and [[src/farmbench/season/human-baseline.ts#runCurriculumAttempt]] runs the curriculum.
+[[src/farmbench/season/pilot.ts#PILOT_OFFICIAL_N]] fixes pilot size and [[src/farmbench/season/pilot.ts#evaluatePilot]] summarizes results. [[src/farmbench/season/human-baseline.ts#HUMAN_COHORTS]] lists cohorts, and [[src/farmbench/season/human-baseline.ts#runCurriculumAttempt]] runs the curriculum. `get_human_baselines` exposes non-scoring records and cohort definitions through [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]].
 
 ## Reports
 

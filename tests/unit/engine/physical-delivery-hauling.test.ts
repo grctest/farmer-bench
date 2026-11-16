@@ -1,5 +1,6 @@
 /** Physical delivery and hauling: elevator delivery, moisture, shrink, queues and counterparty standing. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   deliveryWindowMissed,
   elevatorBuyerAlternatives,
@@ -343,3 +344,21 @@ describe('physical delivery and hauling', () => {
     expect(blocked.code).toBe('QUARANTINE_BLOCK');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyDeliveryWindowMisses).not.toBeAny();
+expectTypeOf(createMarketSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(deliveryEnforcementEnabled).not.toBeAny();
+expectTypeOf(deliveryWindowMissed).not.toBeAny();
+expectTypeOf(elevatorBuyerAlternatives).not.toBeAny();
+expectTypeOf(elevatorQueueCost).not.toBeAny();
+expectTypeOf(elevatorQueueThroughput).not.toBeAny();
+expectTypeOf(elevatorQueueWaitHours).not.toBeAny();
+expectTypeOf(freightCostCents).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(queueIdleCostCents).not.toBeAny();
+expectTypeOf(selectElevatorBuyer).not.toBeAny();
+expectTypeOf(truckCapacityBu).not.toBeAny();
+expectTypeOf(truckLoadsForBushels).not.toBeAny();

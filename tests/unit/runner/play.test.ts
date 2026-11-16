@@ -1,5 +1,6 @@
 /** Human play entrypoint. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   parsePlayCommand,
   runPlayCommand,
@@ -61,3 +62,9 @@ describe('human play entrypoint', () => {
     expect(empty.play.session.run.state.clock.day).toBe(1);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(parsePlayCommand).not.toBeAny();
+expectTypeOf(runPlayCommand).not.toBeAny();
+expectTypeOf(runPlayScript).not.toBeAny();
+expectTypeOf(startPlayDay).not.toBeAny();

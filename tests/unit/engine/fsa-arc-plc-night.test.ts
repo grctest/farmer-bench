@@ -1,5 +1,6 @@
 /** FSA ARC/PLC Night posting: election, acreage spot check, payment, haircut. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -132,3 +133,14 @@ describe('FSA ARC/PLC Night posting', () => {
     ).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(arcPaymentCents).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(fsaReceivableValuation).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(plcPaymentCents).not.toBeAny();

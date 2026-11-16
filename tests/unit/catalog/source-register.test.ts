@@ -1,5 +1,6 @@
 /** Source register. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   assertProvisionalCoverage,
   assertProvisionalEstimate,
@@ -138,3 +139,17 @@ describe('provisional register', () => {
     ).toThrow();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PROVISIONAL_REGISTER).not.toBeAny();
+expectTypeOf(REQUIRED_SOURCE_CONSTANT_IDS).not.toBeAny();
+expectTypeOf(SOURCE_REGISTER).not.toBeAny();
+expectTypeOf(aggregateCoverage).not.toBeAny();
+expectTypeOf(assertProvisionalCoverage).not.toBeAny();
+expectTypeOf(assertProvisionalEstimate).not.toBeAny();
+expectTypeOf(assertProvisionalRegister).not.toBeAny();
+expectTypeOf(assertSourceRecord).not.toBeAny();
+expectTypeOf(assertSourceRegister).not.toBeAny();
+expectTypeOf(findSource).not.toBeAny();
+expectTypeOf(summarizeProvenance).not.toBeAny();
+expectTypeOf(untaggedProvisional).not.toBeAny();

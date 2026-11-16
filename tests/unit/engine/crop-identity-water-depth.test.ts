@@ -1,5 +1,6 @@
 /** Crop identity and water depth: varieties, phenology, irrigation, water rights and moisture. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import {
@@ -367,3 +368,26 @@ describe('crop identity and water depth', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(advanceStoredCropQuality).not.toBeAny();
+expectTypeOf(alfalfaEstablishmentFactor).not.toBeAny();
+expectTypeOf(alfalfaForageQuality).not.toBeAny();
+expectTypeOf(alfalfaStandAgeFactor).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(checkIrrigationFeasibility).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(fieldWorkToolEntries).not.toBeAny();
+expectTypeOf(harvestQualityOverlay).not.toBeAny();
+expectTypeOf(irrigationEnergyCostCents).not.toBeAny();
+expectTypeOf(irrigationEnergyKwh).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(lodgingPercentFromWeather).not.toBeAny();
+expectTypeOf(phosphorusPotassiumRunoffKgHa).not.toBeAny();
+expectTypeOf(potatoBlightPressure).not.toBeAny();
+expectTypeOf(potatoBlightQuality).not.toBeAny();
+expectTypeOf(potatoCureOutcome).not.toBeAny();
+expectTypeOf(refinedRotationQualityFactor).not.toBeAny();
+expectTypeOf(sugarBeetQuality).not.toBeAny();
+expectTypeOf(waterToolEntries).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Role/cert matching matrix: booking, auto-dispatch and resume paths. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -545,3 +546,16 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateOperationWorkOrder).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(operatorQualifiedForOperation).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(queueWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();

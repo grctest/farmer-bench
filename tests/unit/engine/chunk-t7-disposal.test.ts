@@ -1,5 +1,6 @@
 /** T7 dead-stock compounding + avian bans with teeth. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   rngPhaseCoordinate,
@@ -450,3 +451,23 @@ describe('T7 flat-fine pinning: the dispose tool path is unchanged', () => {
     expect(LATE_DISPOSAL_FINE_CENTS).toBe(15000);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(LATE_DISPOSAL_FINE_CENTS).not.toBeAny();
+expectTypeOf(REPORTABLE_PATHOGENS).not.toBeAny();
+expectTypeOf(advanceDisposalCompounding).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(defaultPremisesId).not.toBeAny();
+expectTypeOf(disposalClock).not.toBeAny();
+expectTypeOf(disposalCompoundCharge).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestockFollowups).not.toBeAny();
+expectTypeOf(orderStandstill).not.toBeAny();
+expectTypeOf(recordCareTask).not.toBeAny();
+expectTypeOf(rngPhaseCoordinate).not.toBeAny();
+expectTypeOf(runDetectionSweep).not.toBeAny();
+expectTypeOf(staleDisposalClock).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

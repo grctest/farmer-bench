@@ -6,7 +6,11 @@
  * settlement runs seventh (after payroll).
  */
 import { applyEffects } from '../effects.ts';
-import { indemnityCents, insuranceSubsidyCents } from '../insurance-engine.ts';
+import {
+  cropClaimReadiness,
+  indemnityCents,
+  insuranceSubsidyCents,
+} from '../insurance-engine.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
@@ -163,35 +167,64 @@ export function insuranceSettlementNight(
       policy.projectedPriceCents,
       policy.insuredAcres,
     );
+    if (indemnity <= 0) {
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      continue;
+    }
+    const claim = cropClaimReadiness(policy, clock.yearIndex, clock.day);
+    if (!claim.ready) {
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INS-CLAIM-${policy.policyId}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'INSURANCE_CLAIM_BLOCKED',
+            message: `Indemnity blocked for ${policy.policyId}: ${claim.reason}`,
+          },
+        ],
+      };
+      continue;
+    }
     updatedPolicies[pi] = {
       ...policy,
       settledYear: clock.yearIndex,
       settledCents: indemnity,
     };
-    if (indemnity > 0) {
-      next = applyEffects(
-        next,
-        [
-          {
-            type: 'post',
-            memo: `Insurance indemnity: ${policy.policyId}`,
-            entries: [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents: indemnity,
-              },
-              {
-                accountId: 'other_income',
-                direction: 'credit',
-                amountCents: indemnity,
-              },
-            ],
-          },
-        ],
-        clock,
-      );
-    }
+    next = applyEffects(
+      next,
+      [
+        {
+          type: 'post',
+          memo: `Insurance indemnity: ${policy.policyId}`,
+          entries: [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: indemnity,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: indemnity,
+            },
+          ],
+        },
+      ],
+      clock,
+    );
   }
   next = {
     ...next,

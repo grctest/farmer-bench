@@ -1,5 +1,6 @@
 /** Paused-order carryover: paused work orders resume with accrued costs and contractor rebooking. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -429,3 +430,30 @@ describe('paused-order carry-over', () => {
     ).toThrow(/cannot reassign/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(AUTO_CANCEL_PAUSED_DAYS).not.toBeAny();
+expectTypeOf(MACHINE_HOLD_DAYS).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(autoResumeDecision).not.toBeAny();
+expectTypeOf(autoResumePlan).not.toBeAny();
+expectTypeOf(clearResumeConditions).not.toBeAny();
+expectTypeOf(createResumeTelemetry).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(isStale).not.toBeAny();
+expectTypeOf(nightlyOperatorRelease).not.toBeAny();
+expectTypeOf(parseResumeConditions).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(pausedDays).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(predictedClearTick).not.toBeAny();
+expectTypeOf(reassignStaleMachine).not.toBeAny();
+expectTypeOf(recordIdlePausedHours).not.toBeAny();
+expectTypeOf(recordPriorityOverride).not.toBeAny();
+expectTypeOf(recordResume).not.toBeAny();
+expectTypeOf(releaseStaleMachine).not.toBeAny();
+expectTypeOf(reorderWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(resumeConditionsMet).not.toBeAny();
+expectTypeOf(setResumeConditions).not.toBeAny();
+expectTypeOf(sortPausedOrdersForResume).not.toBeAny();

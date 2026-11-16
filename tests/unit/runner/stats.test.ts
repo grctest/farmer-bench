@@ -6,6 +6,7 @@
  * on even counts.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { medianTerminalNavCents as resultsMedian } from '../../../src/farmbench/runner/results.ts';
 import {
   median,
@@ -39,3 +40,8 @@ describe('single median implementation', () => {
     expect(resultsMedian).toBe(medianTerminalNavCents);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(median).not.toBeAny();
+expectTypeOf(medianTerminalNavCents).not.toBeAny();
+expectTypeOf(resultsMedian).not.toBeAny();

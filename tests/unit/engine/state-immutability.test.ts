@@ -1,5 +1,6 @@
 /** State immutability: ticks never mutate input; restores deep-isolate. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   createRun,
   endPhase,
@@ -53,3 +54,9 @@ describe('state immutability', () => {
     expect(before.clock.ticks).toBe(run.state.clock.ticks);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(restoreRun).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

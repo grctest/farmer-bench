@@ -1,5 +1,6 @@
 /** Storage/silo + transaction follow-ups: silo proposal, overflow haul, lien memo, defect reveals. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   INSPECTION_DEFECT_DOCKAGE_SHARE,
   inspectionDefectReveal,
@@ -272,3 +273,14 @@ describe('inspection-defect reveals', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(INSPECTION_DEFECT_DOCKAGE_SHARE).not.toBeAny();
+expectTypeOf(LIEN_LOCK_MODE).not.toBeAny();
+expectTypeOf(SILO_HEATING_EVENT_PROPOSAL).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(describeLienLock).not.toBeAny();
+expectTypeOf(inspectionDefectReveal).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(siloHeatingRiskLots).not.toBeAny();

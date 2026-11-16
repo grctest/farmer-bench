@@ -1,5 +1,6 @@
 /** Apiary hive management: hive moves, extraction, storage, buyer capacity, livestock interaction and spray fallout. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   bloomBonusForField,
@@ -583,3 +584,16 @@ describe('shearing is committable and rewarded', () => {
     expect((shorn.data as { heatRelief: boolean }).heatRelief).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FORAGE_CUT_NECTAR_WINDOW_DAYS).not.toBeAny();
+expectTypeOf(animalCareToolEntries).not.toBeAny();
+expectTypeOf(bloomBonusForField).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createApiarySystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(fieldWorkToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageApiaryContracts).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(sellLivestockProduct).not.toBeAny();

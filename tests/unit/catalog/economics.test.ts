@@ -1,5 +1,6 @@
 /** Catalog economics. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   grossRevenueCentsPerAcre,
   provenanceGaps,
@@ -42,3 +43,8 @@ describe('catalog economics', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(grossRevenueCentsPerAcre).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(provenanceGaps).not.toBeAny();

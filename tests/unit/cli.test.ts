@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { runCli } from '../../src/farmbench/cli.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { scoreFarmRun } from '../../src/farmbench/engine/scoring.ts';
@@ -424,3 +425,13 @@ describe('CLI', () => {
     expect(errors[0]).toContain('Unknown command');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createRunResultRecord).not.toBeAny();
+expectTypeOf(finishRun).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(runCli).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();
+expectTypeOf(validateLeaderboard).not.toBeAny();
+expectTypeOf(writeRunResultRecord).not.toBeAny();

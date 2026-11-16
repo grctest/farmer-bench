@@ -1,5 +1,6 @@
 /** Work-order lifecycle properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
@@ -104,3 +105,16 @@ describe('work-order lifecycle properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(boundMachineIds).not.toBeAny();
+expectTypeOf(boundOperatorIds).not.toBeAny();
+expectTypeOf(cancelWorkOrder).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(failWorkOrder).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(resumeWorkOrder).not.toBeAny();

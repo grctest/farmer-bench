@@ -1,5 +1,6 @@
 /** C2 wiring properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   markPrescriptionsApplied,
@@ -151,3 +152,10 @@ describe('C2 wiring properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(advanceClimateState).not.toBeAny();
+expectTypeOf(markPrescriptionsApplied).not.toBeAny();
+expectTypeOf(plantingSeedbedFactor).not.toBeAny();
+expectTypeOf(stormTileBlowoutProbability).not.toBeAny();
+expectTypeOf(tileBlowoutProbability).not.toBeAny();

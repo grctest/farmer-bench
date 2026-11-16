@@ -1,5 +1,6 @@
 /** Labour catalog wage bands. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadLabourMarketCatalog,
   parseLabourMarketCatalog,
@@ -54,3 +55,7 @@ describe('labour catalog wage bands', () => {
     expect(() => parseLabourMarketCatalog(bad)).toThrow(/must be positive/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadLabourMarketCatalog).not.toBeAny();
+expectTypeOf(parseLabourMarketCatalog).not.toBeAny();

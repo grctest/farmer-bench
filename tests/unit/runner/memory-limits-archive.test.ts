@@ -1,5 +1,6 @@
 /** Memory limits and archival policy. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   applyMemoryPatch,
@@ -179,3 +180,18 @@ describe('memory limits and archival policy', () => {
     expect(page.overflowCount).toBe(1);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MEMORY_ARCHIVE_ENTRY_LIMIT).not.toBeAny();
+expectTypeOf(MEMORY_ENTRY_CHARACTER_LIMIT).not.toBeAny();
+expectTypeOf(MEMORY_SCRATCHPAD_CHARACTER_LIMIT).not.toBeAny();
+expectTypeOf(MEMORY_SECTION_CHARACTER_LIMIT).not.toBeAny();
+expectTypeOf(MEMORY_SECTION_ENTRY_LIMIT).not.toBeAny();
+expectTypeOf(applyMemoryPatch).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(emptyMemory).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(paginateMemory).not.toBeAny();
+expectTypeOf(paginateMemoryArchive).not.toBeAny();
+expectTypeOf(paginateMemoryEntries).not.toBeAny();
+expectTypeOf(parseMemoryPatch).not.toBeAny();

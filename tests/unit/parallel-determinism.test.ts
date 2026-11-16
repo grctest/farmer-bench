@@ -1,5 +1,6 @@
 /** H determinism across worker counts. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { nightCloseParallel } from '../../scripts/bench/parallel-workers.ts';
 import { uniform } from '../../src/farmbench/core/rng.ts';
 import {
@@ -94,3 +95,15 @@ describe('H determinism across worker counts', () => {
     expect(decodeDelta(base, delta)).toEqual(curr);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(checksumScalar).not.toBeAny();
+expectTypeOf(computeDirtyChunks).not.toBeAny();
+expectTypeOf(decideLOD).not.toBeAny();
+expectTypeOf(decodeDelta).not.toBeAny();
+expectTypeOf(encodeDelta).not.toBeAny();
+expectTypeOf(nightCloseParallel).not.toBeAny();
+expectTypeOf(nightCloseShardedInline).not.toBeAny();
+expectTypeOf(nightCloseSync).not.toBeAny();
+expectTypeOf(referenceNightClose).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

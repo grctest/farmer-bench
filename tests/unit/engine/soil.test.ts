@@ -1,5 +1,6 @@
 /** Soil model. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyNutrients,
   createSoil,
@@ -263,3 +264,19 @@ describe('weed seedbank projection (M5-08)', () => {
     expect(() => projectWeedSeedbank({ seasons: -1 })).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(dailyDenitrificationLossKgHa).not.toBeAny();
+expectTypeOf(dailyNitrogenMineralizationKgHa).not.toBeAny();
+expectTypeOf(isTrafficable).not.toBeAny();
+expectTypeOf(k2oKgHaToElementalKKgHa).not.toBeAny();
+expectTypeOf(nutrientMassBalance).not.toBeAny();
+expectTypeOf(nutrientSufficiency).not.toBeAny();
+expectTypeOf(p2o5KgHaToElementalPKgHa).not.toBeAny();
+expectTypeOf(projectWeedSeedbank).not.toBeAny();
+expectTypeOf(soilTestPpmToKgHa).not.toBeAny();
+expectTypeOf(updateSoil).not.toBeAny();
+expectTypeOf(updateSoilWithFlux).not.toBeAny();
+expectTypeOf(waterStress).not.toBeAny();

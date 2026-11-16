@@ -1,6 +1,7 @@
 /** Shared catalog validator: typed decode and stable error codes. */
 import { describe, expect, test } from 'bun:test';
 import { Type } from '@sinclair/typebox';
+import { expectTypeOf } from 'expect-type';
 import { parseEventsCatalog } from '../../../src/farmbench/catalog/events.ts';
 import { validateCatalogValue } from '../../../src/farmbench/catalog/validate.ts';
 import {
@@ -59,3 +60,9 @@ describe('validateCatalogValue', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FarmBenchError).not.toBeAny();
+expectTypeOf(FarmBenchValidationError).not.toBeAny();
+expectTypeOf(parseEventsCatalog).not.toBeAny();
+expectTypeOf(validateCatalogValue).not.toBeAny();

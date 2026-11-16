@@ -1,5 +1,6 @@
 /** Insurance. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   insurancePremium,
   latePlantingGuaranteeFactor,
@@ -41,3 +42,9 @@ describe('leases', () => {
     expect(leaseRenews(180)).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(insurancePremium).not.toBeAny();
+expectTypeOf(latePlantingGuaranteeFactor).not.toBeAny();
+expectTypeOf(leaseInstallments).not.toBeAny();
+expectTypeOf(leaseRenews).not.toBeAny();

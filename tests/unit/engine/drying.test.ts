@@ -1,5 +1,6 @@
 /** Grain drying. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   binEntryAllowed,
   dryingCostCents,
@@ -114,3 +115,14 @@ describe('grain drying', () => {
     expect(denied.reasons).toContain('standby observer required');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR).not.toBeAny();
+expectTypeOf(binEntryAllowed).not.toBeAny();
+expectTypeOf(dryingCostCents).not.toBeAny();
+expectTypeOf(estimateDrying).not.toBeAny();
+expectTypeOf(grainQualityDecayBu).not.toBeAny();
+expectTypeOf(planDryerBatch).not.toBeAny();
+expectTypeOf(safeStorageMoisture).not.toBeAny();
+expectTypeOf(storageDecayBu).not.toBeAny();
+expectTypeOf(wetBinSpoilageBu).not.toBeAny();

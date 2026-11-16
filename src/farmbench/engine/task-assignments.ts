@@ -106,6 +106,18 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
     minSkill: 0.3,
     critical: false,
   },
+  ditch_mowing: {
+    label: 'Ditch and fence-row mowing with noxious-weed check',
+    baseHours: 2,
+    minSkill: 0.4,
+    critical: true,
+  },
+  lane_culvert_check: {
+    label: 'Lane, culvert and field-entrance check',
+    baseHours: 1.5,
+    minSkill: 0.4,
+    critical: false,
+  },
   water_rounds: {
     label: 'Water rounds',
     baseHours: 1,

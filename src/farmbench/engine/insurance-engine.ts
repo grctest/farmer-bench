@@ -21,6 +21,18 @@ export interface InsurancePolicy {
   /** Year-end indemnity already paid on this policy (prevents double pay). */
   readonly settledYear?: number;
   readonly settledCents?: number;
+  /** Crop year a loss was reported for the K4 claim workflow. */
+  readonly claimYearIndex?: number;
+  /** Loss day the agent is reporting (1..365 of the claim year). */
+  readonly claimLossDay?: number;
+  /** Day the loss was reported (1..365 of the claim year). */
+  readonly claimReportedDay?: number;
+  /** Whether the report arrived inside the 72-hour notice window. */
+  readonly claimNoticeMet?: boolean;
+  /** Adjuster hold clears on this crop-year day; settlement waits for it. */
+  readonly adjusterHoldUntilDay?: number;
+  /** Whether claim documents were complete when the loss was reported. */
+  readonly claimDocumentsComplete?: boolean;
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Insurance]]
@@ -256,4 +268,108 @@ export function insuranceAppealDecision(input: {
     deadlineDay,
     reason: 'accepted',
   };
+}
+
+/** Crop-insurance notice window: a loss must be reported within 72 hours. */
+export const CROP_CLAIM_NOTICE_DAYS = 3;
+
+/** Provisional adjuster hold after a reported crop loss, in crop-year days. */
+export const CROP_ADJUSTER_HOLD_DAYS = 7;
+
+/** Structured crop-loss report exchanged between insurance claim callers. */
+export interface CropLossReportInput {
+  readonly lossDay: number;
+  readonly reportedDay: number;
+  readonly yearIndex?: number;
+  readonly documentsComplete?: boolean;
+}
+
+/** Result of recording a crop-loss report on a policy. */
+export interface CropLossReport {
+  readonly noticeMet: boolean;
+  readonly adjusterHoldUntilDay: number;
+  readonly documentsComplete: boolean;
+  readonly deadlineDay: number;
+}
+
+/** Records a crop-loss notice, adjuster hold and document status on a policy. */
+export function reportCropLossNotice(
+  policy: InsurancePolicy,
+  input: CropLossReportInput,
+  yearIndex: number,
+): InsurancePolicy {
+  if (
+    !Number.isSafeInteger(input.lossDay) ||
+    input.lossDay < 1 ||
+    input.lossDay > 365
+  ) {
+    throw new RangeError('loss day must be an integer from 1 to 365');
+  }
+  if (
+    !Number.isSafeInteger(input.reportedDay) ||
+    input.reportedDay < 1 ||
+    input.reportedDay > 365
+  ) {
+    throw new RangeError('reported day must be an integer from 1 to 365');
+  }
+  if (input.reportedDay < input.lossDay) {
+    throw new RangeError('a loss cannot be reported before it happens');
+  }
+  if (policy.settledYear === yearIndex) {
+    throw new RangeError('a settled policy cannot accept a new loss report');
+  }
+  const noticeMet = input.reportedDay - input.lossDay <= CROP_CLAIM_NOTICE_DAYS;
+  const documentsComplete = input.documentsComplete === true;
+  return {
+    ...policy,
+    claimYearIndex: yearIndex,
+    claimLossDay: input.lossDay,
+    claimReportedDay: input.reportedDay,
+    claimNoticeMet: noticeMet,
+    adjusterHoldUntilDay: input.reportedDay + CROP_ADJUSTER_HOLD_DAYS,
+    claimDocumentsComplete: documentsComplete,
+  };
+}
+
+const CROP_CLAIM_BLOCK_REASONS = [
+  'no_claim',
+  'late_notice',
+  'missing_documents',
+  'adjuster_hold',
+] as const;
+
+/** Named crop-claim block reason variant used across insurance settlement. */
+export type CropClaimBlockReason = (typeof CROP_CLAIM_BLOCK_REASONS)[number];
+
+/** Result of checking whether a crop claim clears settlement. */
+export interface CropClaimReadiness {
+  readonly ready: boolean;
+  readonly reason: CropClaimBlockReason | 'ready';
+}
+
+/** Checks the 72-hour notice, adjuster hold and document rules for a policy. */
+export function cropClaimReadiness(
+  policy: InsurancePolicy,
+  yearIndex: number,
+  day: number,
+): CropClaimReadiness {
+  if (
+    policy.claimYearIndex !== yearIndex ||
+    policy.claimLossDay === undefined ||
+    policy.claimReportedDay === undefined
+  ) {
+    return { ready: false, reason: 'no_claim' };
+  }
+  if (policy.claimNoticeMet !== true)
+    return { ready: false, reason: 'late_notice' };
+  if (policy.claimDocumentsComplete !== true) {
+    return { ready: false, reason: 'missing_documents' };
+  }
+  if (
+    policy.adjusterHoldUntilDay === undefined ||
+    day < policy.adjusterHoldUntilDay
+  ) {
+    return { ready: false, reason: 'adjuster_hold' };
+  }
+  return { ready: true, reason: 'ready' };
 }

@@ -1,5 +1,6 @@
 /** Livestock. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { rollEvents } from '../../../src/farmbench/engine/events.ts';
 import {
   productionEstimate,
@@ -158,3 +159,8 @@ describe('events', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(productionEstimate).not.toBeAny();
+expectTypeOf(rollEvents).not.toBeAny();
+expectTypeOf(updateLivestock).not.toBeAny();

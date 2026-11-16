@@ -6,6 +6,7 @@
  * exploit strategy must run through the engine rather than a static constant.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -261,3 +262,25 @@ describe('evidence is verified, not trusted', () => {
     expect(evidence.passed).toBe(evidence.total);
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CALIBRATION_BANDS).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(calibrationAcceptanceGate).not.toBeAny();
+expectTypeOf(calibrationEvidence).not.toBeAny();
+expectTypeOf(canonicalHash).not.toBeAny();
+expectTypeOf(capabilityEnforcementReport).not.toBeAny();
+expectTypeOf(collectEngineExploitEvidence).not.toBeAny();
+expectTypeOf(compareArchivedOutcomes).not.toBeAny();
+expectTypeOf(createRunResultRecord).not.toBeAny();
+expectTypeOf(deviationReviewFor).not.toBeAny();
+expectTypeOf(evaluateCalibrationBand).not.toBeAny();
+expectTypeOf(evaluateRecomputedBaselineReleaseGate).not.toBeAny();
+expectTypeOf(labelCounterfactualExperiment).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(measureToolBoundary).not.toBeAny();
+expectTypeOf(parseCalibrationEvidence).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(runNightlyHarness).not.toBeAny();
+expectTypeOf(runPerformanceSuite).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();

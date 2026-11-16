@@ -1,5 +1,6 @@
 /** Livestock husbandry rewards: cheap or neglectful care is priced, diligent feeding, water, housing and breeding are rewarded. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
@@ -627,3 +628,14 @@ describe('thermal micro-environments', () => {
     expect(proofedHead).toBe(100);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SPECIES_RATIONS).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(evaluateRation).not.toBeAny();
+expectTypeOf(isRationProduct).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();

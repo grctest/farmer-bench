@@ -1,5 +1,6 @@
 /** Slot throughput + buyer depth: intake ceiling, contract specs, appeal mirror, collection delay, regional bids. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   ELEVATOR_OPERATING_HOURS_PER_DAY,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
@@ -505,3 +506,21 @@ describe('regional bids, basis and buyer premiums', () => {
     expect(shifted[0]?.basisCents).toBe(20_000);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BUYER_DEFAULT_COLLECTION_DELAY_DAYS).not.toBeAny();
+expectTypeOf(BUYER_DEFAULT_HAIRCUT_PCT).not.toBeAny();
+expectTypeOf(ELEVATOR_OPERATING_HOURS_PER_DAY).not.toBeAny();
+expectTypeOf(ELEVATOR_UNLOADING_RATE_BU_PER_HOUR).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(buyerDefaultKey).not.toBeAny();
+expectTypeOf(clearBuyerDefaultMarkers).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(elevatorBuyerAlternatives).not.toBeAny();
+expectTypeOf(harvestIntakeCeiling).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(rankHaulDestinations).not.toBeAny();
+expectTypeOf(settleDueCollections).not.toBeAny();
+expectTypeOf(settleDueForwardContracts).not.toBeAny();
+expectTypeOf(signForwardContract).not.toBeAny();

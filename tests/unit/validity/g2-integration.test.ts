@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
@@ -246,3 +247,24 @@ describe('G2 exploit, dominance and validity evidence', () => {
     expect(() => parseCalibrationEvidence({ v8: {} })).toThrow(/metrics/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(collectArchiveEvidence).not.toBeAny();
+expectTypeOf(collectAutomatedValidityEvidence).not.toBeAny();
+expectTypeOf(collectDominanceEvidence).not.toBeAny();
+expectTypeOf(collectExploitSuiteEvidence).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(driverWithinBand).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(parseCalibrationEvidence).not.toBeAny();
+expectTypeOf(runAdvancedSystemsExploitChecks).not.toBeAny();
+expectTypeOf(runExploitBotSuite).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(shockFrequencyMultiplierFor).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();
+expectTypeOf(validityReleaseReport).not.toBeAny();
+expectTypeOf(writeRunArchiveManifest).not.toBeAny();

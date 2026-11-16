@@ -1,5 +1,6 @@
 /** Catalog bundle loader. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   buildCatalogBundle,
   type CatalogBundle,
@@ -142,3 +143,8 @@ describe('catalog bundle loader', () => {
     expect(fresh.hash).toBe(cached.hash);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildCatalogBundle).not.toBeAny();
+expectTypeOf(hashCatalogBundle).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

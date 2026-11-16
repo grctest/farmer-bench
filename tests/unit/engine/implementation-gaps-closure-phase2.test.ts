@@ -1,5 +1,6 @@
 /** Implementation gaps closure phase 2: residue math, harvest residue, baling to bedding and edge cases. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { residueKgHaForHarvest } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -339,3 +340,9 @@ describe('implementation-gaps closure', () => {
     void herdId;
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(residueKgHaForHarvest).not.toBeAny();

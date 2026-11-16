@@ -10,6 +10,7 @@
  * blessed; if weights or ceilings move, update intentionally, never weaken.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   dailyQualityProduct,
   sensitivitiesForCrop,
@@ -145,3 +146,8 @@ describe('golden yield curves (M5-07)', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(biologicalYield).not.toBeAny();
+expectTypeOf(dailyQualityProduct).not.toBeAny();
+expectTypeOf(sensitivitiesForCrop).not.toBeAny();

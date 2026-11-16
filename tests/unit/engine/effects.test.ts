@@ -1,5 +1,6 @@
 /** Effects. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -219,3 +220,13 @@ describe('effects', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(applyEffects).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(canonicalEffects).not.toBeAny();
+expectTypeOf(hashEffects).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

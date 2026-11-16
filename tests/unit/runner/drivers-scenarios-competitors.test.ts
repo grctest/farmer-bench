@@ -1,5 +1,6 @@
 /** G difficulty, drivers, scenarios and competitors. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCompetitorCatalog } from '../../../src/farmbench/catalog/competitors.ts';
 import { loadRunModesCatalog } from '../../../src/farmbench/catalog/run-modes.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -254,3 +255,26 @@ describe('G difficulty, drivers, scenarios and competitors', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DIFFICULTY_TIER_CONFIGS).not.toBeAny();
+expectTypeOf(STRESS_SCENARIO_PACKS).not.toBeAny();
+expectTypeOf(advanceCompetitorArena).not.toBeAny();
+expectTypeOf(applyDifficultyToState).not.toBeAny();
+expectTypeOf(assertScenarioLibrary).not.toBeAny();
+expectTypeOf(assertScenarioRulesImmutable).not.toBeAny();
+expectTypeOf(clearSharedMarket).not.toBeAny();
+expectTypeOf(createCompetitorArena).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(driverSeedSet).not.toBeAny();
+expectTypeOf(evaluateDriverBands).not.toBeAny();
+expectTypeOf(formatDriverBandEvaluation).not.toBeAny();
+expectTypeOf(listScenarios).not.toBeAny();
+expectTypeOf(loadCompetitorCatalog).not.toBeAny();
+expectTypeOf(loadRunModesCatalog).not.toBeAny();
+expectTypeOf(relativeNavEvidence).not.toBeAny();
+expectTypeOf(relativeNavRanking).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(runScenario).not.toBeAny();
+expectTypeOf(scenarioSeedSet).not.toBeAny();
+expectTypeOf(shareArenaCapacity).not.toBeAny();

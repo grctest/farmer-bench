@@ -1,5 +1,6 @@
 /** Nutrients, manure, irrigation and water: split nitrogen, organic credits, manure records and irrigation end to end. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
@@ -1194,3 +1195,34 @@ describe('pivot uniformity failures', () => {
     ).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BURST_PIPE_REPAIR_COST_CENTS).not.toBeAny();
+expectTypeOf(MANURE_SETBACK_M).not.toBeAny();
+expectTypeOf(WINTERISATION_DEADLINE_DAY).not.toBeAny();
+expectTypeOf(applyCropNutrientUptake).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyIrrigateCompletion).not.toBeAny();
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(applyWinteriseCompletion).not.toBeAny();
+expectTypeOf(burstPipeOutcome).not.toBeAny();
+expectTypeOf(createAgronomySystem).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createFertilizerWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(createWinteriseIrrigationWorkOrder).not.toBeAny();
+expectTypeOf(frostHarvestGate).not.toBeAny();
+expectTypeOf(frostPlantingGate).not.toBeAny();
+expectTypeOf(hasIrrigationSystem).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(irrigationStageWeight).not.toBeAny();
+expectTypeOf(irrigationWindowAdvice).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manureIncorporationTiming).not.toBeAny();
+expectTypeOf(manureSetbackCheck).not.toBeAny();
+expectTypeOf(nitrogenFruitSetFactor).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(walkPivotInspection).not.toBeAny();
+expectTypeOf(winterisationStatus).not.toBeAny();

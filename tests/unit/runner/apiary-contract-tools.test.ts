@@ -1,5 +1,6 @@
 /** Apiary pollination contracts. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -152,3 +153,10 @@ describe('apiary pollination contracts', () => {
     expect(harvested.state.apiary[0]?.colony.honeyKg).toBe(2);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageApiaryContracts).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();

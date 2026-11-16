@@ -1,5 +1,7 @@
 /** Canonical unit conversions. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import type { BushelCrop } from '../../../src/farmbench/core/units.ts';
 import {
   acresToHectares,
   acresToSquareMetres,
@@ -95,3 +97,37 @@ describe('canonical unit conversions', () => {
     expect(() => fromScaledInteger(1, 0)).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BUSHEL_WEIGHT_POUNDS).not.toBeAny();
+expectTypeOf(BUSHEL_WEIGHT_POUNDS.corn).toEqualTypeOf<56>();
+expectTypeOf(BUSHEL_WEIGHT_POUNDS).toMatchObjectType<{ readonly corn: 56 }>();
+expectTypeOf(acresToHectares).not.toBeAny();
+expectTypeOf(acresToHectares).parameter(0).toBeNumber();
+expectTypeOf(acresToHectares).returns.toBeNumber();
+expectTypeOf(acresToSquareMetres).not.toBeAny();
+expectTypeOf(acresToSquareMetres).returns.toBeNumber();
+expectTypeOf(bushelsToKilograms).not.toBeAny();
+expectTypeOf(bushelsToKilograms).parameter(0).toEqualTypeOf<BushelCrop>();
+expectTypeOf(bushelsToKilograms).returns.toBeNumber();
+expectTypeOf(celsiusDaysToFahrenheitDays).not.toBeAny();
+expectTypeOf(celsiusToFahrenheit).not.toBeAny();
+expectTypeOf(fahrenheitDaysToCelsiusDays).not.toBeAny();
+expectTypeOf(fahrenheitToCelsius).not.toBeAny();
+expectTypeOf(fromScaledInteger).not.toBeAny();
+expectTypeOf(hectaresToAcres).not.toBeAny();
+expectTypeOf(hundredweightsToKilograms).not.toBeAny();
+expectTypeOf(kilogramsPerHectareToPoundsPerAcre).not.toBeAny();
+expectTypeOf(kilogramsToBushels).not.toBeAny();
+expectTypeOf(kilogramsToHundredweights).not.toBeAny();
+expectTypeOf(kilogramsToPounds).not.toBeAny();
+expectTypeOf(kilogramsToShortTons).not.toBeAny();
+expectTypeOf(kilogramsToTonnes).not.toBeAny();
+expectTypeOf(litresToUsGallons).not.toBeAny();
+expectTypeOf(poundsPerAcreToKilogramsPerHectare).not.toBeAny();
+expectTypeOf(poundsToKilograms).not.toBeAny();
+expectTypeOf(shortTonsToKilograms).not.toBeAny();
+expectTypeOf(squareMetresToAcres).not.toBeAny();
+expectTypeOf(toScaledInteger).not.toBeAny();
+expectTypeOf(tonnesToKilograms).not.toBeAny();
+expectTypeOf(usGallonsToLitres).not.toBeAny();

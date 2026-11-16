@@ -46,10 +46,13 @@ Engine source of truth: `src/farmbench/engine/state/realism-contracts.ts`, `adva
 - `livestock-cohorts.ts`: `FULL_TABLE_CAP 2500`, sentinels 250 for large flocks + distribution, `ensureCohorts` (1-cohort roll-up ≡ legacy), `ensureIndividuals` (mammals full table, layers/broilers sentinel), `advanceAnimalsSeir` pen-isolated, `advanceAnimalsGrowth`, `checkAnimal/CohortSaleAllowed` (`WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL`), `parseAnimalScope`/`moveAnimals`, genetics ledger (cap 2000, pedigree depth 4, `genetics` stream), per-cow dairy (`dairyPerCow`, mastitis, `calveAnimals`, tank aggregate). `detail==herd` returns untouched (legacy hash); wired in `livestock.ts:471-472,1117-1144`.
 - Impact: outbreak in one pen no longer condemns clean pens; treated-cow milk dumped per head; pedigree/inbreeding bounded; free-range vs indoor run as separate herds/cohorts with distinct `housingId`.
 
-## 8. Housing and grazing (absent/stub — not claimed)
+## 8. Housing and grazing (integrated; calibration open)
 
-- Only `Herd.housing: confined|range` + shelter/predator flags exist. `housing-grazing.ts` is marked believed-unused dead code: no parcel pasture acres, no `Paddock/HousingState` entity, only `dailyBeddingKg` wired. `Cohort.housingId` defaults to herd housing string.
-- Impact: none beyond housing label + bedding. Paddock growth/rest/degradation, stocking density, and pen-level manure remain open and are not described as implemented.
+- `HousingState {id, kind: freerange|pasture|confinement|freestall|brooder|pen, capacityHead, areaAcres?, beddingKind?, ventilation?}` and `PaddockState {acres, forageKgHa, forageCeilingKgHa, restDays, residualCm, parasiteLoad, fenceOk}` are real `FarmState` fields (`housings?`, `paddocks?`) in `types.ts`; `validateHousingState`, `validatePaddockState`, and `assertHousingInvariants` enforce capacity, area, and fence constraints (`housing.ts`).
+- `grazing.ts` implements rotational grazing: paddock regrowth toward a ceiling, overgrazing residual/ceiling penalties, rest-day recovery, parasite gain/decay, winter switchover, per-pen manure spread, and housing-pair economics. `housing-grazing.ts` remains the shared provisional band and pasture-growth source.
+- Agent tools: `get_herd_guide`, `create_housing`, `move_herd`, `fence_check`, `rotate_pasture` (`registry/housing.ts`); `HOUSING_FULL` and `FENCE_DOWN` block moves. Tests: `housing.test.ts`, `housing-grazing.test.ts`, plus livestock-depth fixtures.
+- Impact: free-range and indoor herds carry distinct cost, welfare, disease, predation, product-quality, and manure flows; paddock rest and residual height constrain stocking instead of acting as labels.
+- Remaining open: every §G multiplier/cost is provisional `estimate` provenance pending M13-10; no sensor/collar suite (HM-25) and no arbitrary-polygon paddocks.
 
 ## 9. Performance and determinism (partial)
 
@@ -64,4 +67,4 @@ Engine source of truth: `src/farmbench/engine/state/realism-contracts.ts`, `adva
 
 ## 11. Remaining work / exit
 
-- Wire zone plant/harvest/spray registry tools; wire grid kernels + weather deltas into tick; persistent worker pool; paddock/housing entities; machine-capacity zone granularity; external calibration review (M13-10). Promotion of `realism_v1` to leaderboard default requires explicit vote + `docs/rulesets.md` + 23 update, not this doc.
+- Wire zone plant/harvest/spray registry tools; wire grid kernels + weather deltas into tick; persistent worker pool; machine-capacity zone granularity; external calibration review (M13-10). Promotion of `realism_v1` to leaderboard default requires explicit vote + `docs/rulesets.md` + 23 update, not this doc.

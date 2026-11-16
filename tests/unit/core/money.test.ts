@@ -1,5 +1,7 @@
 /** Money primitives. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import type { Money } from '../../../src/farmbench/core/money.ts';
 import {
   addSafeIntegers,
   allocateMoney,
@@ -56,3 +58,18 @@ describe('money primitives', () => {
     expect(() => allocateMoney(moneyFromCents(5), [0, 0])).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(addSafeIntegers).not.toBeAny();
+expectTypeOf(allocateMoney).not.toBeAny();
+expectTypeOf(allocateMoney).returns.toEqualTypeOf<Money[]>();
+expectTypeOf(allocateMoney).parameter(1).toEqualTypeOf<readonly number[]>();
+expectTypeOf(applyRatioHalfEven).not.toBeAny();
+expectTypeOf(assertSafeInteger).not.toBeAny();
+expectTypeOf(formatCents).not.toBeAny();
+expectTypeOf(formatCents).returns.toBeString();
+expectTypeOf(moneyFromCents).not.toBeAny();
+expectTypeOf(moneyFromCents).parameter(0).toBeNumber();
+expectTypeOf(moneyFromCents(100)).toEqualTypeOf<Money>();
+expectTypeOf(roundHalfEvenRatio).not.toBeAny();
+expectTypeOf(roundHalfEvenRatio(1n, 2n)).toEqualTypeOf<bigint>();

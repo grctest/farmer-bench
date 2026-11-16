@@ -1,5 +1,6 @@
 /** Lb/bu seed-count metadata and population acceptance (A2-02). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   assertSeedPopulations,
@@ -102,3 +103,12 @@ describe('lb/bu seed-count metadata and population acceptance (A2-02)', () => {
     ).toThrow(/without lb\/bu count metadata/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertSeedPopulations).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(seedCountMetadataFor).not.toBeAny();
+expectTypeOf(seedPopulationBandFor).not.toBeAny();
+expectTypeOf(seedPopulationForCrop).not.toBeAny();
+expectTypeOf(seedPoundsPerBushel).not.toBeAny();
+expectTypeOf(seedRateSeedsPerAcre).not.toBeAny();

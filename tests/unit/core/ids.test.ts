@@ -1,5 +1,6 @@
 /** Typed IDs. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   createId,
   idSequence,
@@ -33,3 +34,8 @@ describe('typed IDs', () => {
     consumeMachineId(createId('field', 2));
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createId).not.toBeAny();
+expectTypeOf(idSequence).not.toBeAny();
+expectTypeOf(parseId).not.toBeAny();

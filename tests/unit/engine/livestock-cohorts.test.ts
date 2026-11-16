@@ -1,5 +1,6 @@
 /** Agent F acceptance: 1-cohort≡legacy, pen isolation, withdrawal, pedigree, bench. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createLivestockSystem,
@@ -556,3 +557,33 @@ describe('livestock cohorts & individuals', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ANIMAL_IDS_PER_OP_CAP).not.toBeAny();
+expectTypeOf(FULL_INDIVIDUAL_TABLE_CAP).not.toBeAny();
+expectTypeOf(GENETICS_LEDGER_CAP).not.toBeAny();
+expectTypeOf(HERD_HOUSING_CAPS).not.toBeAny();
+expectTypeOf(SENTINEL_SAMPLE_CAP).not.toBeAny();
+expectTypeOf(advanceAnimalsGrowth).not.toBeAny();
+expectTypeOf(advanceAnimalsSeir).not.toBeAny();
+expectTypeOf(advanceDairyCows).not.toBeAny();
+expectTypeOf(advanceHerdDetail).not.toBeAny();
+expectTypeOf(appendGeneticsRecord).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(calveAnimals).not.toBeAny();
+expectTypeOf(checkCohortSaleAllowed).not.toBeAny();
+expectTypeOf(cohortHealth).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dairyPerCow).not.toBeAny();
+expectTypeOf(ensureCohorts).not.toBeAny();
+expectTypeOf(ensureIndividuals).not.toBeAny();
+expectTypeOf(expressEpd).not.toBeAny();
+expectTypeOf(herdMeans).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(movementPage).not.toBeAny();
+expectTypeOf(paginate).not.toBeAny();
+expectTypeOf(pedigreeAncestors).not.toBeAny();
+expectTypeOf(pedigreeInbreedingPct).not.toBeAny();
+expectTypeOf(saleGateForHerd).not.toBeAny();
+expectTypeOf(splitHerdIntoCohorts).not.toBeAny();

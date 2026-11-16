@@ -1,5 +1,6 @@
 /** Calendar validity gate. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { runDayFromCalendarDate } from '../../../src/farmbench/core/calendar.ts';
 
 // @lat: [[unit-validity#Validity unit tests#calendar validity gate]]
@@ -16,3 +17,6 @@ describe('calendar validity gate', () => {
     expect(runDayFromCalendarDate(1, 30)).toBe(336);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(runDayFromCalendarDate).not.toBeAny();

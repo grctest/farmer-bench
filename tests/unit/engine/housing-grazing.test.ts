@@ -10,6 +10,7 @@
  * signature; winter switchover follows housing (heaters vs ice labor).
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -502,3 +503,23 @@ describe('winter tick eats stored forage (baseline shift)', () => {
     expect(unfedHerd?.productUnits ?? 0).toBeLessThan(herd?.productUnits ?? 0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(OVERGRAZE_CEILING_FACTOR).not.toBeAny();
+expectTypeOf(PADDOCK_REST_DAYS_REQUIRED).not.toBeAny();
+expectTypeOf(applyManureToZones).not.toBeAny();
+expectTypeOf(checkRotation).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(dailyBeddingKg).not.toBeAny();
+expectTypeOf(grazePaddock).not.toBeAny();
+expectTypeOf(isPastureGrowingSeason).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(paddockGrowthKgHa).not.toBeAny();
+expectTypeOf(paddockWaterShare).not.toBeAny();
+expectTypeOf(penManureKgPerDay).not.toBeAny();
+expectTypeOf(penManureZoneSpread).not.toBeAny();
+expectTypeOf(restPaddock).not.toBeAny();
+expectTypeOf(runHousingPairFixture).not.toBeAny();
+expectTypeOf(winterRationForHousing).not.toBeAny();

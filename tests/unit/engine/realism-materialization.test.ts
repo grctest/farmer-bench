@@ -6,6 +6,7 @@
  * policy with no silent mild-default fallbacks.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { thermalBandsForDay } from '../../../src/farmbench/engine/livestock-ration.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -142,3 +143,18 @@ describe('weather failures are loud, not mild', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(gridEntryFor).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(lastGridTickStats).not.toBeAny();
+expectTypeOf(resetGridTickStore).not.toBeAny();
+expectTypeOf(restoreFieldGrid).not.toBeAny();
+expectTypeOf(snapshotFieldGrid).not.toBeAny();
+expectTypeOf(thermalBandsForDay).not.toBeAny();
+expectTypeOf(weatherForRunDay).not.toBeAny();

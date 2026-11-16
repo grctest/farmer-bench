@@ -1,5 +1,6 @@
 /** Farm waste, housekeeping duties, spills, collection and ancillary income trade-offs. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   ancillaryDominanceGuard,
   ancillaryIncomeCents,
@@ -196,3 +197,32 @@ describe('ancillary income trade-offs', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ancillaryDominanceGuard).not.toBeAny();
+expectTypeOf(ancillaryIncomeCents).not.toBeAny();
+expectTypeOf(cappedAncillaryIncomeCents).not.toBeAny();
+expectTypeOf(collectionMissed).not.toBeAny();
+expectTypeOf(customWorkCostCents).not.toBeAny();
+expectTypeOf(customWorkLateLiabilityCents).not.toBeAny();
+expectTypeOf(customWorkMarginCents).not.toBeAny();
+expectTypeOf(customWorkRevenueCents).not.toBeAny();
+expectTypeOf(customWorkStandingHit).not.toBeAny();
+expectTypeOf(deadStockCompliance).not.toBeAny();
+expectTypeOf(deadStockDeadlineHours).not.toBeAny();
+expectTypeOf(expiredProductApplied).not.toBeAny();
+expectTypeOf(manureStorageSafe).not.toBeAny();
+expectTypeOf(nextCollectionDay).not.toBeAny();
+expectTypeOf(noticeFineCents).not.toBeAny();
+expectTypeOf(noticeToComplyDeadline).not.toBeAny();
+expectTypeOf(noticeToComplyPassed).not.toBeAny();
+expectTypeOf(offFarmWageCents).not.toBeAny();
+expectTypeOf(ownerHourConflict).not.toBeAny();
+expectTypeOf(phaseAncillaryCapCents).not.toBeAny();
+expectTypeOf(spillPenaltyCents).not.toBeAny();
+expectTypeOf(spillReportable).not.toBeAny();
+expectTypeOf(spillResponseMet).not.toBeAny();
+expectTypeOf(wasteCollectionDue).not.toBeAny();
+expectTypeOf(wasteDutyCostCents).not.toBeAny();
+expectTypeOf(wasteDutyTotalCents).not.toBeAny();
+expectTypeOf(wasteStandingHit).not.toBeAny();

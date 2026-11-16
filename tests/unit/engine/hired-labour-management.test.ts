@@ -1,5 +1,6 @@
 /** Hired-labour management: hiring, scheduling, satisfaction, quits, injuries and retention offers. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
 import {
   hireWorker,
@@ -60,3 +61,13 @@ describe('hired-labour management', () => {
     expect(resignationRisk(40, true)).toBeCloseTo(0.65, 6);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(hireWorker).not.toBeAny();
+expectTypeOf(jobSatisfaction).not.toBeAny();
+expectTypeOf(onboardingRampDays).not.toBeAny();
+expectTypeOf(payrollDepositCents).not.toBeAny();
+expectTypeOf(resignationRisk).not.toBeAny();
+expectTypeOf(retentionOfferCents).not.toBeAny();
+expectTypeOf(seasonalCrewDemand).not.toBeAny();
+expectTypeOf(setWorkerSchedule).not.toBeAny();

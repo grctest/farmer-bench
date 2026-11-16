@@ -1,5 +1,6 @@
 /** Livestock and dairy depth: cohorts, lactation, feed, health and housing at scale. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   deriveMilkComponents,
@@ -593,3 +594,20 @@ describe('— livestock and dairy depth', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(cohortStatus).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(deriveMilkComponents).not.toBeAny();
+expectTypeOf(dryOffEconomics).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(milkAndBlock).not.toBeAny();
+expectTypeOf(milkComponentPricing).not.toBeAny();
+expectTypeOf(processorPickupOutcome).not.toBeAny();
+expectTypeOf(rebreedingStatus).not.toBeAny();
+expectTypeOf(shouldDryOff).not.toBeAny();
+expectTypeOf(transportWelfare).not.toBeAny();

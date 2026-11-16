@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
@@ -801,3 +802,18 @@ describe('run store persistence', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(advancePhase).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(forcedLiquidationNav).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(snapshotSessionGrid).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

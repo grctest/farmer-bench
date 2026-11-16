@@ -1,5 +1,6 @@
 /** Provider-neutral helpers and mock adapter paths. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
 import {
@@ -354,3 +355,23 @@ describe('provider session helper branch paths', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MockProvider).not.toBeAny();
+expectTypeOf(OllamaProvider).not.toBeAny();
+expectTypeOf(OpenRouterProvider).not.toBeAny();
+expectTypeOf(ProviderError).not.toBeAny();
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(buildDayPrompt).not.toBeAny();
+expectTypeOf(classifyProviderError).not.toBeAny();
+expectTypeOf(comparePromptParity).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(discoverObservationChars).not.toBeAny();
+expectTypeOf(parseToolCallsFromText).not.toBeAny();
+expectTypeOf(preflightProvider).not.toBeAny();
+expectTypeOf(promptFingerprint).not.toBeAny();
+expectTypeOf(providerToolsForSession).not.toBeAny();
+expectTypeOf(redactProviderText).not.toBeAny();
+expectTypeOf(splitUsage).not.toBeAny();
+expectTypeOf(usageFromTotal).not.toBeAny();

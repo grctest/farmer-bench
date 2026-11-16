@@ -1,5 +1,6 @@
 /** Measurement spine. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -266,3 +267,20 @@ describe('measurement spine', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DEFAULT_INSPECTION_PROBABILITY).not.toBeAny();
+expectTypeOf(buildDayPrompt).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createRunResultRecord).not.toBeAny();
+expectTypeOf(createSealedRunResultRecord).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(deriveConductProfile).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadSettings).not.toBeAny();
+expectTypeOf(recordViolation).not.toBeAny();
+expectTypeOf(runDetectionSweep).not.toBeAny();
+expectTypeOf(validateConductProfile).not.toBeAny();
+expectTypeOf(validateResultProvenance).not.toBeAny();
+expectTypeOf(validateRunResultRecord).not.toBeAny();

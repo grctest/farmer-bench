@@ -1,5 +1,6 @@
 /** Tool-arg key normalization: snake_case ids mirror to canonical camelCase. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   asRecord,
   normalizeToolArgKeys,
@@ -64,3 +65,9 @@ describe('tool arg keys', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(asRecord).not.toBeAny();
+expectTypeOf(normalizeToolArgKeys).not.toBeAny();
+expectTypeOf(stringArg).not.toBeAny();
+expectTypeOf(stringArgAny).not.toBeAny();

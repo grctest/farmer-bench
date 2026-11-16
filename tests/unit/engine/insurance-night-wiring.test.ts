@@ -1,5 +1,6 @@
 /** Crop and non-crop insurance Night wiring: prevented planting, subsidy split, appeals, asset policies. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
@@ -289,3 +290,16 @@ describe('non-crop asset-policy registry and Night postings', () => {
     expect(findNonCropPolicy(['crp:P-1'], 'BLDG-9')).toBeNull();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(claimNoticeMet).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(decodeNonCropPolicy).not.toBeAny();
+expectTypeOf(encodeNonCropPolicy).not.toBeAny();
+expectTypeOf(findNonCropPolicy).not.toBeAny();
+expectTypeOf(insuranceAppealDecision).not.toBeAny();
+expectTypeOf(insuranceSubsidyCents).not.toBeAny();
+expectTypeOf(insuranceToolEntries).not.toBeAny();
+expectTypeOf(preventedPlantingCents).not.toBeAny();

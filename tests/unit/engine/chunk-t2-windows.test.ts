@@ -1,5 +1,6 @@
 /** T2 planting windows: all 15 crops priced early/late on both paths. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
 import {
@@ -358,3 +359,19 @@ describe('T2 vernalization throttle (pinned, no refusal)', () => {
     ).toBe(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PLANTING_SLOPES).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(buildStripField).not.toBeAny();
+expectTypeOf(chillingHoursSincePlanting).not.toBeAny();
+expectTypeOf(createPlantingWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(dayLengthHours).not.toBeAny();
+expectTypeOf(effectiveGddForDay).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(plantZone).not.toBeAny();
+expectTypeOf(plantingDateYieldFactor).not.toBeAny();
+expectTypeOf(runDayFromJanDayOfYear).not.toBeAny();
+expectTypeOf(timingSlopeForCrop).not.toBeAny();
+expectTypeOf(validateZonePlant).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Manure setbacks and incorporation timing. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   MANURE_SETBACK_M,
@@ -179,3 +180,13 @@ describe('setback and runoff routing for water', () => {
     ).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MANURE_SETBACK_M).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(fieldWaterSetbackCheck).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(manureIncorporationTiming).not.toBeAny();
+expectTypeOf(manureSetbackCheck).not.toBeAny();
+expectTypeOf(yardRunoffRouting).not.toBeAny();

@@ -86,6 +86,8 @@ export const TASK_KINDS = [
   'spray_guard',
   'harvest_support',
   'fence_patrol',
+  'ditch_mowing',
+  'lane_culvert_check',
 ] as const;
 /** Named task kind variant used across foundation seams. */
 export type TaskKind = (typeof TASK_KINDS)[number];

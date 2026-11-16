@@ -1,5 +1,6 @@
 /** Per-tool dispatch matrix: happy, queued, and rejected outcomes. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { activeDomains } from '../../../src/farmbench/engine/active-domains.ts';
 import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -172,3 +173,14 @@ describe('dispatcher tool matrix', () => {
     expect(result.code).toBe('PAYLOAD_TOO_LARGE');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activeDomains).not.toBeAny();
+expectTypeOf(availableTools).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(isToolAvailableInPhase).not.toBeAny();
+expectTypeOf(listTools).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();
+expectTypeOf(toolAcceptsDryRun).not.toBeAny();

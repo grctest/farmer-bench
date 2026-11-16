@@ -8,10 +8,257 @@
  */
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
+import { insuranceSubsidyCents } from '../insurance-engine.ts';
+import {
+  decodeNonCropPolicy,
+  nonCropPremiumCents,
+  nonCropReEnrolledDay,
+  policyActive,
+  renewalPremiumCents,
+} from '../non-crop-insurance.ts';
 import { applyPropertyTax } from '../property-tax.ts';
 import type { FarmState } from '../state/types.ts';
 import { postUpkeepTimeWeightedAccrual, upkeepReserve } from '../upkeep.ts';
 import type { FinanceNightContext } from './night-context.ts';
+
+/** One known cash obligation inside the requested horizon. */
+export interface UpcomingObligationItem {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly amountCents: number;
+  readonly overdue?: boolean;
+}
+
+/** Read-only payable wall behind the agent's obligation view. */
+export interface UpcomingObligationsReport {
+  readonly items: readonly UpcomingObligationItem[];
+  readonly totalCents: number;
+  readonly overdueCents: number;
+  readonly horizonDays: number;
+  readonly asOfYearIndex: number;
+  readonly asOfDay: number;
+}
+
+const PAYABLE_SCHEDULED_KINDS = new Set([
+  'contractor_booking',
+  'lease_payment',
+  'coop_capital_call',
+]);
+
+const LEASE_RENT_DAYS = [1, 215] as const;
+
+/** Lists known payables due within the horizon without mutating state. */
+export function upcomingObligationItems(
+  state: FarmState,
+  horizonDays = 30,
+): UpcomingObligationsReport {
+  const horizon = Math.max(1, Math.min(365, Math.floor(horizonDays)));
+  const start = state.clock.yearIndex * 365 + state.clock.day;
+  const end = start + horizon;
+  const items: UpcomingObligationItem[] = [];
+  const push = (
+    id: string,
+    kind: string,
+    label: string,
+    dueYearIndex: number,
+    dueDay: number,
+    amountCents: number,
+    overdue = false,
+  ): void => {
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return;
+    const ordinal = dueYearIndex * 365 + dueDay;
+    if (ordinal < start || ordinal > end) return;
+    items.push({ id, kind, label, dueYearIndex, dueDay, amountCents, overdue });
+  };
+  const wagesPayableCents = state.labour?.wagesPayableCents ?? 0;
+  if (wagesPayableCents > 0) {
+    if (
+      state.labour?.payrollDueYearIndex !== undefined &&
+      state.labour?.payrollDueDay !== undefined
+    ) {
+      push(
+        'payroll-deadline',
+        'payroll',
+        'Unpaid wages payable by the payroll deadline',
+        state.labour.payrollDueYearIndex,
+        state.labour.payrollDueDay,
+        wagesPayableCents,
+        (state.labour.payrollOverdueDays ?? 0) > 0,
+      );
+    } else {
+      push(
+        'payroll-now',
+        'payroll',
+        'Unpaid wages payable now',
+        state.clock.yearIndex,
+        state.clock.day,
+        wagesPayableCents,
+        (state.labour?.payrollOverdueDays ?? 0) > 0,
+      );
+    }
+  }
+  for (const item of state.scheduled) {
+    if (!PAYABLE_SCHEDULED_KINDS.has(item.kind)) continue;
+    push(
+      item.id,
+      item.kind,
+      `Scheduled ${item.kind.replace(/_/g, ' ')}${item.productId === undefined ? '' : `: ${item.productId}`}`,
+      item.dueYearIndex ?? state.clock.yearIndex,
+      item.dueDay,
+      item.amountCents ?? 0,
+    );
+  }
+  for (const obligation of state.obligations) {
+    const dueYearIndex =
+      obligation.dueDay >= state.clock.day
+        ? state.clock.yearIndex
+        : state.clock.yearIndex + 1;
+    push(
+      `obligation-${obligation.id}`,
+      obligation.kind,
+      `Recorded ${obligation.kind.replace(/_/g, ' ')} obligation`,
+      dueYearIndex,
+      obligation.dueDay,
+      obligation.amountCents,
+      dueYearIndex === state.clock.yearIndex &&
+        obligation.dueDay < state.clock.day,
+    );
+  }
+  for (const loan of state.finance.termLoans ?? []) {
+    push(
+      `term-loan-${loan.id}`,
+      'term_loan',
+      `Term loan ${loan.id} balance due`,
+      loan.dueYearIndex,
+      loan.dueDay,
+      loan.balanceCents,
+      loan.dueYearIndex < state.clock.yearIndex ||
+        (loan.dueYearIndex === state.clock.yearIndex &&
+          loan.dueDay < state.clock.day),
+    );
+  }
+  for (const policy of state.insurance?.policies ?? []) {
+    if (state.clock.day > policy.premiumDueDay) continue;
+    push(
+      `crop-premium-${policy.policyId}`,
+      'insurance_premium',
+      `Crop-insurance premium ${policy.policyId}`,
+      state.clock.yearIndex,
+      policy.premiumDueDay,
+      insuranceSubsidyCents(policy.premiumCents, policy.subsidyPct),
+      false,
+    );
+  }
+  const applications = state.programsState?.applications ?? [];
+  for (const application of applications) {
+    const policy = decodeNonCropPolicy(application);
+    if (policy === null) continue;
+    if (state.clock.day > policy.renewalDay) continue;
+    const claims =
+      state.programsState?.funds?.[`noncrop_claims_${policy.policyId}`] ?? 0;
+    const basePremiumCents = nonCropPremiumCents(
+      policy.sumInsuredCents,
+      policy.rate,
+    );
+    push(
+      `noncrop-premium-${policy.policyId}`,
+      'insurance_premium',
+      `Non-crop policy ${policy.policyId} renewal premium`,
+      state.clock.yearIndex,
+      policy.renewalDay,
+      renewalPremiumCents(basePremiumCents, claims),
+      !policyActive(
+        policy.renewalDay,
+        state.clock.day,
+        nonCropReEnrolledDay(applications, policy.policyId),
+      ),
+    );
+  }
+  for (const agreement of state.leases?.agreements ?? []) {
+    if (agreement.terminated) continue;
+    for (
+      let yearIndex = state.clock.yearIndex;
+      yearIndex <= state.clock.yearIndex + 1;
+      yearIndex += 1
+    ) {
+      LEASE_RENT_DAYS.forEach((dueDay, index) => {
+        push(
+          `lease-rent-${agreement.leaseId}-${yearIndex}-${dueDay}`,
+          'lease_rent',
+          `Lease rent ${agreement.leaseId} installment ${index + 1}`,
+          yearIndex,
+          dueDay,
+          agreement.installments[index] ?? 0,
+          yearIndex === state.clock.yearIndex && dueDay < state.clock.day,
+        );
+      });
+    }
+  }
+  if (
+    state.finance.propertyTaxAccrualYearIndex === state.clock.yearIndex &&
+    (state.finance.propertyTaxAccruedCents ?? 0) > 0
+  ) {
+    const annualTaxCents = state.finance.propertyTaxAccruedCents ?? 0;
+    const paid = state.finance.propertyTaxInstallmentsPaid ?? 0;
+    if (paid < 1) {
+      push(
+        'property-tax-1',
+        'property_tax',
+        'Property-tax installment 1',
+        state.clock.yearIndex,
+        31,
+        Math.ceil(annualTaxCents / 2),
+        state.clock.day > 31,
+      );
+    }
+    if (paid < 2) {
+      const first = Math.ceil(annualTaxCents / 2);
+      push(
+        'property-tax-2',
+        'property_tax',
+        'Property-tax installment 2',
+        state.clock.yearIndex,
+        214,
+        Math.max(0, annualTaxCents - first),
+        state.clock.day > 214,
+      );
+    }
+  }
+  if (state.finance.mandatoryPaymentFailure !== undefined) {
+    const failure = state.finance.mandatoryPaymentFailure;
+    push(
+      `mandatory-${failure.kind}`,
+      failure.kind,
+      `Failed mandatory ${failure.kind.replace(/_/g, ' ')} payment`,
+      failure.yearIndex,
+      failure.day,
+      failure.amountCents,
+      true,
+    );
+  }
+  items.sort((left, right) => {
+    const leftOrdinal = left.dueYearIndex * 365 + left.dueDay;
+    const rightOrdinal = right.dueYearIndex * 365 + right.dueDay;
+    if (leftOrdinal !== rightOrdinal) return leftOrdinal - rightOrdinal;
+    if (left.kind !== right.kind) return left.kind < right.kind ? -1 : 1;
+    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+  });
+  const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
+  const overdueCents = items
+    .filter((item) => item.overdue === true)
+    .reduce((sum, item) => sum + item.amountCents, 0);
+  return {
+    items,
+    totalCents,
+    overdueCents,
+    horizonDays: horizon,
+    asOfYearIndex: state.clock.yearIndex,
+    asOfDay: state.clock.day,
+  };
+}
 
 /** Calculates the unpaid portion of a scheduled debt payment. */
 function paymentShortfallCents(state: FarmState, amountCents: number): number {

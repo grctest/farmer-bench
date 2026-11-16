@@ -26,7 +26,7 @@ Operating lines, term loans, and emergency micro-credit turn distress into expli
 
 Unpaid obligations, accruals, and tax filings feed both NAV and the bankruptcy gate.
 
-[[src/farmbench/engine/tax.ts#taxableIncome]], [[src/farmbench/engine/tax.ts#estimatedTaxDue]], and [[src/farmbench/engine/tax.ts#depreciationScheduleCents]] model filings, while [[src/farmbench/engine/property-tax.ts#applyPropertyTax]] accrues land tax. [[src/farmbench/engine/scoring.ts#bankruptcyReason]] is the authoritative terminal failure check that snapshots, dispatcher, and scoring all share.
+[[src/farmbench/engine/tax.ts#taxableIncome]], [[src/farmbench/engine/tax.ts#estimatedTaxDue]], and [[src/farmbench/engine/tax.ts#depreciationScheduleCents]] model filings, while [[src/farmbench/engine/property-tax.ts#applyPropertyTax]] accrues land tax. [[src/farmbench/engine/scoring.ts#bankruptcyReason]] is the authoritative terminal failure check that snapshots, dispatcher, and scoring all share. `get_upcoming_obligations` aggregates scheduled payables, term loans, premiums, lease rent, wages payable, and property-tax installments into a horizon-sorted payable wall through [[src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems]].
 
 ## Lifecycles and reports
 

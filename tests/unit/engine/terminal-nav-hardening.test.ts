@@ -1,5 +1,6 @@
 /** Terminal-period net-asset-value hardening: closing marks, obligations and end-of-run valuation. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accruedLiabilitiesCents,
@@ -200,3 +201,18 @@ describe('terminal-period NAV hardening', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DEFERRED_SALE_SETTLEMENT_RISK_PCT).not.toBeAny();
+expectTypeOf(LIQUIDATION_WINDOW_DAYS).not.toBeAny();
+expectTypeOf(accruedLiabilitiesCents).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(deferredSaleClawbackCents).not.toBeAny();
+expectTypeOf(forcedLiquidationBreakdown).not.toBeAny();
+expectTypeOf(forcedLiquidationNav).not.toBeAny();
+expectTypeOf(isBankrupt).not.toBeAny();
+expectTypeOf(liquidationWindowOpen).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();
+expectTypeOf(terminalNavAssessment).not.toBeAny();
+expectTypeOf(terminalSettlementPayout).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Input product catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadProductCatalog,
   parseProductCatalog,
@@ -202,3 +203,8 @@ describe('input product catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadProductCatalog).not.toBeAny();
+expectTypeOf(parseProductCatalog).not.toBeAny();
+expectTypeOf(parseProductCategoryFile).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Market catalog channels. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadMarketCatalog,
   parseMarketCatalog,
@@ -54,3 +55,8 @@ describe('market catalog channels', () => {
     expect(() => parseMarketCatalog(bad)).toThrow(/unknown crop/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CROP_IDS).not.toBeAny();
+expectTypeOf(loadMarketCatalog).not.toBeAny();
+expectTypeOf(parseMarketCatalog).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Phenology. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { harvestToInventory } from '../../../src/farmbench/engine/harvest.ts';
 import {
   advanceCropStandTick,
@@ -295,3 +296,15 @@ describe('yield and harvest', () => {
     ).toThrow(/ID/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(advanceCropStandTick).not.toBeAny();
+expectTypeOf(advanceStandDay).not.toBeAny();
+expectTypeOf(biologicalYield).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(dailyQualityProduct).not.toBeAny();
+expectTypeOf(gddForDay).not.toBeAny();
+expectTypeOf(harvestToInventory).not.toBeAny();
+expectTypeOf(harvestedYield).not.toBeAny();
+expectTypeOf(stageForGdd).not.toBeAny();
+expectTypeOf(yieldPotential).not.toBeAny();

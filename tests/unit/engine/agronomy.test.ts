@@ -1,5 +1,6 @@
 /** Agronomy system. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
@@ -352,3 +353,15 @@ describe('agronomy system', () => {
     expect(localFirst).not.toEqual(localSecond);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createAgronomySystem).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(gddForDay).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();

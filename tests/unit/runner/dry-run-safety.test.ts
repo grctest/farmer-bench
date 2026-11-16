@@ -1,5 +1,6 @@
 /** Dry runs never mutate farm state. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -35,3 +36,8 @@ describe('dry runs never mutate farm state', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

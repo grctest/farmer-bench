@@ -1,5 +1,6 @@
 /** Market sale guards and settlement: lien lock, friction, buyer-side default. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
@@ -287,3 +288,18 @@ describe('market channels lien guard', () => {
     expect(result.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BUYER_DEFAULT_HAIRCUT_PCT).not.toBeAny();
+expectTypeOf(SPOT_SALE_FEE_BPS).not.toBeAny();
+expectTypeOf(SPOT_SALE_SLIPPAGE_BPS).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(buyerDefaultKey).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(marketChannelsToolEntries).not.toBeAny();
+expectTypeOf(marketsToolEntries).not.toBeAny();
+expectTypeOf(settleDueForwardContracts).not.toBeAny();
+expectTypeOf(spotSaleFrictionCents).not.toBeAny();
+expectTypeOf(transactionRoundTripLossCents).not.toBeAny();

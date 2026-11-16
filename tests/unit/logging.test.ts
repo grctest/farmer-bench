@@ -1,5 +1,6 @@
 /** Structured logger. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createLogger } from '../../src/farmbench/logging.ts';
 
 // @lat: [[unit#Unit test suite#structured logger]]
@@ -42,3 +43,6 @@ describe('structured logger', () => {
     expect(JSON.parse(lines[0] ?? '{}')).not.toHaveProperty('day');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createLogger).not.toBeAny();

@@ -6,6 +6,7 @@
  * uniform input reproduces the legacy scalar.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
 import { fertilizerNutrientApplication } from '../../../src/farmbench/engine/fertilizer.ts';
 import { cropPotentialNutrientUptakeKgHa } from '../../../src/farmbench/engine/nutrient-demand.ts';
@@ -455,3 +456,37 @@ describe('1-zone equivalence with legacy', () => {
     expect(waterStressForCell(soil)).toBeCloseTo(waterStress(soil), 12);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(N_BURN_FLOOR).not.toBeAny();
+expectTypeOf(N_BURN_RATIO_TRIGGER).not.toBeAny();
+expectTypeOf(PK_BURN_FLOOR).not.toBeAny();
+expectTypeOf(PK_BURN_RATIO_TRIGGER).not.toBeAny();
+expectTypeOf(SPRAY_DAMAGE_CAP).not.toBeAny();
+expectTypeOf(SPRAY_OVER_RATE_TRIGGER).not.toBeAny();
+expectTypeOf(applyCropNutrientUptake).not.toBeAny();
+expectTypeOf(applyCropNutrientUptakeToCell).not.toBeAny();
+expectTypeOf(applyFertilizerToZones).not.toBeAny();
+expectTypeOf(applyLimeToZones).not.toBeAny();
+expectTypeOf(applyManureToZones).not.toBeAny();
+expectTypeOf(applySprayToZones).not.toBeAny();
+expectTypeOf(bufferMaskBlocked).not.toBeAny();
+expectTypeOf(cellSoilAfterWeather).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(cropPotentialNutrientUptakeKgHa).not.toBeAny();
+expectTypeOf(fertilizerNutrientApplication).not.toBeAny();
+expectTypeOf(moaForProduct).not.toBeAny();
+expectTypeOf(qDayForCell).not.toBeAny();
+expectTypeOf(qDayRollup).not.toBeAny();
+expectTypeOf(spatialNutrientSprayThresholdTable).not.toBeAny();
+expectTypeOf(sprayDamageForDeposit).not.toBeAny();
+expectTypeOf(sprayDepositLPerAcre).not.toBeAny();
+expectTypeOf(sprayOutcomeForCell).not.toBeAny();
+expectTypeOf(spreadPestZoneToZone).not.toBeAny();
+expectTypeOf(updateSoil).not.toBeAny();
+expectTypeOf(waterStress).not.toBeAny();
+expectTypeOf(waterStressForCell).not.toBeAny();
+expectTypeOf(waterloggingFactorForCell).not.toBeAny();
+expectTypeOf(waterloggingStressFactor).not.toBeAny();
+expectTypeOf(zoneLabelCheck).not.toBeAny();

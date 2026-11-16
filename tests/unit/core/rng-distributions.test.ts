@@ -1,5 +1,6 @@
 /** Counter RNG distributions. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   bernoulli,
   beta,
@@ -123,3 +124,12 @@ describe('counter RNG distributions', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(bernoulli).not.toBeAny();
+expectTypeOf(beta).not.toBeAny();
+expectTypeOf(choice).not.toBeAny();
+expectTypeOf(gamma).not.toBeAny();
+expectTypeOf(logNormal).not.toBeAny();
+expectTypeOf(normal).not.toBeAny();
+expectTypeOf(poisson).not.toBeAny();

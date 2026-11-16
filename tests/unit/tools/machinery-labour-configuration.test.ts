@@ -1,5 +1,6 @@
 /** Tools machinery and labour configuration: machine setup, lead times, repair downtime and calibration. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   AUCTION_COMMISSION_RATE,
@@ -821,3 +822,15 @@ describe('CDL, contractor spec and auction settlement ()', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(AUCTION_COMMISSION_RATE).not.toBeAny();
+expectTypeOf(AUCTION_TRANSPORT_CENTS).not.toBeAny();
+expectTypeOf(coldStartFailureRisk).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(dayOrdinal).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();

@@ -1,7 +1,14 @@
 /** Fixed crop-year calendar. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import type {
+  CalendarDate,
+  Season,
+  Weekday,
+} from '../../../src/farmbench/core/calendar.ts';
 import {
   calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
   janDayOfYearFromRunDay,
   runDayFromCalendarDate,
@@ -87,3 +94,20 @@ describe('fixed crop-year calendar', () => {
     expect(() => runDayFromJanDayOfYear(366)).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DAYS_PER_CROP_YEAR).not.toBeAny();
+expectTypeOf<typeof DAYS_PER_CROP_YEAR>().toEqualTypeOf<365>();
+expectTypeOf(calendarDateFromRunDay).not.toBeAny();
+expectTypeOf(calendarDateFromRunDay).returns.toEqualTypeOf<CalendarDate>();
+expectTypeOf(daylightHoursForRunDay).not.toBeAny();
+expectTypeOf(daylightHoursForRunDay).returns.toBeNumber();
+expectTypeOf(janDayOfYearFromRunDay).not.toBeAny();
+expectTypeOf(runDayFromCalendarDate).not.toBeAny();
+expectTypeOf(runDayFromCalendarDate).returns.toBeNumber();
+expectTypeOf(runDayFromJanDayOfYear).not.toBeAny();
+expectTypeOf(seasonForRunDay).not.toBeAny();
+expectTypeOf(seasonForRunDay).returns.toEqualTypeOf<Season>();
+expectTypeOf(seasonForRunDay(1)).toEqualTypeOf<Season>();
+expectTypeOf(weekdayForRunDay).not.toBeAny();
+expectTypeOf(weekdayForRunDay).returns.toEqualTypeOf<Weekday>();

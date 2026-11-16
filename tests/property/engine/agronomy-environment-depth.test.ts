@@ -1,5 +1,6 @@
 /** Agronomy and environment properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   diseaseInfectionPressure,
@@ -310,3 +311,22 @@ describe('agronomy and environment properties', () => {
     expect(climateRegimeForYear('regime-property', 0)).toBe('neutral');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PEST_PROFILES).not.toBeAny();
+expectTypeOf(applyClimateRegime).not.toBeAny();
+expectTypeOf(applyVariableRatePrescription).not.toBeAny();
+expectTypeOf(buildManagementZones).not.toBeAny();
+expectTypeOf(climateRegimeForYear).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(diseaseInfectionPressure).not.toBeAny();
+expectTypeOf(drainedWaterloggingFactor).not.toBeAny();
+expectTypeOf(effectiveDrainageCoefficientMmPerDay).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(leafWetnessHours).not.toBeAny();
+expectTypeOf(managementZoneYieldFactor).not.toBeAny();
+expectTypeOf(pestTreatmentDecision).not.toBeAny();
+expectTypeOf(populationYieldFactor).not.toBeAny();
+expectTypeOf(replantEconomics).not.toBeAny();
+expectTypeOf(tileBlowoutProbability).not.toBeAny();
+expectTypeOf(variableRatePrescription).not.toBeAny();

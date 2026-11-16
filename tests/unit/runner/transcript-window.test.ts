@@ -1,5 +1,6 @@
 /** Performance: the current-day transcript is a suffix, not a full-history scan. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { Observation } from '../../../src/farmbench/engine/observe.ts';
 import {
@@ -29,3 +30,8 @@ describe('current-day transcript window', () => {
     }
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

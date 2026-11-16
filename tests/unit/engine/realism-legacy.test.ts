@@ -6,6 +6,7 @@
  * ruleset branch).
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -113,3 +114,11 @@ describe('realism legacy contract', () => {
     expect(zoneCropValues(stripped, strippedField)).toBeNull();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(zoneBriefingAlerts).not.toBeAny();
+expectTypeOf(zoneCropValues).not.toBeAny();
+expectTypeOf(zoneWorkOrderSlice).not.toBeAny();

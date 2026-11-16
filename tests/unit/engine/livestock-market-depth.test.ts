@@ -1,5 +1,6 @@
 /** Market/product depth: auction fees, enterprise output, feed index, manure. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { manureHandlingEconomics } from '../../../src/farmbench/engine/grazing.ts';
 import {
   ANIMAL_UNITS,
@@ -183,3 +184,15 @@ describe('manure handling economics', () => {
     expect(setback.warnings.length).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ANIMAL_UNITS).not.toBeAny();
+expectTypeOf(AUCTION_BASE_COMMISSION_BPS).not.toBeAny();
+expectTypeOf(auPerHeadForSpecies).not.toBeAny();
+expectTypeOf(auctionBidsFromPrice).not.toBeAny();
+expectTypeOf(auctionFeeSchedule).not.toBeAny();
+expectTypeOf(auctionSale).not.toBeAny();
+expectTypeOf(enterpriseDailyOutput).not.toBeAny();
+expectTypeOf(layerFeedIndex).not.toBeAny();
+expectTypeOf(manureHandlingEconomics).not.toBeAny();
+expectTypeOf(silageNeedAdjustment).not.toBeAny();

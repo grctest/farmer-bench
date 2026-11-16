@@ -1,5 +1,6 @@
 /** Livestock ration and commodity references. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadAnimalCatalog } from '../../../src/farmbench/catalog/animals.ts';
 import { loadProductCatalog } from '../../../src/farmbench/catalog/products.ts';
 import {
@@ -90,3 +91,13 @@ describe('livestock ration and commodity references', () => {
     expect(cohortGrowthPotentialKg('layer', 1)).toBe(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(COHORT_DAILY_GAIN_KG).not.toBeAny();
+expectTypeOf(COHORT_MARKET_WEIGHT_KG).not.toBeAny();
+expectTypeOf(COHORT_START_WEIGHT_KG).not.toBeAny();
+expectTypeOf(cohortGrowthPotentialKg).not.toBeAny();
+expectTypeOf(feedConversionGainKg).not.toBeAny();
+expectTypeOf(loadAnimalCatalog).not.toBeAny();
+expectTypeOf(loadProductCatalog).not.toBeAny();
+expectTypeOf(milkResponseToFeedKg).not.toBeAny();

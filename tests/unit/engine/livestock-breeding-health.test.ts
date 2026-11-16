@@ -1,5 +1,6 @@
 /** Livestock breeding and health: conception and dystocia, lambing inputs, orphan budgets, parasites and treatments. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   rngPhaseCoordinate,
@@ -890,3 +891,27 @@ describe('cull value defaults the cull/sale price', () => {
     expect(payout).toBeLessThanOrEqual(expected * 2);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ASSIST_FEES_CENTS).not.toBeAny();
+expectTypeOf(animalCareToolEntries).not.toBeAny();
+expectTypeOf(breedingReady).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(checkLivestockSaleAllowed).not.toBeAny();
+expectTypeOf(conceptionProbability).not.toBeAny();
+expectTypeOf(cullPriceCurve).not.toBeAny();
+expectTypeOf(cullValueCents).not.toBeAny();
+expectTypeOf(defaultCullPriceCentsPerHead).not.toBeAny();
+expectTypeOf(drenchEfficacy).not.toBeAny();
+expectTypeOf(dystociaRisk).not.toBeAny();
+expectTypeOf(isWithdrawalComplete).not.toBeAny();
+expectTypeOf(lambingComplicationRate).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();
+expectTypeOf(orphanBudget).not.toBeAny();
+expectTypeOf(pasturePoisonRisk).not.toBeAny();
+expectTypeOf(recordTreatment).not.toBeAny();
+expectTypeOf(rngPhaseCoordinate).not.toBeAny();
+expectTypeOf(saleGateForHerd).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

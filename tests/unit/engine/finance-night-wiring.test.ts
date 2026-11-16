@@ -1,5 +1,6 @@
 /** Finance Night wiring: emergency micro-loans, overdraft distress, covenants, rollover, underpayment. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroLoanInterestCents,
@@ -310,3 +311,14 @@ describe('lender seam codecs', () => {
     ).toEqual(['balance_sheet']);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(EMERGENCY_MICRO_LOAN_PREFIX).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(emergencyMicroLoanInterestCents).not.toBeAny();
+expectTypeOf(financeToolEntries).not.toBeAny();
+expectTypeOf(lenderFiledDocuments).not.toBeAny();
+expectTypeOf(lienSaleGuard).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Double-entry ledger. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {
   accountBalanceCents,
@@ -80,3 +81,11 @@ describe('double-entry ledger', () => {
     ).toThrow(/positive safe integer/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(createLedgerState).not.toBeAny();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(profitAndLossCents).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Phase 2 §G housing: matrix published, capacity/fence gates, invariants. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   getHousingGuide,
@@ -254,3 +255,12 @@ describe('housing invariants', () => {
     expect(rested.forageKgHa).toBe(1200);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(HOUSING_GUIDE_MATRIX).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(getHousingGuide).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(restPaddock).not.toBeAny();

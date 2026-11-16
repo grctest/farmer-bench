@@ -1,5 +1,6 @@
 /** Input price index dynamics. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   supplierConstrainedQuantity,
   supplierQuotedUnitPriceCents,
@@ -40,3 +41,7 @@ describe('input price index dynamics', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(supplierConstrainedQuantity).not.toBeAny();
+expectTypeOf(supplierQuotedUnitPriceCents).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Spatial weather and climate regimes. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   cropYieldBand,
   isSpecialtyCrop,
@@ -598,3 +599,64 @@ describe('crop, variety and water catalogs', () => {
     ).toBe(well.id);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PEST_PROFILES).not.toBeAny();
+expectTypeOf(ROTATION_INTERVAL_YEARS).not.toBeAny();
+expectTypeOf(activeCompoundDisasters).not.toBeAny();
+expectTypeOf(applyClimateRegime).not.toBeAny();
+expectTypeOf(applyClimateRegimeState).not.toBeAny();
+expectTypeOf(applyTileBlowout).not.toBeAny();
+expectTypeOf(applyVariableRatePrescription).not.toBeAny();
+expectTypeOf(buildManagementZones).not.toBeAny();
+expectTypeOf(centralBand).not.toBeAny();
+expectTypeOf(climateRegimeForYear).not.toBeAny();
+expectTypeOf(climateRegimeSequence).not.toBeAny();
+expectTypeOf(compoundDisasterSchedule).not.toBeAny();
+expectTypeOf(cropHistorySequence).not.toBeAny();
+expectTypeOf(cropYieldBand).not.toBeAny();
+expectTypeOf(dailyTileDrainageMm).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(diseaseInfectionPressure).not.toBeAny();
+expectTypeOf(diseaseIntervalInoculum).not.toBeAny();
+expectTypeOf(drainedWaterloggingFactor).not.toBeAny();
+expectTypeOf(driftDepositionFactor).not.toBeAny();
+expectTypeOf(driftSetbackDistanceM).not.toBeAny();
+expectTypeOf(economicThresholdPressure).not.toBeAny();
+expectTypeOf(effectiveDrainageCoefficientMmPerDay).not.toBeAny();
+expectTypeOf(fieldWeather).not.toBeAny();
+expectTypeOf(hailDamageFactor).not.toBeAny();
+expectTypeOf(hailSwathIntensity).not.toBeAny();
+expectTypeOf(isSpecialtyCrop).not.toBeAny();
+expectTypeOf(leafWetnessHours).not.toBeAny();
+expectTypeOf(loadCropCatalog).not.toBeAny();
+expectTypeOf(loadVarietyCatalog).not.toBeAny();
+expectTypeOf(loadWaterCatalog).not.toBeAny();
+expectTypeOf(maltingBarleyQuality).not.toBeAny();
+expectTypeOf(managementZoneYieldFactor).not.toBeAny();
+expectTypeOf(pestDegreeDaysForDay).not.toBeAny();
+expectTypeOf(pestTreatmentDecision).not.toBeAny();
+expectTypeOf(phosphorusRecommendationKgHa).not.toBeAny();
+expectTypeOf(planterDepthFactor).not.toBeAny();
+expectTypeOf(populationYieldFactor).not.toBeAny();
+expectTypeOf(potassiumRecommendationKgHa).not.toBeAny();
+expectTypeOf(rankCatalogVarieties).not.toBeAny();
+expectTypeOf(refinedRotationQualityFactor).not.toBeAny();
+expectTypeOf(repairTileBlowout).not.toBeAny();
+expectTypeOf(replantEconomics).not.toBeAny();
+expectTypeOf(replantFeasible).not.toBeAny();
+expectTypeOf(rotationAcceptance).not.toBeAny();
+expectTypeOf(rotationDiversityIndex).not.toBeAny();
+expectTypeOf(rotationPathogenPressure).not.toBeAny();
+expectTypeOf(selectWaterSource).not.toBeAny();
+expectTypeOf(specialtyCropEconomicsBand).not.toBeAny();
+expectTypeOf(stripTrialVarietyPair).not.toBeAny();
+expectTypeOf(tileBlowoutProbability).not.toBeAny();
+expectTypeOf(variableRatePrescription).not.toBeAny();
+expectTypeOf(varietyOrderAvailability).not.toBeAny();
+expectTypeOf(varietySeedCostCentsPerAcre).not.toBeAny();
+expectTypeOf(waterSourceDroughtAvailability).not.toBeAny();
+expectTypeOf(waterwayConveyanceShare).not.toBeAny();
+expectTypeOf(waterwaySedimentLossKgHa).not.toBeAny();
+expectTypeOf(withFieldHistory).not.toBeAny();
+expectTypeOf(withinPlantingWindow).not.toBeAny();

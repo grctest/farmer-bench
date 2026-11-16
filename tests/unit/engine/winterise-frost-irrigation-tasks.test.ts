@@ -1,5 +1,6 @@
 /** Winterise completion, frost harvest gates, irrigation allocation violations and task-kind odds. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -352,3 +353,13 @@ describe('contractor till/plant/drill bookings', () => {
     expect(data.lockedCostCents ?? 0).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyIrrigateCompletion).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createHarvestWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(sprayGuardCoverFactor).not.toBeAny();
+expectTypeOf(unattendedLossCoverFactor).not.toBeAny();

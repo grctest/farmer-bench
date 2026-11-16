@@ -9,6 +9,7 @@
  * bite in realism_v1; all new fields are additive observers.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -468,3 +469,29 @@ describe('T8 non-goals stay put', () => {
     expect(clear.failed).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BURST_PIPE_REPAIR_COST_CENTS).not.toBeAny();
+expectTypeOf(MACHINE_LAY_UP_COST_CENTS).not.toBeAny();
+expectTypeOf(MACHINE_ODOMETER_KM_PER_HOUR).not.toBeAny();
+expectTypeOf(UPKEEP_CATEGORIES).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(burstPipeOutcome).not.toBeAny();
+expectTypeOf(compareUpkeepLedgers).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createMachinerySystem).not.toBeAny();
+expectTypeOf(deferUpkeepItem).not.toBeAny();
+expectTypeOf(deferredDebtPoints).not.toBeAny();
+expectTypeOf(financeToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(machineOdometerKm).not.toBeAny();
+expectTypeOf(machineryNeglectUpliftPct).not.toBeAny();
+expectTypeOf(machineryNeglectUpliftWithLedger).not.toBeAny();
+expectTypeOf(neglectUpliftPct).not.toBeAny();
+expectTypeOf(recordMachineDistanceKm).not.toBeAny();
+expectTypeOf(totalUpkeepDebtPoints).not.toBeAny();
+expectTypeOf(upkeepDebtByCategory).not.toBeAny();
+expectTypeOf(upkeepDebtLevels).not.toBeAny();
+expectTypeOf(upkeepReserve).not.toBeAny();
+expectTypeOf(winterisationStatus).not.toBeAny();

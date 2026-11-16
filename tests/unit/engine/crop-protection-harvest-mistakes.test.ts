@@ -1,5 +1,6 @@
 /** Crop protection and harvest mistakes: every listed poor-farming mistake fails visibly with excuse and proof. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   firstTankMixConflict,
   hasRecentScouting,
@@ -333,3 +334,34 @@ describe('malting contract spec and settlement', () => {
     expect(ok.specsMet).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(beeHazardYieldFactor).not.toBeAny();
+expectTypeOf(binMixingDecision).not.toBeAny();
+expectTypeOf(binMixingDockageCents).not.toBeAny();
+expectTypeOf(binMixingSpoilageShare).not.toBeAny();
+expectTypeOf(combineLossFromSettings).not.toBeAny();
+expectTypeOf(combineSettingsInBounds).not.toBeAny();
+expectTypeOf(crackedGrainDockageCents).not.toBeAny();
+expectTypeOf(feedQualityFromValue).not.toBeAny();
+expectTypeOf(firstTankMixConflict).not.toBeAny();
+expectTypeOf(forageMaturityFeedFactor).not.toBeAny();
+expectTypeOf(fusariumTimingAdjustment).not.toBeAny();
+expectTypeOf(hasRecentScouting).not.toBeAny();
+expectTypeOf(headerCompatibilityForCrop).not.toBeAny();
+expectTypeOf(isRowCrop).not.toBeAny();
+expectTypeOf(lotIdIsExpiredStock).not.toBeAny();
+expectTypeOf(maltingBarleyQuality).not.toBeAny();
+expectTypeOf(maltingBarleySettlementCents).not.toBeAny();
+expectTypeOf(maltingContractClaimStatus).not.toBeAny();
+expectTypeOf(mechanicalSeedbankAfter).not.toBeAny();
+expectTypeOf(potatoBlightTimingAdjustment).not.toBeAny();
+expectTypeOf(reiEntryBlocked).not.toBeAny();
+expectTypeOf(reiUntilTickFromHours).not.toBeAny();
+expectTypeOf(scoutingEfficacyFactor).not.toBeAny();
+expectTypeOf(sprayerCoverageFactor).not.toBeAny();
+expectTypeOf(sprayerSetupOutOfBounds).not.toBeAny();
+expectTypeOf(subLabelRateOutcome).not.toBeAny();
+expectTypeOf(tankMixIncompatible).not.toBeAny();
+expectTypeOf(weedStageFromSeedbank).not.toBeAny();
+expectTypeOf(weedToolDecision).not.toBeAny();

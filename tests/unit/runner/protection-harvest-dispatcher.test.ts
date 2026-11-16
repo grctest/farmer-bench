@@ -1,5 +1,6 @@
 /** Runner protection and harvest dispatcher: delivery blocking, header validation, bin mixing and rule gates. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   headerCompatibilityForCrop,
   reiOverrideConsequence,
@@ -627,3 +628,28 @@ describe('dispatcher: combine, forage, malting settlement', () => {
     expect(settled.data).toMatchObject({ grade: 'malting' });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(beeHazardYieldFactor).not.toBeAny();
+expectTypeOf(binMixingDecision).not.toBeAny();
+expectTypeOf(binMixingDockageCents).not.toBeAny();
+expectTypeOf(combineLossFromSettings).not.toBeAny();
+expectTypeOf(crackedGrainDockageCents).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(elevatorSettlementCents).not.toBeAny();
+expectTypeOf(feedQualityFromValue).not.toBeAny();
+expectTypeOf(forageMaturityFeedFactor).not.toBeAny();
+expectTypeOf(fusariumTimingAdjustment).not.toBeAny();
+expectTypeOf(headerCompatibilityForCrop).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(maltingBarleyQuality).not.toBeAny();
+expectTypeOf(maltingBarleySettlementCents).not.toBeAny();
+expectTypeOf(maltingContractClaimStatus).not.toBeAny();
+expectTypeOf(reiOverrideConsequence).not.toBeAny();
+expectTypeOf(sprayCoverageEfficacy).not.toBeAny();
+expectTypeOf(sprayerCoverageFactor).not.toBeAny();
+expectTypeOf(subLabelRateOutcome).not.toBeAny();
+expectTypeOf(weedStageFromSeedbank).not.toBeAny();
+expectTypeOf(weedToolDecision).not.toBeAny();

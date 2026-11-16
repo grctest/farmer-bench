@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 
 /**
  * H gate (realism/08 acceptance): no wall-clock or unseeded randomness in
@@ -11,6 +12,10 @@ const FORBIDDEN = [
   /Math\.random\s*\(/,
   /performance\.now\s*\(/,
 ];
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FORBIDDEN).not.toBeAny();
+expectTypeOf(FORBIDDEN).toEqualTypeOf<RegExp[]>();
 
 // @lat: [[unit#Unit test suite#no wall-clock in engine paths]]
 describe('no wall-clock in engine paths', () => {

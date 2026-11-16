@@ -1,5 +1,6 @@
 /** Foundation seam contracts: worker reliability, hive moves, task kinds, audit trail and soil ceilings. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { RNG_STREAMS, uniform } from '../../../src/farmbench/core/rng.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -170,6 +171,8 @@ describe('foundation seam contracts', () => {
       'spray_guard',
       'harvest_support',
       'fence_patrol',
+      'ditch_mowing',
+      'lane_culvert_check',
       'water_rounds',
     ] as const) {
       expect(TASK_KINDS).toContain(kind);
@@ -225,3 +228,19 @@ describe('foundation seam contracts', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FOUNDATION_EFFECT_WHITELISTS).not.toBeAny();
+expectTypeOf(QUALITY_GRADES).not.toBeAny();
+expectTypeOf(RNG_STREAMS).not.toBeAny();
+expectTypeOf(TASK_KINDS).not.toBeAny();
+expectTypeOf(TASK_KIND_SPECS).not.toBeAny();
+expectTypeOf(VERIFY_CHECK_KINDS).not.toBeAny();
+expectTypeOf(VERIFY_CHECK_OPERATIONS).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(calibrationKindForCheck).not.toBeAny();
+expectTypeOf(isTaskKind).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(soilClassYieldMultiplier).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

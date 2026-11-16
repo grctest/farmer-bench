@@ -1,5 +1,6 @@
 /** Graded tank-temperature gate: stored bulk-tank state drives warm-tank dumps. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   dairyTankTick,
@@ -229,3 +230,16 @@ describe('graded tank-temperature gate', () => {
     ).toBe(7.5);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(TANK_TEMP_AMBIENT_C).not.toBeAny();
+expectTypeOf(TANK_TEMP_TARGET_C).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dairyTankTick).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(milkGrade).not.toBeAny();
+expectTypeOf(milkSpoilageShare).not.toBeAny();
+expectTypeOf(nextTankTempC).not.toBeAny();
+expectTypeOf(tankDumpNotice).not.toBeAny();
+expectTypeOf(tankDumpShare).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Crop protection, harvest operations, settlement and markets: weed economics, resistance, harvest and sale. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   headerCompatibilityForCrop,
   resistanceFactorAfterSpray,
@@ -399,3 +400,33 @@ describe('visible settlement ticket', () => {
     expect(['carry', 'sell_spot']).toContain(carry.decision);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(binGradeAfterMixing).not.toBeAny();
+expectTypeOf(binMixingDockageCents).not.toBeAny();
+expectTypeOf(buildSettlementTicket).not.toBeAny();
+expectTypeOf(combineLossFromSettings).not.toBeAny();
+expectTypeOf(contractCancelOutcome).not.toBeAny();
+expectTypeOf(contractRollOutcome).not.toBeAny();
+expectTypeOf(crackedGrainDockageCents).not.toBeAny();
+expectTypeOf(diseaseWindowSprayValue).not.toBeAny();
+expectTypeOf(forageGradeAfterRain).not.toBeAny();
+expectTypeOf(foragePriceFactor).not.toBeAny();
+expectTypeOf(forceMajeureClaimStatus).not.toBeAny();
+expectTypeOf(headerCompatibilityForCrop).not.toBeAny();
+expectTypeOf(headerMismatchOutcome).not.toBeAny();
+expectTypeOf(reiEntryOutcome).not.toBeAny();
+expectTypeOf(resistanceFactorAfterSpray).not.toBeAny();
+expectTypeOf(rockIngestionOutcome).not.toBeAny();
+expectTypeOf(scoutingVisibleResistance).not.toBeAny();
+expectTypeOf(sprayCoverageEfficacy).not.toBeAny();
+expectTypeOf(sprayDriftExposureFactor).not.toBeAny();
+expectTypeOf(sprayerCoverageFactor).not.toBeAny();
+expectTypeOf(sprayerSetupOutOfBounds).not.toBeAny();
+expectTypeOf(storageCarryVsSpot).not.toBeAny();
+expectTypeOf(subLabelRateOutcome).not.toBeAny();
+expectTypeOf(tankMixAntagonismEfficacyFactor).not.toBeAny();
+expectTypeOf(weedLadderCostOrdering).not.toBeAny();
+expectTypeOf(weedSeedBankEntryAfterControl).not.toBeAny();
+expectTypeOf(weedSeedReturnShare).not.toBeAny();
+expectTypeOf(weedToolEconomics).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Pest pressure. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { CROP_PROTECTION_LABELS } from '../../../src/farmbench/engine/application-constraints.ts';
 import {
@@ -163,3 +164,12 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CROP_PROTECTION_LABELS).not.toBeAny();
+expectTypeOf(PEST_PROFILES).not.toBeAny();
+expectTypeOf(advancePestPressure).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(pestLossBand).not.toBeAny();
+expectTypeOf(pestQuality).not.toBeAny();
+expectTypeOf(projectResistanceTrajectory).not.toBeAny();

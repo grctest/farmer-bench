@@ -1,5 +1,6 @@
 /** Event breadth, staging and magnitude. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadChainsCatalog } from '../../../src/farmbench/catalog/chains.ts';
 import { loadEventsCatalog } from '../../../src/farmbench/catalog/events.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -336,3 +337,23 @@ describe('event ledger effects', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(LIFECYCLE_CHAINS).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(chainSeasonStage).not.toBeAny();
+expectTypeOf(createEventSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(dutiesWithoutTools).not.toBeAny();
+expectTypeOf(eventMagnitude).not.toBeAny();
+expectTypeOf(eventStage).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(lifecycleChainNotices).not.toBeAny();
+expectTypeOf(listTools).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(loadChainsCatalog).not.toBeAny();
+expectTypeOf(loadEventsCatalog).not.toBeAny();
+expectTypeOf(stockOutImpact).not.toBeAny();
+expectTypeOf(summarizeEventBreadth).not.toBeAny();
+expectTypeOf(walkChain).not.toBeAny();

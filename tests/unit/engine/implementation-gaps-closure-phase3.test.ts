@@ -1,5 +1,6 @@
 /** Implementation gaps closure phase 3: good versus bad farming, compliance violations and recovery. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import type {
@@ -647,6 +648,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         ],
       },
     };
+    const reported = await invokeTool(session, 'report_crop_loss', {
+      policyId: 'POL-TEST',
+      lossDay: 300,
+      reportedDay: 301,
+      documentsComplete: true,
+    });
+    expect(reported.code).toBe('OK');
     const finance = createFinanceSystem();
     const settled = finance.run(session.run.state, {
       completedClock: {
@@ -787,3 +795,9 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     ]).toContain(repair.code);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

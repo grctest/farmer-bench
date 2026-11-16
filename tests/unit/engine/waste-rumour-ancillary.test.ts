@@ -1,5 +1,6 @@
 /** Waste Night tick, briefing rumours, ancillary dominance/offers/standing. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
@@ -227,3 +228,19 @@ describe('ancillary income wiring', () => {
     expect(account?.type).toBe('income');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BRIEFING_RUMOUR_TAGS).not.toBeAny();
+expectTypeOf(CHART_OF_ACCOUNTS).not.toBeAny();
+expectTypeOf(RUMOUR_RELIABILITY).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(advanceWasteNightTick).not.toBeAny();
+expectTypeOf(collectionMissed).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(rumourItem).not.toBeAny();
+expectTypeOf(rumourReliability).not.toBeAny();
+expectTypeOf(seededBriefingRumours).not.toBeAny();
+expectTypeOf(spillPenaltyCents).not.toBeAny();

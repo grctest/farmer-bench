@@ -1,5 +1,6 @@
 /** Insurance, leases, safety and upkeep: policies, indemnities, lease settlement, hazards and reserves. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { creditDecision } from '../../../src/farmbench/engine/credit.ts';
 import {
   dryingCostCents,
@@ -85,3 +86,21 @@ describe('extended-systems advanced', () => {
     expect(creditDecision('C', 1000, 'government_direct').approved).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createInsurancePolicy).not.toBeAny();
+expectTypeOf(createLeaseAgreement).not.toBeAny();
+expectTypeOf(creditDecision).not.toBeAny();
+expectTypeOf(cropShareSettlement).not.toBeAny();
+expectTypeOf(dryingCostCents).not.toBeAny();
+expectTypeOf(elevatorDryingFeeCents).not.toBeAny();
+expectTypeOf(elevatorScaleShrink).not.toBeAny();
+expectTypeOf(elevatorSettlementCents).not.toBeAny();
+expectTypeOf(gradeDiscountCents).not.toBeAny();
+expectTypeOf(indemnityCents).not.toBeAny();
+expectTypeOf(leaseTerminatedByNotice).not.toBeAny();
+expectTypeOf(preventedPlantingCents).not.toBeAny();
+expectTypeOf(safeStorageMoisture).not.toBeAny();
+expectTypeOf(safetyHazardRate).not.toBeAny();
+expectTypeOf(upkeepReserve).not.toBeAny();
+expectTypeOf(wetBinSpoilageBu).not.toBeAny();

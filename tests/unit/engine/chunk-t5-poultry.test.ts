@@ -1,5 +1,6 @@
 /** T5 poultry rations + shearing tick relief: phased broiler SKUs at herd level, sheep-gated shear relief. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { recordCareTask } from '../../../src/farmbench/engine/care.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
@@ -432,3 +433,20 @@ describe('T5 non-sheep discipline is byte-identical with the seam present', () =
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(RATION_PRODUCTS).not.toBeAny();
+expectTypeOf(SHEAR_HEAT_RECOVERY_SHARE).not.toBeAny();
+expectTypeOf(SHEAR_RELIEF_DAYS).not.toBeAny();
+expectTypeOf(SPECIES_RATIONS).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(evaluateRation).not.toBeAny();
+expectTypeOf(herdDiscipline).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();
+expectTypeOf(programmePenalties).not.toBeAny();
+expectTypeOf(recordCareTask).not.toBeAny();
+expectTypeOf(shearReliefActive).not.toBeAny();

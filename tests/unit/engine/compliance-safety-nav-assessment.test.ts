@@ -1,5 +1,6 @@
 /** Compliance filings, safety and legal constraints, and canonical net-asset-value assessment. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
@@ -156,3 +157,16 @@ describe('canonical NAV assessment', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(COMPLIANCE_FILING_REQUIREMENTS).not.toBeAny();
+expectTypeOf(assessNavAcrossStates).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(complianceReputationDelta).not.toBeAny();
+expectTypeOf(evaluateComplianceFiling).not.toBeAny();
+expectTypeOf(evaluateWorkSafety).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(openingNavCents).not.toBeAny();
+expectTypeOf(requiredSafetyCertification).not.toBeAny();
+expectTypeOf(scheduledComplianceDueDay).not.toBeAny();
+expectTypeOf(terminalNavCents).not.toBeAny();

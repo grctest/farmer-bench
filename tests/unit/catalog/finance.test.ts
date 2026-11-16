@@ -1,5 +1,6 @@
 /** Finance catalog deadlines. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadFinanceCatalog,
   parseFinanceCatalog,
@@ -41,3 +42,7 @@ describe('finance catalog deadlines', () => {
     expect(() => parseFinanceCatalog(duplicate)).toThrow(/duplicates id/);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadFinanceCatalog).not.toBeAny();
+expectTypeOf(parseFinanceCatalog).not.toBeAny();

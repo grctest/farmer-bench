@@ -1,5 +1,6 @@
 /** W2-D acceptance: zone tools, fan-out (route-and-price), D/E commits, spillover. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applySpilloverProducer } from '../../../src/farmbench/engine/crop-zone-commit.ts';
 import {
@@ -742,3 +743,24 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     expect(budget.count).toBeLessThanOrEqual(12);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(INTER_ZONE_SPILLOVER_CAP).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(applySpilloverProducer).not.toBeAny();
+expectTypeOf(applyTraitChemistryKill).not.toBeAny();
+expectTypeOf(applyZonePhi).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildStripField).not.toBeAny();
+expectTypeOf(checkTraitChemistryGate).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSchedulerSystem).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(detailedNavSync).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(isZoneMature).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(plantZone).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Phase capacity tables against Plan 01 and 09. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { daylightHoursForRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   initialClock,
@@ -133,3 +134,11 @@ describe('phase capacity tables against Plan 01 and 09', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PHASES).not.toBeAny();
+expectTypeOf(daylightHoursForRunDay).not.toBeAny();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(overlapWithDaylight).not.toBeAny();
+expectTypeOf(phaseCapacity).not.toBeAny();
+expectTypeOf(phaseWindow).not.toBeAny();

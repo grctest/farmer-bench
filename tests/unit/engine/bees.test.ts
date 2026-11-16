@@ -1,5 +1,6 @@
 /** Pollination. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   activePollinationContractColonyIds,
@@ -692,3 +693,15 @@ describe('pollination', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PHASES).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(activePollinationContractColonyIds).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createApiarySystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(effectiveHives).not.toBeAny();
+expectTypeOf(forageWeatherFactor).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(pollinationFactor).not.toBeAny();

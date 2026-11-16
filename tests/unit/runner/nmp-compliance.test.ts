@@ -1,5 +1,6 @@
 /** Nutrient management plan compliance. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -537,3 +538,12 @@ describe('nutrient management plan compliance', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(manureManagementAnnualFeeCents).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();

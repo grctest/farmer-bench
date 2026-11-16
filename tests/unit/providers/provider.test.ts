@@ -1,5 +1,6 @@
 /** Providers. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { MockProvider } from '../../../src/farmbench/providers/mock.ts';
 import { OllamaProvider } from '../../../src/farmbench/providers/ollama.ts';
 import { OpenRouterProvider } from '../../../src/farmbench/providers/openrouter.ts';
@@ -28,3 +29,8 @@ describe('providers', () => {
     expect(provider.name).toBe('ollama');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MockProvider).not.toBeAny();
+expectTypeOf(OllamaProvider).not.toBeAny();
+expectTypeOf(OpenRouterProvider).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Grain-handling catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadGrainHandlingCatalog,
   parseGrainHandlingCatalog,
@@ -59,3 +60,7 @@ describe('grain-handling catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadGrainHandlingCatalog).not.toBeAny();
+expectTypeOf(parseGrainHandlingCatalog).not.toBeAny();

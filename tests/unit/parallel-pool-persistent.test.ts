@@ -1,5 +1,6 @@
 /** §H/H3 persistent pool determinism (pool on/off + --workers=0 fallback). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   nightCloseParallel,
   PersistentNightClosePool,
@@ -95,3 +96,11 @@ describe('persistent pool determinism', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PersistentNightClosePool).not.toBeAny();
+expectTypeOf(checksumScalar).not.toBeAny();
+expectTypeOf(nightCloseParallel).not.toBeAny();
+expectTypeOf(nightCloseShardedInline).not.toBeAny();
+expectTypeOf(nightCloseSync).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

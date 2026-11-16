@@ -1,5 +1,7 @@
 /** RNG statistical calibration. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import type { RNGStream } from '../../../src/farmbench/core/rng.ts';
 import {
   bernoulli,
   beta,
@@ -167,3 +169,24 @@ describe('RNG statistical calibration', () => {
     expect(left.slice(0, 64)).not.toEqual(right.slice(0, 64));
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(RNG_STREAMS).not.toBeAny();
+expectTypeOf(RNG_STREAMS[0]).toEqualTypeOf<'weather'>();
+expectTypeOf<RNGStream>().toEqualTypeOf<(typeof RNG_STREAMS)[number]>();
+expectTypeOf(bernoulli).not.toBeAny();
+expectTypeOf(bernoulli).returns.toEqualTypeOf<boolean>();
+expectTypeOf(beta).not.toBeAny();
+expectTypeOf(beta).returns.toEqualTypeOf<number>();
+expectTypeOf(choice).not.toBeAny();
+expectTypeOf(gamma).not.toBeAny();
+expectTypeOf(gamma).returns.toEqualTypeOf<number>();
+expectTypeOf(logNormal).not.toBeAny();
+expectTypeOf(logNormal).returns.toEqualTypeOf<number>();
+expectTypeOf(normal).not.toBeAny();
+expectTypeOf(normal).parameter(1).toEqualTypeOf<RNGStream>();
+expectTypeOf(normal).returns.toEqualTypeOf<number>();
+expectTypeOf(poisson).not.toBeAny();
+expectTypeOf(poisson).returns.toEqualTypeOf<number>();
+expectTypeOf(uniform).not.toBeAny();
+expectTypeOf(uniform).returns.toEqualTypeOf<number>();

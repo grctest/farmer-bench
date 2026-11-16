@@ -1,5 +1,6 @@
 /** Seed-varied opening scenario pack (A2-03). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { endPhase, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -78,3 +79,15 @@ describe('seed-varied opening scenario pack (A2-03)', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CANONICAL_OPENING_ID).not.toBeAny();
+expectTypeOf(SEED_VARIED_OPENINGS).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(buildOpeningState).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(listOpeningScenarios).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(loadOpeningScenario).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

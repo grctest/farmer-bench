@@ -1,5 +1,6 @@
 /** Phenology properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   type CropStage,
@@ -106,3 +107,8 @@ describe('phenology properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(dailyQualityProduct).not.toBeAny();
+expectTypeOf(gddForDay).not.toBeAny();
+expectTypeOf(stageForGdd).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Parcel areas and soils. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadParcelCatalog,
   SOIL_CLASSES,
@@ -35,3 +36,9 @@ describe('parcel areas and soils', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SOIL_CLASSES).not.toBeAny();
+expectTypeOf(STARTING_LEASED_ACRES).not.toBeAny();
+expectTypeOf(loadParcelCatalog).not.toBeAny();
+expectTypeOf(totalParcelAcres).not.toBeAny();

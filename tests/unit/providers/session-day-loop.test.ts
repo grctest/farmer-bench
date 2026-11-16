@@ -1,5 +1,6 @@
 /** Session loop depth: scripted parity, recorded-day fixture, prompt assembly. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
 import {
@@ -160,3 +161,14 @@ describe('provider session day loop', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PROMPT_TEMPLATE_HASH).not.toBeAny();
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(buildDayPrompt).not.toBeAny();
+expectTypeOf(comparePromptParity).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(discoverObservationChars).not.toBeAny();
+expectTypeOf(promptFingerprint).not.toBeAny();
+expectTypeOf(runProviderDay).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Per-attempt content hashes sealed into the season manifest. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   attemptContentHash,
   createSeasonManifestBundle,
@@ -141,3 +142,8 @@ describe('season manifest seal', () => {
     expect(unsealed.archiveSeal).toBeUndefined();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(attemptContentHash).not.toBeAny();
+expectTypeOf(createSeasonManifestBundle).not.toBeAny();
+expectTypeOf(sealManifestContentHashes).not.toBeAny();

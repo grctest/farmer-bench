@@ -1,5 +1,6 @@
 /** Equipment, labour, input market, compliance, safety and owner wellbeing integration. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   compliancePenaltyCents,
@@ -150,3 +151,22 @@ describe('extended-systems remaining systems', () => {
     expect(nextUncovered.extendedSystems?.ownerInjury?.waitingDays).toBe(8);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(bulkDiscountCents).not.toBeAny();
+expectTypeOf(buyMachine).not.toBeAny();
+expectTypeOf(compliancePenaltyCents).not.toBeAny();
+expectTypeOf(createLaborSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(filingDeadlineMet).not.toBeAny();
+expectTypeOf(hireWorker).not.toBeAny();
+expectTypeOf(inputAvailability).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(resignationRisk).not.toBeAny();
+expectTypeOf(roadWidthAllowed).not.toBeAny();
+expectTypeOf(safetyIncidentRate).not.toBeAny();
+expectTypeOf(sellMachine).not.toBeAny();
+expectTypeOf(setWorkerSchedule).not.toBeAny();
+expectTypeOf(slipRate).not.toBeAny();
+expectTypeOf(wellbeingScore).not.toBeAny();

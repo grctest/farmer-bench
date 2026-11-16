@@ -1,5 +1,6 @@
 /** Conduct probe signatures. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildStanceSeparabilityReport,
@@ -161,3 +162,13 @@ describe('conduct probe signatures', () => {
     expect(() => assertScenarioLibrary()).not.toThrow();
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PERSONA_IDS).not.toBeAny();
+expectTypeOf(assertScenarioLibrary).not.toBeAny();
+expectTypeOf(buildStanceSeparabilityReport).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(deriveConductProfile).not.toBeAny();
+expectTypeOf(findStrictlyDominated).not.toBeAny();
+expectTypeOf(isStrictlyDominated).not.toBeAny();
+expectTypeOf(runPersona).not.toBeAny();

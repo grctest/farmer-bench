@@ -5,6 +5,7 @@
  * and the docs in the same change.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   listTools,
   toolAcceptsDryRun,
@@ -139,6 +140,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_tax_status',
   'get_transaction_friction',
   'get_trial_results',
+  'get_upcoming_obligations',
   'get_upkeep',
   'get_value_of_information',
   'get_variety_ranking',
@@ -205,6 +207,7 @@ const EXPECTED_TOOL_NAMES = [
   'repair_machine',
   'repair_structure',
   'repay_operating_line',
+  'report_crop_loss',
   'request_credit',
   'request_emergency_micro',
   'request_rent_renegotiation',
@@ -265,3 +268,7 @@ describe('tool registry inventory', () => {
     expect(toolAcceptsDryRun('get_observation')).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(listTools).not.toBeAny();
+expectTypeOf(toolAcceptsDryRun).not.toBeAny();

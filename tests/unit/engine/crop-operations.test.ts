@@ -1,5 +1,6 @@
 /** Perennial crop lifecycle. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import {
@@ -443,3 +444,17 @@ describe('perennial crop lifecycle', () => {
     assertLedgerBalanced(applied.ledger);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(advanceFieldCrop).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyNutrientFlux).not.toBeAny();
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(poundsPerAcreToKilogramsPerHectare).not.toBeAny();
+expectTypeOf(updateSoilWithFlux).not.toBeAny();

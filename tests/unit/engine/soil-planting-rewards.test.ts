@@ -1,5 +1,6 @@
 /** Soil and planting rewards: poor soil and planting choices are committable and priced, good choices are rewarded. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   applyCropWorkOrderCompletion,
@@ -1241,3 +1242,29 @@ describe('planter dig-check and malting protein audit', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CONTRACT_FALLBACK_FACTOR).not.toBeAny();
+expectTypeOf(CONTRACT_GATED_CROPS).not.toBeAny();
+expectTypeOf(FINAL_PLANTING_DAYS).not.toBeAny();
+expectTypeOf(FINAL_PLANTING_VOID_FACTOR).not.toBeAny();
+expectTypeOf(LIME_STALE_SEASONS).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyFieldOperationCompletion).not.toBeAny();
+expectTypeOf(contractSettlementMode).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createLimeWorkOrder).not.toBeAny();
+expectTypeOf(createPlantingWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(downForceEstablishmentFactor).not.toBeAny();
+expectTypeOf(evaluateVerificationCheck).not.toBeAny();
+expectTypeOf(finalPlantingCoverage).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(isPastFinalPlanting).not.toBeAny();
+expectTypeOf(limeStaleStatus).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(plateMeterEstablishmentFactor).not.toBeAny();
+expectTypeOf(seedLotEstablishmentFactor).not.toBeAny();
+expectTypeOf(soilClassYieldMultiplier).not.toBeAny();
+expectTypeOf(soilClassYieldTableProvenance).not.toBeAny();
+expectTypeOf(stoneBruiseDockagePct).not.toBeAny();

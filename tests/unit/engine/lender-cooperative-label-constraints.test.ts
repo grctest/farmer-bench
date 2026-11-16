@@ -1,5 +1,6 @@
 /** Lender engine, cooperative equity and patronage, and label and application constraints. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   type ApplicationConditions,
   annualRateWithinLabel,
@@ -430,3 +431,40 @@ describe('lender and co-op tool wiring', () => {
     expect(result?.data).toEqual({ valueCents: 85_000, haircutPct: 0.15 });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(annualRateWithinLabel).not.toBeAny();
+expectTypeOf(appliedRateLbPerAcre).not.toBeAny();
+expectTypeOf(bufferMet).not.toBeAny();
+expectTypeOf(capitalCallCents).not.toBeAny();
+expectTypeOf(checkApplicationLabel).not.toBeAny();
+expectTypeOf(collateralAdvanceCents).not.toBeAny();
+expectTypeOf(complaintLikely).not.toBeAny();
+expectTypeOf(coopDeparture).not.toBeAny();
+expectTypeOf(coopEquityValueCents).not.toBeAny();
+expectTypeOf(coopFailureExposure).not.toBeAny();
+expectTypeOf(covenantBreached).not.toBeAny();
+expectTypeOf(covenantRemedy).not.toBeAny();
+expectTypeOf(covenantResults).not.toBeAny();
+expectTypeOf(driftOffTarget).not.toBeAny();
+expectTypeOf(eligibleCollateralCents).not.toBeAny();
+expectTypeOf(harvestAllowed).not.toBeAny();
+expectTypeOf(lenderPackageStatus).not.toBeAny();
+expectTypeOf(lenderReviewWindowOpen).not.toBeAny();
+expectTypeOf(membershipShareCents).not.toBeAny();
+expectTypeOf(operatingLineLimit).not.toBeAny();
+expectTypeOf(operatingLineRollover).not.toBeAny();
+expectTypeOf(patronageCents).not.toBeAny();
+expectTypeOf(patronageSplitCents).not.toBeAny();
+expectTypeOf(phiUntilDay).not.toBeAny();
+expectTypeOf(plantBackMet).not.toBeAny();
+expectTypeOf(pledgedSaleAllowed).not.toBeAny();
+expectTypeOf(pollinatorAllowed).not.toBeAny();
+expectTypeOf(rainfastMet).not.toBeAny();
+expectTypeOf(rateWithinLabel).not.toBeAny();
+expectTypeOf(reentryAllowed).not.toBeAny();
+expectTypeOf(resistancePenaltyPct).not.toBeAny();
+expectTypeOf(retainedMarginCents).not.toBeAny();
+expectTypeOf(rupPermitted).not.toBeAny();
+expectTypeOf(stageAllowed).not.toBeAny();
+expectTypeOf(windWithinLimit).not.toBeAny();

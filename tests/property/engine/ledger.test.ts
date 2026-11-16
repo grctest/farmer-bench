@@ -1,5 +1,6 @@
 /** Ledger posting and report properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {
@@ -192,3 +193,16 @@ describe('ledger posting and report properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CHART_OF_ACCOUNTS).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(balanceSheetCents).not.toBeAny();
+expectTypeOf(cashFlowCents).not.toBeAny();
+expectTypeOf(closePeriod).not.toBeAny();
+expectTypeOf(createLedgerState).not.toBeAny();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(profitAndLossCents).not.toBeAny();
+expectTypeOf(trialBalanceCents).not.toBeAny();

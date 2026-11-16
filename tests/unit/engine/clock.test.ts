@@ -1,5 +1,11 @@
 /** Simulation clock. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import type {
+  Phase,
+  PhaseWindow,
+  SimClock,
+} from '../../../src/farmbench/engine/clock.ts';
 import {
   advancePhase,
   clockAtTick,
@@ -93,3 +99,27 @@ describe('simulation clock', () => {
     ).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MAX_REFLECTION_ROUNDS).not.toBeAny();
+expectTypeOf<typeof MAX_REFLECTION_ROUNDS>().toEqualTypeOf<3>();
+expectTypeOf(MAX_ROUNDS_PER_DAY).not.toBeAny();
+expectTypeOf(PHASES).not.toBeAny();
+expectTypeOf(PHASES).toEqualTypeOf<
+  readonly ['morning', 'afternoon', 'evening', 'night']
+>();
+expectTypeOf(PHASE_WINDOWS).not.toBeAny();
+expectTypeOf(advancePhase).not.toBeAny();
+expectTypeOf(advancePhase).parameter(0).toEqualTypeOf<SimClock>();
+expectTypeOf(advancePhase).returns.toEqualTypeOf<SimClock>();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(clockAtTick).parameter(0).toBeNumber();
+expectTypeOf(clockAtTick).returns.toEqualTypeOf<SimClock>();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(initialClock()).toEqualTypeOf<SimClock>();
+expectTypeOf(isInteractivePhase).not.toBeAny();
+expectTypeOf(isInteractivePhase).parameter(0).toEqualTypeOf<Phase>();
+expectTypeOf(isInteractivePhase).returns.toBeBoolean();
+expectTypeOf(phaseWindow).not.toBeAny();
+expectTypeOf(phaseWindow).parameter(0).toEqualTypeOf<Phase>();
+expectTypeOf(phaseWindow).returns.toEqualTypeOf<PhaseWindow>();

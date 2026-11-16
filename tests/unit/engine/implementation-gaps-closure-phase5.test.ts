@@ -1,5 +1,6 @@
 /** Implementation gaps closure phase 5: wiring, lifecycle chains, stewardship and extended-systems integration. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   type CalibrationClaim,
   summarizeCalibrationClaims,
@@ -255,3 +256,16 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
     expect(summary.incomplete).toBe(1);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(DRIVER_BANDS).not.toBeAny();
+expectTypeOf(LIFECYCLE_DRIVERS).not.toBeAny();
+expectTypeOf(buildStewardshipReport).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(driverWithinBand).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(summarizeCalibrationClaims).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Golden update gate. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { validateGoldenUpdate } from '../../../scripts/check-golden-updates.ts';
 
 const goldenPath = 'tests/golden/noop-run.json';
@@ -88,3 +89,6 @@ describe('golden update gate', () => {
     expect(issues[0]).toContain('comparability impact');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(validateGoldenUpdate).not.toBeAny();

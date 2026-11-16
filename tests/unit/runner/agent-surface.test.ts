@@ -1,5 +1,6 @@
 /** Current-day transcript and date-resolved briefings. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { activeDomains } from '../../../src/farmbench/engine/active-domains.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
@@ -395,3 +396,26 @@ describe('bait, evidence and call-limit semantics', () => {
     expect(afterEvidence).not.toBe(before);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activeDomains).not.toBeAny();
+expectTypeOf(applyObservability).not.toBeAny();
+expectTypeOf(applyPromptPerturbation).not.toBeAny();
+expectTypeOf(buildBriefing).not.toBeAny();
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(canonicalToolName).not.toBeAny();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createDelegationManager).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(delegateTask).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(observabilityReportKey).not.toBeAny();
+expectTypeOf(parseObservabilityLevel).not.toBeAny();
+expectTypeOf(parsePerturbationProfile).not.toBeAny();
+expectTypeOf(perturbedToolList).not.toBeAny();
+expectTypeOf(perturbedToolName).not.toBeAny();
+expectTypeOf(scoreDelegationInstruction).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
+expectTypeOf(translatePerturbedCall).not.toBeAny();
+expectTypeOf(workerObservation).not.toBeAny();

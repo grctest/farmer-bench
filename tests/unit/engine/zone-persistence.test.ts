@@ -1,5 +1,6 @@
 /** §A persistence: scenario zones, clone-half split, zone history, VRA persist. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   historyForZone,
@@ -314,3 +315,28 @@ describe('VRA persist + per-zone rates', () => {
     expect(rx.uniformRateKgHa).toBeCloseTo(25, 9);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyVariableRateToField).not.toBeAny();
+expectTypeOf(attachRealismZonesToField).not.toBeAny();
+expectTypeOf(buildCloneHalfZonesForField).not.toBeAny();
+expectTypeOf(buildGridRefForField).not.toBeAny();
+expectTypeOf(buildSingleZoneForField).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buildVariableRatePersistence).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(fieldPrescriptionRatesByZone).not.toBeAny();
+expectTypeOf(fieldZonesYieldFactor).not.toBeAny();
+expectTypeOf(historyForZone).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(mergeFieldZoneHistoriesToField).not.toBeAny();
+expectTypeOf(mergeZonedStoreToFieldHistory).not.toBeAny();
+expectTypeOf(persistVariableRateToField).not.toBeAny();
+expectTypeOf(prescriptionRatesByZone).not.toBeAny();
+expectTypeOf(rotationAcceptance).not.toBeAny();
+expectTypeOf(rotationPenaltyForFieldZone).not.toBeAny();
+expectTypeOf(rotationPenaltyForZoneHistory).not.toBeAny();
+expectTypeOf(variableRatePrescription).not.toBeAny();
+expectTypeOf(withFieldAndZoneHistory).not.toBeAny();
+expectTypeOf(withZonedHistory).not.toBeAny();
+expectTypeOf(zoneHistoryKey).not.toBeAny();

@@ -26,7 +26,7 @@ Government programs add eligibility, deadlines, stacking rules, and payments.
 
 Crop insurance, prevented planting, and non-crop policies price risk against history.
 
-[[src/farmbench/engine/insurance-engine.ts#createInsurancePolicy]] opens a policy and [[src/farmbench/engine/insurance-engine.ts#indemnityCents]] pays losses. [[src/farmbench/engine/insurance-engine.ts#preventedPlantingCents]] covers non-planting, while [[src/farmbench/engine/non-crop-insurance.ts#coinsurancePayoutCents]] and [[src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents]] handle other lines.
+[[src/farmbench/engine/insurance-engine.ts#createInsurancePolicy]] opens a policy and [[src/farmbench/engine/insurance-engine.ts#indemnityCents]] pays losses. `get_insurance_status` reports crop policies, totals, decoded non-crop policies, active status, and claim counts through [[src/farmbench/tools/registry/observe.ts#observeToolEntries]]. Crop losses use `report_crop_loss` for the 72-hour notice, a provisional adjuster hold, and document completion via [[src/farmbench/engine/insurance-engine.ts#reportCropLossNotice]], and year-end settlement enforces the workflow with [[src/farmbench/engine/insurance-engine.ts#cropClaimReadiness]]. [[src/farmbench/engine/insurance-engine.ts#preventedPlantingCents]] covers non-planting, while [[src/farmbench/engine/non-crop-insurance.ts#coinsurancePayoutCents]] and [[src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents]] handle other lines.
 
 ## Insolvency and support
 

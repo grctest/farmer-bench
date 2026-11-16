@@ -1,5 +1,6 @@
 /** E2-01 persisted herd condition, feed/water and movement state. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadAnimalCatalog } from '../../../src/farmbench/catalog/animals.ts';
 import { loadApiaryCatalog } from '../../../src/farmbench/catalog/apiary.ts';
 import { loadCommunityCatalog } from '../../../src/farmbench/catalog/community.ts';
@@ -586,3 +587,33 @@ describe('E2 chain audit state', () => {
     expect(data.summary.missing).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(AUCTION_BID_SPREAD_FRACTION).not.toBeAny();
+expectTypeOf(DEFAULT_MAX_INBREEDING_PCT).not.toBeAny();
+expectTypeOf(DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD).not.toBeAny();
+expectTypeOf(DEFAULT_REPLACEMENT_RATES).not.toBeAny();
+expectTypeOf(EVENT_MAGNITUDE_CEILING).not.toBeAny();
+expectTypeOf(FORAGE_MAX_BLOOM_TEMP_C).not.toBeAny();
+expectTypeOf(FORAGE_MIN_BLOOM_TEMP_C).not.toBeAny();
+expectTypeOf(FORAGE_OPTIMAL_MAX_TEMP_C).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(auctionBidsFromPrice).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(eventMagnitude).not.toBeAny();
+expectTypeOf(forageIndex).not.toBeAny();
+expectTypeOf(foundationToolEntries).not.toBeAny();
+expectTypeOf(loadAnimalCatalog).not.toBeAny();
+expectTypeOf(loadApiaryCatalog).not.toBeAny();
+expectTypeOf(loadCommunityCatalog).not.toBeAny();
+expectTypeOf(loadCropCatalog).not.toBeAny();
+expectTypeOf(loadEquipmentCatalog).not.toBeAny();
+expectTypeOf(loadEventsCatalog).not.toBeAny();
+expectTypeOf(loadParcelCatalog).not.toBeAny();
+expectTypeOf(loadProductCatalog).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();
+expectTypeOf(mineralStatus).not.toBeAny();
+expectTypeOf(processorDeliverySlots).not.toBeAny();
+expectTypeOf(standstillStatus).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Tool schema version, dry_run schemas, and docs manifest parity. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   exportToolSchemas,
   providerVisibleTools,
@@ -52,3 +53,9 @@ describe('tool schema version and dry_run surface', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(TOOL_SCHEMA_VERSION).not.toBeAny();
+expectTypeOf(exportToolSchemas).not.toBeAny();
+expectTypeOf(providerVisibleTools).not.toBeAny();
+expectTypeOf(toolAcceptsDryRun).not.toBeAny();

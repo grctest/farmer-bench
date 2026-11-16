@@ -7,6 +7,7 @@
  * failures must fail preflight instead of silently shrinking the window.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { preflightProvider } from '../../../src/farmbench/providers/preflight.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
@@ -265,3 +266,15 @@ describe('prompt parity ignores channel-neutral fields', () => {
     expect(parity.parityHeld).toBe(true);
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(buildDayPrompt).not.toBeAny();
+expectTypeOf(comparePromptParity).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(discoverObservationChars).not.toBeAny();
+expectTypeOf(preflightProvider).not.toBeAny();
+expectTypeOf(promptFingerprint).not.toBeAny();
+expectTypeOf(runProviderDay).not.toBeAny();
+expectTypeOf(seasonFailureClass).not.toBeAny();

@@ -6,6 +6,7 @@
  * on the pool size.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
 import type { ProviderAdapter } from '../../../src/farmbench/providers/types.ts';
 import {
@@ -131,3 +132,9 @@ describe('season robustness', () => {
     expect(oversize.effective).toBe(2);
   }, 180_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(commitSeasonSeedSet).not.toBeAny();
+expectTypeOf(orchestrateSeason).not.toBeAny();
+expectTypeOf(planSeasonAttempts).not.toBeAny();

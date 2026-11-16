@@ -1,5 +1,6 @@
 /** Livestock nutrition and water: complete rations on a curve, bunk hazards, transitions, water sizing and freeze. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
@@ -631,3 +632,20 @@ describe('hazard lots scale ration quality in the tick', () => {
     expect(hazardCondition ?? 5).toBeLessThanOrEqual(cleanCondition ?? 5);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assessBunkSpace).not.toBeAny();
+expectTypeOf(assessColdWetNewborn).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyLivestock).not.toBeAny();
+expectTypeOf(conceptionProbability).not.toBeAny();
+expectTypeOf(createLivestockSystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(evaluateRation).not.toBeAny();
+expectTypeOf(heatFertilityFactor).not.toBeAny();
+expectTypeOf(heatIntakeFactor).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageLivestock).not.toBeAny();
+expectTypeOf(priceByproductAgainstRation).not.toBeAny();
+expectTypeOf(sortingWastePct).not.toBeAny();
+expectTypeOf(waterFreezeFraction).not.toBeAny();

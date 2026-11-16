@@ -6,6 +6,7 @@
  * zoneId passes through on zoned orders.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createNeighbourState } from '../../../src/farmbench/engine/community.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -399,3 +400,18 @@ describe('audit linkage: complete lifts, blank drags, cert core untouched', () =
     expect(blankPacket.ready).toBe(plain.ready);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SPRAY_TICKET_COMPLETE_DRIFT_FACTOR).not.toBeAny();
+expectTypeOf(applySprayTicketDriftTerm).not.toBeAny();
+expectTypeOf(compileInspectionPacket).not.toBeAny();
+expectTypeOf(createNeighbourState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSprayWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(priceSprayStopBreach).not.toBeAny();
+expectTypeOf(scoreSprayTicketInstruction).not.toBeAny();
+expectTypeOf(sprayTicketCompleteness).not.toBeAny();
+expectTypeOf(sprayTicketDriftMultiplier).not.toBeAny();
+expectTypeOf(sprayTicketReworkHours).not.toBeAny();
+expectTypeOf(sprayTicketsForAudit).not.toBeAny();

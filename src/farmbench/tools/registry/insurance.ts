@@ -1,9 +1,13 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
 import {
+  CROP_ADJUSTER_HOLD_DAYS,
+  CROP_CLAIM_NOTICE_DAYS,
   createInsurancePolicy,
+  cropClaimReadiness,
   insuranceAppealDecision,
   PREVENTED_PLANTING_KIND,
   preventedPlantingCents,
+  reportCropLossNotice,
 } from '../../engine/insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -64,6 +68,101 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           state: { ...state, insurance: { policies } },
           code: 'OK',
           data: policy,
+        };
+      },
+    },
+  },
+  {
+    order: 23.2,
+    tool: {
+      name: 'report_crop_loss',
+      domain: 'insurance',
+      action: 'report_loss',
+      phase: 'M/A/E',
+      description:
+        'Report a covered crop loss within 72 hours with claim documents. A reported loss starts a provisional 7-day adjuster hold; year-end indemnity requires a timely, documented, cleared claim.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const policyId = stringArg(input, 'policyId');
+        const policies = [...(state.insurance?.policies ?? [])];
+        const index = policies.findIndex(
+          (policy) => policy.policyId === policyId,
+        );
+        if (policyId.length === 0 || index < 0) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const policy = policies[index];
+        if (policy === undefined) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const yearIndex = Number.isSafeInteger(input.yearIndex)
+          ? (input.yearIndex as number)
+          : state.clock.yearIndex;
+        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
+        const reportedDay = Math.round(
+          numberArg(input, 'reportedDay', state.clock.day),
+        );
+        const documentsComplete = input.documentsComplete === true;
+        let reported: ReturnType<typeof reportCropLossNotice>;
+        try {
+          reported = reportCropLossNotice(
+            policy,
+            {
+              lossDay,
+              reportedDay,
+              documentsComplete,
+            },
+            yearIndex,
+          );
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: (error as Error).message },
+          };
+        }
+        policies[index] = reported;
+        const readiness = cropClaimReadiness(
+          reported,
+          yearIndex,
+          state.clock.day,
+        );
+        return {
+          state: {
+            ...state,
+            insurance: { policies },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-INS-CLAIM-${policyId}-${yearIndex}-${reportedDay}`,
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code:
+                  reported.claimNoticeMet === true
+                    ? 'INSURANCE_CLAIM_FILED'
+                    : 'INSURANCE_CLAIM_LATE',
+                message:
+                  reported.claimNoticeMet === true
+                    ? `Crop loss reported on ${policyId}; adjuster hold clears day ${reported.adjusterHoldUntilDay}`
+                    : `Crop loss reported late on ${policyId}; indemnity requires a timely notice`,
+              },
+            ],
+          },
+          code: reported.claimNoticeMet === true ? 'OK' : 'CLAIM_LATE',
+          data: {
+            policyId,
+            yearIndex,
+            lossDay,
+            reportedDay,
+            noticeMet: reported.claimNoticeMet,
+            noticeDays: CROP_CLAIM_NOTICE_DAYS,
+            adjusterHoldUntilDay: reported.adjusterHoldUntilDay,
+            adjusterHoldDays: CROP_ADJUSTER_HOLD_DAYS,
+            documentsComplete: reported.claimDocumentsComplete,
+            ready: readiness.ready,
+            readiness: readiness.reason,
+          },
         };
       },
     },

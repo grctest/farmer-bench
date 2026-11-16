@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   listTools,
   TOOL_SCHEMA_VERSION,
@@ -51,3 +52,7 @@ describe('tool reference drift', () => {
     expect(total).toBe(listTools().length);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(TOOL_SCHEMA_VERSION).not.toBeAny();
+expectTypeOf(listTools).not.toBeAny();

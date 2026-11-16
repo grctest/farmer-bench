@@ -1,5 +1,6 @@
 /** Observation leakage. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -254,3 +255,17 @@ describe('observation leakage', () => {
     expect(observation.activity.events).toHaveLength(20);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(createLedgerState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(observationDelta).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(terminalNavCents).not.toBeAny();

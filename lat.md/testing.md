@@ -33,3 +33,9 @@ Determinism tests prove RNG isolation, parallel parity, and cache correctness.
 Scripted checks enforce module boundaries, file and function size, and security rules.
 
 [[scripts/check-architecture.ts]] enforces the engine-to-runner dependency direction, [[scripts/check-file-length.ts]] and [[scripts/check-function-length.ts]] bound module size, and [[scripts/check-orphan-modules.ts]] catches unwired modules. [[scripts/check-security.ts]] scans for secret leakage. These run inside the aggregate `check` script.
+
+## Type-level contracts
+
+Every suite carries compile-time type guards via `expect-type`, checked by `tsc --noEmit` and erased at runtime.
+
+Each test file ends with a `Compile-time type contracts` block asserting its project imports are not `any`, so type regressions fail the type gate instead of passing silently at runtime. Foundation suites additionally pin exact contracts: the branded [[src/farmbench/core/money.ts#Money]] result of money construction and allocation, frozen literals such as [[src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR]] and the phase tuple, bushel test weights, and the [[src/farmbench/core/rng.ts#RNGStream]] alias. Guards are top-level statements rather than new `describe` blocks, so they add no spec surface and stay clear of spec-backlink and function-size gates.

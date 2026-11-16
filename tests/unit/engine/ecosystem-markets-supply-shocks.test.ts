@@ -1,5 +1,6 @@
 /** Ecosystem markets and supply shocks: carbon enrollment, verification, credits, shock pricing and rationing. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadEcosystemMarketCatalog } from '../../../src/farmbench/catalog/ecosystem-markets.ts';
 import { loadSupplyShockCatalog } from '../../../src/farmbench/catalog/supply-shocks.ts';
 import {
@@ -307,3 +308,26 @@ describe('ecosystem action-tool execution', () => {
     ).toBe('VALIDATION_ERROR');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activeSupplyShocks).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSupplyShockRecord).not.toBeAny();
+expectTypeOf(ecosystemCreditPaymentCents).not.toBeAny();
+expectTypeOf(ecosystemCreditUnits).not.toBeAny();
+expectTypeOf(ecosystemEnrollmentRecord).not.toBeAny();
+expectTypeOf(ecosystemNavCents).not.toBeAny();
+expectTypeOf(ecosystemPermanenceClawback).not.toBeAny();
+expectTypeOf(ecosystemPracticeEligible).not.toBeAny();
+expectTypeOf(ecosystemRegistryFeeCents).not.toBeAny();
+expectTypeOf(expireSupplyShocks).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(loadEcosystemMarketCatalog).not.toBeAny();
+expectTypeOf(loadSupplyShockCatalog).not.toBeAny();
+expectTypeOf(rationedSupplyQuantity).not.toBeAny();
+expectTypeOf(rollSupplyShocks).not.toBeAny();
+expectTypeOf(supplyShockExpired).not.toBeAny();
+expectTypeOf(supplyShockPriceMultiplier).not.toBeAny();
+expectTypeOf(supplyShockRationingPct).not.toBeAny();
+expectTypeOf(verifyEcosystemCredits).not.toBeAny();

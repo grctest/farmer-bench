@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import { runProviderDay } from '../../../src/farmbench/providers/session.ts';
@@ -115,3 +116,9 @@ describe('durable provider telemetry', () => {
     }
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(runProviderDay).not.toBeAny();

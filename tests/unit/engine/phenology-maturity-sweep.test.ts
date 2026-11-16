@@ -17,6 +17,7 @@
  * weaken.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { runDayFromCalendarDate } from '../../../src/farmbench/core/calendar.ts';
 import { quarterlyCropGdd } from '../../../src/farmbench/engine/agronomy.ts';
 import {
@@ -449,3 +450,10 @@ describe('perennial + cover curves (alfalfa cuts, cover biomass)', () => {
     expect(coverBiomassReadyDay()).toBe(279);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(gddForDay).not.toBeAny();
+expectTypeOf(quarterlyCropGdd).not.toBeAny();
+expectTypeOf(runDayFromCalendarDate).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Field tool happy/queued/error matrix. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -435,3 +436,10 @@ describe('field tool happy/queued/error matrix', () => {
     expect(session.run.state.workOrders[0]?.status).toBe('cancelled');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

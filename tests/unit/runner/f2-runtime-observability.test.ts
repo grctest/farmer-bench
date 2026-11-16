@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
@@ -218,3 +219,22 @@ describe('F2 run provenance, direct mode and delegation persistence', () => {
     expect(snapshot(session.run).navCents).toBe(beforeNav);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyRunProvenanceToState).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createDelegationManager).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(delegateTask).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(loadSettings).not.toBeAny();
+expectTypeOf(mergeRunProvenance).not.toBeAny();
+expectTypeOf(openRunStore).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(runProvenanceFromState).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
+expectTypeOf(verifyRunManifest).not.toBeAny();
+expectTypeOf(writeRunManifest).not.toBeAny();

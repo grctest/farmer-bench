@@ -1,5 +1,6 @@
 /** Agent A: field-zone roll-ups, builders, history, loader/invariant checks. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   appendZonedHistory,
   assertFieldZones,
@@ -236,3 +237,18 @@ describe('get_zones reader view', () => {
     expect(describeFieldZones(state, 'NOPE').fields.length).toBe(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(appendZonedHistory).not.toBeAny();
+expectTypeOf(assertFieldZones).not.toBeAny();
+expectTypeOf(buildFieldZonesFromPlan).not.toBeAny();
+expectTypeOf(buildFieldZonesFromSamples).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(describeFieldZones).not.toBeAny();
+expectTypeOf(fieldZonesYieldFactor).not.toBeAny();
+expectTypeOf(headlandAcres).not.toBeAny();
+expectTypeOf(mergeZonedHistoryToField).not.toBeAny();
+expectTypeOf(rollupSoilWeighted).not.toBeAny();
+expectTypeOf(rollupZoneScalars).not.toBeAny();
+expectTypeOf(zoneAcresTotal).not.toBeAny();
+expectTypeOf(zoneHistoryKey).not.toBeAny();

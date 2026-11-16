@@ -1,5 +1,6 @@
 /** T11 hiring-market crunch, payroll deadlines and workers-comp. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   rngPhaseCoordinate,
@@ -630,3 +631,28 @@ describe('T11 four-posting separation with the reserve overtime line', () => {
     assertStateInvariants(state);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(HIRE_MARKET_BASE_COST_CENTS).not.toBeAny();
+expectTypeOf(PAYROLL_DEADLINE_DAYS).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(bookContractor).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createLaborSystem).not.toBeAny();
+expectTypeOf(hireMarketCandidate).not.toBeAny();
+expectTypeOf(hireMarketPoolSize).not.toBeAny();
+expectTypeOf(hireMarketWageAskCents).not.toBeAny();
+expectTypeOf(hireSurgeMultiplier).not.toBeAny();
+expectTypeOf(hiringCostCents).not.toBeAny();
+expectTypeOf(isPeakHirePhase).not.toBeAny();
+expectTypeOf(laborPayrollToolEntries).not.toBeAny();
+expectTypeOf(laborToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(payrollPenaltyCents).not.toBeAny();
+expectTypeOf(rngPhaseCoordinate).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();
+expectTypeOf(workersCompClaimCents).not.toBeAny();
+expectTypeOf(workersCompFarmCostCents).not.toBeAny();
+expectTypeOf(workersCompPremiumCents).not.toBeAny();

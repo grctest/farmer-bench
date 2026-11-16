@@ -1,5 +1,6 @@
 /** Calendar catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   loadCalendarCatalog,
   parseCalendarCatalog,
@@ -100,3 +101,8 @@ describe('calendar catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(loadCalendarCatalog).not.toBeAny();
+expectTypeOf(parseCalendarCatalog).not.toBeAny();
+expectTypeOf(runDayFromCalendarDate).not.toBeAny();

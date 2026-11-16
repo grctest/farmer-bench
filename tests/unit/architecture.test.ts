@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 
 /** Mirrors scripts/check-architecture.ts so the boundary is covered by a unit test. */
 // @lat: [[unit#Unit test suite#architecture boundaries]]
@@ -34,3 +35,8 @@ describe('architecture boundaries', () => {
     expect(violations).toEqual([]);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(Bun).not.toBeAny();
+expectTypeOf(Bun.Glob).not.toBeAny();
+expectTypeOf(Bun.file).toBeFunction();

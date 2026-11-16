@@ -1,5 +1,6 @@
 /** Tick orchestrator. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createStandardSystems } from '../../../src/farmbench/engine/systems.ts';
@@ -135,3 +136,10 @@ describe('tick orchestrator', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CANONICAL_SYSTEM_ORDER).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createStandardSystems).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();

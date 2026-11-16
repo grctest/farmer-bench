@@ -1,5 +1,6 @@
 /** Envelope cache: identical state reuses hash/NAV; changed state recomputes. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
 import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import {
@@ -31,3 +32,10 @@ describe('envelope cache', () => {
     expect(third.navCents).toBe(fresh.navCents);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();

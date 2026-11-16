@@ -1,5 +1,6 @@
 /** Chunk-24 Night wiring: product ledgers, standing, MMP/tax depth, pledges, ARC, audits. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   auditComplianceFilings,
   CONSTRUCTION_REVIEW_PENALTY_CENTS,
@@ -697,3 +698,31 @@ describe('filing audit and counterparty scores', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CONSTRUCTION_REVIEW_PENALTY_CENTS).not.toBeAny();
+expectTypeOf(RETURNED_PAYMENT_FEE_CENTS).not.toBeAny();
+expectTypeOf(TAX_EXTENSION_PREFIX).not.toBeAny();
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(arcBenchmarkFundKey).not.toBeAny();
+expectTypeOf(arcPaymentCents).not.toBeAny();
+expectTypeOf(auditComplianceFilings).not.toBeAny();
+expectTypeOf(commercialDenialOnRecord).not.toBeAny();
+expectTypeOf(complianceAuditedKey).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(creditRateBps).not.toBeAny();
+expectTypeOf(depreciationScheduleCents).not.toBeAny();
+expectTypeOf(financeToolEntries).not.toBeAny();
+expectTypeOf(getCounterpartyReputation).not.toBeAny();
+expectTypeOf(guaranteePricingCents).not.toBeAny();
+expectTypeOf(isCollateralPledged).not.toBeAny();
+expectTypeOf(lenderStandingBand).not.toBeAny();
+expectTypeOf(lienSaleGuard).not.toBeAny();
+expectTypeOf(olympicAverageYield).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(recordArcBenchmark).not.toBeAny();
+expectTypeOf(recordConstructionReview).not.toBeAny();
+expectTypeOf(supplierHoldOnRecord).not.toBeAny();
+expectTypeOf(sweepMmpDeadlines).not.toBeAny();
+expectTypeOf(taxFormReadout).not.toBeAny();

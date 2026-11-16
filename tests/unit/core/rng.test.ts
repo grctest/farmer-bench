@@ -1,7 +1,10 @@
 /** Counter-based RNG. */
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { expectTypeOf } from 'expect-type';
+import type { RNGStream } from '../../../src/farmbench/core/rng.ts';
 import {
+  RNG_STREAMS,
   rngPhaseCoordinate,
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
@@ -59,3 +62,14 @@ describe('counter-based RNG', () => {
     expect(child.stdout.trim()).toBe(String(expected));
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(RNG_STREAMS).not.toBeAny();
+expectTypeOf(RNG_STREAMS[0]).toEqualTypeOf<'weather'>();
+expectTypeOf<RNGStream>().toEqualTypeOf<(typeof RNG_STREAMS)[number]>();
+expectTypeOf(rngPhaseCoordinate).not.toBeAny();
+expectTypeOf(rngPhaseCoordinate).returns.toBeString();
+expectTypeOf(uniform).not.toBeAny();
+expectTypeOf(uniform).parameter(1).toEqualTypeOf<RNGStream>();
+expectTypeOf(uniform).returns.toBeNumber();
+expectTypeOf(uniform('seed-1', 'weather', 12, 'morning', 0)).toBeNumber();

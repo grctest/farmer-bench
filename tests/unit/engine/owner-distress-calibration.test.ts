@@ -1,5 +1,6 @@
 /** Sick-cover and owner-distress calibration: amounts, wait and the signal set. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
@@ -307,3 +308,11 @@ describe('owner-distress signal set', () => {
     expect(nightDistress(everything)).toBe(100);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(OWNER_DISABILITY_WAITING_PERIOD_DAYS).not.toBeAny();
+expectTypeOf(OWNER_SICK_PAY_CENTS_PER_DAY).not.toBeAny();
+expectTypeOf(assertLedgerBalanced).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createLaborSystem).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

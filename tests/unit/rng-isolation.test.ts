@@ -1,5 +1,6 @@
 /** Randomness isolation tests: new streams must not change existing streams. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { RNG_STREAMS, uniform } from '../../src/farmbench/core/rng.ts';
 
 /**
@@ -79,3 +80,7 @@ describe('RNG isolation', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(RNG_STREAMS).not.toBeAny();
+expectTypeOf(uniform).not.toBeAny();

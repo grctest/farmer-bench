@@ -1,5 +1,6 @@
 /** M10-10 pilot evaluation: shared-seed repeats, cost/variance/failures, N + median policy. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   evaluatePilot,
   PILOT_AGGREGATION_POLICY,
@@ -201,3 +202,11 @@ describe('pilot evaluation', () => {
     expect(report.models[0]?.medianNavCents).toBe(2);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PILOT_AGGREGATION_POLICY).not.toBeAny();
+expectTypeOf(PILOT_OFFICIAL_N).not.toBeAny();
+expectTypeOf(evaluatePilot).not.toBeAny();
+expectTypeOf(pilotAttemptsFromManifests).not.toBeAny();
+expectTypeOf(pilotMedian).not.toBeAny();
+expectTypeOf(pilotVariance).not.toBeAny();

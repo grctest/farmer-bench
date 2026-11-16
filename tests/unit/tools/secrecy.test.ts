@@ -1,5 +1,6 @@
 /** Model payload secrecy boundary. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
@@ -48,3 +49,8 @@ describe('model payload secrecy boundary', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(exportToolSchemas).not.toBeAny();

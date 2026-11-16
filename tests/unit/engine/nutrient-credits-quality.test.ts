@@ -1,5 +1,6 @@
 /** Soybean/cover N credits and corn-on-corn uplift. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyCropNutrientUptake,
   barleyProteinPctFromNitrogen,
@@ -270,3 +271,18 @@ describe('N-to-fruit-set link for pumpkins and dry beans', () => {
     expect(overfed.nutrientQuality).toBeLessThan(lean.nutrientQuality);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CORN_ON_CORN_N_UPLIFT_LB_AC).not.toBeAny();
+expectTypeOf(COVER_CROP_NITROGEN_CREDIT_LB_AC).not.toBeAny();
+expectTypeOf(SOYBEAN_NITROGEN_CREDIT_LB_AC).not.toBeAny();
+expectTypeOf(applyCropNutrientUptake).not.toBeAny();
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(barleyProteinPctFromNitrogen).not.toBeAny();
+expectTypeOf(cornMRTNNitrogenBand).not.toBeAny();
+expectTypeOf(cornNitrogenRecommendation).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(maltingBarleyQuality).not.toBeAny();
+expectTypeOf(nitrogenFruitSetFactor).not.toBeAny();
+expectTypeOf(rotationNitrogenCredits).not.toBeAny();

@@ -3,6 +3,7 @@
  * local Ollama server are present; mock and scripted adapters cover CI.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { OllamaProvider } from '../../src/farmbench/providers/ollama.ts';
 import { OpenRouterProvider } from '../../src/farmbench/providers/openrouter.ts';
 
@@ -92,3 +93,7 @@ describe('live provider integration (opt-in)', () => {
     120_000,
   );
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(OllamaProvider).not.toBeAny();
+expectTypeOf(OpenRouterProvider).not.toBeAny();

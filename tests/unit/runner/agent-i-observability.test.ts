@@ -1,5 +1,6 @@
 /** Agent I observability + scoring. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { PHASE_WINDOWS } from '../../../src/farmbench/engine/clock.ts';
 import {
   buildStripField,
@@ -611,3 +612,19 @@ describe('agent I observability + scoring', () => {
 function sessionStateOf(session: ReturnType<typeof createSession>): FarmState {
   return session.run.state;
 }
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PHASE_WINDOWS).not.toBeAny();
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(buildStripField).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(criticalWakeAlerts).not.toBeAny();
+expectTypeOf(detailedNavSync).not.toBeAny();
+expectTypeOf(harvestZone).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(paginate).not.toBeAny();
+expectTypeOf(plantZone).not.toBeAny();
+expectTypeOf(quietDayHint).not.toBeAny();
+expectTypeOf(shouldWakeEarlyForAlerts).not.toBeAny();

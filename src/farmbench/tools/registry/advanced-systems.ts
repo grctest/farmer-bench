@@ -1105,6 +1105,60 @@ const geneticsTool: OrderedToolDefinition = {
   },
 };
 
+const climateTool: OrderedToolDefinition = {
+  order: 114,
+  tool: {
+    name: 'get_climate',
+    domain: 'climate',
+    action: 'get_regime',
+    phase: '*',
+    description:
+      'Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.',
+    invoke: (state: FarmState, _args, context) => {
+      const active = state.climate?.regime;
+      const definition =
+        active === undefined
+          ? undefined
+          : context?.catalog?.climate?.regimes.find(
+              (regime) => regime.id === active.regimeId,
+            );
+      return {
+        state,
+        code: 'OK',
+        data: {
+          regime: active ?? null,
+          history: state.climate?.history ?? [],
+          definition: definition ?? null,
+          lastUpdateYearIndex: state.climate?.lastUpdateYearIndex,
+          lastUpdateDay: state.climate?.lastUpdateDay,
+        },
+      };
+    },
+  },
+};
+
+const humanBaselinesTool: OrderedToolDefinition = {
+  order: 113,
+  tool: {
+    name: 'get_human_baselines',
+    domain: 'human_baseline',
+    action: 'get_status',
+    phase: '*',
+    description:
+      'Report non-scoring human-baseline participation records and catalog cohorts. Human rows are reported separately from model rows.',
+    invoke: (state: FarmState, _args, context) => ({
+      state,
+      code: 'OK',
+      data: {
+        records: state.humanBaseline?.records ?? [],
+        cohorts: context?.catalog?.humanBaselines?.cohorts ?? [],
+        lastUpdateYearIndex: state.humanBaseline?.lastUpdateYearIndex,
+        lastUpdateDay: state.humanBaseline?.lastUpdateDay,
+      },
+    }),
+  },
+};
+
 const competitorsTool: OrderedToolDefinition = {
   order: 112,
   tool: {
@@ -1136,6 +1190,8 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   makeNegotiationOfferTool,
   geneticsTool,
   competitorsTool,
+  climateTool,
+  humanBaselinesTool,
   managementZonesTool,
   optionsTool,
   openOptionTool,
@@ -1149,7 +1205,9 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
     (entry) =>
       entry.name !== 'get_genetics' &&
       entry.name !== 'get_competitors' &&
-      entry.name !== 'get_management_zones',
+      entry.name !== 'get_management_zones' &&
+      entry.name !== 'get_climate' &&
+      entry.name !== 'get_human_baselines',
   ).map((entry) => ({
     order: entry.order,
     tool: {

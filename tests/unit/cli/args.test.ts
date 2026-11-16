@@ -1,5 +1,6 @@
 /** Spec-table CLI parser: one loop, per-flag values, preserved messages. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   enumFlag,
   intFlag,
@@ -75,3 +76,9 @@ describe('cli args', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(enumFlag).not.toBeAny();
+expectTypeOf(intFlag).not.toBeAny();
+expectTypeOf(parseCliOptions).not.toBeAny();
+expectTypeOf(stringFlag).not.toBeAny();

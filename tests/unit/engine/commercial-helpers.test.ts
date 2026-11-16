@@ -1,5 +1,6 @@
 /** Extended-systems helpers. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   binSpoilage,
   canResumePausedOrder,
@@ -99,3 +100,16 @@ describe('extended-systems helpers', () => {
     expect(canResumePausedOrder(false)).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(binSpoilage).not.toBeAny();
+expectTypeOf(canResumePausedOrder).not.toBeAny();
+expectTypeOf(contractorRate).not.toBeAny();
+expectTypeOf(dryerCostCents).not.toBeAny();
+expectTypeOf(frictionRoundTripLossCents).not.toBeAny();
+expectTypeOf(gradePrice).not.toBeAny();
+expectTypeOf(resaleHaircutCents).not.toBeAny();
+expectTypeOf(resumeConditionsMet).not.toBeAny();
+expectTypeOf(transactionRoundTripLossCents).not.toBeAny();
+expectTypeOf(upkeepReserve).not.toBeAny();
+expectTypeOf(upkeepReserveCents).not.toBeAny();

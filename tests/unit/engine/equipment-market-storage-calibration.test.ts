@@ -1,5 +1,6 @@
 /** Equipment acquisition, market sale paths, storage logistics and machine calibration adjustments. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   calibrationAdjustmentCents,
   uncalibratedRatePenalty,
@@ -77,3 +78,16 @@ describe('extended-systems additional systems', () => {
     ).toThrow('inventory lot does not exist');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(calibrationAdjustmentCents).not.toBeAny();
+expectTypeOf(contractorHireCents).not.toBeAny();
+expectTypeOf(elevatorQueueWaitMinutes).not.toBeAny();
+expectTypeOf(grainHaulLoads).not.toBeAny();
+expectTypeOf(haulLoads).not.toBeAny();
+expectTypeOf(leaseMachineCostCents).not.toBeAny();
+expectTypeOf(moveGrainLot).not.toBeAny();
+expectTypeOf(storageCapacityAvailable).not.toBeAny();
+expectTypeOf(transferGrainLot).not.toBeAny();
+expectTypeOf(truckLoads).not.toBeAny();
+expectTypeOf(uncalibratedRatePenalty).not.toBeAny();

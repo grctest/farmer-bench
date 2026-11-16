@@ -1,5 +1,6 @@
 /** Work-order lifecycle property: reservations released exactly once + truck-slot cap. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import * as fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -472,3 +473,26 @@ describe('work-order lifecycle property', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(boundMachineIds).not.toBeAny();
+expectTypeOf(boundOperatorIds).not.toBeAny();
+expectTypeOf(boundTruckSlots).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(cancelWorkOrder).not.toBeAny();
+expectTypeOf(completeWorkOrder).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(failWorkOrder).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(nightlyOperatorRelease).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(preemptForHigherPriority).not.toBeAny();
+expectTypeOf(queueWorkOrder).not.toBeAny();
+expectTypeOf(reassignStaleMachine).not.toBeAny();
+expectTypeOf(releaseStaleMachine).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(resumeWorkOrder).not.toBeAny();
+expectTypeOf(runScheduler).not.toBeAny();

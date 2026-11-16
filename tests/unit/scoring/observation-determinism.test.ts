@@ -5,6 +5,7 @@
  * rather than locale-sensitive.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { compareCodeUnits } from '../../../src/farmbench/core/canonical.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
@@ -93,3 +94,12 @@ describe('ordering is code-unit based, not locale-sensitive', () => {
     expect(compareCodeUnits('a', 'a')).toBe(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(compareCodeUnits).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();

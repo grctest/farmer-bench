@@ -1,5 +1,6 @@
 /** Input-price macro coupling, order-level stock-outs, strike/shock suppliers, revised-ETA delivery. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   commodityReferenceMovePct,
@@ -273,3 +274,14 @@ describe('revised-ETA delivery path', () => {
     ).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(SUPPLIER_PRICE_SHOCK_PCT).not.toBeAny();
+expectTypeOf(commodityReferenceMovePct).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(deliverDueInputOrders).not.toBeAny();
+expectTypeOf(inputOrdersInTransitCents).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(macroAdjustedUnitPriceCents).not.toBeAny();
+expectTypeOf(supplierOrderFill).not.toBeAny();

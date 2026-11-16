@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import type {
   FarmOutcome,
   FarmScoreBreakdown,
@@ -252,3 +253,13 @@ describe('leaderboard results', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildLeaderboard).not.toBeAny();
+expectTypeOf(createRunResultRecord).not.toBeAny();
+expectTypeOf(exportLeaderboard).not.toBeAny();
+expectTypeOf(loadRunResultRecords).not.toBeAny();
+expectTypeOf(seasonLeaderboardPath).not.toBeAny();
+expectTypeOf(validateLeaderboard).not.toBeAny();
+expectTypeOf(validateRunResultRecord).not.toBeAny();
+expectTypeOf(writeRunResultRecord).not.toBeAny();

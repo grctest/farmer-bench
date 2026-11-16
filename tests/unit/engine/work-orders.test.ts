@@ -1,5 +1,6 @@
 /** Work orders. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
   activateWorkOrder,
@@ -157,3 +158,19 @@ describe('work orders', () => {
     expect(boundOperatorIds([queued])).toEqual([]);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(boundMachineIds).not.toBeAny();
+expectTypeOf(boundOperatorIds).not.toBeAny();
+expectTypeOf(cancelWorkOrder).not.toBeAny();
+expectTypeOf(completeWorkOrder).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(failWorkOrder).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(queueWorkOrder).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(resumeWorkOrder).not.toBeAny();
+expectTypeOf(sortWorkOrders).not.toBeAny();

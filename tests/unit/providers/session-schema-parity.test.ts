@@ -1,5 +1,6 @@
 /** Provider tool-schema parity: mirror of prompt parity for the schema surface. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   compareToolSchemaParity,
@@ -103,3 +104,12 @@ describe('provider tool-schema parity', () => {
     expect(report.compared).toBe(sessionTools.length);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PLACEHOLDER_TOOL_NAMES).not.toBeAny();
+expectTypeOf(availableTools).not.toBeAny();
+expectTypeOf(compareToolSchemaParity).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(exportToolSchemas).not.toBeAny();
+expectTypeOf(providerToolsForSession).not.toBeAny();

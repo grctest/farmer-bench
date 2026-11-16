@@ -1,5 +1,6 @@
 /** Season manager. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   archiveSeasonAttempt,
   assertCommonSeasonSeedSet,
@@ -145,3 +146,15 @@ describe('season manager', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(archiveSeasonAttempt).not.toBeAny();
+expectTypeOf(assertCommonSeasonSeedSet).not.toBeAny();
+expectTypeOf(assertSeasonCloseable).not.toBeAny();
+expectTypeOf(commitSeasonSeedSet).not.toBeAny();
+expectTypeOf(completeSeasonAttempt).not.toBeAny();
+expectTypeOf(failSeasonAttempt).not.toBeAny();
+expectTypeOf(planSeasonAttempts).not.toBeAny();
+expectTypeOf(replaceHarnessFailedAttempt).not.toBeAny();
+expectTypeOf(seasonArchiveContentHash).not.toBeAny();
+expectTypeOf(startSeasonAttempt).not.toBeAny();

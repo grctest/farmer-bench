@@ -6,6 +6,7 @@
  * the no-mark call on identical seeds and expect identical results.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { applyZoneDECommit } from '../../../src/farmbench/engine/crop-zone-commit.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -348,3 +349,14 @@ describe('market fixture sanity', () => {
     expect(marketPrice(market, 'corn')).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(applyZoneDECommit).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(marketPrice).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Canonical starting farm. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
@@ -392,3 +393,16 @@ describe('canonical starting farm', () => {
     });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(bankruptcyReason).not.toBeAny();
+expectTypeOf(computeNav).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(forcedLiquidationNav).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();
+expectTypeOf(scoreFarmRun).not.toBeAny();
+expectTypeOf(snapshot).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

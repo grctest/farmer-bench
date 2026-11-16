@@ -1,5 +1,6 @@
 /** Typed errors. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   appendHarnessFault,
   ERROR_CODES,
@@ -71,3 +72,12 @@ describe('harness fault evidence', () => {
     expect(faults[faults.length - 1]?.at).toBe(`a${MAX_HARNESS_FAULTS + 4}`);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ERROR_CODES).not.toBeAny();
+expectTypeOf(ERROR_MESSAGES).not.toBeAny();
+expectTypeOf(FarmBenchError).not.toBeAny();
+expectTypeOf(FarmBenchValidationError).not.toBeAny();
+expectTypeOf(MAX_HARNESS_FAULTS).not.toBeAny();
+expectTypeOf(appendHarnessFault).not.toBeAny();
+expectTypeOf(harnessFaultFrom).not.toBeAny();

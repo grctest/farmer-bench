@@ -1,6 +1,8 @@
 /** Money allocation properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
+import type { Money } from '../../../src/farmbench/core/money.ts';
 import {
   allocateMoney,
   moneyFromCents,
@@ -30,3 +32,9 @@ describe('money allocation properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(allocateMoney).not.toBeAny();
+expectTypeOf(allocateMoney(moneyFromCents(0), [1])).toEqualTypeOf<Money[]>();
+expectTypeOf(moneyFromCents).not.toBeAny();
+expectTypeOf(moneyFromCents(0)).toEqualTypeOf<Money>();

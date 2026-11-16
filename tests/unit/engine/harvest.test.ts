@@ -1,5 +1,6 @@
 /** Harvest quality. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   drydownMoisture,
   harvestGrade,
@@ -55,3 +56,9 @@ describe('harvest quality', () => {
     expect(() => moistureDiscountCents(1000.5, 16)).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(drydownMoisture).not.toBeAny();
+expectTypeOf(harvestGrade).not.toBeAny();
+expectTypeOf(harvestToInventory).not.toBeAny();
+expectTypeOf(moistureDiscountCents).not.toBeAny();

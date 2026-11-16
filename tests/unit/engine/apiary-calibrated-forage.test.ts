@@ -1,5 +1,6 @@
 /** Calibrated forage weather: the apiary tick flies on temperature/wind/rain. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { forageIndex } from '../../../src/farmbench/engine/apiary-quality.ts';
 import {
@@ -81,3 +82,11 @@ describe('calibrated forage weather in the apiary tick', () => {
     ).toBe(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createApiarySystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(forageIndex).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(updateColony).not.toBeAny();

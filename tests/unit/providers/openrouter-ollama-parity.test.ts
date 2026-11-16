@@ -1,5 +1,6 @@
 /** OpenRouter/Ollama SDK-behavior parity: same request, same normalized contract. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   type OllamaClient,
   OllamaProvider,
@@ -190,3 +191,7 @@ describe('OpenRouter/Ollama SDK-behavior parity', () => {
     ]);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(OllamaProvider).not.toBeAny();
+expectTypeOf(OpenRouterProvider).not.toBeAny();

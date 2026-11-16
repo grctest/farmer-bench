@@ -1,5 +1,6 @@
 /** Soil, tillage and nutrients: soil-class ceilings, plough flags, compaction, nutrient demand and credits. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -661,3 +662,23 @@ describe('P/K response and MRTN calibration hooks', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(MAX_ESTABLISHMENT_BONUS).not.toBeAny();
+expectTypeOf(SOIL_CLASS_YIELD_MULT).not.toBeAny();
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyFieldOperationCompletion).not.toBeAny();
+expectTypeOf(compactionUplift).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createLimeWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(establishmentBonusPct).not.toBeAny();
+expectTypeOf(limeStaleStatus).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(nitrogenFruitSetFactor).not.toBeAny();
+expectTypeOf(nutrientCalibrationHooks).not.toBeAny();
+expectTypeOf(soilClassYieldMultiplier).not.toBeAny();
+expectTypeOf(soilClassYieldTableProvenance).not.toBeAny();
+expectTypeOf(splitNitrogenEfficacy).not.toBeAny();
+expectTypeOf(stoneBruiseDockagePct).not.toBeAny();
+expectTypeOf(stoneDamageProbability).not.toBeAny();

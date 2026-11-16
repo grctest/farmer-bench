@@ -1,5 +1,6 @@
 /** 09 gaps: acquisition lead times and used-market immediacy. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   calibrationFuelUpliftPct,
@@ -572,3 +573,37 @@ describe('09 gaps: combine settings and auction economics', () => {
     expect(machineryNeglectUpliftPct(overdue)).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(AUCTION_COMMISSION_RATE).not.toBeAny();
+expectTypeOf(AUCTION_TRANSPORT_CENTS).not.toBeAny();
+expectTypeOf(COMBINE_ROTOR_LOSS_BASE_PCT).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(auctionSettlement).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(calibrationFuelUpliftPct).not.toBeAny();
+expectTypeOf(calibrationOverdue).not.toBeAny();
+expectTypeOf(checkMachineConfigure).not.toBeAny();
+expectTypeOf(coldStartFailureRisk).not.toBeAny();
+expectTypeOf(combineRotorLossPct).not.toBeAny();
+expectTypeOf(crackedGrainDockPct).not.toBeAny();
+expectTypeOf(createMachinerySystem).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(dayOrdinal).not.toBeAny();
+expectTypeOf(equipmentLeadTimeDays).not.toBeAny();
+expectTypeOf(headerCoversCrop).not.toBeAny();
+expectTypeOf(isPeakRepairSeason).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(machineDelivered).not.toBeAny();
+expectTypeOf(machineFuelBurnL).not.toBeAny();
+expectTypeOf(machineryNeglectUpliftPct).not.toBeAny();
+expectTypeOf(overlapWastePct).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(planterSeedErrorPct).not.toBeAny();
+expectTypeOf(readyTickAfterDays).not.toBeAny();
+expectTypeOf(repairDowntimeDays).not.toBeAny();
+expectTypeOf(repairQuoteCents).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(sprayerOverapplyPct).not.toBeAny();
+expectTypeOf(tyreFuelUpliftPct).not.toBeAny();

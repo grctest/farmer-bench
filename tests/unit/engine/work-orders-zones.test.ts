@@ -1,5 +1,6 @@
 /** Work-order zones & coverage (Agent C). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   planMultiZoneOperation,
@@ -686,3 +687,35 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(WORK_ORDER_MASK_CELL_CAP).not.toBeAny();
+expectTypeOf(WORK_ORDER_MASK_FALLBACK_NOTE).not.toBeAny();
+expectTypeOf(activateWorkOrder).not.toBeAny();
+expectTypeOf(advanceWorkOrder).not.toBeAny();
+expectTypeOf(applyZoneCompletion).not.toBeAny();
+expectTypeOf(assertCoverageInvariants).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(commitZone).not.toBeAny();
+expectTypeOf(coverageColumnSlices).not.toBeAny();
+expectTypeOf(coverageGridForOrder).not.toBeAny();
+expectTypeOf(createOperationWorkOrder).not.toBeAny();
+expectTypeOf(createSchedulerSystem).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(derivedProgressPct).not.toBeAny();
+expectTypeOf(doneAcresOf).not.toBeAny();
+expectTypeOf(encodeMaskRuns).not.toBeAny();
+expectTypeOf(isZoneComplete).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(newlyCompletedZones).not.toBeAny();
+expectTypeOf(pauseWorkOrder).not.toBeAny();
+expectTypeOf(permilleBandsForProgress).not.toBeAny();
+expectTypeOf(planMultiZoneOperation).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(planZoneOperation).not.toBeAny();
+expectTypeOf(rasterizeOrderCoverage).not.toBeAny();
+expectTypeOf(reserveWorkOrder).not.toBeAny();
+expectTypeOf(resumeWorkOrder).not.toBeAny();
+expectTypeOf(runTick).not.toBeAny();
+expectTypeOf(workOrderCoverageView).not.toBeAny();
+expectTypeOf(zoneFactor).not.toBeAny();

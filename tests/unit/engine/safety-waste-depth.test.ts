@@ -1,5 +1,6 @@
 /** Safety + waste depth: incident plumbing, inspection scheduling, road wont-wire, sampling, rider liability. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   completeSafetyInspection,
@@ -224,3 +225,24 @@ describe('waste inspection sampling and liability', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ROAD_CLOSURE_WONT_WIRE).not.toBeAny();
+expectTypeOf(SAFETY_INSPECTION_INTERVAL_DAYS).not.toBeAny();
+expectTypeOf(WASTE_DUTY_REGULATIONS).not.toBeAny();
+expectTypeOf(completeSafetyInspection).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(evaluateWorkSafety).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(pollutionLiabilityCents).not.toBeAny();
+expectTypeOf(recordSafetyIncident).not.toBeAny();
+expectTypeOf(roadClosureDecision).not.toBeAny();
+expectTypeOf(safetyInspectionDue).not.toBeAny();
+expectTypeOf(safetyInspectionMarker).not.toBeAny();
+expectTypeOf(sampleWasteDutiesForInspection).not.toBeAny();
+expectTypeOf(scheduleSafetyInspection).not.toBeAny();
+expectTypeOf(spillPenaltyCents).not.toBeAny();
+expectTypeOf(wasteDutyRegulation).not.toBeAny();
+expectTypeOf(wasteInspectionOutcome).not.toBeAny();
+expectTypeOf(wasteStandingHit).not.toBeAny();

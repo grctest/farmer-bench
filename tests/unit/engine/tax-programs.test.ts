@@ -1,5 +1,6 @@
 /** Tax. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   fundsExhausted,
   programApproved,
@@ -58,3 +59,10 @@ describe('programs', () => {
     expect(fundsExhausted(0)).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(estimatedTaxDue).not.toBeAny();
+expectTypeOf(fundsExhausted).not.toBeAny();
+expectTypeOf(programApproved).not.toBeAny();
+expectTypeOf(taxableIncome).not.toBeAny();
+expectTypeOf(underpaymentPenalty).not.toBeAny();

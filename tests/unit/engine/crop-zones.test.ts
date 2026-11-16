@@ -1,5 +1,6 @@
 /** Agent D acceptance: per-zone multicrop stands, strips, lots and rotation isolation. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   abandonZone,
   advanceAllZones,
@@ -488,3 +489,26 @@ describe('per-zone PHI and trait gates', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(abandonZone).not.toBeAny();
+expectTypeOf(advanceAllZones).not.toBeAny();
+expectTypeOf(advanceZoneTick).not.toBeAny();
+expectTypeOf(applyTraitChemistryKill).not.toBeAny();
+expectTypeOf(applyZonePhi).not.toBeAny();
+expectTypeOf(buildStripField).not.toBeAny();
+expectTypeOf(canReplantZone).not.toBeAny();
+expectTypeOf(checkTraitChemistryGate).not.toBeAny();
+expectTypeOf(fieldRollupCropId).not.toBeAny();
+expectTypeOf(harvestZone).not.toBeAny();
+expectTypeOf(isZoneMature).not.toBeAny();
+expectTypeOf(isZonePhiBlocked).not.toBeAny();
+expectTypeOf(legacyToolGuard).not.toBeAny();
+expectTypeOf(legumeNCreditForCrop).not.toBeAny();
+expectTypeOf(plantZone).not.toBeAny();
+expectTypeOf(remainingSeasonGdd).not.toBeAny();
+expectTypeOf(replantZone).not.toBeAny();
+expectTypeOf(rotationPenaltyForZone).not.toBeAny();
+expectTypeOf(stripGuideText).not.toBeAny();
+expectTypeOf(terminateZoneCover).not.toBeAny();
+expectTypeOf(validateZonePlant).not.toBeAny();

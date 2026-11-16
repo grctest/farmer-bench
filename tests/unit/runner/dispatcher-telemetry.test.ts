@@ -1,5 +1,6 @@
 /** Operator telemetry: tool usage, error codes, queue depth, NAV snapshot. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
@@ -36,3 +37,10 @@ describe('session operator telemetry', () => {
     expect(Number.isSafeInteger(observation.finance.navCents)).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(sessionOperatorTelemetry).not.toBeAny();

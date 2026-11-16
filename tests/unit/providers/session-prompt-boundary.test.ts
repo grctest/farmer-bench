@@ -1,5 +1,6 @@
 /** Model-boundary prompt checks: no secrets or seeds in provider prompts. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildDayPrompt,
@@ -42,3 +43,9 @@ describe('session prompt model boundary', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildDayPrompt).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(providerToolsForSession).not.toBeAny();

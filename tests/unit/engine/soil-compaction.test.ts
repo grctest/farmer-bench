@@ -1,5 +1,6 @@
 /** Soil compaction pricing (split from `soil-planting-rewards.test.ts` for the file-size gate). */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { compactionUplift } from '../../../src/farmbench/engine/soil.ts';
 
 // @lat: [[unit-engine#Engine unit tests#compaction]]
@@ -31,3 +32,6 @@ describe('compaction', () => {
     expect(dry).toBeLessThan(heavyWet);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(compactionUplift).not.toBeAny();

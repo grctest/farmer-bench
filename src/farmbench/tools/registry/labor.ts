@@ -442,7 +442,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'assign',
       phase: 'M/A/E',
       description:
-        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.',
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind') || stringArg(input, 'task');
@@ -465,6 +465,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 'spray_guard',
                 'harvest_support',
                 'fence_patrol',
+                'ditch_mowing',
+                'lane_culvert_check',
               ],
             },
           };

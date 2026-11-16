@@ -1,5 +1,6 @@
 /** Labour depth, verification and apiary completion: no-shows, late arrivals, task verification and hive work. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   bloomBonusForField,
@@ -179,6 +180,8 @@ describe('task kinds bind real work', () => {
       'spray_guard',
       'harvest_support',
       'fence_patrol',
+      'ditch_mowing',
+      'lane_culvert_check',
     ];
     for (const kind of kinds) {
       const before = state.labour?.workers.find(
@@ -1169,3 +1172,20 @@ describe('hive-livestock interaction and the shared forage record', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(bloomBonusForField).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(buyerChannelGate).not.toBeAny();
+expectTypeOf(certificationPremiumPct).not.toBeAny();
+expectTypeOf(certificationToolEntries).not.toBeAny();
+expectTypeOf(createApiarySystem).not.toBeAny();
+expectTypeOf(dailyWeather).not.toBeAny();
+expectTypeOf(fieldWorkToolEntries).not.toBeAny();
+expectTypeOf(laborToolEntries).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(manageBees).not.toBeAny();
+expectTypeOf(recordViolation).not.toBeAny();
+expectTypeOf(resolveCertificationSale).not.toBeAny();
+expectTypeOf(resolveNightEmergency).not.toBeAny();
+expectTypeOf(schedulerToolEntries).not.toBeAny();

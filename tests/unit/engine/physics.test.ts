@@ -1,5 +1,6 @@
 /** Field-operation physics. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   fuelLitres,
   planOperation,
@@ -142,3 +143,9 @@ describe('field-operation physics', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(fuelLitres).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(progressAcres).not.toBeAny();
+expectTypeOf(wearHours).not.toBeAny();

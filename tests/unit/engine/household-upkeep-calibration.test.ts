@@ -1,5 +1,6 @@
 /** Household, upkeep and calibration: upkeep ledger, overhead reserve, family model, machine calibration and parts. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   CALIBRATION_KINDS,
@@ -312,3 +313,40 @@ describe('machine calibration and parts', () => {
     expect(winterisationDue(true, true)).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(CALIBRATION_KINDS).not.toBeAny();
+expectTypeOf(CALIBRATION_WORKER_HOURS).not.toBeAny();
+expectTypeOf(UPKEEP_CATEGORIES).not.toBeAny();
+expectTypeOf(assetDebtHaircutPct).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(calibrationDue).not.toBeAny();
+expectTypeOf(completeUpkeepItem).not.toBeAny();
+expectTypeOf(createLaborSystem).not.toBeAny();
+expectTypeOf(deferUpkeepItem).not.toBeAny();
+expectTypeOf(deferralTradeoff).not.toBeAny();
+expectTypeOf(deferredDebtPoints).not.toBeAny();
+expectTypeOf(disabilityCoverPays).not.toBeAny();
+expectTypeOf(dueWindowOpen).not.toBeAny();
+expectTypeOf(familyObligationOwnerHours).not.toBeAny();
+expectTypeOf(fieldHoursAvailable).not.toBeAny();
+expectTypeOf(gateObligationHours).not.toBeAny();
+expectTypeOf(gpsOverlapReductionPct).not.toBeAny();
+expectTypeOf(householdDrawCentsPerDay).not.toBeAny();
+expectTypeOf(householdDrawShortfallCents).not.toBeAny();
+expectTypeOf(householdHealthAfterIllness).not.toBeAny();
+expectTypeOf(householdHealthAfterInjury).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(neglectUpliftPct).not.toBeAny();
+expectTypeOf(overheadReserveHours).not.toBeAny();
+expectTypeOf(ownerOffFarmIncomeCents).not.toBeAny();
+expectTypeOf(partsLeadDays).not.toBeAny();
+expectTypeOf(reserveAccountingOk).not.toBeAny();
+expectTypeOf(seedRateErrorPct).not.toBeAny();
+expectTypeOf(sprayerAppliedRateErrorPct).not.toBeAny();
+expectTypeOf(unevenEmergencePenaltyPct).not.toBeAny();
+expectTypeOf(upkeepDebtByCategory).not.toBeAny();
+expectTypeOf(upkeepDebtLevel).not.toBeAny();
+expectTypeOf(upkeepDebtLevels).not.toBeAny();
+expectTypeOf(upkeepReserve).not.toBeAny();
+expectTypeOf(winterisationDue).not.toBeAny();

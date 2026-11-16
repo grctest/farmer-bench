@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import {
   acquireRunLock,
   createRunDirectory,
@@ -66,3 +67,8 @@ describe('run directories', () => {
     expect(await readFile(markerPath, 'utf8')).toBe('existing run data');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(acquireRunLock).not.toBeAny();
+expectTypeOf(createRunDirectory).not.toBeAny();
+expectTypeOf(runDirectoryPath).not.toBeAny();

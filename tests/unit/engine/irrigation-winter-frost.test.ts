@@ -1,5 +1,6 @@
 /** Growth-stage irrigation weighting. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -337,3 +338,19 @@ describe('frost planting gates', () => {
     ).toBe(true);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(BURST_PIPE_REPAIR_COST_CENTS).not.toBeAny();
+expectTypeOf(WINTERISATION_DEADLINE_DAY).not.toBeAny();
+expectTypeOf(applyIrrigateCompletion).not.toBeAny();
+expectTypeOf(burstPipeOutcome).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createPlantingWorkOrder).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(frostPlantingGate).not.toBeAny();
+expectTypeOf(frostProtectionOutcome).not.toBeAny();
+expectTypeOf(irrigationStageWeight).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(pivotUniformityFactor).not.toBeAny();
+expectTypeOf(walkPivotInspection).not.toBeAny();
+expectTypeOf(winterisationStatus).not.toBeAny();

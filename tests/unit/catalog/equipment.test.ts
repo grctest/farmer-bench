@@ -1,5 +1,6 @@
 /** Equipment catalog. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   EQUIPMENT_OPERATIONS,
   loadEquipmentCatalog,
@@ -89,3 +90,8 @@ describe('equipment catalog', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(EQUIPMENT_OPERATIONS).not.toBeAny();
+expectTypeOf(loadEquipmentCatalog).not.toBeAny();
+expectTypeOf(parseEquipmentCatalog).not.toBeAny();

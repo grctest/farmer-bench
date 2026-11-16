@@ -1,5 +1,6 @@
 /** Grain drying properties. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import { estimateDrying } from '../../../src/farmbench/engine/drying.ts';
 
@@ -50,3 +51,6 @@ describe('grain drying properties', () => {
     );
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(estimateDrying).not.toBeAny();

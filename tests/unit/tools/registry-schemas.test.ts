@@ -1,5 +1,6 @@
 /** Tool registry schema export. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   exportToolSchemas,
   providerVisibleTools,
@@ -54,3 +55,7 @@ describe('tool registry schema export', () => {
     expect(JSON.stringify(first)).toBe(JSON.stringify(exportToolSchemas()));
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(exportToolSchemas).not.toBeAny();
+expectTypeOf(providerVisibleTools).not.toBeAny();

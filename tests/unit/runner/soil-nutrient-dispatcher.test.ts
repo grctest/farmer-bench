@@ -1,5 +1,6 @@
 /** Runner soil and nutrient dispatcher: one tool-level test per soil and nutrient mechanic. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   applyCropWorkOrderCompletion,
@@ -473,3 +474,11 @@ describe('dispatcher: MRTN nitrogen credits', () => {
     expect(data.maximumRateLbNPerAcre).toBe(150);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyCropWorkOrderCompletion).not.toBeAny();
+expectTypeOf(applyFieldOperationCompletion).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();

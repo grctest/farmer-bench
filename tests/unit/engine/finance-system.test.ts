@@ -1,5 +1,6 @@
 /** Finance system lease obligations. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   createRun,
   endPhase,
@@ -322,3 +323,14 @@ describe('finance system lease obligations', () => {
     expect(bankruptcyReason(state)).toBe('insolvent');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(accountBalanceCents).not.toBeAny();
+expectTypeOf(assertStateInvariants).not.toBeAny();
+expectTypeOf(bankruptcyReason).not.toBeAny();
+expectTypeOf(borrowOperatingLine).not.toBeAny();
+expectTypeOf(createFinanceSystem).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(endPhase).not.toBeAny();
+expectTypeOf(issueTermLoan).not.toBeAny();
+expectTypeOf(postLedgerEntry).not.toBeAny();

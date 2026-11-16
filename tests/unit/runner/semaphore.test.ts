@@ -1,5 +1,6 @@
 /** ProviderSemaphore contract tests: limits, queueing, and abort safety. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { ProviderSemaphore } from '../../../src/farmbench/runner/semaphore.ts';
 
 // @lat: [[unit-runner#Runner unit tests#ProviderSemaphore]]
@@ -76,3 +77,6 @@ describe('ProviderSemaphore', () => {
     expect(() => new ProviderSemaphore(1.5)).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ProviderSemaphore).not.toBeAny();

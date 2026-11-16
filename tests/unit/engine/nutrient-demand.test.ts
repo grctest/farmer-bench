@@ -1,5 +1,6 @@
 /** Nutrient demand curves. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import {
   betaUptakePeak,
@@ -106,3 +107,13 @@ describe('nutrient demand curves', () => {
     ).toThrow(RangeError);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(betaUptakePeak).not.toBeAny();
+expectTypeOf(cropNutrientRemovalKgHa).not.toBeAny();
+expectTypeOf(cropPotentialNutrientUptakeKgHa).not.toBeAny();
+expectTypeOf(cropUptakeBaseline).not.toBeAny();
+expectTypeOf(cropUptakeShapes).not.toBeAny();
+expectTypeOf(cumulativeBetaUptake).not.toBeAny();
+expectTypeOf(nutrientDemandForGddInterval).not.toBeAny();
+expectTypeOf(poundsPerAcreToKilogramsPerHectare).not.toBeAny();

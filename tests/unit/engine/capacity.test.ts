@@ -1,5 +1,6 @@
 /** Phase capacity. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { initialClock } from '../../../src/farmbench/engine/clock.ts';
 import {
   overlapWithDaylight,
@@ -58,3 +59,8 @@ describe('phase capacity', () => {
     ).toThrow('non-negative integers');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(overlapWithDaylight).not.toBeAny();
+expectTypeOf(phaseCapacity).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Tools information economy: sensors, subscriptions, scouting, advice and forecast submissions. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { scoutingTruth } from '../../../src/farmbench/engine/scouting.ts';
 import {
@@ -318,3 +319,9 @@ describe('information economy', () => {
     ).toBeGreaterThan(0);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(scoutingTruth).not.toBeAny();

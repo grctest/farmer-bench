@@ -5,6 +5,7 @@
  * fixes land; the sleep parity test guards the direct/dispatcher equivalence.
  */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import { PHASE_WINDOWS } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
@@ -169,3 +170,16 @@ describe('end_phase wake_in_days sleep', () => {
     );
   }, 120_000);
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PHASE_WINDOWS).not.toBeAny();
+expectTypeOf(ScriptedProvider).not.toBeAny();
+expectTypeOf(absoluteRunDay).not.toBeAny();
+expectTypeOf(closeDayIfReflecting).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeDirectTool).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(runLifecycleDriver).not.toBeAny();
+expectTypeOf(runProviderDay).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();

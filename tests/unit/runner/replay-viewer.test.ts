@@ -1,5 +1,6 @@
 /** Replay viewer: state diffs and recorded transcript replay without re-execution. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -153,3 +154,10 @@ describe('replay viewer', () => {
     expect(rendered).toContain('~ work order order-1: proposed -> active');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildFullReplayTimeline).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(diffFrames).not.toBeAny();
+expectTypeOf(formatFrameDiff).not.toBeAny();

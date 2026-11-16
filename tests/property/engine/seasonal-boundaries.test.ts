@@ -1,5 +1,6 @@
 /** Seasonal and clock boundaries. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
   calendarDateFromRunDay,
@@ -124,3 +125,13 @@ const WEEKDAY_AFTER: Readonly<Record<Weekday, Weekday>> = {
   Saturday: 'Sunday',
   Sunday: 'Monday',
 };
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(PHASES).not.toBeAny();
+expectTypeOf(advancePhase).not.toBeAny();
+expectTypeOf(calendarDateFromRunDay).not.toBeAny();
+expectTypeOf(clockAtTick).not.toBeAny();
+expectTypeOf(daylightHoursForRunDay).not.toBeAny();
+expectTypeOf(initialClock).not.toBeAny();
+expectTypeOf(seasonForRunDay).not.toBeAny();
+expectTypeOf(weekdayForRunDay).not.toBeAny();

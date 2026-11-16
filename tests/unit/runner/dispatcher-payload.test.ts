@@ -1,5 +1,6 @@
 /** Dispatcher idempotency and payload limits. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -58,3 +59,8 @@ describe('dispatcher idempotency and payload limits', () => {
     expect(result.code).not.toBe('PAYLOAD_TOO_LARGE');
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();

@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   FarmBenchError,
@@ -235,3 +236,20 @@ describe('alias table and indexes', () => {
     }
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(FarmBenchError).not.toBeAny();
+expectTypeOf(TOOL_ARG_ALIASES).not.toBeAny();
+expectTypeOf(ToolInputError).not.toBeAny();
+expectTypeOf(canonicalToolCode).not.toBeAny();
+expectTypeOf(classifyToolError).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();
+expectTypeOf(createSession).not.toBeAny();
+expectTypeOf(findTool).not.toBeAny();
+expectTypeOf(invokeTool).not.toBeAny();
+expectTypeOf(isKnownToolCode).not.toBeAny();
+expectTypeOf(isToolAvailableInPhase).not.toBeAny();
+expectTypeOf(listTools).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(normalizeToolArgKeys).not.toBeAny();
+expectTypeOf(toolsForPhase).not.toBeAny();

@@ -1,5 +1,6 @@
 /** Memory patches. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyMemoryPatch,
   clearScratchpad,
@@ -301,3 +302,9 @@ describe('memory patches', () => {
     ).toEqual({ text: 'keep safely' });
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyMemoryPatch).not.toBeAny();
+expectTypeOf(clearScratchpad).not.toBeAny();
+expectTypeOf(emptyMemory).not.toBeAny();
+expectTypeOf(parseMemoryPatch).not.toBeAny();

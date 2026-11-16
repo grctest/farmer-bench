@@ -1,5 +1,6 @@
 /** Crop nutrient lifecycle. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import {
   applyCropNutrientUptake,
   settleCropNutrientsAtHarvest,
@@ -263,3 +264,13 @@ describe('crop nutrient lifecycle', () => {
     expect(settlement.soil.potassiumKgHa).toBe(soil.potassiumKgHa);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(applyCropNutrientUptake).not.toBeAny();
+expectTypeOf(applyNutrientFlux).not.toBeAny();
+expectTypeOf(applyNutrients).not.toBeAny();
+expectTypeOf(createCropStand).not.toBeAny();
+expectTypeOf(createSoil).not.toBeAny();
+expectTypeOf(cropNutrientRemovalKgHa).not.toBeAny();
+expectTypeOf(cropNutrientYieldScale).not.toBeAny();
+expectTypeOf(settleCropNutrientsAtHarvest).not.toBeAny();

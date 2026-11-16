@@ -1,5 +1,6 @@
 /** Observation cache identity and option isolation. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildObservation,
@@ -27,3 +28,8 @@ describe('cached observation', () => {
     expect(navPinned).not.toBe(first);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildObservation).not.toBeAny();
+expectTypeOf(cachedObservation).not.toBeAny();
+expectTypeOf(createRun).not.toBeAny();

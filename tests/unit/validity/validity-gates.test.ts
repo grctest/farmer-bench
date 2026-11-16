@@ -1,5 +1,6 @@
 /** Validity gates: scripted runs complete, determinism holds and evidence is bounded. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { runScriptedFarmYear } from '../../../src/farmbench/runner/scripted.ts';
 import {
   evaluateValidityGates,
@@ -123,3 +124,7 @@ describe('validity gates', () => {
     expect(unavailable?.pass).toBe(false);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(evaluateValidityGates).not.toBeAny();
+expectTypeOf(runScriptedFarmYear).not.toBeAny();

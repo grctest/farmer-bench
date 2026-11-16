@@ -1,5 +1,6 @@
 /** Per-model canonical round trips. */
 import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -159,3 +160,16 @@ describe('catalog reference discipline', () => {
     expect(stateHash(built)).toBe(before);
   });
 });
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(assertNoCatalogReferences).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(createWorkOrder).not.toBeAny();
+expectTypeOf(encodeModel).not.toBeAny();
+expectTypeOf(hashModel).not.toBeAny();
+expectTypeOf(loadCatalogBundle).not.toBeAny();
+expectTypeOf(planOperation).not.toBeAny();
+expectTypeOf(roundTripModel).not.toBeAny();
+expectTypeOf(sharedCatalogReferences).not.toBeAny();
+expectTypeOf(stateHash).not.toBeAny();
+expectTypeOf(toModelCanonical).not.toBeAny();
