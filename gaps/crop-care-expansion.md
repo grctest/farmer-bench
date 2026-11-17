@@ -1,6 +1,6 @@
 # Crop care expansion
 
-> **Implementation status — Phase 2 (execution depth):** tillage policy, cover-crop termination N return, beneficial insects and agent-authored crop plans/budgets are implemented. See `lat.md/crops.md#Tillage strategy and field plans` and `lat.md/precision-agronomy.md#Beneficial insects`. Not yet implemented: specialty post-harvest lines, protected cultivation, sensor fertigation/VRI.
+> **Implementation status — Phase 2 (execution depth):** tillage policy (fuel/residue/compaction/erosion multipliers, no-till till refusal), spray-disrupted beneficial insects, cover-crop termination N return and agent-authored crop plans/budgets are implemented. See `lat.md/crops.md#Tillage strategy and field plans` and `lat.md/precision-agronomy.md#Beneficial insects`. Not yet implemented: specialty post-harvest lines, protected cultivation, sensor fertigation/VRI.
 
 
 ## Gap and intent

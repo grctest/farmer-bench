@@ -1,6 +1,6 @@
 # Infrastructure and utilities
 
-> **Implementation status — Phase 3 (leverage):** the infrastructure inventory now covers fences, gates, barns, silos, grain bins, wells, pumps and generators; a power seam models outages, automatic transfer and nightly fuel burn. See `lat.md/land-water.md#Farm utilities`. Consumer-side gating (failed fence blocks grazing, failed well blocks irrigation) remains future work.
+> **Implementation status — Phase 3 (leverage):** the infrastructure inventory now covers fences, gates, barns, silos, grain bins, wells, pumps and generators; a power seam models outages, automatic transfer and nightly fuel burn, with a bounded `report_grid_outage` tool and a `get_power_status` readout. See `lat.md/land-water.md#Farm utilities`. Consumer-side gating (failed fence blocks grazing, failed well blocks irrigation) remains future work.
 
 
 ## Gap

@@ -11,6 +11,10 @@ import {
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import {
+  MAX_AGRITOURISM_EVENTS,
+  MAX_ENERGY_SITES,
+} from '../diversified-enterprises.ts';
+import {
   isLabourFilingId,
   MAX_LABOUR_FILINGS,
   MAX_PPE_LINES,
@@ -27,6 +31,42 @@ import {
 } from '../routine-husbandry.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
+
+/** Validates diversified enterprise records. */
+export function assertDiversifiedState(state: FarmState): void {
+  const diversified = state.extendedSystems?.diversified;
+  if (diversified === undefined) return;
+  if (
+    diversified.events.length > MAX_AGRITOURISM_EVENTS ||
+    diversified.energySites.length > MAX_ENERGY_SITES
+  ) {
+    throw new TypeError('diversified enterprise collections exceed their caps');
+  }
+  if (
+    diversified.events.some(
+      (event) =>
+        event.heads < 1 ||
+        !Number.isSafeInteger(event.revenueCents) ||
+        event.revenueCents < 0 ||
+        event.day < 1 ||
+        event.day > 365,
+    )
+  ) {
+    throw new TypeError('agritourism event is invalid');
+  }
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  if (
+    diversified.energySites.some(
+      (site) =>
+        !fieldIds.has(site.fieldId) ||
+        !Number.isSafeInteger(site.annualRevenueCents) ||
+        site.annualRevenueCents < 0 ||
+        site.decommissionLiabilityCents < 0,
+    )
+  ) {
+    throw new TypeError('energy site is invalid');
+  }
+}
 
 /** Validates automation assets, power state and employment compliance seams. */
 export function assertLeverageState(state: FarmState): void {

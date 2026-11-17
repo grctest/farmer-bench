@@ -144,6 +144,15 @@ export interface FieldState {
   readonly tillageSystem?: TillageSystem;
   /** Bounded beneficial-insect releases active on this field. */
   readonly beneficials?: readonly BeneficialRelease[];
+  /** Energy installation that has replaced cropping on this field. */
+  readonly energyUse?: {
+    readonly technology: 'solar' | 'wind';
+    readonly installedYearIndex: number;
+    readonly installedDay: number;
+  };
+  /** Last digestate application, for bounded reporting. */
+  readonly lastDigestateDay?: number;
+  readonly lastDigestateYearIndex?: number;
 }
 
 /** Published whole-field tillage strategies. */

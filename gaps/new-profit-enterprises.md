@@ -1,5 +1,8 @@
 # New profit enterprises
 
+> **Implementation status — Phase 4 (diversification):** agritourism offerings with season/capacity/labour/standing, field-to-solar/wind conversion with capital, NAV structure value (0.6 resale) and once-per-year settlement, a liability-rider gate for large events, and a scale-gated digester with digestate nutrient return are implemented. See `lat.md/enterprise-economics.md#Diversified enterprises`. Explicitly excluded enterprises remain unavailable.
+
+
 ## Gap and scope
 
 The user's rule: *"I don't care about forestry/timber (takes far too long to grow trees), anything which could yield profit THIS year is within scope! Skip things which the docs have explicitly excluded, but if the AI decides it'd be best to turn a field into a solar/wind farm then that should be possible for sure."*

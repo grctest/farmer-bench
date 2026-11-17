@@ -384,6 +384,9 @@ export function createAgronomySystem(
       const burstRepairs: { readonly fieldId: string }[] = [];
       let nextWorkOrderNumber = state.workOrders.length + 1;
       const fields = state.fields.map((field) => {
+        // Converted energy fields no longer grow crops; their soil still
+        // settles, but no crop development or pest pressure is advanced.
+        if (field.energyUse !== undefined) return field;
         const localWeather = fieldWeather(
           weather,
           seed,

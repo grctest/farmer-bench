@@ -2807,3 +2807,9 @@ Covers [[tests/unit/engine/costed-automation.test.ts]] with 5 tests.
 Verifies employment compliance and utilities: expanded infrastructure kinds have due days, a generator carries an outage and fuel burns nightly, filings price lateness, PPE lowers hazard, and compliance/power tools are reachable.
 
 Covers [[tests/unit/engine/labour-compliance-safety.test.ts]] with 5 tests.
+
+## diversified enterprises
+
+Verifies agritourism revenue/labour/season/capacity, field conversion with capital, NAV and once-per-year settlement, digester scale gate with biogas revenue and digestate nitrogen, and tool reachability.
+
+Covers [[tests/unit/engine/diversified-enterprises.test.ts]] with 4 tests.

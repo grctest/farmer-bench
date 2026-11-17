@@ -171,6 +171,9 @@ export function createOperationWorkOrder(
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
   }
+  if (field.energyUse !== undefined) {
+    return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
+  }
   if (operation === 'till' && field.tillageSystem === 'no_till') {
     return {
       state,

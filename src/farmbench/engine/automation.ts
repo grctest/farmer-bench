@@ -38,6 +38,7 @@ export function runNightAutomations(
   const rules = state.automation?.rules ?? [];
   if (rules.length === 0) return { state: next, executions: [] };
   const executions: AutomationExecution[] = [];
+  const wornAssets = new Set<string>();
   for (const rule of rules) {
     if (!rule.enabled) continue;
     if (rule.kind === 'irrigation_timer') {
@@ -135,6 +136,15 @@ export function runNightAutomations(
       continue;
     }
     const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+    if (wornAssets.has(asset.id)) {
+      executions.push({
+        ruleId: rule.id,
+        kind: rule.kind,
+        applied: true,
+        reason: `asset_executed:${asset.kind}:shared_rule_asset`,
+      });
+      continue;
+    }
     const used = useAutomationAsset(next, asset.id);
     if (used === undefined) {
       executions.push({
@@ -146,6 +156,7 @@ export function runNightAutomations(
       continue;
     }
     next = used.state;
+    wornAssets.add(asset.id);
     executions.push({
       ruleId: rule.id,
       kind: rule.kind,
