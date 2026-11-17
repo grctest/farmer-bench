@@ -33,3 +33,5 @@ Realism types are defined separately so standard code never imports raster struc
 State is forbidden from embedding catalog objects, so a catalog edit cannot silently change a stored run.
 
 [[src/farmbench/engine/state/catalog-reference.ts#collectObjectReferences]] walks state values by object identity, and [[src/farmbench/engine/state/catalog-reference.ts#sharedCatalogReferences]] finds objects shared with a loaded bundle. [[src/farmbench/engine/state/catalog-reference.ts#assertNoCatalogReferences]] is the reachability guard that rejects state pointing into catalog data; catalog identity is bound to a run by the hashed bundle from [[catalog#Catalog bundle]] instead.
+
+Installed automation assets live in the `automationAssets` seam declared by [[src/farmbench/engine/automation-assets.ts]]; grid/generator state is the `power` seam from [[src/farmbench/engine/power-system.ts]]; employment filings and PPE stock are the `labourCompliance` seam from [[src/farmbench/engine/labour-compliance.ts]].

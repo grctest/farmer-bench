@@ -12,6 +12,10 @@ import {
 import type { WorkerInjuryState, WorkerState } from './labor.ts';
 import { settleWorkerPay, updateWorkerDay } from './labor.ts';
 import {
+  advanceLabourComplianceNight,
+  ppeHazardFactor,
+} from './labour-compliance.ts';
+import {
   jobSatisfaction,
   PAYROLL_DEADLINE_DAYS,
   payrollDepositCents,
@@ -76,12 +80,13 @@ function rollInjury(
   seed: string,
   day: number,
   yearIndex: number,
+  ppeFactor = 1,
 ): WorkerInjuryState | undefined {
   if (worker.injury !== undefined || hoursWorked < 8) return undefined;
   const certified = (worker.certifications ?? []).some((cert) =>
     ['equipment_training', 'wps_handler'].includes(cert),
   );
-  const rate = safetyIncidentRate(certified, 0.0002, worker.fatigue);
+  const rate = safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor);
   const draw = uniform(
     seed,
     'labor',
@@ -256,7 +261,10 @@ function advanceOwnerWellbeingTick(
       },
       { hoursWorked: Math.max(0, Math.min(24, accumulated)) },
     );
-    const probability = Math.min(0.5, baseProbability * exposure.multiplier);
+    const probability = Math.min(
+      0.5,
+      baseProbability * exposure.multiplier * ppeHazardFactor(state),
+    );
     const draw = uniform(
       seed,
       'labor',
@@ -498,8 +506,10 @@ export function createLaborSystem(): TickSystem {
         if (isNight && alone.extendedSystems?.household !== undefined) {
           alone = applyHouseholdNight(alone, clock);
         }
-        return advanceDelegationNight(
-          advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed),
+        return advanceLabourComplianceNight(
+          advanceDelegationNight(
+            advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed),
+          ),
         );
       }
       let wagesPayable = state.labour.wagesPayableCents;
@@ -581,6 +591,7 @@ export function createLaborSystem(): TickSystem {
                 seed,
                 clock.day,
                 clock.yearIndex,
+                ppeHazardFactor(state),
               )
             : undefined;
         if (rolledInjury !== undefined) {
@@ -815,7 +826,10 @@ export function createLaborSystem(): TickSystem {
         notices,
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
-      if (isNight) next = advanceDelegationNight(next);
+      if (isNight) {
+        next = advanceDelegationNight(next);
+        next = advanceLabourComplianceNight(next);
+      }
       if (isNight && next.extendedSystems?.household !== undefined) {
         next = applyHouseholdNight(next, clock);
       } else if (next.extendedSystems?.household !== undefined) {

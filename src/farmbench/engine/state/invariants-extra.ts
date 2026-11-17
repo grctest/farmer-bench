@@ -1,22 +1,95 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
 import {
+  isAutomationAssetKind,
+  MAX_AUTOMATION_ASSETS,
+} from '../automation-assets.ts';
+import {
   isBeneficialId,
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import {
-  isRoutineProcedure,
-  MAX_PROCEDURES_PER_HERD,
-} from '../routine-husbandry.ts';
+  isLabourFilingId,
+  MAX_LABOUR_FILINGS,
+  MAX_PPE_LINES,
+  PPE_PROFILES,
+} from '../labour-compliance.ts';
 import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
   OWNER_EXPOSURE_KINDS,
 } from '../owner-exposure.ts';
+import { MAX_OUTAGE_DAYS } from '../power-system.ts';
+import {
+  isRoutineProcedure,
+  MAX_PROCEDURES_PER_HERD,
+} from '../routine-husbandry.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
 
+/** Validates automation assets, power state and employment compliance seams. */
+export function assertLeverageState(state: FarmState): void {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  if (assets.length > MAX_AUTOMATION_ASSETS) {
+    throw new TypeError('automationAssets exceeds its cap');
+  }
+  if (
+    assets.some(
+      (asset) =>
+        !isAutomationAssetKind(asset.kind) ||
+        !Number.isFinite(asset.conditionPct) ||
+        asset.conditionPct < 0 ||
+        asset.conditionPct > 100,
+    )
+  ) {
+    throw new TypeError('automation asset is invalid');
+  }
+  const power = state.extendedSystems?.power;
+  if (power !== undefined) {
+    if (
+      !Number.isSafeInteger(power.outageDaysRemaining) ||
+      power.outageDaysRemaining < 0 ||
+      power.outageDaysRemaining > MAX_OUTAGE_DAYS ||
+      !Number.isFinite(power.generatorKw) ||
+      power.generatorKw < 0 ||
+      !Number.isFinite(power.generatorFuelL) ||
+      power.generatorFuelL < 0
+    ) {
+      throw new TypeError('power seam is invalid');
+    }
+  }
+  const compliance = state.extendedSystems?.labourCompliance;
+  if (compliance === undefined) return;
+  if (
+    compliance.filings.length > MAX_LABOUR_FILINGS ||
+    compliance.ppe.length > MAX_PPE_LINES
+  ) {
+    throw new TypeError('labour compliance collections exceed their caps');
+  }
+  if (
+    compliance.filings.some(
+      (filing) =>
+        !isLabourFilingId(filing.filingId) ||
+        filing.filedDay < 1 ||
+        filing.filedDay > 365 ||
+        !Number.isSafeInteger(filing.penaltyCents) ||
+        filing.penaltyCents < 0,
+    )
+  ) {
+    throw new TypeError('labour filing is invalid');
+  }
+  if (
+    compliance.ppe.some(
+      (line) =>
+        !Object.hasOwn(PPE_PROFILES, line.ppeId) ||
+        !Number.isSafeInteger(line.quantity) ||
+        line.quantity < 0,
+    )
+  ) {
+    throw new TypeError('PPE stock line is invalid');
+  }
+}
 
 /** Validates crop plans, beneficial releases and herd procedure records. */
 export function assertCropAnimalCareState(state: FarmState): void {
@@ -41,7 +114,9 @@ export function assertCropAnimalCareState(state: FarmState): void {
   for (const field of state.fields) {
     const releases = field.beneficials ?? [];
     if (releases.length > MAX_BENEFICIAL_RELEASES_PER_FIELD) {
-      throw new TypeError(`beneficial releases on ${field.id} exceed their cap`);
+      throw new TypeError(
+        `beneficial releases on ${field.id} exceed their cap`,
+      );
     }
     if (
       releases.some(

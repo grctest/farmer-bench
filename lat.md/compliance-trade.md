@@ -45,3 +45,9 @@ Lifecycle-chain audits and spot verification checks produce evidence instead of 
 Identity-preserved and malting programmes pay for documentation and discipline, with downgrades and licence fines when the specification is missed.
 
 [[src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents]] adds a per-bushel premium for a conforming lot but falls back to [[src/farmbench/engine/specialty-contracts.ts#failedLotPriceCents]] at the [[src/farmbench/engine/specialty-contracts.ts#FAILED_LOT_DISCOUNT_CENTS_PER_BU]] discount; [[src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade]] relabels a failed lot and [[src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents]] pays contract price only on spec. [[src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet]] enforces the [[src/farmbench/engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT]] refuge share, [[src/farmbench/engine/specialty-contracts.ts#cleanoutHoursRequired]] books cleanout time, and [[src/farmbench/engine/specialty-contracts.ts#stewardshipAudit]] blocks saved trait seed.
+
+## Employment compliance and PPE
+
+Employment filings and protective equipment are priced farm-work obligations.
+
+[[src/farmbench/engine/labour-compliance.ts#LABOUR_FILING_REQUIREMENTS]] publishes minimum-wage, child-labour and guest-worker deadlines with daily penalties. [[src/farmbench/engine/labour-compliance.ts#fileLabourFiling]] records a filing and prices lateness immediately; [[src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight]] charges a bounded once-per-year follow-up on late records. [[src/farmbench/engine/labour-compliance.ts#buyPPE]] stocks protective equipment and [[src/farmbench/engine/labour-compliance.ts#ppeHazardFactor]] lowers the hazard multiplier for dangerous work. Tools `file_labour_compliance`, `buy_ppe` and `get_labour_compliance_status` expose the seam. Household and life-simulation mechanics remain out of scope.

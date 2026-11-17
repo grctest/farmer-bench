@@ -1,5 +1,8 @@
 # Labour compliance and safety
 
+> **Implementation status — Phase 3 (leverage):** employment filings with deadlines and penalties, PPE stock with a hazard discount that also lowers both worker and owner injury rolls, and the power tools are implemented. See `lat.md/compliance-trade.md#Employment compliance and PPE`. Heat-stress exposure from live weather is not yet wired into the worker night.
+
+
 ## Gap
 
 The crew is modelled as workers with skills, schedules, fatigue, pay, morale, training, hiring markets, and workers' compensation (`lat.md/machinery-labor.md#Labor`, `#Hiring, morale, and comp`). Safety has certifications, hazard rates, incident records, a 90-day inspection cadence, bin-entry confined-space gates, and `get_safety_status` (`lat.md/environmental-systems.md#Worker safety`).

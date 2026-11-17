@@ -1,9 +1,16 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
 
+import {
+  AUTOMATION_ASSET_PROFILES,
+  buyAutomationAsset,
+  isAutomationAssetKind,
+  serviceAutomationAsset,
+} from '../../engine/automation-assets.ts';
 import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { appendOwnerExposure } from '../../engine/owner-exposure.ts';
+import { powerAvailable, reportGridOutage } from '../../engine/power-system.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
   AUTOMATION_RULE_KINDS,
@@ -594,6 +601,128 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
       },
+    },
+  },
+  {
+    order: 76,
+    tool: {
+      name: 'buy_automation',
+      domain: 'operations',
+      action: 'buy_automation',
+      phase: 'M/A/E',
+      description:
+        'Purchase and install a capital automation asset after a scale gate. Automation is a late-stage upgrade: small farms are refused.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const kind = stringArgAny(input, 'assetKind', 'kind');
+        if (!isAutomationAssetKind(kind)) {
+          return { state, code: 'UNKNOWN_PRODUCT', data: { kind } };
+        }
+        const result = buyAutomationAsset(
+          state,
+          kind,
+          stringArgAny(input, 'linkedId') || undefined,
+          state.clock,
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { costCents: result.costCents },
+            }
+          : { state, code: result.code, data: { kind } };
+      },
+    },
+  },
+  {
+    order: 77,
+    tool: {
+      name: 'service_automation',
+      domain: 'operations',
+      action: 'service_automation',
+      phase: 'M/A/E',
+      description:
+        'Service an installed automation asset back to full condition for its annual maintenance cost.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const result = serviceAutomationAsset(
+          state,
+          stringArgAny(input, 'assetId'),
+          state.clock,
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { costCents: result.costCents },
+            }
+          : { state, code: result.code, data: {} };
+      },
+    },
+  },
+  {
+    order: 78,
+    tool: {
+      name: 'get_automation_status',
+      domain: 'operations',
+      action: 'get_automation_status',
+      phase: '*',
+      description:
+        'Report installed automation assets, capital and maintenance costs, residual human labour and condition.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          assets: state.extendedSystems?.automationAssets?.assets ?? [],
+          profiles: AUTOMATION_ASSET_PROFILES,
+        },
+      }),
+    },
+  },
+  {
+    order: 79,
+    tool: {
+      name: 'report_grid_outage',
+      domain: 'operations',
+      action: 'report_grid_outage',
+      phase: '*',
+      description:
+        'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const days =
+          typeof input['days'] === 'number' ? input['days'] : Number.NaN;
+        const result = reportGridOutage(state, days);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                days,
+                powerAvailable: powerAvailable(result.state),
+              },
+            }
+          : { state, code: result.code, data: { days } };
+      },
+    },
+  },
+  {
+    order: 80,
+    tool: {
+      name: 'get_power_status',
+      domain: 'operations',
+      action: 'get_power_status',
+      phase: '*',
+      description:
+        'Report grid availability, generator capacity and fuel, and whether automation currently has power.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          power: state.extendedSystems?.power ?? null,
+          available: powerAvailable(state),
+        },
+      }),
     },
   },
 ];

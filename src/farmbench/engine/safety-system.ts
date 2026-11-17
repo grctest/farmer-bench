@@ -7,8 +7,13 @@ export function safetyIncidentRate(
   certified: boolean,
   baseRate: number,
   fatigue: number,
+  ppeFactor = 1,
 ): number {
-  return applyCertifiedDiscount(baseRate, certified) * (1 + fatigue / 100);
+  return (
+    applyCertifiedDiscount(baseRate, certified) *
+    (1 + fatigue / 100) *
+    Math.min(1, Math.max(0.2, ppeFactor))
+  );
 }
 
 /** Checks whether the road width meets the applicable equipment-access limit. */

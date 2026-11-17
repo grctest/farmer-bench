@@ -1,5 +1,8 @@
 # Costed automation upgrades
 
+> **Implementation status — Phase 3 (leverage):** capital automation assets, scale/cash gates, residual human labour, asset-gated rule execution with per-night wear/service, and power dependency are implemented. See `lat.md/scheduler.md#Capital automation`. This is the Layer-B capital layer; the free Layer-A Night rules are unchanged.
+
+
 ## Gap
 
 Automation currently has **two halves, only one of which does anything**. The free rule surface is real: `AUTOMATION_RULE_KINDS = ['irrigation_timer','frost_heater','auto_feeder','security','overnight_work_continuation']`, held as bounded `AutomationRuleState` records in `advanced-systems-state.ts` and added via `set_automation`. But `runNightAutomations` (`lat.md/scheduler.md#Standing night automations`, `src/farmbench/engine/automation.ts`) executes **only** `irrigation_timer` (proposing an `irrigate_run` work order when soil moisture is below the trigger); every other kind returns `no_execution_seam`. Execution is Night-only, and these are standing settings rather than equipment.

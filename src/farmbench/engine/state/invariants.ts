@@ -41,6 +41,7 @@ import {
   assertConditions,
   assertCropAnimalCareState,
   assertDelegationState,
+  assertLeverageState,
   assertOwnerWorkState,
   assertScheduledItems,
 } from './invariants-extra.ts';
@@ -73,6 +74,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertConditions(state);
   assertOwnerWorkState(state);
   assertCropAnimalCareState(state);
+  assertLeverageState(state);
   assertDelegationState(state);
   assertLivestock(state);
   assertApiaryContracts(state);

@@ -2795,3 +2795,15 @@ Covers [[tests/unit/engine/crop-care-expansion.test.ts]] with 7 tests.
 Verifies routine husbandry procedures: a procedure posts cost and records itself and welfare, low-skill operators are refused, and procedure records are deterministic under a fixed seed.
 
 Covers [[tests/unit/engine/animal-care-expansion.test.ts]] with 3 tests.
+
+## costed automation
+
+Verifies capital automation: scale-gated purchase posts capital, an installed asset enables a rule that otherwise records no_execution_seam, an outage stops automation until a generator carries the load, and automation tools are reachable through the dispatcher.
+
+Covers [[tests/unit/engine/costed-automation.test.ts]] with 5 tests.
+
+## labour compliance and power utilities
+
+Verifies employment compliance and utilities: expanded infrastructure kinds have due days, a generator carries an outage and fuel burns nightly, filings price lateness, PPE lowers hazard, and compliance/power tools are reachable.
+
+Covers [[tests/unit/engine/labour-compliance-safety.test.ts]] with 5 tests.

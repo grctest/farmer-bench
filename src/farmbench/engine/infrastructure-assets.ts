@@ -20,6 +20,14 @@ export const INFRASTRUCTURE_ASSET_KINDS = [
   'culvert',
   'lane',
   'field_entrance',
+  'fence',
+  'gate',
+  'barn',
+  'silo',
+  'grain_bin',
+  'well',
+  'pump',
+  'generator',
 ] as const;
 /** Named infrastructure asset kind variant used across infrastructure state. */
 export type InfrastructureAssetKind =
@@ -79,6 +87,22 @@ export function infrastructureDueDay(kind: InfrastructureAssetKind): number {
       return 150;
     case 'field_entrance':
       return 180;
+    case 'fence':
+      return 140;
+    case 'gate':
+      return 140;
+    case 'barn':
+      return 200;
+    case 'silo':
+      return 210;
+    case 'grain_bin':
+      return 160;
+    case 'well':
+      return 120;
+    case 'pump':
+      return 110;
+    case 'generator':
+      return 100;
   }
 }
 

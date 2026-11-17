@@ -13,6 +13,13 @@ import {
   evaluateComplianceFiling,
   scheduledComplianceDueDay,
 } from '../../engine/compliance-system.ts';
+import {
+  buyPPE,
+  fileLabourFiling,
+  isLabourFilingId,
+  LABOUR_FILING_REQUIREMENTS,
+  ppeHazardFactor,
+} from '../../engine/labour-compliance.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   calendarMonthForCropYearDay,
@@ -699,6 +706,80 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         );
         return { state, code: 'OK', data: { granted } };
       },
+    },
+  },
+  {
+    order: 96,
+    tool: {
+      name: 'file_labour_compliance',
+      domain: 'compliance',
+      action: 'file_labour_compliance',
+      phase: 'M/A/E',
+      description:
+        'File an employment record (minimum_wage_report, child_labour_attestation, guest_worker_plan). Late filings are priced immediately.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const filingId = stringArgAny(input, 'filingId', 'filing_id');
+        if (!isLabourFilingId(filingId)) {
+          return { state, code: 'VALIDATION_ERROR', data: { filingId } };
+        }
+        const result = fileLabourFiling(state, filingId, state.clock);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { filingId, penaltyCents: result.penaltyCents },
+            }
+          : { state, code: result.code, data: { filingId } };
+      },
+    },
+  },
+  {
+    order: 97,
+    tool: {
+      name: 'buy_ppe',
+      domain: 'compliance',
+      action: 'buy_ppe',
+      phase: 'M/A/E',
+      description:
+        'Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const result = buyPPE(
+          state,
+          stringArgAny(input, 'ppeId', 'ppe_id'),
+          numberArg(input, 'quantity', 1),
+          state.clock,
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { costCents: result.costCents },
+            }
+          : { state, code: result.code, data: {} };
+      },
+    },
+  },
+  {
+    order: 98,
+    tool: {
+      name: 'get_labour_compliance_status',
+      domain: 'compliance',
+      action: 'get_labour_compliance_status',
+      phase: '*',
+      description:
+        'Report filed employment records, upcoming filing deadlines, PPE stock and the current hazard multiplier.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          requirements: LABOUR_FILING_REQUIREMENTS,
+          filings: state.extendedSystems?.labourCompliance?.filings ?? [],
+          ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
+          ppeHazardFactor: ppeHazardFactor(state),
+        },
+      }),
     },
   },
 ];

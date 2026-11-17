@@ -45,3 +45,9 @@ Bounded field and zone history drives rotation penalties and acceptance.
 Well capacity, stage-weighted demand, and irrigation windows decide when watering pays.
 
 [[src/farmbench/engine/water-rights.ts#wellCapacityMm]] bounds delivery and [[src/farmbench/engine/water-rights.ts#irrigationVolumeLitres]] converts depth to volume. [[src/farmbench/engine/water-rights.ts#irrigationStageWeight]] scales demand by crop stage, and [[src/farmbench/engine/water-rights.ts#irrigationWindowAdvice]] recommends timing.
+
+## Farm utilities
+
+The infrastructure inventory and power seam cover durable farm assets beyond drainage.
+
+[[src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS]] now includes fences, gates, barns, silos, grain bins, wells, pumps and generators with per-kind inspection due days. [[src/farmbench/engine/power-system.ts#powerAvailable]] treats grid supply or an automatic-transfer generator with fuel as available; [[src/farmbench/engine/power-system.ts#reportGridOutage]] and [[src/farmbench/engine/power-system.ts#advancePowerNight]] model a bounded outage that burns fuel nightly and stops automation until supply returns. `report_grid_outage` and `get_power_status` expose the seam.

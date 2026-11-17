@@ -1,7 +1,13 @@
 /** Executes standing Night rules against existing engine seams. */
+import {
+  AUTOMATION_ASSET_PROFILES,
+  assetForRule,
+  useAutomationAsset,
+} from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
+import { advancePowerNight, powerAvailable } from './power-system.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -26,7 +32,7 @@ export function runNightAutomations(
   readonly executions: readonly AutomationExecution[];
 } {
   let next = advanceSuccessionNight(
-    advanceInfrastructureNight(state, clock, seed),
+    advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
     clock,
   );
   const rules = state.automation?.rules ?? [];
@@ -106,13 +112,45 @@ export function runNightAutomations(
       });
       continue;
     }
-    // Remaining kinds are fail-safe placeholders: they record intent but do
-    // not invent new physics in the standard ruleset.
+    // Non-irrigation intents execute only when a serviced capital asset is
+    // installed and power reaches it. Without an asset the rule stays a
+    // placeholder; without power it is a priced failure, not free behaviour.
+    const asset = assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId);
+    if (asset === undefined) {
+      executions.push({
+        ruleId: rule.id,
+        kind: rule.kind,
+        applied: false,
+        reason: 'no_execution_seam',
+      });
+      continue;
+    }
+    if (!powerAvailable(next)) {
+      executions.push({
+        ruleId: rule.id,
+        kind: rule.kind,
+        applied: false,
+        reason: 'power_unavailable',
+      });
+      continue;
+    }
+    const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+    const used = useAutomationAsset(next, asset.id);
+    if (used === undefined) {
+      executions.push({
+        ruleId: rule.id,
+        kind: rule.kind,
+        applied: false,
+        reason: 'no_execution_seam',
+      });
+      continue;
+    }
+    next = used.state;
     executions.push({
       ruleId: rule.id,
       kind: rule.kind,
-      applied: false,
-      reason: 'no_execution_seam',
+      applied: true,
+      reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
   return { state: next, executions };

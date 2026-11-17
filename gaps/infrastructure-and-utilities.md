@@ -1,5 +1,8 @@
 # Infrastructure and utilities
 
+> **Implementation status — Phase 3 (leverage):** the infrastructure inventory now covers fences, gates, barns, silos, grain bins, wells, pumps and generators; a power seam models outages, automatic transfer and nightly fuel burn. See `lat.md/land-water.md#Farm utilities`. Consumer-side gating (failed fence blocks grazing, failed well blocks irrigation) remains future work.
+
+
 ## Gap
 
 The simulation has a genuine asset inventory for *some* infrastructure: `InfrastructureAssetState` covers ditches, culverts, lanes, and field entrances, with condition, due days, seeded inspection failures, repair costs, `infrastructureBlocksField`, `advanceInfrastructureNight`, and `assertInfrastructureState` (`lat.md/land-water.md#Drainage`, `src/farmbench/engine/infrastructure-assets.ts`). Tools `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `fence_check` exist in the registry.
