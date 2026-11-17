@@ -19,7 +19,7 @@ This is farm-work infrastructure only — it does not model family housing or li
 
 ### 1. Extend the asset-inventory pattern to all farm infrastructure
 
-Reuse `InfrastructureAssetState` as the template and broaden its kind enum:
+Reuse `InfrastructureAssetState` as the template and broaden its kind enum. Note the current inventory has exactly four kinds (`ditch`, `culvert`, `lane`, `field_entrance`), one annual `dueDay` per kind, and a hard `MAX_INFRASTRUCTURE_ASSETS = 100`; extending it means adding kinds, per-kind due days/repair costs, and keeping the cap meaningful (or deliberately raising it with a golden review):
 
 ```ts
 type FarmAssetKind =
@@ -52,7 +52,7 @@ Each asset: condition, due-inspection day, seeded failure probability, repair co
 
 - Extend `get_infrastructure_status` to list all assets with condition, due days, failure notices, and what each blocks. Add `get_power_status`.
 - Keep `register_infrastructure_asset`/`inspect_infrastructure_asset`/`repair_infrastructure_asset` as the single management surface; extend their schemas rather than adding parallel ones.
-- `build_structure`/`repair_structure` create/extend the corresponding inventory entries.
+- `create_housing` (animals), `repair_structure`, and `register_infrastructure_asset` manage the existing entries; there is **no** `build_structure` tool today, so a structure-creation path must be added (or `register_infrastructure_asset` extended) to create barn/silo/fence/generator entries. Note the lingering `SuccessionTransferState` type in this module is an out-of-scope artifact — leave it alone.
 
 ## Accelerators already in the repo
 
@@ -61,6 +61,38 @@ Each asset: condition, due-inspection day, seeded failure probability, repair co
 - `lat.md/machinery-labor.md#Inputs and upkeep` — `UPKEEP_CATEGORIES`, upkeep debt, deferral tradeoffs.
 - `lat.md/livestock-systems.md#Housing and grazing`, `lat.md/crop-operations.md#Hauling and storage`, `lat.md/land-water.md#Water rights` — the consumers that gate on asset state.
 - `src/farmbench/engine/infrastructure-assets.ts`, `housing.ts`, `storage-logistics.ts`, `water-rights.ts`, `drying.ts`.
+
+## Implementation guide
+
+### Where to start
+
+- `lat.md/`: `lat.md/land-water.md#Drainage`, `lat.md/finance-night.md#Lifecycle and household`, `lat.md/machinery-labor.md#Inputs and upkeep`, `lat.md/livestock-systems.md#Housing and grazing`, `lat.md/crop-operations.md#Hauling and storage`, `lat.md/land-water.md#Water rights`.
+- `src/farmbench/engine/infrastructure-assets.ts` — `INFRASTRUCTURE_ASSET_KINDS`, `InfrastructureAssetState`, `infrastructureDueDay`, `advanceInfrastructureNight`, `assertInfrastructureState`, `MAX_INFRASTRUCTURE_ASSETS`.
+- Consumers to gate: `engine/housing.ts` (grazing/predation), `engine/water-rights.ts` (irrigation), `engine/storage-logistics.ts` + `engine/drying.ts` (bins/dryers), `engine/livestock-operations` (cold chain).
+- Tools: `src/farmbench/tools/registry/infrastructure.ts`, `registry/machinery-repair.ts` (`repair_structure`), `registry/housing.ts` (`create_housing`).
+- `engine/state/advanced-systems-state.ts` for a power seam if kept alongside automation.
+
+### Build sequence
+
+1. Extend `INFRASTRUCTURE_ASSET_KINDS` with fence/gate/barn/silo/bin/well/pump/generator/solar/wind; add per-kind `infrastructureDueDay` cases and repair-cost bands. Decide whether to raise `MAX_INFRASTRUCTURE_ASSETS` (golden review) or keep it and prioritize.
+2. Wire each asset's `blocks`/consumer: failed fence → grazing block + predation band; failed well → `checkIrrigationFeasibility`; failed bin/dryer → spoilage; failed barn → `checkHousingCapacity`.
+3. Add a small `powerState` (grid available, generator capacity, fuel, auto-transfer, dependent assets) and an outage path from the existing `power_outage` event.
+4. Extend `register_infrastructure_asset`/`inspect_infrastructure_asset`/`repair_infrastructure_asset` and add `buy_generator`/`refuel_generator`; add `get_power_status`.
+5. Add invariants for the expanded inventory and power dependency.
+
+### Implementation considerations
+
+- **Copy the existing pattern exactly.** `advanceInfrastructureNight` is the seeded nightly roll; reuse it rather than inventing a new failure driver.
+- **Keep the cap meaningful.** The inventory is bounded for a reason; per-tick loops over assets must stay within `PERFORMANCE_BUDGETS`.
+- **There is no `build_structure` tool.** To create barns/silos/generators you must add a creation path (extend `register_infrastructure_asset` or add `build_structure`) — `create_housing` is animal-only and `repair_structure` assumes an existing structure.
+- **Leave `SuccessionTransferState` alone** — it is an out-of-scope lingering type.
+- **Golden:** a run that never fails or buys an asset must be unchanged; power-outage effects need a deterministic draw.
+
+### Test hooks
+
+- Unit: failed fence blocks grazing and raises predation; failed well blocks irrigation; failed bin raises spoilage.
+- Integration: outage spoils milk/grain and stops automation; generator prevents it at capital+fuel cost; `get_power_status` reflects dependents.
+- Invariants: `assertInfrastructureState` over the expanded inventory; `blocks` references a real gate.
 
 ## Neutrality, determinism, and tests
 

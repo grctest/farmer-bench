@@ -21,25 +21,24 @@ Six gaps, each with a proposed implementation:
 
 ## 1. Tillage system choice
 
-**Gap:** compaction, infiltration, erosion, and `soilMemoryYieldFactor` are modelled (`lat.md/crops.md#Soil`, `#Yield and harvest`, `src/farmbench/engine/soil.ts`), but there is no operator choice of tillage system driving them. Residue management and fuel passes are implicit at best.
+**Gap:** individual tillage already exists with real physics: the `till` operation runs through `applyFieldOperationCompletion`, moves compaction via `compactionUplift`, incorporates pending lime, clears failed stands, and stamps `lastTillageYearIndex/Day`; fields already track `residueKgHa`, `compaction`, `erosionLossKgHa`, `stoneLoad`, and `plowRequiredNext`. What is missing is a *system* choice — no-till/strip-till/reduced/conventional/ridge as a recorded strategy that drives pass count, fuel, residue cover, erosion, and planting conditions across the season instead of one-off passes.
 
 **Proposal:**
 
-- Add `tillageSystem: 'no_till' | 'strip_till' | 'reduced' | 'conventional' | 'ridge'` to field state (extend `field-state.ts`). Optional with a default so standard hashes stay stable (`realism_v1` or explicit data presence).
-- Add a catalog table (`src/farmbench/catalog/tillage.ts`) with per-system: passes, fuel/labour hours, compaction change, erosion multiplier, residue cover, soil-temperature effect, weed/soil-memory effect, planter-downforce interaction (`plantingSeedbedFactor`, `downForceEstablishmentFactor`, `lat.md/crop-operations.md#Interventions`).
-- New `set_tillage_system(fieldId, system)` tool and a `tillage` work-order operation that consumes crew hours and fuel via `planOperation` (`lat.md/engine-support.md#Memory and physics`), posting to the ledger through the scheduler.
-Effects flow into existing functions rather than new parallel physics: `isTrafficable`/`soilTrafficabilityReason`, `erosionLossKgHaPerYear`, `dailyNitrogenMineralizationKgHa`, `soilMemoryYieldFactor`, `compactionUplift` (`lat.md/enterprise-economics.md#Varieties and soil grading`). A no-till field stays trafficable sooner after rain but may run cooler/wetter at planting; conventional tilts the other way.
+- Add optional `tillageSystem` to field state (extend `field-state.ts`; default keeps standard hashes stable) plus a catalog table (`src/farmbench/catalog/tillage.ts`) with per-system: passes, fuel/labour hours, compaction change, erosion multiplier, residue cover, soil-temperature effect, weed/soil-memory effect, and planter interaction (`plantingSeedbedFactor`, `downForceEstablishmentFactor`, `lat.md/crop-operations.md#Interventions`).
+- Drive the existing `till` work order from the policy (and add a `set_tillage_system` record tool). If a dedicated `tillage` operation is added, extend both `WORK_ORDER_OPERATIONS` and the `WorkOrderEffectData` union, and thread zone commits through `applyProportionalFieldEffect`/`zoneFactor`.
+- Effects reuse existing functions rather than new physics: `isTrafficable`/`soilTrafficabilityReason`, `erosionLossKgHaPerYear`, `dailyNitrogenMineralizationKgHa`, `soilMemoryYieldFactor`, `compactionUplift` (`lat.md/enterprise-economics.md#Varieties and soil grading`). No-till stays trafficable sooner after rain but may run cooler/wetter at planting; conventional tilts the other way.
 
 ## 2. Cover crops as an actionable practice
 
-**Gap:** legume N credit and cereal-rye immobilization exist as coefficients (`legumeNCreditForCrop`, `cerealRyeImmobilizationPenaltyLbAc`, `lat.md/nutrient-herd-detail.md#Recommendations`) but not as something the agent plants and terminates.
+**Gap:** cover crops are half-present. `cover_mix` is already a plantable `CropId`; agronomy treats it (and alfalfa) as cover for the weed seed bank; `coverCropNitrogenCredit` prices biomass N; `coverCropId` feeds nutrient recommendations (some referencing species such as `cereal_rye`/`oilseed_radish` that are not yet plantable `CropId`s); and a `terminate_cover` operation exists in `WORK_ORDER_OPERATIONS` with no completion effect. What is missing is the full practice: diverse plantable species, an explicit plant-cover flow, and termination timing/biomass/water-use tradeoffs.
 
 **Proposal:**
 
-- Add cover-crop species catalog (cereal rye, hairy vetch, crimson clover, radish, oats, mixtures) with seed cost, seeding rate, GDD/winter-hardiness, N scavenged/fixed, biomass, water use, weed suppression, and termination method windows.
-- Add `plant_cover` and `terminate_cover` work-order operations plus `plant_cover_crop` / `terminate_cover_crop` tools. A cover crop occupies the field between cash crops and must be terminated before/around planting; late termination triggers the existing immobilization penalty and soil-moisture penalty, early termination reduces biomass benefit.
-- Effects: N credit/scavenging feeds `applyNutrients`/`nutrientMassBalance`; erosion and weed suppression feed `erosionLossKgHaPerYear`, `advanceWeedSeedbank`, `pestPressureComponents`; water use feeds `waterStress`; termination cost/seed cost post to ledger.
-- **No double count:** if a legume credit is already embedded in the corn MRTN band (`cornNitrogenRecommendation` explicitly avoids double subtraction), the cover-crop credit must use the same accounting path.
+- Extend the cover-crop catalog with the referenced species (cereal rye, hairy vetch, crimson clover, oilseed radish, oats, mixes) as `CropId`/catalog rows, with seed cost, seeding rate, GDD/winter-hardiness, N scavenged/fixed, biomass, water use, weed suppression, and termination method windows.
+- Add a `plant_cover_crop` flow (or extend `plant` with a cover `cropId`) plus a real `terminate_cover` completion effect. A cover crop occupies the field between cash crops and must be terminated before/around planting; late termination triggers the existing immobilization penalty and a soil-moisture penalty, early termination reduces biomass benefit.
+- Effects: N credit/scavenging routes through `coverCropNitrogenCredit` into `applyNutrients`/`nutrientMassBalance`; erosion and weed suppression feed `erosionLossKgHaPerYear`, `advanceWeedSeedbank`, `pestPressureComponents`; water use feeds `waterStress`; termination/seed cost posts to the ledger.
+- **No double count:** if a legume credit is embedded in the corn MRTN band (`cornNitrogenRecommendation` explicitly avoids double subtraction), route the cover-crop credit through the same accounting path.
 
 ## 3. Beneficial insects / biological control
 
@@ -68,7 +67,7 @@ Effects flow into existing functions rather than new parallel physics: `isTraffi
 
 **Proposal:**
 
-- Add structure kinds (`greenhouse`, `high_tunnel`, `nursery`, `cold_frame`) to `HOUSING_KINDS`/structure registry and `build_structure`/`repair_structure` tools (`lat.md/tool-catalog.md#Machinery and labor`).
+- Add protected-cultivation structure kinds (`greenhouse`, `high_tunnel`, `nursery`, `cold_frame`) to a crop-structure seam. Note the existing `HOUSING_KINDS` are animal facilities and there is no `build_structure` tool — only `create_housing` (animals) and `repair_structure`; a small `create_structure`/`build_structure` path for crop structures is part of this proposal.
 - Model: capital and annual cost, heating/cooling energy, humidity/VPD control, CO2 optional, transplant raising, planting-date shift (bypass or relax `PLANTING_SLOPES`/`frostPlantingGate` within the enclosure), yield/quality uplift, and dedicated failure modes (storm, boiler outage, disease in high humidity — reuse `pests.ts`/`diseaseInfectionPressure`).
 - Hook `costed-automation-upgrades.md#greenhouse_climate` as the optional automation upgrade; base greenhouses are manual.
 
@@ -91,6 +90,45 @@ Effects flow into existing functions rather than new parallel physics: `isTraffi
 - `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/precision-agronomy.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md#Varieties and soil grading`.
 - `lat.md/scheduler.md` (all new field actions are work orders), `lat.md/engine-support.md#Zones and spatial readers`, `#Effects and commands`.
 - `src/farmbench/engine/soil.ts`, `agronomy.ts`, `pests.ts`, `storage-logistics.ts`, `drying.ts`, `crop-quality.ts`, `water-rights.ts`, `soil-variable-rate.ts`.
+- `WORK_ORDER_OPERATIONS`/`WorkOrderEffectData` (`scheduler/work-orders.ts`) and `applyFieldOperationCompletion` (`engine/crop-operations.ts`) — the extension points for tillage, cover, and post-harvest operations; zone commits via `scheduler/zone-commit.ts`.
+- Catalog additions (tillage, cover crops, post-harvest lines, protected structures, irrigation controllers) must pass schema validation, `SOURCE_REGISTER`/`PROVISIONAL_REGISTER` coverage, and `catalog_lint.ts`; new constants are provisional until sourced.
+
+## Implementation guide
+
+### Where to start
+
+- `lat.md/`: `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/precision-agronomy.md`, `lat.md/land-water.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md#Varieties and soil grading`, `lat.md/information-programs.md#Sensors and subscriptions`.
+- Field and agronomy: `src/farmbench/engine/state/field-state.ts`, `engine/soil.ts`, `engine/agronomy.ts`, `engine/crop-operations.ts#applyFieldOperationCompletion`.
+- Operations: `src/farmbench/engine/scheduler/work-orders.ts` (`WORK_ORDER_OPERATIONS`, `WorkOrderEffectData`), `engine/scheduler/zone-commit.ts`.
+- Chains: `engine/crop-quality.ts`, `engine/storage-logistics.ts`, `engine/drying.ts`, `engine/water-rights.ts`, `engine/soil-variable-rate.ts`.
+- Tools: `src/farmbench/tools/registry/field-work.ts`, `registry/storage.ts`, `registry/logistics.ts`, `registry/water.ts`.
+- Catalog: `src/farmbench/catalog/` loaders + `catalog/data/` JSON.
+
+### Build sequence
+
+1. **Tillage policy** — optional `tillageSystem` on `field-state.ts`; new `catalog/tillage.ts` + loader; drive the existing `till` operation; expose `set_tillage_system`.
+2. **Cover crops** — add plantable species (extend `CROP_IDS`/crops catalog or a dedicated cover table); implement a real `terminate_cover` effect in `applyFieldOperationCompletion`; route biomass N through `coverCropNitrogenCredit` and water use through `waterStress`.
+3. **Biological control** — extend `pests.ts` profiles with beneficials, add a `release_beneficials` action, and make broad-spectrum sprays disrupt them.
+4. **Post-harvest** — add `postharvest_line` assets to the structures seam, cold-chain state like `dairyTankTick`, and `wash_pack_lot`/`cool_lot`/`grade_lot` tools; route grade/spoilage into `direct-channels`/`specialty-contracts`.
+5. **Protected cultivation** — add crop-structure kinds plus a `create_structure`/build path (there is no `build_structure` today); model energy/VPD and the planting-window shift; hook the automation asset.
+6. **Irrigation + plans** — sensor-driven `schedule_irrigation`, a `fertigation` combined operation, zone-level VRI; add a `cropPlan` record and `record_crop_plan`/`get_field_budget` tools patterned on `marketing-plan.ts`.
+
+### Implementation considerations
+
+- **Operations must go through the scheduler.** Extending a work order means updating `WORK_ORDER_OPERATIONS` *and* the `WorkOrderEffectData` union, then handling completion in `applyFieldOperationCompletion`; zone work must scale through `applyProportionalFieldEffect`/`zoneFactor`. A new operation is a golden-review change.
+- **Don't duplicate existing physics.** `till` already does compaction/lime/residue; `cover_mix` already exists; reuse `erosionLossKgHaPerYear`, `compactionUplift`, `advanceWeedSeedbank`, `waterStress`, `pestPressureComponents`.
+- **No double-counted nitrogen.** Follow the `cornNitrogenRecommendation` convention (soybean credit already baked into the MRTN) when adding cover-crop/legume credits.
+- **No oracle.** Extend `advisorAdvice`/`get_corn_mrtn_n_rate_band`/`get_soybean_nitrogen_guidance` only with data a farmer could obtain; do not read hidden soil truth or realized yield. Verify against the capability/secret scans.
+- **Catalog provenance:** every new `content/value` row needs a source or a provisional tag; `catalog_lint.ts` and `assertSourceRegister`/`assertProvisionalCoverage` must pass.
+- **Standard runs stay stable:** new field fields optional, new catalogs additive, new operations gated by data presence or `realism_v1`.
+
+### Test hooks
+
+- Unit: each tillage system moves compaction/erosion/fuel in the expected direction; terminate-cover removes the stand and credits N without double counting.
+- Property: cover water use and biomass scale with weather/GDD but never drive `waterStress` negative.
+- Integration: post-harvest chain preserves or downgrades a lot correctly; greenhouse shifts the viable planting window; fertigation posts both water and nutrient effects.
+- Capability: advice tools return nothing beyond catalog/history/forecast.
+- Golden: no-till default and no-new-catalog run unchanged.
 
 ## Neutrality, determinism, and tests
 

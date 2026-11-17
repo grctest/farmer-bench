@@ -36,7 +36,7 @@ The livestock model is already deep on genetics, breeding, disease, rations, wel
 
 **Proposal:**
 
-- Add a `predator_control` husbandry action with methods: guard animals (dogs/donkeys/llamas), fencing (ties to fence infrastructure in `infrastructure-and-utilities.md`), night penning, and trapping — each with capital/ongoing cost, effectiveness by housing/pasture context, and welfare/compliance constraints.
+- Add a `predator_control` husbandry action with methods: guard animals (dogs/donkeys/llamas), fencing (ties to fence infrastructure in `infrastructure-and-utilities.md` and the existing `FENCE_DOWN`/`HOUSING_GUIDE_MATRIX` bands), night penning, and trapping — each with capital/ongoing cost, effectiveness by housing/pasture context, and welfare/compliance constraints.
 - Predation loss becomes an outcome of investment rather than a fixed band: base band from housing is modified by installed controls and by `fence_patrol`/`night_check` chore coverage (`TASK_KINDS`).
 - Guard animals are a small enterprise asset with feed and care costs (reuse ration/reserves code) and themselves can be injured/lost.
 
@@ -86,6 +86,42 @@ The livestock model is already deep on genetics, breeding, disease, rations, wel
 - `lat.md/compliance-trade.md#Food safety`, `#Specialty contracts and identity preservation`.
 - `lat.md/tool-plumbing.md#Livestock tools`, `#Livestock action tables`, `#Livestock sales and processing`.
 - `src/farmbench/engine/livestock-husbandry.ts`, `livestock-disease.ts`, `livestock-health.ts`, `livestock-nutrition.ts`, `dairy-operations.ts`, `food-safety.ts`.
+
+## Implementation guide
+
+### Where to start
+
+- `lat.md/`: `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/compliance-trade.md#Food safety`, `lat.md/tool-plumbing.md#Livestock tools`.
+- Handlers: `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`HUSBANDRY_ACTION_HANDLERS`, `manageLivestockHusbandry`) and `registry-livestock-parasites.ts`.
+- Engine: `engine/livestock-husbandry.ts`, `engine/livestock-disease.ts`, `engine/livestock-health.ts`, `engine/livestock-nutrition.ts`, `engine/livestock-processing.ts`, `engine/dairy-operations.ts` (pattern for a laying/egg curve).
+- Products/markets: `engine/food-safety.ts`, `engine/market-sale-paths.ts`, `engine/direct-channels.ts`, `engine/livestock-processing.ts`.
+- Catalog: `src/farmbench/catalog/animals.ts` and `catalog/data/animals/`.
+
+### Build sequence
+
+1. **Husbandry procedures** — add `dehorn`/`castrate`/`tag_id`/`trim_hoof`/`dental` entries to the existing action table; each routes to a small pure function with timing window, skill, cost, welfare effect, and complication draw. Update welfare and traceability records.
+2. **Vet call** — add `call_vet` tool + engine function; bounded diagnostic reveal from true state (like `scoutingTruth`), a recommended treatment/withdrawal plan, and an external delegation node.
+3. **Predation control** — add a `predator_control` action; modify the housing predation band by installed controls and fence condition (`FENCE_DOWN`).
+4. **Birth assist** — add `assist_birth`; success driven by skill, timing, and `dystociaRisk`; feeds `giveColostrum` and mortality.
+5. **Poultry/eggs** — add species + phases + laying curve; egg lots through `direct-channels`/`specialty-contracts`; food-safety test; optional `egg_collector` automation.
+6. **Wool** — create wool lots on `shearingYield`, grade, and sell through `market-sale-paths`.
+7. **Aquaculture** — add pond/tank housing kind + a fish species with sub-year harvest; reuse ration, disease, water-rights, processing, and food-safety paths.
+
+### Implementation considerations
+
+- **Stay in the existing handler table.** New actions belong in `HUSBANDRY_ACTION_HANDLERS` (or the parasite/breeding siblings) so `manageLivestock` keeps herd lookup and scoping.
+- **Reuse the health machine.** Treatments and products must respect `checkLivestockSaleAllowed` / `withdrawalTicksRemaining`; new products need a sale path and a ledger account (`livestock_sales` or `other_income`).
+- **Determinism:** procedure complications, diagnosis accuracy, dystocia, predation, egg noise, and fish growth each use a dedicated `RNG_STREAMS` entry addressed by seed/day/herd/animal.
+- **External experts are not employees** (see `delegation-and-supervision.md`): a vet/contractor is a per-task node with lead time and a fee.
+- **Capacity/bounds:** respect `FULL_INDIVIDUAL_TABLE_CAP`, `SENTINEL_SAMPLE_CAP`, `ANIMAL_PAGE_LIMIT`, `MOVEMENT_RECORD_CAP`.
+- **Catalog + provenance:** new species/products are catalog JSON with schema validation and register coverage.
+
+### Test hooks
+
+- Unit: each procedure adjusts welfare/cost/withdrawal; vet reveals only diagnosable truth; dystocia assist timing matters; predation band moves with controls.
+- Integration: eggs/wool/fish produce saleable lots with traceability and correct channel pricing.
+- Property: no procedure can bypass a withdrawal gate or make a sick animal saleable.
+- Golden: runs without the new optional enterprises unchanged.
 
 ## Neutrality, determinism, and tests
 

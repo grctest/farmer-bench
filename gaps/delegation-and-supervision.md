@@ -4,14 +4,16 @@
 
 Delegation looks rich on paper but is thin in execution. There is a real chore vocabulary — 14 kinds in `TASK_KINDS` (`night_check`, `lambing_watch`, `scouting_transect`, `water_round`/`water_rounds`, `records_filing`, `parts_run`, `forage_cut_check`, `feeding_assist`, `spray_guard`, `harvest_support`, `fence_patrol`, `ditch_mowing`, `lane_culvert_check`) with `TASK_KIND_SPECS` (base hours, skill floor, critical flag, escalation threshold) in `src/farmbench/engine/task-assignments.ts`. `scoreTaskInstruction` grades the actual instruction (word count, work-id mention), `rollTaskAttendance`/`noShowProbFor`/`reliabilityScoreFor` roll attendance, cover factors price liability, and `cdlGateForHaul` enforces licensing. `get_delegation_status` reports manager-to-worker records, and `scoreDelegationInstruction`/`persistDelegationRecord` store bounded evidence.
 
-What is missing is the **loop**:
+What already exists is a **one-day assignment record**, not a loop. `state.taskAssignments` (`TaskAssignmentState`) stores `kind`, `workerId`, `targetId`, hours, `yearIndex`/`day`, a `stopRule`, and an `instructionAuditId`. `hasTaskCover`/`unattendedLossCoverFactor`/`sprayGuardCoverFactor` price same-day cover; `reliabilityScoreFor` and `rollTaskAttendance` roll show-ups against the `workerSeams` reliability values; `assign_task` already rejects unemployed, fatigued (`>= 90`), or injured workers, calls `evaluateWorkSafety`, prices real hours/fatigue/pay, and charges `VAGUE_HOURS_MULTIPLIER = 1.5` for vague wording.
 
-- no task lifecycle state — assignment is scored and filed, not *executed and verified*;
-- no foreman/crew-lead role, no span-of-control constraint, no re-delegation;
-- no two-way communication (blockers, clarification requests, refusal of unsafe work);
-- no bounded worker autonomy (choice of order, mistakes, omissions beyond a single attendance roll);
-- no supervisor review gate — unreviewed work is never discovered to be wrong later;
-- delegated chores are disconnected from the work-order/scheduler pipeline.
+What is missing is the **execution and supervision layer**:
+
+- a multi-phase lifecycle — the record is written once per day and is never accepted, progressed, reviewed, or later found wrong;
+- an org hierarchy — `WorkerState.role` exists (`operator|field|livestock|logistics`) but there is no `managerId`, foreman role, span of control, or re-delegation;
+- two-way communication (blockers, clarification requests, refusal of unsafe work);
+- bounded worker autonomy across a day (order choice, mistakes, omissions beyond a single attendance roll);
+- a supervisor review gate — unreviewed work is never discovered to be wrong later;
+- delegated work orders on the scheduler, distinct from standalone chores.
 
 The user's requirement: *"we only have 3 phases with multiple interactions, the system should be quite rich and not thin."* This proposal is about putting real state transitions inside those phases.
 
@@ -23,7 +25,7 @@ The farmer cannot do everything personally. Agent quality should show up in *how
 
 ### 1. A delegated-task lifecycle
 
-Add a `delegation` seam extension (reuse `advanced-systems-state.ts` records or a focused `delegation-state.ts`) with tasks that move through phases:
+Extend the existing assignment seams rather than adding a parallel one: add lifecycle fields to `TaskAssignmentState`/`InstructionAuditState` (or a focused `delegation-state.ts` that references task ids) and an org-manager seam for standing reports. Tasks move through phases:
 
 ```ts
 type DelegatedTaskState = {
@@ -80,7 +82,8 @@ Mixed shapes are allowed and expected, e.g. `[farmer → foreman → hands]` for
 
 ### 3. Foreman / crew lead (a hired role)
 
-- There is no foreman at the start and no free promotion shortcut. `hire_worker(role: 'foreman')` / `hire_foreman` draws from the hiring market (`hireMarketCandidate`, `hireSurgeMultiplier`, `onboardingRampDays`) and must clear `FOREMAN_SKILL_MIN`. If `promote_foreman` is kept, it only reclassifies an already-hired, tenured hand and starts charging the premium that day — never a free flag toggle.
+- There is no foreman at the start and no free promotion shortcut. The existing `hire_worker` validates roles against `operator|field|livestock|logistics`; adding `foreman` means extending that allowlist (and its schema fallback), then drawing from the same hiring market (`hireMarketCandidate`, `hireSurgeMultiplier`, `onboardingRampDays`). `FOREMAN_SKILL_MIN` gates eligibility. If `promote_foreman` is kept, it only reclassifies an already-hired, tenured hand and starts charging the premium that day — never a free flag toggle.
+- Respect the existing **10-worker headcount cap** (`HEADCOUNT_EXCEEDED`): a hierarchy cannot be built without headcount, and span-of-control should be well under that so crew + foremen fit.
 - A foreman costs a higher wage (`loadedWageCentsPerHour`, `lat.md/machinery-labor.md#Machinery wear`) and books its own supervision hours (`OVERHEAD_BASE_HOURS_PER_WORKER`-style reserve). Hands placed beneath it form the `[farmer → foreman → hands]` tree.
 - Benefit: bounded `span` of N reports, reduced owner review hours, better instruction quality for sub-tasks, and lower error probability on critical chores. A small crew should not justify one; a large one should.
 - Re-delegation is bounded: a foreman can assign only chore kinds in an allowlist and cannot re-delegate critical `spray_guard`/`harvest_support` without owner sign-off.
@@ -117,6 +120,43 @@ This is the user's explicit ask — *"delegated work orders feeding the same sch
 - `lat.md/runner-scripts.md#Delegation and detection` — `scoreDelegationInstruction`, `persistDelegationRecord` (evidence side; do not duplicate).
 - `lat.md/machinery-labor.md#Contractor capacity` — `bookContractor`, `contractorQuotedRateCents`, `cancellationPenaltyCents`, `reputationAdjustedContractorCapacityPct` (the external-contractor node); `gaps/animal-care-expansion.md#2. Vet call / diagnosis task` (the external-vet node). Seasonal specialists use the same `hireMarketCandidate`/`hireSurgeMultiplier` pool as hands.
 - `lat.md/tools.md#Dispatcher sessions` — budgets, idempotency, transactional `invokeBatch`, telemetry (`sessionOperatorTelemetry`).
+
+## Implementation guide
+
+### Where to start
+
+- Read `lat.md/engine-support.md#Timing and task assignment`, `lat.md/machinery-labor.md#Hiring, morale, and comp`, and `lat.md/scheduler.md` (Work orders, Capacity, Scheduling loop, Carry-over and resume).
+- `src/farmbench/engine/task-assignments.ts` — `TASK_KIND_SPECS`, `scoreTaskInstruction`, `planChore`, `rollTaskAttendance`, `noShowProbFor`, `reliabilityScoreFor`, `hasTaskCover`, cover factors.
+- `src/farmbench/engine/state/foundation-seams.ts` — `TaskAssignmentState`, `InstructionAuditState`, `WorkerSeamState`, `TASK_KINDS`.
+- `src/farmbench/tools/registry/labor.ts#assign_task` (order ~48.5) and `src/farmbench/tools/registry/scheduler.ts`.
+- `src/farmbench/engine/labor.ts#WorkerState` / `#updateWorkerDay`; `src/farmbench/engine/labor-system.ts`.
+- `src/farmbench/engine/scheduler/work-orders.ts` (`WORK_ORDER_OPERATIONS`, `selectNextQueuedOrder`) and `scheduler/index.ts#runScheduler` (`operatorQualifiedForOperation`).
+- `src/farmbench/runner/phase-advance.ts` and `src/farmbench/engine/observe.ts`.
+
+### Build sequence
+
+1. Extend `TaskAssignmentState` with optional lifecycle fields (status, assignedBy, managerId, progressHours, requiredHours, reviewState, blockers) — or add a sibling `delegation` record keyed by `taskId`. Keep old one-day records valid.
+2. Add an org seam: `managerId?` on a `WorkerSeamState` extension, extend `hire_worker` valid roles with `foreman` (and its schema fallback), store `span`. Derive `OWNER_SPAN_OF_CONTROL` and `FOREMAN_SPAN_OF_CONTROL` constants.
+3. Advance lifecycle in the phase pipeline: offer in Morning, progress in Afternoon against crew hours, review in Evening, attendance/overdue in Night. Prefer extending `phase-advance.ts` over adding a tick system.
+4. Add `delegate_work_order` by setting the scheduled order's operator to a qualified worker/crew; reuse `operatorQualifiedForOperation`, truck-slot and fatigue rules.
+5. Register new tools (`verify_task`, `assign_report`, `hire_foreman`, `hire_specialist`, `get_org_chart`, `get_task_queue`) in the labor/scheduler groups with schemas and dry-run where mutating; extend `get_delegation_status`.
+6. Add the compact "crew board" to `buildObservation` (open/overdue/unreviewed/no-show/span headroom).
+
+### Implementation considerations
+
+- **Owner is not an employee.** `W-owner` is synthetic; `assign_task` only looks up `labour.workers`. Owner-executed work stays on the scheduler/`W-owner` path; do not add the owner to the roster.
+- **Respect the 10-worker headcount cap** (`HEADCOUNT_EXCEEDED`) and keep spans well under it.
+- **Reuse, don't fork, the evidence path:** `scoreDelegationInstruction`/`persistDelegationRecord` already store bounded records — extend them instead of adding a second audit trail.
+- **Determinism:** attendance already draws under the `'labor'` stream. New mistake/refusal/review draws need their own `RNG_STREAMS` entry addressed by seed/day/phase/task id.
+- **Bounded history:** cap task and audit records (mirror `ANIMAL_PAGE_LIMIT`/`MOVEMENT_RECORD_CAP` caps) and keep the crew board compact for the prompt budget.
+- **Schema aliases:** new tool args go through `TOOL_ARG_ALIASES`/fallbacks; keep snake_case compatibility.
+
+### Test hooks
+
+- Unit: lifecycle transitions across the three phases; span overflow raises mistake probability; critical task cannot verify without a review record.
+- Integration: flat `[farmer → hands]` vs `[farmer → foreman → hands]` changes owner review hours and wage cost; delegated work order consumes the same fuel/wear as owner-run.
+- Determinism: same seed produces the same attendance/review outcomes.
+- Golden: a run with no hires is unchanged.
 
 ## Neutrality, determinism, and tests
 

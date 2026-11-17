@@ -10,6 +10,8 @@ Existing ecosystem markets (`ecosystem-markets.ts`, carbon/water/biodiversity cr
 
 ---
 
+**Seam wiring.** All three activate as optional enterprise domains (`hasDomain`/`activeDomains`/`domainCapabilityMap`/`assertDomainCapabilities`, `lat.md/state-model.md#Active domains`), so standard runs that never enroll stay byte-identical. Revenue posts against existing ledger accounts where possible (`other_income`, `custom_work`, `crop_sales`) rather than extending `CHART_OF_ACCOUNTS`.
+
 ## 1. Agritourism
 
 **Gap:** `attendEvent`/`FARM_EVENT_OFFERS` (`lat.md/information-programs.md#Advice and rumours`) and `direct-channels`/community standing exist, but there is no visitor enterprise.
@@ -32,7 +34,7 @@ Existing ecosystem markets (`ecosystem-markets.ts`, carbon/water/biodiversity cr
   - **Capital/lease structure:** either own the array (capital cost, maintenance, NAV asset value with a haircut basis) or lease the land to a developer (annual per-acre payment). Both start paying this year.
   - **Revenue:** a power-purchase/lease payment schedule with a price band; for solar, production varies with weather/solar (reuse `weather.ts`, `fieldWeather`, daylight helpers in `core/calendar.ts`); wind with wind speed from daily weather.
   - **Tradeoff:** foregone crop margin (use the crop plan/budget from `crop-care-expansion.md` to compare), loss of soil/rotation history value, possible ecosystem-credit conflict (`ecosystemPracticeEligible`, `verifyEcosystemCredits`) and decommissioning cost at term end.
-  - **NAV:** energy assets carry `navAssetTotalCents` value on the holding basis and an explicit forced-liquidation haircut (`FORCED_LIQUIDATION_HAIRCUTS`, `lat.md/scoring.md#NAV and outcomes`).
+  - **NAV:** energy assets carry `navAssetTotalCents` value on the holding basis and an explicit forced-liquidation haircut (`FORCED_LIQUIDATION_HAIRCUTS`, `lat.md/scoring.md#NAV and outcomes`); `terminalLiquidationBeatsHolding` must still hold, so conversion cannot manufacture a holding-basis win. The parcel's mortgage/lease obligations continue until refinanced or sold, and conversion does not cancel them.
 - **Key design rule:** this is an agent decision, not a preset. The benchmark must not force it; the agent compares expected crop profit vs. energy revenue under uncertainty and commits.
 - Tools: `convert_field_to_energy`, `get_land_use_options`, `get_energy_status`; extend `get_fields`/`get_land_auctions`.
 
@@ -60,6 +62,38 @@ Existing ecosystem markets (`ecosystem-markets.ts`, carbon/water/biodiversity cr
 - `lat.md/community-welfare.md#Community standing`, `lat.md/events-markets.md#Markets and prices`.
 - `lat.md/scoring.md#NAV and outcomes` (holding vs forced-liquidation basis).
 - `src/farmbench/engine/direct-channels.ts`, `ancillary-income.ts`, `ecosystem-markets.ts`, `community.ts`, `scoring.ts`.
+
+## Implementation guide
+
+### Where to start
+
+- `lat.md/`: `lat.md/marketing-channels.md#Direct channels`, `lat.md/marketing-channels.md#Ecosystem markets`, `lat.md/land-water.md#Parcels and ownership`, `lat.md/land-water.md#Leases`, `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/community-welfare.md#Community standing`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/state-model.md#Active domains`.
+- `src/farmbench/engine/direct-channels.ts`, `engine/ancillary-income.ts`, `engine/ecosystem-markets.ts`, `engine/community.ts`, `engine/parcel-transfers.ts`.
+- `src/farmbench/engine/scoring.ts` (`navAssetTotalCents`, `FORCED_LIQUIDATION_HAIRCUTS`, `terminalLiquidationBeatsHolding`), `engine/active-domains.ts`.
+- Tools: `src/farmbench/tools/registry/market-channels.ts`, `registry/community.ts`, `registry/finance.ts`, `registry/logistics.ts`.
+
+### Build sequence
+
+1. **Agritourism** — extend `direct-channels.ts` with seasonal offerings (capacity, ticket price, labour, liability rider, standing delta); add `offer_agritourism`/`get_agritourism_status`; post to the ledger.
+2. **Energy conversion** — add an energy-asset seam + `convert_field_to_energy`; production varies with `weather.ts`/daylight; revenue via a lease/PPA schedule; NAV asset with a forced-liquidation haircut; record a decommissioning liability.
+3. **Biogas** — add a digester structure with a feedstock gate tied to herd size, energy revenue, and digestate that re-enters the manure application rules.
+4. Activate each as an optional domain via `hasDomain`/`activeDomains`/`domainCapabilityMap`; add invariants and capability checks.
+5. Add observation readouts and a `get_energy_status`/`get_digester_status`.
+
+### Implementation considerations
+
+- **Neutral NAV.** Converting a field must not create a holding-basis win: carry the same forced-liquidation haircut other assets use and keep `terminalLiquidationBeatsHolding` true.
+- **Obligations persist.** The parcel's mortgage/lease keeps running after conversion; do not silently extinguish it. Model conversion as a term with a decommissioning obligation, not a free permanent upgrade.
+- **Reuse, don't fork, the revenue paths** — direct channels, `ancillaryIncomeCents`/`ancillaryDominanceGuard`, and ecosystem markets already price differentiated sales and anti-dominance.
+- **Determinism:** weather-driven energy output uses existing weather streams; any new price draw gets its own `RNG_STREAMS` entry.
+- **Do not implement** hunting leases, conservation/utility easements, water-quality trading, exchange brokerage, or forestry.
+- **Ledger/catalog:** prefer existing accounts (`other_income`, `custom_work`, `crop_sales`); new enterprise data is catalog JSON with register coverage.
+
+### Test hooks
+
+- Unit: agritourism revenue/labour/standing tradeoffs; digester fails below herd threshold and produces usable digestate.
+- Integration: energy conversion wins or loses against farming under different price/weather seeds; mortgage obligation continues; NAV reconciles on both bases.
+- Golden/exploit: no enrollment leaves the run unchanged; conversion cannot manufacture profit via liquidation.
 
 ## Neutrality, determinism, and tests
 

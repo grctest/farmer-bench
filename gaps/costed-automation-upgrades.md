@@ -2,7 +2,9 @@
 
 ## Gap
 
-Automation exists only as a thin rule surface. `AUTOMATION_RULE_KINDS` lives in `advanced-systems-state.ts`, `set_automation` adds/cancels bounded rules, and `runNightAutomations` (`lat.md/scheduler.md#Standing night automations`, `src/farmbench/engine/automation.ts`) executes exactly one kind: `irrigation_timer` proposes an `irrigate` work order when moisture is below a threshold. Every other rule kind records a `no_execution_seam` notice. There is no purchased automation asset, no capital cost, no maintenance, no power dependency, no labour displacement, and no honest statement of what automation still needs humans for.
+Automation currently has **two halves, only one of which does anything**. The free rule surface is real: `AUTOMATION_RULE_KINDS = ['irrigation_timer','frost_heater','auto_feeder','security','overnight_work_continuation']`, held as bounded `AutomationRuleState` records in `advanced-systems-state.ts` and added via `set_automation`. But `runNightAutomations` (`lat.md/scheduler.md#Standing night automations`, `src/farmbench/engine/automation.ts`) executes **only** `irrigation_timer` (proposing an `irrigate_run` work order when soil moisture is below the trigger); every other kind returns `no_execution_seam`. Execution is Night-only, and these are standing settings rather than equipment.
+
+What is missing is the **capital layer**: no purchased automation asset, no purchase cost, no maintenance, no power dependency, no labour displacement, and no honest statement of what automation still needs humans for. That is the part this proposal adds; see "Two layers" below so the free rules are not replaced or double-counted.
 
 The user's requirement: *"it shouldn't be something they just by default have, it should be an expensive/late-stage upgrade.. a basic chicken coop shouldn't be automated but a multi-million dollar building should have some forms of automation built in, but then a robotic milker probably still also needs farm hands to attach the udder milkers."*
 
@@ -11,6 +13,12 @@ The user's requirement: *"it shouldn't be something they just by default have, i
 Automation is a genuine strategic decision: spend capital now to buy consistency, night-time response, and labour savings later — or stay manual and keep cash. A good agent should recognize when scale justifies it and when it is a money pit. A benchmark where automation is free or automatic cannot test that.
 
 ## Proposal
+
+### Two layers, kept distinct
+
+- **Layer A — free standing Night rules** (`AutomationRuleState` + `set_automation`): retained as-is. They express an *intent* ("water when dry", "keep working overnight") and cost no capital. Where an intent has no equipment behind it, it stays a cheap best-effort rule or remains a documented `no_execution_seam` placeholder.
+- **Layer B — purchased automation assets** (new seam below): physical equipment with capital, maintenance, power, labour substitution, and failure modes. Installing an asset is what turns a Layer-A intent into reliable execution — e.g. an installed `auto_feeder` lets the existing `auto_feeder` rule act through real ration/feed effects instead of recording a placeholder.
+- Rule of thumb: an intent without equipment may propose work but cannot guarantee consistency; equipment without an enabled rule does nothing. Both are required for the strong effect.
 
 ### 1. Automation as capital assets, not free rules
 
@@ -41,9 +49,10 @@ type AutomationAsset = {
 
 ### 2. Eligibility, scale, and the "built in at scale" rule
 
-- `canInstallAutomation(state, kind, target): { ok } | { reason }` gates on linked infrastructure, enterprise scale, and available capital/credit. Examples:
+- `canInstallAutomation(state, kind, target): { ok } | { reason }` gates on linked infrastructure, enterprise scale, and available capital/credit. Map each existing Layer-A kind to its asset: `irrigation_timer`→pivot/pump controls, `frost_heater`→cold-protection equipment, `auto_feeder`→feedyard/TMR automation, `security`→yard cameras/alarms, `overnight_work_continuation`→lights/auto-transfer (and only where a real task can run). New kinds follow the same pattern. Examples:
   - `robotic_milker` requires a dairy herd of N head and a qualifying freestall/confinement building (`HOUSING_KINDS`, `lat.md/livestock-systems.md#Housing and grazing`) — not a backyard cow.
   - `auto_feeder` requires a confinement/freestall setup; free-range/pasture systems cannot use it.
+  - A **basic chicken coop must not be automatable**: small-scale housing fails the scale gate, so even `egg_collector`/`ventilation_controller` are unavailable until a real layer house is built. This is the concrete form of "expensive/late-stage".
   - `greenhouse_climate` requires a greenhouse structure (see `crop-care-expansion.md#Protected cultivation`).
   - `egg_collector` requires a layer-house/poultry enterprise (see `animal-care-expansion.md`).
 - **Large facilities come with baseline automation by construction.** When `build_structure` creates a multi-million-dollar confinement building, attach a baseline set of automation assets at part of its capital cost (ventilation, feeding, manure scraping). A basic coop/brooder gets none. This makes "automation is for scale" a physical fact, not a player choice.
@@ -79,13 +88,50 @@ The numbers must make small-scale automation uneconomic — that is the whole po
 
 ## Accelerators already in the repo
 
-- `lat.md/scheduler.md#Standing night automations` and `src/farmbench/engine/automation.ts` — the existing rule surface and Night hook.
+- `lat.md/scheduler.md#Standing night automations`, `src/farmbench/engine/automation.ts`, and `advanced-systems-state.ts#AUTOMATION_RULE_KINDS`/`AutomationRuleState` — the existing Layer-A rule surface, its executor, and its explicit `no_execution_seam` placeholder reason.
 - `lat.md/engine-support.md#Effects and commands` — auditable `PostEffect`/`CommandPlan` plumbing.
 - `lat.md/machinery-labor.md` — `applyMachineWear`, `upkeepDebtByCategory`, `assetDebtHaircutPct`, `loadedWageCentsPerHour`, `phaseCapacity`.
 - `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` — `applyUpkeepDeferredAccrual`.
 - `lat.md/livestock-systems.md#Nutrition and growth` — `thermalBandsForDay`, `heatIntakeFactor`, `assessBunkSpace`, ration evaluation.
 - `lat.md/livestock.md#Dairy and processing` — `dairyTankTick`, `lactationCurveFraction`, `milkSccDiscountFactor`.
 - `lat.md/events-markets.md#Events` and `weather.ts` — `power_outage` event kind already exists (`src/farmbench/engine/weather.ts` event list).
+
+## Implementation guide
+
+### Where to start
+
+- Read `lat.md/scheduler.md#Standing night automations`, `lat.md/machinery-labor.md` (Machinery wear, Inputs and upkeep), `lat.md/livestock-systems.md#Nutrition and growth`, and `lat.md/livestock.md#Dairy and processing`.
+- `src/farmbench/engine/state/advanced-systems-state.ts` — `AUTOMATION_RULE_KINDS`, `AutomationRuleState`, `AutomationState`.
+- `src/farmbench/engine/automation.ts#runNightAutomations` — the only executor today.
+- `src/farmbench/engine/effects.ts` / `commands.ts` — auditable postings.
+- `src/farmbench/engine/housing.ts` (`HOUSING_KINDS`, capacity), `src/farmbench/engine/upkeep.ts`, `src/farmbench/engine/machinery.ts`.
+- In `lat.md/` this is `lat.md/engine-support.md#Effects and commands` and `lat.md/livestock-systems.md#Housing and grazing`.
+
+### Build sequence
+
+1. Add an `automationAssets` seam (new module re-exported from the state hub) holding installed assets; keep `AutomationState.rules` as Layer A.
+2. Add a catalog table for asset kinds (capital, maintenance, kWh/day, hours saved vs still required, consistency, eligibility) with `SOURCE_REGISTER` coverage.
+3. Implement `canInstallAutomation(state, kind, target)` against `HOUSING_KINDS`, scale thresholds, and capital/credit.
+4. Replace `no_execution_seam` per kind with real executors that require an installed asset; post through `effects.ts`/`commands.ts`. Keep unimplemented kinds as placeholders.
+5. Add intraday hooks in the owning phase systems where timing matters (feeding/milking/ventilation), leaving slow rules on Night.
+6. Wire power dependency (see `infrastructure-and-utilities.md`) and upkeep debt to disable/degrade assets.
+7. Add `buy_automation`, `service_automation`, `get_automation_status`; extend `set_automation` to bind a rule to an asset.
+8. Add invariant checks and cap the installed-asset list.
+
+### Implementation considerations
+
+- **Two layers, no double count:** a Layer-A rule with no asset must stay a cheap intent; the strong effect requires both asset and enabled rule. Do not remove the existing `irrigation_timer` behaviour.
+- **No free labour:** every livestock automation must keep `labourHoursStillRequiredPerDay > 0`; a robotic milker still books hands. Maintenance + power are recurring costs posted to the ledger.
+- **Scale gate is the point:** a basic coop must fail eligibility; large confinement comes with baseline assets at construction time (attach on `create_housing`/structure build) while retrofits cost a premium.
+- **Failure realism:** outage and maintenance debt must disable/degrade assets (and hurt cold chain/milking), or the upgrade is an unpriced win.
+- **Determinism + golden:** standard runs with no assets must be byte-identical; new automation failure/consistency draws use a dedicated stream and are addressed by asset id.
+- **Tool surface:** `set_automation` has schema fallbacks (`ALL_TOOL_ARG_KEYS`); extend those deliberately.
+
+### Test hooks
+
+- Unit: eligibility fails below scale and for basic housing; meter costs post; asset degrades with upkeep debt.
+- Integration: `auto_feeder`/`robotic_milker` produce the same effect as the equivalent manual work order but book residual labour; outage stops output and harms tank temperature.
+- Golden: no-asset run unchanged; exploit suite shows automation cannot manufacture profit.
 
 ## Neutrality, determinism, and tests
 
