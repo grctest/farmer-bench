@@ -1,4 +1,12 @@
 /** Reportable livestock disease standstill and depopulation decisions. */
+
+export {
+  ANTIBIOTIC_WITHDRAWAL_DAYS,
+  CALIBRATED_DISEASE_RESPONSE,
+  injectableWithdrawalDays,
+  medicatedFeedWithdrawalDays,
+  milkDiscardHours,
+} from './calibrated-livestock.ts';
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]

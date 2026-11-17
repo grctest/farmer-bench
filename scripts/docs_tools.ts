@@ -8,11 +8,27 @@ import {
 
 const tools = listTools();
 const schemas = exportToolSchemas();
-if (tools.length !== schemas.length) {
-  throw new Error(
-    `Tool registry/schema count mismatch: ${tools.length} tools, ${schemas.length} schemas`,
-  );
-}
+const schemaByName = new Map(schemas.map((schema) => [schema.name, schema]));
+// Docs cover every registered tool exactly once (reference-drift contract),
+// including provider-gated placeholders, which get a stub schema here while
+// staying out of provider-facing exportToolSchemas().
+const docsEntries = tools.map((tool) => {
+  const schema = schemaByName.get(tool.name);
+  if (schema !== undefined) return { tool, schema };
+  return {
+    tool,
+    schema: {
+      name: tool.name,
+      description: tool.description,
+      domain: tool.domain,
+      action: tool.action,
+      phase: tool.phase,
+      schemaVersion: TOOL_SCHEMA_VERSION,
+      inputSchema: { title: `${tool.name}Input`, type: 'object' },
+      outputSchema: { title: `${tool.name}Output`, type: 'object' },
+    },
+  };
+});
 
 const outputDirectory = 'docs/reference/tools';
 await mkdir(outputDirectory, { recursive: true });
@@ -38,14 +54,13 @@ function chunkSchemas<T>(entries: readonly T[]): T[][] {
   return chunks;
 }
 
-const schemasByDomain = new Map<string, (typeof schemas)[number][]>();
+const schemasByDomain = new Map<
+  string,
+  (typeof docsEntries)[number]['schema'][]
+>();
 const schemaLocations: { readonly domain: string; readonly index: number }[] =
   [];
-for (const [index, tool] of tools.entries()) {
-  const schema = schemas[index];
-  if (schema === undefined) {
-    throw new Error(`Missing schema for registered tool at index ${index}`);
-  }
+for (const { tool, schema } of docsEntries) {
   const domainSchemas = schemasByDomain.get(tool.domain) ?? [];
   schemaLocations.push({ domain: tool.domain, index: domainSchemas.length });
   domainSchemas.push(schema);
@@ -95,7 +110,7 @@ for (const fileName of await readdir(outputDirectory)) {
 const manifest = {
   schemaVersion: 1,
   toolSchemaVersion: TOOL_SCHEMA_VERSION,
-  toolCount: schemas.length,
+  toolCount: tools.length,
   files,
   order: schemaLocations.map(({ domain, index }) => {
     const location = locationByDomainIndex.get(`${domain}:${index}`);
@@ -110,5 +125,5 @@ await Bun.write(
   `${JSON.stringify(manifest, null, 2)}\n`,
 );
 console.log(
-  `Wrote ${schemas.length} tool schemas across ${files.length} domain files`,
+  `Wrote ${tools.length} tool schemas across ${files.length} domain files`,
 );

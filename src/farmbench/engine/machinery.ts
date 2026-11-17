@@ -1,4 +1,12 @@
 /** Calculates machine operation, fuel use, wear, repair, and condition changes. */
+
+export {
+  axleLimitLb,
+  CALIBRATED_MACHINERY,
+  dryingFuelGalPerBuPerPoint,
+  loadedWageCentsPerHour,
+  springFrostRestrictionsActive,
+} from './calibrated-livestock.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 import { neglectUpliftPct } from './upkeep.ts';

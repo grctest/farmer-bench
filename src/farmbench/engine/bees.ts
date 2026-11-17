@@ -1,4 +1,11 @@
 /** Models colony health, forage, pollination services, honey production, and contracts. */
+
+export {
+  APIARY_BLOOM_CALENDAR,
+  apiaryWinterSurvivors,
+  CALIBRATED_APIARY,
+  surplusHoneyRevenueCentsPerHive,
+} from './calibrated-livestock.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   assessHiveSiting,

@@ -1,0 +1,203 @@
+/**
+ * Parcel buy/sell, rent/lease mechanics and grazing contracts (Plan 29 §F).
+ * Buys close at market value plus closing costs; sales report capital gains;
+ * flexible leases add a revenue/yield bonus above a trigger; crop-share
+ * defaults to 50/50 yield and input splits; pasture and grazing leases price
+ * per acre or per AUM. Drainage assessments, scenario-only seed-production
+ * premiums and practice/grain-bank premiums complete the land-rights set.
+ * Hunting leases, conservation/utility easements and water-quality trading
+ * credits are excluded and have no representation here.
+ */
+
+/** Closing costs on parcel purchases, percent of market price. */
+export const PARCEL_CLOSING_COST_PCT = 2;
+
+/** 50/50 crop-share split. */
+export const CROP_SHARE_FIFTY_FIFTY_PCT = 50;
+
+/** Practice and grain-bank premium band, cents per acre. */
+export const PRACTICE_PREMIUM_CENTS_PER_ACRE = { min: 1000, max: 2000 };
+
+/** Drainage-district assessment band on tiled parcels, cents per acre. */
+export const DRAINAGE_ASSESSMENT_CENTS_PER_ACRE = { min: 500, max: 2500 };
+
+/** Scenario-only seed-production premium band over base price, percent. */
+export const SEED_PRODUCTION_PREMIUM_PCT = { min: 15, max: 25 };
+
+/** Closing costs in cents on a market-price purchase. */
+export function parcelClosingCostsCents(priceCents: number): number {
+  if (!Number.isSafeInteger(priceCents) || priceCents < 0) {
+    throw new RangeError('parcel price must be a non-negative safe integer');
+  }
+  return Math.round((priceCents * PARCEL_CLOSING_COST_PCT) / 100);
+}
+
+/** Capital gain in cents on a parcel sale against its cost basis. */
+export function parcelCapitalGainCents(
+  salePriceCents: number,
+  costBasisCents: number,
+): number {
+  if (!Number.isSafeInteger(salePriceCents) || salePriceCents < 0) {
+    throw new RangeError('sale price must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
+    throw new RangeError('cost basis must be a non-negative safe integer');
+  }
+  return Math.max(0, salePriceCents - costBasisCents);
+}
+
+/**
+ * Flexible cash lease rent: base rent plus a revenue bonus above a trigger.
+ * Bonus equals the positive over-trigger gap times the bonus share percent.
+ */
+export function flexLeaseRentWithTriggerCents(input: {
+  readonly baseRentCents: number;
+  readonly revenueCents: number;
+  readonly triggerCents: number;
+  readonly bonusSharePct: number;
+}): number {
+  for (const [label, value] of [
+    ['base rent', input.baseRentCents],
+    ['revenue', input.revenueCents],
+    ['trigger', input.triggerCents],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative safe integer`);
+    }
+  }
+  if (
+    !Number.isFinite(input.bonusSharePct) ||
+    input.bonusSharePct < 0 ||
+    input.bonusSharePct > 100
+  ) {
+    throw new RangeError('bonus share must be within 0-100%');
+  }
+  const gap = Math.max(0, input.revenueCents - input.triggerCents);
+  return input.baseRentCents + Math.round((gap * input.bonusSharePct) / 100);
+}
+
+/** 50/50 crop-share settlement splitting yield revenue and input costs. */
+export function cropShareFiftyFiftyCents(input: {
+  readonly revenueCents: number;
+  readonly seedCents: number;
+  readonly fertilizerCents: number;
+  readonly chemicalCents: number;
+  readonly dryingCents: number;
+}): { readonly landlordCents: number; readonly tenantCents: number } {
+  for (const [label, value] of [
+    ['revenue', input.revenueCents],
+    ['seed', input.seedCents],
+    ['fertilizer', input.fertilizerCents],
+    ['chemical', input.chemicalCents],
+    ['drying', input.dryingCents],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative safe integer`);
+    }
+  }
+  const sharePct = CROP_SHARE_FIFTY_FIFTY_PCT / 100;
+  const landlordCents = Math.round(
+    input.revenueCents * sharePct -
+      (input.seedCents +
+        input.fertilizerCents +
+        input.chemicalCents +
+        input.dryingCents) *
+        sharePct,
+  );
+  const tenantCents =
+    input.revenueCents -
+    (input.seedCents +
+      input.fertilizerCents +
+      input.chemicalCents +
+      input.dryingCents) -
+    landlordCents;
+  return { landlordCents, tenantCents };
+}
+
+/**
+ * Pasture or grazing lease in cents: per-acre pricing when acres are given,
+ * per-AUM pricing when animal-unit-months are given (exactly one basis).
+ */
+export function grazingLeaseCents(input: {
+  readonly acres?: number;
+  readonly rateCentsPerAcre?: number;
+  readonly animalUnitMonths?: number;
+  readonly rateCentsPerAum?: number;
+}): number {
+  const byAcre =
+    input.acres !== undefined || input.rateCentsPerAcre !== undefined;
+  const byAum =
+    input.animalUnitMonths !== undefined || input.rateCentsPerAum !== undefined;
+  if (byAcre === byAum) {
+    throw new RangeError('grazing leases price by acres or by AUM, not both');
+  }
+  if (byAcre) {
+    if (
+      input.acres === undefined ||
+      !Number.isFinite(input.acres) ||
+      input.acres <= 0 ||
+      input.rateCentsPerAcre === undefined ||
+      !Number.isSafeInteger(input.rateCentsPerAcre) ||
+      input.rateCentsPerAcre < 0
+    ) {
+      throw new RangeError('per-acre grazing needs positive acres and a rate');
+    }
+    return Math.round(input.acres * input.rateCentsPerAcre);
+  }
+  if (
+    input.animalUnitMonths === undefined ||
+    !Number.isFinite(input.animalUnitMonths) ||
+    input.animalUnitMonths <= 0 ||
+    input.rateCentsPerAum === undefined ||
+    !Number.isSafeInteger(input.rateCentsPerAum) ||
+    input.rateCentsPerAum < 0
+  ) {
+    throw new RangeError('per-AUM grazing needs positive AUM and a rate');
+  }
+  return Math.round(input.animalUnitMonths * input.rateCentsPerAum);
+}
+
+/** Drainage-district assessment in cents for tiled acres at a band rate. */
+export function drainageAssessmentCents(
+  tiledAcres: number,
+  rateCentsPerAcre: number = Math.round(
+    (DRAINAGE_ASSESSMENT_CENTS_PER_ACRE.min +
+      DRAINAGE_ASSESSMENT_CENTS_PER_ACRE.max) /
+      2,
+  ),
+): number {
+  if (!Number.isFinite(tiledAcres) || tiledAcres < 0) {
+    throw new RangeError('tiled acres must be finite and non-negative');
+  }
+  if (
+    !Number.isSafeInteger(rateCentsPerAcre) ||
+    rateCentsPerAcre < DRAINAGE_ASSESSMENT_CENTS_PER_ACRE.min ||
+    rateCentsPerAcre > DRAINAGE_ASSESSMENT_CENTS_PER_ACRE.max
+  ) {
+    throw new RangeError('assessment rate must be within $5-$25/ac');
+  }
+  return Math.round(tiledAcres * rateCentsPerAcre);
+}
+
+/**
+ * Scenario-only seed-production contract price: base plus the band-midpoint
+ * 20% premium. Production contracts carry isolation, detasseling and harvest
+ * rules via the scenario and are not standard catalog mechanics.
+ */
+export function seedProductionContractCents(baseCents: number): number {
+  if (!Number.isSafeInteger(baseCents) || baseCents < 0) {
+    throw new RangeError('base price must be a non-negative safe integer');
+  }
+  const midpointPct =
+    (SEED_PRODUCTION_PREMIUM_PCT.min + SEED_PRODUCTION_PREMIUM_PCT.max) / 2;
+  return Math.round(baseCents * (1 + midpointPct / 100));
+}
+
+/** Practice premium for verified no-till or cover crops, midpoint $15/ac. */
+export function practicePremiumCentsPerAcre(): number {
+  return Math.round(
+    (PRACTICE_PREMIUM_CENTS_PER_ACRE.min +
+      PRACTICE_PREMIUM_CENTS_PER_ACRE.max) /
+      2,
+  );
+}

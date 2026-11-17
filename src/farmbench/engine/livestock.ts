@@ -1,4 +1,11 @@
 import { isEventActive } from './events.ts';
+
+export {
+  feedForGainKg,
+  manureForDays,
+  SPECIES_LIFECYCLE_BASELINES,
+  survivorsAfterDays,
+} from './calibrated-livestock.ts';
 import { pastureGrowthKgHa } from './housing-grazing.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
 import { processorPickupOutcome } from './livestock-health.ts';

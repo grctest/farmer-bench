@@ -13,6 +13,7 @@ import {
 } from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
 import { computeNav, forcedLiquidationNav, isBankrupt } from './scoring.ts';
+import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import { migrateLegacySoilState } from './soil.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { NavBasis } from './state/nav.ts';
@@ -265,7 +266,10 @@ export function endPhase(
   if (validate) {
     assertStateInvariants(run.state);
   }
-  if (isBankrupt(run.state)) {
+  if (
+    isBankrupt(run.state) ||
+    isRunOverByOwnerDeath(ownerLifecycleOf(run.state))
+  ) {
     return run;
   }
   return {

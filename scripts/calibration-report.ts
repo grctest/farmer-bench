@@ -47,6 +47,38 @@ import {
 } from '../src/farmbench/engine/spatial/weather-field.ts';
 import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
 import {
+  AMES_ANCHOR,
+  CALIBRATED_DRYDOWN,
+  CALIBRATED_EXTREMES,
+  WET_DRY_MARKOV,
+} from '../src/farmbench/engine/calibrated-weather.ts';
+import {
+  CALIBRATED_APIARY,
+  CALIBRATED_DAIRY,
+  CALIBRATED_MACHINERY,
+  ANTIBIOTIC_WITHDRAWAL_DAYS,
+  SPECIES_LIFECYCLE_BASELINES,
+} from '../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  MANURE_PROFILE_BANDS,
+  MANURE_SETBACK_FT,
+  MANURE_WINTER_RULES,
+} from '../src/farmbench/engine/manure-application.ts';
+import { MMP_CALIBRATED_FRAMEWORK } from '../src/farmbench/engine/manure-management.ts';
+import {
+  ownerLaborFactor,
+  retireOwner,
+  createOwnerLifecycle,
+} from '../src/farmbench/engine/owner-lifecycle.ts';
+import { PARCEL_CLOSING_COST_PCT } from '../src/farmbench/engine/parcel-transfers.ts';
+import {
+  CONTRACT_FEE_BANDS as MARKET_CONTRACT_FEES,
+  FSA_CALIBRATED_REFERENCE_CENTS as FSA_REFS,
+  CALIBRATED_TAX,
+  RMA_CROP_PROFILES,
+  eqipCoverCropRateCentsPerAcre,
+} from '../src/farmbench/engine/calibrated-finance.ts';
+import {
   floweringHeatFactor,
   greenSnapFactor,
   PLANTING_SLOPES,
@@ -875,6 +907,129 @@ export function buildDefaultCalibrationObservations(
       id: 'realism-zone-safe-moisture-pct',
       value: ZONE_SAFE_MOISTURE_PCT,
       unit: '% moisture',
+    },
+    {
+      id: 'manure-profile-nitrogen',
+      value: MANURE_PROFILE_BANDS.swine_liquid_pit.nitrogenLb.value,
+      unit: 'lb N/1000 gal',
+    },
+    {
+      id: 'manure-setback-water',
+      value: MANURE_SETBACK_FT.highQualityWaterFt,
+      unit: 'ft',
+    },
+    {
+      id: 'manure-winter-snow-cover',
+      value: MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm,
+      unit: 'cm',
+    },
+    {
+      id: 'mmp-initial-filing-fee',
+      value: MMP_CALIBRATED_FRAMEWORK.initialFilingFeeCents,
+      unit: 'cents',
+    },
+    {
+      id: 'contract-hta-lock-fee',
+      value:
+        (MARKET_CONTRACT_FEES.htaLock.minCentsPerBu +
+          MARKET_CONTRACT_FEES.htaLock.maxCentsPerBu) /
+        2,
+      unit: 'cents/bu',
+    },
+    {
+      id: 'rma-corn-projected-price',
+      value: RMA_CROP_PROFILES.corn.projectedPriceCentsPerBu,
+      unit: 'cents/bu',
+    },
+    {
+      id: 'fsa-corn-reference-price',
+      value: FSA_REFS.corn,
+      unit: 'cents/bu',
+    },
+    {
+      id: 'eqip-cover-crop-rate',
+      value: eqipCoverCropRateCentsPerAcre(),
+      unit: 'cents/ac',
+    },
+    {
+      id: 'section-179-cap',
+      value: CALIBRATED_TAX.section179CapCents,
+      unit: 'cents',
+    },
+    {
+      id: 'ames-annual-precipitation',
+      value: AMES_ANCHOR.annualPrecipitationMm,
+      unit: 'mm/year',
+    },
+    {
+      id: 'mam-wet-after-wet',
+      value: WET_DRY_MARKOV.MAM.wetAfterWet,
+      unit: 'probability',
+    },
+    {
+      id: 'drought-return-interval',
+      value: (() => {
+        const extreme = CALIBRATED_EXTREMES.find(
+          (item) => item.id === 'severe_drought',
+        );
+        return extreme === undefined
+          ? null
+          : (extreme.returnIntervalYears.min +
+              extreme.returnIntervalYears.max) /
+            2;
+      })(),
+      unit: 'years',
+    },
+    {
+      id: 'corn-harvest-moisture-target',
+      value: CALIBRATED_DRYDOWN.corn.targetMoisturePct,
+      unit: 'percent moisture',
+    },
+    {
+      id: 'broiler-fcr',
+      value: SPECIES_LIFECYCLE_BASELINES.broiler.feedConversionRatio,
+      unit: 'ratio',
+    },
+    {
+      id: 'dairy-peak-yield',
+      value:
+        (CALIBRATED_DAIRY.peakYieldLbPerDay.min +
+          CALIBRATED_DAIRY.peakYieldLbPerDay.max) /
+        2,
+      unit: 'lb/day',
+    },
+    {
+      id: 'apiary-surplus-honey',
+      value:
+        (CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.min +
+          CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.max) /
+        2,
+      unit: 'lb/hive/year',
+    },
+    {
+      id: 'injectable-withdrawal',
+      value:
+        (ANTIBIOTIC_WITHDRAWAL_DAYS.injectableMinDays +
+          ANTIBIOTIC_WITHDRAWAL_DAYS.injectableMaxDays) /
+        2,
+      unit: 'days',
+    },
+    {
+      id: 'average-farm-wage',
+      value: CALIBRATED_MACHINERY.averageWageCentsPerHour,
+      unit: 'cents/hour',
+    },
+    {
+      id: 'retired-owner-labor-factor',
+      value: ownerLaborFactor(
+        retireOwner({ day: 1, current: createOwnerLifecycle() }),
+      ),
+      unit: 'labor factor',
+    },
+    {
+      id: 'parcel-closing-cost',
+      value: PARCEL_CLOSING_COST_PCT,
+      unit: 'percent',
     },
   ];
   OBSERVATION_CACHE.set(root, observations);

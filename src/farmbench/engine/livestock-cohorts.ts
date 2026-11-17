@@ -732,7 +732,10 @@ export function paginate<T>(
   return { rows: pagedRows, nextCursor: next, total: rows.length };
 }
 
-/** Parses batch-vs-individual scope args shared by all herd tools. */
+/**
+ * Parses batch-vs-individual scope args shared by all herd tools. Explicit
+ * `scope: "all"` addresses the whole herd (Batch 7 first-class scope).
+ */
 export function parseAnimalScope(
   input: Record<string, unknown>,
   herd: HerdState,
@@ -746,6 +749,9 @@ export function parseAnimalScope(
     readonly detail: Record<string, unknown>;
   };
 } {
+  if (input['scope'] === 'all') {
+    return {};
+  }
   const rawCohort =
     typeof input['cohortId'] === 'string'
       ? input['cohortId']

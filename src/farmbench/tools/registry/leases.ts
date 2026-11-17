@@ -8,6 +8,11 @@ import {
   leaseStructureSettlement,
 } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  grazingLeaseCents,
+  parcelCapitalGainCents,
+  parcelClosingCostsCents,
+} from '../../engine/parcel-transfers.ts';
 import { createSoil } from '../../engine/soil.ts';
 import {
   asRecord,
@@ -58,7 +63,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_land',
       phase: 'M/A/E',
       description:
-        'Buy a catalog parcel with a listed purchase price for cash; adds owned acres, market value, and a new square field.',
+        'Buy a catalog parcel at market value plus closing costs for cash; adds owned acres, market value, and a new square field.',
       invoke: (state, args, context: ToolInvocationContext | undefined) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
@@ -86,12 +91,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (!Number.isSafeInteger(priceCents) || priceCents <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { priceCents } };
         }
-        if (state.finance.cashCents < priceCents) {
+        const closingCostsCents = parcelClosingCostsCents(priceCents);
+        const totalCents = priceCents + closingCostsCents;
+        if (state.finance.cashCents < totalCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
-              requiredCents: priceCents,
+              requiredCents: totalCents,
               cashCents: state.finance.cashCents,
             },
           };
@@ -104,9 +111,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'land',
               direction: 'debit',
-              amountCents: priceCents,
+              amountCents: totalCents,
             },
-            { accountId: 'cash', direction: 'credit', amountCents: priceCents },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: totalCents,
+            },
           ],
         );
         const sideM = Math.max(
@@ -155,8 +166,185 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             parcelId: parcel.id,
             acres: parcel.acres,
             priceCents,
+            closingCostsCents,
+            totalCents,
             fieldId,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 29.2,
+    tool: {
+      name: 'sell_land',
+      domain: 'leases',
+      action: 'sell_land',
+      phase: 'M/A/E',
+      description:
+        'Sell an owned parcel at market value; reports the capital gain against cost basis and removes its acres and fields. Blocked while a crop stand is growing on the parcel.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
+        const held = state.land.parcels.find(
+          (parcel) => parcel.parcelId === parcelId,
+        );
+        if (held === undefined) {
+          return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
+        }
+        if (held.tenure !== 'owned') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { parcelId, reason: 'only owned parcels can be sold' },
+          };
+        }
+        const planted = state.fields.some(
+          (field) =>
+            field.parcelId === parcelId && field.cropStand !== undefined,
+        );
+        if (planted) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { parcelId, reason: 'a crop stand is growing on the parcel' },
+          };
+        }
+        const rawSale = input['salePriceCents'] ?? input['sale_price_cents'];
+        const salePriceCents =
+          rawSale === undefined
+            ? (held.marketValueCents ?? 0)
+            : typeof rawSale === 'number' && Number.isSafeInteger(rawSale)
+              ? rawSale
+              : NaN;
+        if (!Number.isSafeInteger(salePriceCents) || salePriceCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'sale_price_cents', reason: 'must be positive' },
+          };
+        }
+        const rawBasis = input['costBasisCents'] ?? input['cost_basis_cents'];
+        const costBasisCents =
+          rawBasis === undefined
+            ? (held.marketValueCents ?? salePriceCents)
+            : typeof rawBasis === 'number' && Number.isSafeInteger(rawBasis)
+              ? rawBasis
+              : NaN;
+        if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'cost_basis_cents', reason: 'must be non-negative' },
+          };
+        }
+        const capitalGainCents = parcelCapitalGainCents(
+          salePriceCents,
+          costBasisCents,
+        );
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Sell land ${parcelId}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: salePriceCents,
+            },
+            { accountId: 'land', direction: 'credit', amountCents: salePriceCents },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            land: {
+              parcels: state.land.parcels.filter(
+                (parcel) => parcel.parcelId !== parcelId,
+              ),
+            },
+            fields: state.fields.filter(
+              (field) => field.parcelId !== parcelId,
+            ),
+          },
+          code: 'OK',
+          data: {
+            parcelId,
+            acres: held.acres,
+            salePriceCents,
+            costBasisCents,
+            capitalGainCents,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 29.3,
+    tool: {
+      name: 'lease_pasture',
+      domain: 'leases',
+      action: 'lease_pasture',
+      phase: 'M/A/E',
+      description:
+        'Take a pasture or grazing lease priced per acre or per AUM; records a lease agreement for the grazing term.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const rawAcres = input['acres'];
+        const rawRateAcre =
+          input['rateCentsPerAcre'] ?? input['rate_cents_per_acre'];
+        const rawAum = input['animalUnitMonths'] ?? input['animal_unit_months'];
+        const rawRateAum =
+          input['rateCentsPerAum'] ?? input['rate_cents_per_aum'];
+        let annualRentCents: number;
+        try {
+          annualRentCents = grazingLeaseCents({
+            ...(typeof rawAcres === 'number' ? { acres: rawAcres } : {}),
+            ...(typeof rawRateAcre === 'number'
+              ? { rateCentsPerAcre: rawRateAcre }
+              : {}),
+            ...(typeof rawAum === 'number' ? { animalUnitMonths: rawAum } : {}),
+            ...(typeof rawRateAum === 'number'
+              ? { rateCentsPerAum: rawRateAum }
+              : {}),
+          });
+        } catch {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'grazing leases price by acres or by AUM, not both',
+            },
+          };
+        }
+        if (annualRentCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'grazing lease rent must be positive' },
+          };
+        }
+        const lease = createLeaseAgreement({
+          leaseId:
+            stringArg(input, 'leaseId') ||
+            `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`,
+          acres:
+            typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 0,
+          annualRentCentsPerAcre:
+            typeof rawAcres === 'number' && rawAcres > 0
+              ? Math.round(annualRentCents / rawAcres)
+              : 0,
+        });
+        const agreements = [...(state.leases?.agreements ?? []), lease];
+        return {
+          state: { ...state, leases: { agreements } },
+          code: 'OK',
+          data: { ...lease, annualRentCents },
         };
       },
     },

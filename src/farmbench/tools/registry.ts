@@ -46,7 +46,6 @@ import { operationsToolEntries } from './registry/operations.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
 import { storageToolEntries } from './registry/storage.ts';
-import { successionToolEntries } from './registry/succession.ts';
 import { waterToolEntries } from './registry/water.ts';
 import type {
   OrderedToolDefinition,
@@ -94,7 +93,6 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...operationsToolEntries,
   ...infrastructureToolEntries,
   ...disasterAidToolEntries,
-  ...successionToolEntries,
   ...beesToolEntries,
   ...machineryToolEntries,
   ...laborToolEntries,

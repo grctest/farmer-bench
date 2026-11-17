@@ -1,0 +1,415 @@
+/**
+ * Plan 29 Batch 5 calibrated livestock, dairy, apiary, disease and machinery
+ * values. Species lifecycle baselines, Wood's lactation curve, component
+ * pricing, SCC gates, bloom calendar, apiary economics, reportable-disease
+ * rules, withdrawal clocks, and machinery/labor/bin/transport values are all
+ * keyed by named band tests. Source: central Iowa calibrated build,
+ * editions 2024/2025 & 2025/2026.
+ */
+export const CALIBRATED_LIVESTOCK_SOURCE = {
+  source:
+    'Central Iowa livestock baselines and equipment/labor benchmarks as supplied in Plan 29',
+  edition: '2024/2025 & 2025/2026',
+  applicableRange: 'Story County / central Iowa farm enterprises',
+  tolerancePct: 10,
+} as const;
+
+/** Validates a finite non-negative numeric input. */
+function assertNonNegative(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${label} must be finite and non-negative`);
+  }
+}
+
+/** Approved species lifecycle baselines (Plan 29 §E). */
+export type CalibratedSpeciesId =
+  | 'swine_finish'
+  | 'beef_feedlot'
+  | 'beef_cow_calf'
+  | 'broiler'
+  | 'layer'
+  | 'sheep';
+
+/** Calibrated species lifecycle baseline. */
+export interface SpeciesLifecycleBaseline {
+  readonly daysToMarket: number;
+  readonly feedConversionRatio: number;
+  readonly dailyMortalityRate: number;
+  readonly manureKgPerHeadPerDay: number;
+}
+
+export const SPECIES_LIFECYCLE_BASELINES: Readonly<
+  Record<CalibratedSpeciesId, SpeciesLifecycleBaseline>
+> = {
+  swine_finish: {
+    daysToMarket: 120,
+    feedConversionRatio: 3,
+    dailyMortalityRate: 0.0003,
+    manureKgPerHeadPerDay: 1.5,
+  },
+  beef_feedlot: {
+    daysToMarket: 180,
+    feedConversionRatio: 6,
+    dailyMortalityRate: 0.0002,
+    manureKgPerHeadPerDay: 20,
+  },
+  beef_cow_calf: {
+    daysToMarket: 540,
+    feedConversionRatio: 6,
+    dailyMortalityRate: 0.0001,
+    manureKgPerHeadPerDay: 25,
+  },
+  broiler: {
+    daysToMarket: 63,
+    feedConversionRatio: 1.8,
+    dailyMortalityRate: 0.0007,
+    manureKgPerHeadPerDay: 0.03,
+  },
+  layer: {
+    daysToMarket: 540,
+    feedConversionRatio: 2.2,
+    dailyMortalityRate: 0.0002,
+    manureKgPerHeadPerDay: 0.025,
+  },
+  sheep: {
+    daysToMarket: 150,
+    feedConversionRatio: 5,
+    dailyMortalityRate: 0.0002,
+    manureKgPerHeadPerDay: 1,
+  },
+};
+
+/** Feed required in kg for a target gain in kg at the calibrated FCR. */
+export function feedForGainKg(
+  species: CalibratedSpeciesId,
+  gainKg: number,
+): number {
+  assertNonNegative(gainKg, 'gain');
+  return gainKg * SPECIES_LIFECYCLE_BASELINES[species].feedConversionRatio;
+}
+
+/** Expected survivors after a number of days at the calibrated mortality. */
+export function survivorsAfterDays(
+  species: CalibratedSpeciesId,
+  head: number,
+  days: number,
+): number {
+  assertNonNegative(head, 'head');
+  assertNonNegative(days, 'days');
+  const rate = SPECIES_LIFECYCLE_BASELINES[species].dailyMortalityRate;
+  return Math.max(0, head * Math.pow(1 - rate, days));
+}
+
+/** Manure generated in kg over a number of days at the calibrated rate. */
+export function manureForDays(
+  species: CalibratedSpeciesId,
+  head: number,
+  days: number,
+): number {
+  assertNonNegative(head, 'head');
+  assertNonNegative(days, 'days');
+  return (
+    head * SPECIES_LIFECYCLE_BASELINES[species].manureKgPerHeadPerDay * days
+  );
+}
+
+// --- Dairy -----------------------------------------------------------------
+
+/** Calibrated dairy lactation and component pricing rules (Plan 29 §E). */
+export const CALIBRATED_DAIRY = {
+  lactationDays: 305,
+  dryPeriodDays: 60,
+  peakYieldLbPerDay: { min: 85, max: 100 },
+  daysToPeak: { min: 50, max: 60 },
+  rollingHerdAverageLbPerYear: { min: 24_500, max: 26_500 },
+  classIiiBaseCentsPerCwt: { min: 1750, max: 1950 },
+  proteinBasePct: 3.1,
+  proteinAdjustmentCentsPerLb: 210,
+  butterfatBasePct: 3.8,
+  butterfatAdjustmentCentsPerLb: 245,
+  sccPremiumCentsPerCwt: 40,
+  sccPremiumMaxSomaticCellsPerMl: 100_000,
+  sccPenaltyCentsPerCwt: -75,
+  sccPenaltyMinCellsPerMl: 350_000,
+  sccPenaltyMaxCellsPerMl: 500_000,
+  sccRejectCellsPerMl: 750_000,
+} as const;
+
+/**
+ * Wood's lactation yield in lb/day: Y(t) = a * t^b * e^(-c*t). Shape
+ * parameters put the peak inside days 50-60; scale parameter a is solved from
+ * the calibrated peak target.
+ */
+export function woodLactationYieldLbPerDay(
+  dayInMilk: number,
+  peakLbPerDay: number,
+): number {
+  assertNonNegative(dayInMilk, 'day in milk');
+  assertNonNegative(peakLbPerDay, 'peak yield');
+  const b = 0.2;
+  const c = 0.0035;
+  if (dayInMilk === 0) return 0;
+  if (dayInMilk > CALIBRATED_DAIRY.lactationDays) return 0;
+  const peakDay = b / c;
+  const shapeAtPeak = Math.pow(peakDay, b) * Math.exp(-c * peakDay);
+  const shape = Math.pow(dayInMilk, b) * Math.exp(-c * dayInMilk);
+  return (peakLbPerDay * shape) / shapeAtPeak;
+}
+
+/** Protein premium/discount in cents per cwt against the 3.1% base. */
+export function proteinPriceAdjustmentCentsPerCwt(
+  proteinPct: number,
+): number {
+  if (!Number.isFinite(proteinPct) || proteinPct < 0) {
+    throw new RangeError('protein percent must be finite and non-negative');
+  }
+  return Math.round(
+    ((Math.round(proteinPct * 100) - CALIBRATED_DAIRY.proteinBasePct * 100) *
+      CALIBRATED_DAIRY.proteinAdjustmentCentsPerLb) /
+      100,
+  );
+}
+
+/** Butterfat premium/discount in cents per cwt against the 3.8% base. */
+export function butterfatPriceAdjustmentCentsPerCwt(
+  butterfatPct: number,
+): number {
+  if (!Number.isFinite(butterfatPct) || butterfatPct < 0) {
+    throw new RangeError('butterfat percent must be finite and non-negative');
+  }
+  return Math.round(
+    ((Math.round(butterfatPct * 100) - CALIBRATED_DAIRY.butterfatBasePct * 100) *
+      CALIBRATED_DAIRY.butterfatAdjustmentCentsPerLb) /
+      100,
+  );
+}
+
+/**
+ * Somatic-cell-count price adjustment in cents per cwt: premium below 100k,
+ * penalty in the 350-500k band, and rejection at or above 750k cells/mL or a
+ * positive antibiotic screen.
+ */
+export function sccPriceAdjustmentCentsPerCwt(input: {
+  readonly somaticCellsPerMl: number;
+  readonly antibioticScreenPositive: boolean;
+}): { readonly adjustmentCentsPerCwt: number; readonly rejected: boolean } {
+  if (!Number.isFinite(input.somaticCellsPerMl) || input.somaticCellsPerMl < 0) {
+    throw new RangeError('somatic cell count must be finite and non-negative');
+  }
+  if (
+    input.antibioticScreenPositive ||
+    input.somaticCellsPerMl >= CALIBRATED_DAIRY.sccRejectCellsPerMl
+  ) {
+    return { adjustmentCentsPerCwt: 0, rejected: true };
+  }
+  if (
+    input.somaticCellsPerMl <= CALIBRATED_DAIRY.sccPremiumMaxSomaticCellsPerMl
+  ) {
+    return {
+      adjustmentCentsPerCwt: CALIBRATED_DAIRY.sccPremiumCentsPerCwt,
+      rejected: false,
+    };
+  }
+  if (
+    input.somaticCellsPerMl >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl &&
+    input.somaticCellsPerMl <= CALIBRATED_DAIRY.sccPenaltyMaxCellsPerMl
+  ) {
+    return {
+      adjustmentCentsPerCwt: CALIBRATED_DAIRY.sccPenaltyCentsPerCwt,
+      rejected: false,
+    };
+  }
+  return { adjustmentCentsPerCwt: 0, rejected: false };
+}
+
+/** True once the 60-day dry-off must start (day 245 of a 305-day lactation). */
+export function dairyDryOffDue(dayInMilk: number): boolean {
+  if (!Number.isSafeInteger(dayInMilk) || dayInMilk < 0) {
+    throw new RangeError('day in milk must be a non-negative safe integer');
+  }
+  return (
+    dayInMilk >=
+    CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays
+  );
+}
+
+// --- Apiary ----------------------------------------------------------------
+
+/** Calibrated bloom calendar (Plan 29 §E), month/day bounds. */
+export const APIARY_BLOOM_CALENDAR = [
+  {
+    forage: 'dandelion',
+    startMonth: 4,
+    startDay: 15,
+    endMonth: 5,
+    endDay: 20,
+  },
+  {
+    forage: 'white_alsike_clover',
+    startMonth: 6,
+    startDay: 1,
+    endMonth: 7,
+    endDay: 15,
+  },
+  {
+    forage: 'sweetclover_alfalfa',
+    startMonth: 6,
+    startDay: 20,
+    endMonth: 8,
+    endDay: 10,
+  },
+  {
+    forage: 'goldenrod_aster',
+    startMonth: 8,
+    startDay: 25,
+    endMonth: 10,
+    endDay: 15,
+  },
+] as const;
+
+/** Calibrated apiary economics (Plan 29 §E), cents and lb per hive. */
+export const CALIBRATED_APIARY = {
+  surplusHoneyLbPerHivePerYear: { min: 55, max: 75 },
+  winterReserveLbPerHive: 60,
+  localPriceCentsPerLb: 500,
+  bulkPriceCentsPerLb: 220,
+  varroaTreatmentCentsPerHive: 800,
+  varroaEfficacyPct: { min: 80, max: 95 },
+  varroaWithdrawalDays: 56,
+  winterLossPct: { min: 25, max: 35 },
+  queenReplacementCents: 4500,
+  pollinationContractCentsPerHive: { min: 6500, max: 9000 },
+} as const;
+
+/** Surplus honey revenue per hive in cents at the band midpoint price. */
+export function surplusHoneyRevenueCentsPerHive(channel: 'local' | 'bulk'): number {
+  const midpointLb =
+    (CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.min +
+      CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.max) /
+    2;
+  return Math.round(
+    midpointLb *
+      (channel === 'local'
+        ? CALIBRATED_APIARY.localPriceCentsPerLb
+        : CALIBRATED_APIARY.bulkPriceCentsPerLb),
+  );
+}
+
+/** Expected surviving hives after a winter at the band-midpoint loss. */
+export function apiaryWinterSurvivors(hives: number): number {
+  assertNonNegative(hives, 'hives');
+  const midpointLossPct =
+    (CALIBRATED_APIARY.winterLossPct.min + CALIBRATED_APIARY.winterLossPct.max) /
+    2;
+  return Math.max(0, hives * (1 - midpointLossPct / 100));
+}
+
+// --- Reportable disease and withdrawals ------------------------------------
+
+/** Calibrated reportable-disease responses (Plan 29 §E). */
+export const CALIBRATED_DISEASE_RESPONSE = {
+  asfSwine: {
+    standstillMiles: 3,
+    traceBackLockDays: 30,
+  },
+  dairyHpai: {
+    isolationRequired: true,
+    milkHoldDays: 14,
+  },
+  poultryHpai: {
+    depopulate: true,
+    controlZoneMiles: 6.2,
+    indemnityApplies: true,
+  },
+} as const;
+
+/** Antibiotic withdrawal clocks in days (Plan 29 §E). */
+export const ANTIBIOTIC_WITHDRAWAL_DAYS = {
+  injectableMinDays: 18,
+  injectableMaxDays: 28,
+  medicatedFeedMinDays: 5,
+  medicatedFeedMaxDays: 7,
+  milkDiscardMinHours: 72,
+  milkDiscardMaxHours: 96,
+} as const;
+
+/** Injectable withdrawal day at the band midpoint. */
+export function injectableWithdrawalDays(): number {
+  return (
+    (ANTIBIOTIC_WITHDRAWAL_DAYS.injectableMinDays +
+      ANTIBIOTIC_WITHDRAWAL_DAYS.injectableMaxDays) /
+    2
+  );
+}
+
+/** Medicated-feed withdrawal day at the band midpoint. */
+export function medicatedFeedWithdrawalDays(): number {
+  return (
+    (ANTIBIOTIC_WITHDRAWAL_DAYS.medicatedFeedMinDays +
+      ANTIBIOTIC_WITHDRAWAL_DAYS.medicatedFeedMaxDays) /
+    2
+  );
+}
+
+/** Grade-A beta-lactam milk discard window at the band midpoint, hours. */
+export function milkDiscardHours(): number {
+  return (
+    (ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMinHours +
+      ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours) /
+    2
+  );
+}
+
+// --- Machinery, labor, bins, transport -------------------------------------
+
+/** Calibrated machinery, labor, bin and transport values (Plan 29 §E). */
+export const CALIBRATED_MACHINERY = {
+  isuCustomRates: true,
+  averageWageCentsPerHour: 1910,
+  benefitsLoadingPct: { min: 12, max: 15 },
+  binCapitalCostCentsPerBu: { min: 400, max: 550 },
+  dryingFuelGalPerBuPerPoint: { min: 0.018, max: 0.022 },
+  grossVehicleWeightLb: 80_000,
+  springFrostAxleLimitLb: { min: 10_000, max: 15_000 },
+  springFrostMonths: [2, 3, 4],
+  farmCdlExemptionAirMiles: 150,
+} as const;
+
+/** Hourly wage loaded with benefits at the band midpoint. */
+export function loadedWageCentsPerHour(): number {
+  const midpointBenefitsPct =
+    (CALIBRATED_MACHINERY.benefitsLoadingPct.min +
+      CALIBRATED_MACHINERY.benefitsLoadingPct.max) /
+    2;
+  return Math.round(
+    CALIBRATED_MACHINERY.averageWageCentsPerHour * (1 + midpointBenefitsPct / 100),
+  );
+}
+
+/** LP drying fuel per bu per point at the band midpoint. */
+export function dryingFuelGalPerBuPerPoint(): number {
+  return (
+    Math.round(
+      ((CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint.min +
+        CALIBRATED_MACHINERY.dryingFuelGalPerBuPerPoint.max) /
+        2) *
+        10000,
+    ) / 10000
+  );
+}
+
+/** True inside the Feb-Apr spring frost window (months 2-4). */
+export function springFrostRestrictionsActive(month: number): boolean {
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw new RangeError('month must be an integer from 1 to 12');
+  }
+  return (CALIBRATED_MACHINERY.springFrostMonths as readonly number[]).includes(
+    month,
+  );
+}
+
+/** Axle load in lb allowed under spring frost restrictions, or unconstrained. */
+export function axleLimitLb(month: number): number | null {
+  if (!springFrostRestrictionsActive(month)) return null;
+  return CALIBRATED_MACHINERY.springFrostAxleLimitLb.max;
+}

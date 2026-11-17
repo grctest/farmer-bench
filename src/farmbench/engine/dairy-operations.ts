@@ -1,5 +1,14 @@
 /** Models dairy milking, cooling, mastitis, dry-off, and dump events. */
 
+export {
+  butterfatPriceAdjustmentCentsPerCwt,
+  CALIBRATED_DAIRY,
+  dairyDryOffDue,
+  proteinPriceAdjustmentCentsPerCwt,
+  sccPriceAdjustmentCentsPerCwt,
+  woodLactationYieldLbPerDay,
+} from './calibrated-livestock.ts';
+
 export interface DairyCow {
   readonly id: string;
   readonly daysInMilk: number;

@@ -107,61 +107,9 @@ export function planSuccession(
   return next;
 }
 
-/** Executes a filed plan; transfers managed parcels, obligations and lease rights. */
-export function transferOwnership(
-  state: FarmState,
-  input: {
-    readonly successorId: string;
-    readonly planKind: SuccessionPlanState['planKind'];
-  },
-): FarmState {
-  const plan = state.extendedSystems?.successionPlan;
-  if (plan === undefined) throw new RangeError('no succession plan is on file');
-  if (plan.executed) throw new RangeError('succession plan already executed');
-  if (plan.successorId !== input.successorId) {
-    throw new RangeError('successor does not match the filed plan');
-  }
-  if (plan.planKind !== input.planKind) {
-    throw new RangeError('plan kind does not match the filed plan');
-  }
-  const transferredParcelIds = state.land.parcels.map(
-    (parcel) => parcel.parcelId,
-  );
-  const transferredObligationIds = state.obligations.map(
-    (obligation) => obligation.id,
-  );
-  const transferredLeaseIds = (state.leases?.agreements ?? []).map(
-    (lease) => lease.leaseId,
-  );
-  return {
-    ...state,
-    succession: {
-      successorId: input.successorId,
-      planKind: input.planKind,
-      transferredParcelIds,
-      transferredObligationIds,
-      transferredLeaseIds,
-      yearIndex: state.clock.yearIndex,
-      day: state.clock.day,
-      estateCostCents: plan.estateCostCents,
-    },
-    extendedSystems: {
-      ...state.extendedSystems,
-      successionPlan: { ...plan, executed: true },
-    },
-    notices: [
-      ...state.notices,
-      {
-        id: `NOTICE-OWNERSHIP-TRANSFER-${state.clock.yearIndex}-${state.clock.day}`,
-        day: state.clock.day,
-        yearIndex: state.clock.yearIndex,
-        phase: state.clock.phase,
-        code: 'OWNERSHIP_TRANSFERRED',
-        message: `Operational control of ${transferredParcelIds.length} parcel(s), ${transferredObligationIds.length} obligation(s) and ${transferredLeaseIds.length} lease(s) transferred to ${input.successorId}`,
-      },
-    ],
-  };
-}
+/** Ownership transfer was removed by Plan 29 Batch 6: owner death ends the
+ * run and there is no family inheritance of the operating farm. This stub
+ * documents the removed surface; do not reintroduce transfer machinery. */
 
 /** Files an illness succession automatically after a prolonged owner injury. */
 export function advanceSuccessionNight(

@@ -30,6 +30,11 @@ export const CALIBRATION_SOURCE_EXCLUSIONS: readonly CalibrationSourceExclusion[
       reason:
         'Non-numeric model assumption used when humidity is unavailable; no scalar acceptance band applies.',
     },
+    {
+      sourceId: 'enterprise-scope-all',
+      reason:
+        'Structural whole-enterprise scope token; no scalar acceptance band applies.',
+    },
   ];
 
 /** Structured calibration source coverage exchanged between calibration coverage callers. */

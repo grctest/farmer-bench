@@ -282,6 +282,12 @@ Verifies nutrient recommendations: reports provisional soybean guidance without 
 
 Covers [[tests/unit/runner/nutrient-recommendations.test.ts]] with 3 tests.
 
+## parcel buy/sell and grazing leases (Plan 29 batch 6)
+
+Verifies parcel purchases close at market value, sales report capital gains and remove acres, flexible leases bonus above a trigger, crop-share splits 50/50, and pasture/grazing leases price per acre or per AUM.
+
+Covers [[tests/unit/runner/parcel-transfers.test.ts]] with 4 tests.
+
 ## prior-day observation results
 
 Verifies prior-day observation results: includes yesterday in the next morning when Reflection was skipped; omits yesterday after the prior day completed Reflection.

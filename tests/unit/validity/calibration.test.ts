@@ -148,7 +148,7 @@ describe('calibration acceptance bands', () => {
     expect(coverage.unknownExclusions).toEqual([]);
     expect(coverage.redundantExclusions).toEqual([]);
     expect(coverage.banded + coverage.excluded).toBe(coverage.required);
-    expect(CALIBRATION_SOURCE_EXCLUSIONS.length).toBe(3);
+    expect(CALIBRATION_SOURCE_EXCLUSIONS.length).toBe(4);
   });
 
   test('treats non-finite observations as missing evidence', () => {

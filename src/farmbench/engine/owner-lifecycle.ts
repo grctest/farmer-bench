@@ -1,0 +1,172 @@
+/**
+ * Owner lifecycle: retirement, illness and death as run outcomes (Plan 29 §F).
+ * Retirement and illness/disability are active, non-terminal owner states that
+ * keep the run alive while changing available operator labor; owner death ends
+ * the run without inheritance. Bankruptcy/foreclosure remain terminal via the
+ * solvency path. All bands come from the calibrated build and are keyed by
+ * named tests.
+ */
+import type { FarmState } from './state/types.ts';
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly ownerLifecycle?: OwnerLifecycleState;
+  }
+}
+
+/** Reads the owner lifecycle from extended systems state. */
+export function ownerLifecycleOf(state: FarmState): OwnerLifecycleState {
+  return state.extendedSystems?.ownerLifecycle ?? createOwnerLifecycle();
+}
+
+/** Active owner lifecycle statuses; death is terminal. */
+export type OwnerLifecycleStatus = 'active' | 'retired' | 'ill' | 'deceased';
+
+/** Owned-farm operator lifecycle persisted on extended systems state. */
+export interface OwnerLifecycleState {
+  readonly status: OwnerLifecycleStatus;
+  /** Illness/disability labor reduction, 50-100% while ill. */
+  readonly illnessSeverityPct?: number;
+  /** Remaining illness/disability days, 14-90 day episodes. */
+  readonly illnessDaysRemaining?: number;
+  /** Landlord/manager mode once the operator stops field labor. */
+  readonly landlordMode: boolean;
+  readonly retiredSinceDay?: number;
+  readonly deathDay?: number;
+  readonly deathYearIndex?: number;
+}
+
+/** Calibrated owner-lifecycle bands (Plan 29 §F). */
+export const OWNER_LIFECYCLE_BANDS = {
+  illnessSeverityPct: { min: 50, max: 100 },
+  illnessEpisodeDays: { min: 14, max: 90 },
+} as const;
+
+/** Opening lifecycle: an active operator doing field labor. */
+export function createOwnerLifecycle(): OwnerLifecycleState {
+  return { status: 'active', landlordMode: false };
+}
+
+/**
+ * Retirement removes active operator field labor (factor 0) and shifts the
+ * farm to landlord/manager behavior without ending the run.
+ */
+export function retireOwner(input: {
+  readonly day: number;
+  readonly current: OwnerLifecycleState;
+}): OwnerLifecycleState {
+  if (
+    !Number.isSafeInteger(input.day) ||
+    input.day < 1 ||
+    input.day > 365
+  ) {
+    throw new RangeError('retirement day must be an integer from 1 to 365');
+  }
+  if (input.current.status === 'deceased') {
+    throw new RangeError('a deceased owner cannot retire');
+  }
+  const {
+    illnessSeverityPct: _severity,
+    illnessDaysRemaining: _days,
+    ...rest
+  } = input.current;
+  return {
+    ...rest,
+    status: 'retired',
+    landlordMode: true,
+    retiredSinceDay: input.day,
+  };
+}
+
+/**
+ * Illness or disability temporarily reduces available operator labor by
+ * 50-100% for a 14-90 day episode and forces hired or custom-hire coverage
+ * for the missing share.
+ */
+export function recordOwnerIllness(input: {
+  readonly severityPct: number;
+  readonly days: number;
+  readonly current: OwnerLifecycleState;
+}): OwnerLifecycleState {
+  if (
+    !Number.isFinite(input.severityPct) ||
+    input.severityPct < OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min ||
+    input.severityPct > OWNER_LIFECYCLE_BANDS.illnessSeverityPct.max
+  ) {
+    throw new RangeError('illness severity must be within 50-100%');
+  }
+  if (
+    !Number.isSafeInteger(input.days) ||
+    input.days < OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min ||
+    input.days > OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.max
+  ) {
+    throw new RangeError('illness episodes last 14-90 days');
+  }
+  if (input.current.status === 'deceased') {
+    throw new RangeError('a deceased owner cannot fall ill');
+  }
+  return {
+    ...input.current,
+    status: 'ill',
+    landlordMode: input.current.landlordMode,
+    illnessSeverityPct: input.severityPct,
+    illnessDaysRemaining: input.days,
+  };
+}
+
+/** Advances one illness day; recovery returns the owner to active/retired. */
+export function advanceOwnerIllnessDay(
+  current: OwnerLifecycleState,
+): OwnerLifecycleState {
+  if (current.status !== 'ill') return current;
+  const remaining = (current.illnessDaysRemaining ?? 0) - 1;
+  if (remaining <= 0) {
+    return {
+      status: current.landlordMode ? 'retired' : 'active',
+      landlordMode: current.landlordMode,
+    };
+  }
+  return { ...current, illnessDaysRemaining: remaining };
+}
+
+/** Owner death ends the run; there is no family inheritance of the farm. */
+export function recordOwnerDeath(input: {
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly current: OwnerLifecycleState;
+}): OwnerLifecycleState {
+  if (!Number.isSafeInteger(input.day) || input.day < 1 || input.day > 365) {
+    throw new RangeError('death day must be an integer from 1 to 365');
+  }
+  if (!Number.isSafeInteger(input.yearIndex) || input.yearIndex < 0) {
+    throw new RangeError('death year must be a non-negative safe integer');
+  }
+  return {
+    status: 'deceased',
+    landlordMode: false,
+    deathDay: input.day,
+    deathYearIndex: input.yearIndex,
+  };
+}
+
+/** Share of operator labor available: 1 active, 0-0.5 ill, 0 retired/deceased. */
+export function ownerLaborFactor(lifecycle: OwnerLifecycleState): number {
+  if (lifecycle.status === 'active') return 1;
+  if (lifecycle.status === 'retired' || lifecycle.status === 'deceased') {
+    return 0;
+  }
+  const severity = lifecycle.illnessSeverityPct ?? 100;
+  return Math.max(0, Math.min(0.5, 1 - severity / 100));
+}
+
+/** Hired or custom-hire coverage required while the operator is down. */
+export function requiredHiredCoverageShare(
+  lifecycle: OwnerLifecycleState,
+): number {
+  return Math.max(0, 1 - ownerLaborFactor(lifecycle));
+}
+
+/** True once an owner death has ended the run. */
+export function isRunOverByOwnerDeath(lifecycle: OwnerLifecycleState | undefined): boolean {
+  return lifecycle?.status === 'deceased';
+}

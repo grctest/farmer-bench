@@ -28,11 +28,17 @@ function lookupAcres(
 }
 
 // @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
-/** Parses `zoneId | zones[] | zone_ids[]` scope; absent keys => whole field. */
+/**
+ * Parses `zoneId | zones[] | zone_ids[]` scope; absent keys and explicit
+ * `scope: "all"` both address the whole enterprise field (Batch 7).
+ */
 export function parseZoneScope(
   fieldZones: readonly ZoneWithCrop[],
   input: Record<string, unknown>,
 ): ZoneScope {
+  if (input['scope'] === 'all') {
+    return { mode: 'whole', zoneIds: fieldZones.map((zone) => zone.id) };
+  }
   const rawZones = input['zones'] ?? input['zoneIds'] ?? input['zone_ids'];
   const rawZoneId =
     typeof input['zoneId'] === 'string'

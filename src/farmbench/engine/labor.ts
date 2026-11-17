@@ -115,8 +115,8 @@ export const OWNER_LABOR_COST_CENTS_PER_HOUR = 0;
 export interface OwnerWorkOutcome {
   readonly hoursWorked: number;
   readonly costCents: number;
-  readonly retired: false;
-  readonly deceased: false;
+  readonly retired: boolean;
+  readonly deceased: boolean;
 }
 
 /** Accounts owner labour separately from wages; injury or death handling stays outside. */
@@ -127,15 +127,22 @@ export function ownerLaborCostCents(hoursWorked: number): number {
   return 0;
 }
 
-/** Records unpriced owner work while preserving the no-death, no-retirement rule. */
-export function ownerWorkOutcome(hoursWorked: number): OwnerWorkOutcome {
+/**
+ * Records unpriced owner work. Retirement removes operator hours and death
+ * ends the run; active and ill owners keep working at the lifecycle factor.
+ */
+export function ownerWorkOutcome(
+  hoursWorked: number,
+  lifecycle?: import('./owner-lifecycle.ts').OwnerLifecycleState,
+): OwnerWorkOutcome {
   if (!Number.isFinite(hoursWorked) || hoursWorked < 0) {
     throw new RangeError('owner hours must be finite and non-negative');
   }
+  const status = lifecycle?.status ?? 'active';
   return {
-    hoursWorked,
+    hoursWorked: status === 'active' || status === 'ill' ? hoursWorked : 0,
     costCents: 0,
-    retired: false,
-    deceased: false,
+    retired: status === 'retired',
+    deceased: status === 'deceased',
   };
 }

@@ -1944,6 +1944,24 @@ Verifies the calibrated Plan 29 batch 4 weather anchor, season coherence, wet/dr
 
 Covers [[tests/unit/engine/calibrated-weather.test.ts]] with 7 tests.
 
+## calibrated livestock and machinery (Plan 29 batch 5)
+
+Verifies the calibrated Plan 29 batch 5 species baselines, Wood's lactation curve and dry-off, component pricing and SCC gates, bloom calendar and apiary economics, reportable-disease responses and withdrawal clocks, and machinery, labor, bin and transport values.
+
+Covers [[tests/unit/engine/calibrated-livestock.test.ts]] with 6 tests.
+
+## owner lifecycle outcomes (Plan 29 batch 6)
+
+Verifies the Plan 29 batch 6 owner lifecycle: retirement removes operator labor without ending the run, illness reduces labor 50-100% for 14-90 day episodes, and death ends the run without inheritance.
+
+Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 3 tests.
+
+## enterprise scope handling (Plan 29 batch 7)
+
+Verifies whole-enterprise `scope: "all"` parsing for zones and herds, with unknown zones failing closed.
+
+Covers [[tests/unit/engine/enterprise-scope.test.ts]] with 2 tests.
+
 ## N-to-protein link for malting barley
 
 Verifies N-to-protein link for malting barley: restrained N holds the malting band; excess blows it; late N pushes protein harder than base N.
