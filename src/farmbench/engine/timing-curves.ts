@@ -241,6 +241,240 @@ export function floweringHeatFactor(maxTempC: number, hotDays: number): number {
   );
 }
 
+/** Crop groups with calibrated planting/heat rules (Plan 29 §A.1/A.3). */
+export type CalibratedPlantingCropId = 'corn' | 'soybean' | 'spring_grain';
+
+/** One contiguous late-planting penalty tier; endDay null means open-ended. */
+export interface PlantingPenaltyTier {
+  readonly startDay: number;
+  readonly endDay: number | null;
+  readonly lossPerDay: number;
+}
+
+/** Calibrated optimum window, soil-temperature gate and late tiers for a crop. */
+export interface CalibratedPlantingWindow {
+  readonly optimalStartDay: number;
+  readonly optimalEndDay: number;
+  readonly minSoilTempC: number;
+  readonly lateTiers: readonly PlantingPenaltyTier[];
+}
+
+/**
+ * Canonical planting calendar (Plan 29 §A.1/A.3, Jan-based DOY). Corn optimum
+ * Apr 20-May 5 with -0.5%/day May 11-20 and -1.5%/day after May 20; soybean
+ * optimum Apr 25-May 15 with -0.4%/day May 21-Jun 5 and -1.2%/day after Jun 5;
+ * spring small grains optimum Apr 1-Apr 25 with -1.0%/day after May 1.
+ * Source: Story County / Central Iowa calibrated build, editions 2024/2025 &
+ * 2025/2026; applicable range central Iowa; tolerance band per tier ±0.1%/day.
+ */
+export const CALIBRATED_PLANTING_WINDOWS: Readonly<
+  Record<CalibratedPlantingCropId, CalibratedPlantingWindow>
+> = {
+  corn: {
+    optimalStartDay: 110,
+    optimalEndDay: 125,
+    minSoilTempC: 10,
+    lateTiers: [
+      { startDay: 131, endDay: 140, lossPerDay: 0.005 },
+      { startDay: 141, endDay: null, lossPerDay: 0.015 },
+    ],
+  },
+  soybean: {
+    optimalStartDay: 115,
+    optimalEndDay: 135,
+    minSoilTempC: 10,
+    lateTiers: [
+      { startDay: 141, endDay: 156, lossPerDay: 0.004 },
+      { startDay: 157, endDay: null, lossPerDay: 0.012 },
+    ],
+  },
+  spring_grain: {
+    optimalStartDay: 91,
+    optimalEndDay: 115,
+    minSoilTempC: 3,
+    lateTiers: [{ startDay: 122, endDay: null, lossPerDay: 0.01 }],
+  },
+};
+
+/** Maps a crop id to its calibrated planting group, or null if none applies. */
+export function calibratedPlantingCropForCrop(
+  cropId: string,
+): CalibratedPlantingCropId | null {
+  if (cropId === 'corn' || cropId === 'corn_early') return 'corn';
+  if (cropId === 'soybean') return 'soybean';
+  if (cropId === 'oats' || cropId === 'barley') return 'spring_grain';
+  return null;
+}
+
+/** Yield factor from the canonical late-planting tiers (Plan 29 §A.3). */
+export function calibratedPlantingYieldFactor(
+  cropId: CalibratedPlantingCropId,
+  plantingDay: number,
+): number {
+  const window = CALIBRATED_PLANTING_WINDOWS[cropId];
+  if (window === undefined) {
+    throw new RangeError(`unknown calibrated planting crop: ${String(cropId)}`);
+  }
+  assertDayOfYear(plantingDay, 'planting day');
+  let penalty = 0;
+  for (const tier of window.lateTiers) {
+    if (plantingDay < tier.startDay) continue;
+    const lastDay =
+      tier.endDay === null ? plantingDay : Math.min(plantingDay, tier.endDay);
+    penalty += (lastDay - tier.startDay + 1) * tier.lossPerDay;
+  }
+  return Math.max(0, Math.round((1 - penalty) * 1e6) / 1e6);
+}
+
+/** Soil-temperature gate from the canonical phenology table (Plan 29 §A.1). */
+export function calibratedPlantingSoilTempGate(
+  cropId: CalibratedPlantingCropId,
+  soilTempC: number,
+): boolean {
+  const window = CALIBRATED_PLANTING_WINDOWS[cropId];
+  if (window === undefined) {
+    throw new RangeError(`unknown calibrated planting crop: ${String(cropId)}`);
+  }
+  if (!Number.isFinite(soilTempC)) {
+    throw new RangeError('soil temperature must be finite');
+  }
+  return soilTempC >= window.minSoilTempC;
+}
+
+/**
+ * Crusting emergence loss (Plan 29 §A.3): heavy rain over 25 mm within 48 h
+ * on loam/clay-loam cuts emergence 20-35%. Loss rises linearly to 35% by 75 mm.
+ */
+export const CRUSTING_EMERGENCE = {
+  rainThresholdMm: 25,
+  windowHours: 48,
+  affectedSoils: ['loam', 'clay_loam'],
+  minimumLossPct: 20,
+  maximumLossPct: 35,
+  rainAtMaximumLossMm: 75,
+} as const;
+
+/** Emergence-loss fraction from crusting; 0 outside the calibrated band. */
+export function crustingEmergenceLossFraction(
+  rainMmWithin48h: number,
+  soilTexture: string,
+): number {
+  if (!Number.isFinite(rainMmWithin48h) || rainMmWithin48h < 0) {
+    throw new RangeError('rain within 48 h must be finite and non-negative');
+  }
+  const affectedSoils: readonly string[] = CRUSTING_EMERGENCE.affectedSoils;
+  if (
+    rainMmWithin48h <= CRUSTING_EMERGENCE.rainThresholdMm ||
+    !affectedSoils.includes(soilTexture)
+  ) {
+    return 0;
+  }
+  const span =
+    CRUSTING_EMERGENCE.rainAtMaximumLossMm -
+    CRUSTING_EMERGENCE.rainThresholdMm;
+  const position = Math.min(
+    1,
+    (rainMmWithin48h - CRUSTING_EMERGENCE.rainThresholdMm) / span,
+  );
+  return (
+    (CRUSTING_EMERGENCE.minimumLossPct +
+      position *
+        (CRUSTING_EMERGENCE.maximumLossPct -
+          CRUSTING_EMERGENCE.minimumLossPct)) /
+    100
+  );
+}
+
+/**
+ * Population-based replant triggers (Plan 29 §A.3): corn below 18,000 vs a
+ * 32,000 target before May 25 (DOY 145); soybean below 65,000 vs a 135,000
+ * target before Jun 10 (DOY 161).
+ */
+export const REPLANT_TRIGGERS = {
+  corn: {
+    thresholdPlantsPerAcre: 18_000,
+    targetPlantsPerAcre: 32_000,
+    deadlineDay: 145,
+  },
+  soybean: {
+    thresholdPlantsPerAcre: 65_000,
+    targetPlantsPerAcre: 135_000,
+    deadlineDay: 161,
+  },
+} as const;
+
+/** True when a stand is thin enough, and early enough, to justify replanting. */
+export function replantTriggered(
+  cropId: keyof typeof REPLANT_TRIGGERS,
+  plantsPerAcre: number,
+  plantingDay: number,
+): boolean {
+  const trigger = REPLANT_TRIGGERS[cropId];
+  if (trigger === undefined) {
+    throw new RangeError(`unknown replant crop: ${String(cropId)}`);
+  }
+  if (!Number.isFinite(plantsPerAcre) || plantsPerAcre < 0) {
+    throw new RangeError('plant population must be finite and non-negative');
+  }
+  assertDayOfYear(plantingDay, 'planting day');
+  return (
+    plantingDay <= trigger.deadlineDay &&
+    plantsPerAcre < trigger.thresholdPlantsPerAcre
+  );
+}
+
+/**
+ * Stage-specific flowering heat rules (Plan 29 §A.3). Corn above 35 C at
+ * VT-R1 loses 5-10%/day (midpoint used); soybean above 35 C for more than 3
+ * consecutive days at R1-R2 loses 3%/day; small grains above 32 C at anthesis
+ * lose 4%/day. Source editions 2024/2025 & 2025/2026; central Iowa; tolerance
+ * ±1 percentage point per day.
+ */
+export const FLOWERING_HEAT_RULES = {
+  corn: {
+    thresholdC: 35,
+    minimumLossPctPerDay: 5,
+    maximumLossPctPerDay: 10,
+    minimumHotDays: 1,
+    stage: 'VT_R1',
+  },
+  soybean: {
+    thresholdC: 35,
+    minimumLossPctPerDay: 3,
+    maximumLossPctPerDay: 3,
+    minimumHotDays: 4,
+    stage: 'R1_R2',
+  },
+  small_grain: {
+    thresholdC: 32,
+    minimumLossPctPerDay: 4,
+    maximumLossPctPerDay: 4,
+    minimumHotDays: 1,
+    stage: 'anthesis',
+  },
+} as const;
+
+/** Yield factor for flowering heat; neutral outside the sensitive stage. */
+export function floweringHeatYieldFactor(
+  cropId: keyof typeof FLOWERING_HEAT_RULES,
+  stage: string,
+  maxTempC: number,
+  hotDays: number,
+): number {
+  const rule = FLOWERING_HEAT_RULES[cropId];
+  if (rule === undefined) {
+    throw new RangeError(`unknown flowering-heat crop: ${String(cropId)}`);
+  }
+  if (!Number.isFinite(maxTempC) || !Number.isFinite(hotDays) || hotDays < 0) {
+    throw new RangeError('heat inputs must be finite and non-negative');
+  }
+  if (stage !== rule.stage || maxTempC <= rule.thresholdC) return 1;
+  if (hotDays < rule.minimumHotDays) return 1;
+  const lossPerDayPct =
+    (rule.minimumLossPctPerDay + rule.maximumLossPctPerDay) / 2;
+  return Math.max(0, 1 - (lossPerDayPct / 100) * hotDays);
+}
+
 /** Shatter/pre-harvest loss factor for delayed harvest below safe moisture. */
 export function shatterLossFactor(
   moisturePct: number,

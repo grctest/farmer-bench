@@ -9,6 +9,8 @@
  * an explicit documented exemption); the per-domain files must stay free of
  * cross-domain imports so failures attribute to exactly one subsystem.
  */
+
+import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
 import {
   LEGACY_NMP_FILING_FEE_CENTS,
@@ -18,6 +20,7 @@ import {
   isFertilizerProductId,
   isNitrogenFertilizerProductId,
 } from '../fertilizer.ts';
+import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
 import {
   boundMachineIds,
@@ -26,6 +29,7 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
+import { assertSuccessionState } from '../succession.ts';
 import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
 import {
   assertCareLedgers,
@@ -83,6 +87,9 @@ export function assertStateInvariants(state: FarmState): void {
   assertSensingMarketingWaterState(state);
   assertFoundationSeams(state);
   assertAdvancedSystemsState(state);
+  assertInfrastructureState(state);
+  assertSuccessionState(state);
+  assertBinEntryState(state);
 }
 
 /** Assert compliance state. */

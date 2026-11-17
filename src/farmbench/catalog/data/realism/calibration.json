@@ -196,6 +196,71 @@
       "id": "movement-record-cap",
       "description": "Engineering budget (confidence: medium): premises movement ledger bounded to 256 records.",
       "value": 256
+    },
+    {
+      "id": "gdd-unit-conversion",
+      "description": "Plan 29 §0 (confidence: high): canonical engine GDD is Celsius degree-days; Fahrenheit degree-days are display only. GDD_F = 1.8 * GDD_C; never add or subtract 32. Tolerance exact; named test: crop GDD round-trip.",
+      "value": "GDD_F = 1.8 * GDD_C"
+    },
+    {
+      "id": "gdd-load-unit-validation",
+      "description": "Plan 29 Batch 1 (confidence: high): reject unit-ambiguous GDD catalog rows at load time; canonical keys base_c, upper_c, to_maturity_c_days. Tolerance exact; named test: canonical GDD units.",
+      "value": true
+    },
+    {
+      "id": "mrtn-corn-after-soybean-calibrated",
+      "description": "Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition 2024/2025 (confidence: medium): MRTN 148 lb N/ac, profitable 135-160, N:corn ratio 0.10. Tolerance band tested by nutrient-recommendation-band.",
+      "value": "135-160 lb N/ac (MRTN 148)"
+    },
+    {
+      "id": "mrtn-corn-after-corn-calibrated",
+      "description": "Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition 2024/2025 (confidence: medium): MRTN 202 lb N/ac, profitable 185-218, N:corn ratio 0.10. Tolerance band tested by nutrient-recommendation-band.",
+      "value": "185-218 lb N/ac (MRTN 202)"
+    },
+    {
+      "id": "soybean-n-credit-embedded",
+      "description": "Plan 29 §A.2 (confidence: medium): +30-50 lb N/ac soybean credit is embedded in corn-after-soybean MRTN 148 and is never subtracted again. Tolerance band 30-50; named test: no double count.",
+      "value": "30-50 lb N/ac, embedded"
+    },
+    {
+      "id": "alfalfa-n-credit-bands",
+      "description": "Plan 29 §A.2 (confidence: medium): terminated alfalfa good stands +100-140, fair +60-90, second-year corn +30 lb N/ac. Tolerance band per stand; named test: alfalfa N behavior.",
+      "value": "good 100-140, fair 60-90, second-year 30"
+    },
+    {
+      "id": "cereal-rye-immobilization",
+      "description": "Plan 29 §A.2 (confidence: medium): cereal rye cover immobilizes -20 to -40 lb N/ac when terminated fewer than 10 days before planting. Midpoint 30; named test: cereal rye immobilization.",
+      "value": "-20 to -40 lb N/ac when gap < 10 days"
+    },
+    {
+      "id": "continuous-corn-yield-penalty",
+      "description": "Plan 29 §A.2 (confidence: medium): continuous corn carries a -5% to -15% yield-ceiling penalty versus corn after soybean. Tolerance band 5-15%; named test: continuous corn penalty.",
+      "value": "-5% to -15%"
+    },
+    {
+      "id": "planting-delay-tiers",
+      "description": "Plan 29 §A.3 (confidence: medium): corn -0.5%/day May 11-20 and -1.5%/day after May 20; soybean -0.4%/day May 21-Jun 5 and -1.2%/day after Jun 5; spring grains -1.0%/day after May 1. Tolerance +/-0.1%/day; named test: calibrated planting delay.",
+      "value": "corn 0.5/1.5, soybean 0.4/1.2, grains 1.0 pct per day"
+    },
+    {
+      "id": "crusting-emergence-loss",
+      "description": "Plan 29 §A.3 (confidence: medium): heavy rain over 25 mm within 48 h on loam/clay-loam reduces emergence 20-35%. Tolerance band 20-35%; named test: crusting emergence loss.",
+      "value": "20-35%"
+    },
+    {
+      "id": "replant-triggers",
+      "description": "Plan 29 §A.3 (confidence: medium): replant corn below 18,000 vs 32,000 target before May 25; soybean below 65,000 vs 135,000 before Jun 10. Tolerance exact; named test: replant triggers.",
+      "value": "corn 18k/32k@145, soybean 65k/135k@161"
+    },
+    {
+      "id": "flowering-heat-loss",
+      "description": "Plan 29 §A.3 (confidence: medium): corn >35 C at VT-R1 loses 5-10%/day; soybean >35 C >3 days at R1-R2 loses 3%/day; small grains >32 C at anthesis lose 4%/day. Tolerance +/-1 pct/day; named test: flowering heat.",
+      "value": "corn 5-10, soybean 3, grains 4 pct/day"
+    },
+    {
+      "id": "water-stress-ky",
+      "description": "Plan 29 §A.3 (confidence: medium): 1 - Y/Ym = Ky * (1 - ETa/ETm) with crop/stage Ky table (corn overall 1.30, VT-R1 1.50; soybean 0.85; small grains 1.00; potato 1.10; sugar beet 1.00; alfalfa 1.10). Tolerance +/-0.05; named test: Ky ET deficit.",
+      "value": "crop/stage Ky table"
     }
   ],
   "provenance": { "source": "estimate", "confidence": "low" }

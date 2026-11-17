@@ -1,4 +1,8 @@
 /** Defines agent tools for applying to and managing farm support programs. */
+import {
+  DISASTER_AID_POOLS_CENTS,
+  DISASTER_AID_RATES_CENTS,
+} from '../../engine/disaster-aid.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acreageReportKey,
@@ -24,6 +28,32 @@ const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
     conflictsWith: [],
     poolCents: 2_000_000,
     rateCentsPerAcre: 0,
+    costSharePct: 0,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: false,
+  },
+  feed_disaster: {
+    id: 'feed_disaster',
+    kind: 'disaster',
+    deadlineDay: 336,
+    paymentLagDays: 45,
+    requiredDocuments: ['feed_inventory', 'loss_evidence'],
+    conflictsWith: [],
+    poolCents: DISASTER_AID_POOLS_CENTS.feed,
+    rateCentsPerAcre: DISASTER_AID_RATES_CENTS.feed,
+    costSharePct: 0,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: false,
+  },
+  grazing_disaster: {
+    id: 'grazing_disaster',
+    kind: 'disaster',
+    deadlineDay: 336,
+    paymentLagDays: 45,
+    requiredDocuments: ['pasture_records', 'loss_evidence'],
+    conflictsWith: [],
+    poolCents: DISASTER_AID_POOLS_CENTS.grazing,
+    rateCentsPerAcre: DISASTER_AID_RATES_CENTS.grazing,
     costSharePct: 0,
     requiresApprovalBeforePractice: false,
     conservationRequired: false,

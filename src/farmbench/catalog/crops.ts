@@ -37,8 +37,55 @@ export async function loadCropCatalog(): Promise<CropCatalog> {
   return parseCropCatalog({ schema_version: 1, crops });
 }
 
+const CANONICAL_GDD_KEYS: ReadonlySet<string> = new Set([
+  'base_c',
+  'upper_c',
+  'to_maturity_c_days',
+  'basis',
+  'vernalization_included',
+]);
+
+/**
+ * Rejects GDD catalog rows whose unit convention is ambiguous before the
+ * schema runs. Engine-internal GDD is canonical Celsius degree-days; agent
+ * input in Fahrenheit degree-days must be converted by scaling with 1.8 and
+ * never by adding or subtracting 32 (Plan 29 §0/A.1).
+ */
+export function assertCanonicalGddUnits(value: unknown): void {
+  if (typeof value !== 'object' || value === null || !('crops' in value)) {
+    return;
+  }
+  const crops = (value as { readonly crops?: unknown }).crops;
+  if (!Array.isArray(crops)) return;
+  for (const [index, candidate] of crops.entries()) {
+    if (typeof candidate !== 'object' || candidate === null) continue;
+    const row = candidate as Record<string, unknown>;
+    const gdd = row['gdd'];
+    if (typeof gdd !== 'object' || gdd === null) continue;
+    const gddRow = gdd as Record<string, unknown>;
+    const ambiguousKeys = Object.keys(gddRow).filter((key) => {
+      if (CANONICAL_GDD_KEYS.has(key)) return false;
+      return (
+        key.includes('f_days') ||
+        key.endsWith('_f') ||
+        (key.endsWith('_days') && !key.endsWith('_c_days')) ||
+        ['base', 'upper', 'to_maturity', 'maturity', 'gdd'].includes(key)
+      );
+    });
+    if (ambiguousKeys.length > 0) {
+      const label = typeof row['id'] === 'string' ? row['id'] : `row ${index}`;
+      throw new TypeError(
+        `Ambiguous GDD units in crop catalog ${label}: ${ambiguousKeys.join(', ')}. ` +
+          'Use canonical Celsius degree-days (base_c, upper_c, to_maturity_c_days); ' +
+          'convert Fahrenheit degree-days by scaling with 1.8, never adding or subtracting 32.',
+      );
+    }
+  }
+}
+
 /** Validates the explicit crop catalog and rejects duplicate IDs or invalid dates. */
 export function parseCropCatalog(value: unknown): CropCatalog {
+  assertCanonicalGddUnits(value);
   const catalog = validateCatalogValue<CropCatalog>(
     CropCatalogSchema,
     value,

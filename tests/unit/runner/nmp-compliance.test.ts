@@ -478,7 +478,42 @@ describe('nutrient management plan compliance', () => {
       expect(session.run.state.ledger.postings).toHaveLength(initialPostings);
     });
 
-    test('does not record or charge an initial filing without sufficient cash', async () => {
+    test('charges the construction permit fee on initial filings at or above 1,000 AU', async () => {
+    const run = await createRun({ seed: 'mmp-construction-fee-test' });
+    const cashCents = run.state.finance.cashCents;
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        extendedSystems: {
+          ...run.state.extendedSystems,
+          compliance: {
+            filings: 0,
+            manureFacilities: [
+              {
+                instanceId: 'MF-001',
+                facilityId: 'facility_broiler_confinement_barn',
+              },
+            ],
+          },
+        },
+      },
+    });
+    const status = await invokeTool(session, 'get_mmp_status', {});
+    expect(status.code).toBe('OK');
+    expect(status.data).toMatchObject({
+      animalUnitCapacity: 1_200,
+      constructionPermitFeeQuoteCents: 25_000,
+    });
+    const filing = await invokeTool(session, 'file_report', {
+      report_type: 'mmp',
+    });
+    expect(filing.code).toBe('OK');
+    expect(filing.data).toMatchObject({ feeCents: 50_000 });
+    expect(session.run.state.finance.cashCents).toBe(cashCents - 50_000);
+  });
+
+  test('does not record or charge an initial filing without sufficient cash', async () => {
       const run = await createRun({ seed: 'mmp-insufficient-cash-test' });
       const cashCents = run.state.finance.cashCents;
       const ledger = postLedgerEntry(

@@ -109,6 +109,82 @@ export const heatStress = heatStressFactor;
 export const frostStress = frostStressFactor;
 /** Shared waterlogging stress constant used across yield calculations. */
 export const waterloggingStress = waterloggingStressFactor;
+/**
+ * Stage-specific crop yield-response factors (Ky) for water stress, where
+ * `1 - Y/Ym = Ky * (1 - ETa/ETm)` (Plan 29 §A.3). Source editions 2024/2025 &
+ * 2025/2026, central Iowa; each value is a calibrated point; band tests key
+ * to this table. `overall` is the fallback when no sensitive stage applies.
+ */
+export const WATER_STRESS_KY = {
+  corn: { overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8 },
+  soybean: { overall: 0.85, R1_R2: 0.5, R3_R5: 1.1 },
+  small_grain: { overall: 1.0, boot_anthesis: 1.3 },
+  potato: { overall: 1.1, tuber_initiation_bulking: 1.25 },
+  sugar_beet: { overall: 1.0 },
+  alfalfa: { overall: 1.1 },
+} as const;
+
+export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
+
+/** Ky for a crop/stage, falling back to the crop's overall value. */
+export function kyForCropStage(cropId: WaterStressCropId, stage?: string): number {
+  const table: Readonly<Record<string, number>> | undefined =
+    WATER_STRESS_KY[cropId];
+  if (table === undefined) {
+    throw new RangeError(`unknown water-stress crop: ${String(cropId)}`);
+  }
+  if (stage !== undefined && stage in table) return table[stage] as number;
+  return table['overall'] as number;
+}
+
+/** Yield factor from an ET deficit using the canonical Ky relation. */
+export function etDeficitYieldFactor(
+  cropId: WaterStressCropId,
+  etActualMm: number,
+  etPotentialMm: number,
+  stage?: string,
+): number {
+  if (
+    !Number.isFinite(etActualMm) ||
+    etActualMm < 0 ||
+    !Number.isFinite(etPotentialMm) ||
+    etPotentialMm <= 0
+  ) {
+    throw new RangeError('ET must be finite with a positive potential');
+  }
+  const etRatio = Math.min(1, etActualMm / etPotentialMm);
+  return Math.max(0, 1 - kyForCropStage(cropId, stage) * (1 - etRatio));
+}
+
+/**
+ * Continuous-corn yield-ceiling penalty versus corn after soybean (Plan 29
+ * §A.2): -5% to -15%. The second consecutive corn takes 5%, the third 10%,
+ * and the fourth or later 15%. Central Iowa; band tolerance ±2 percentage
+ * points, keyed by a named band test.
+ */
+export const CONTINUOUS_CORN_YIELD_PENALTY_PCT = {
+  minimum: 5,
+  maximum: 15,
+  secondYear: 5,
+  thirdYear: 10,
+  fourthYearPlus: 15,
+} as const;
+
+/** Yield-ceiling factor for consecutive corn years (1 = no penalty). */
+export function continuousCornYieldFactor(consecutiveCornYears: number): number {
+  if (!Number.isInteger(consecutiveCornYears) || consecutiveCornYears < 1) {
+    throw new RangeError('consecutive corn years must be a positive integer');
+  }
+  if (consecutiveCornYears === 1) return 1;
+  const penalty =
+    consecutiveCornYears === 2
+      ? CONTINUOUS_CORN_YIELD_PENALTY_PCT.secondYear
+      : consecutiveCornYears === 3
+        ? CONTINUOUS_CORN_YIELD_PENALTY_PCT.thirdYear
+        : CONTINUOUS_CORN_YIELD_PENALTY_PCT.fourthYearPlus;
+  return 1 - penalty / 100;
+}
+
 /** Shared lodging stress constant used across yield calculations. */
 export const lodgingStress = lodgingStressFactor;
 

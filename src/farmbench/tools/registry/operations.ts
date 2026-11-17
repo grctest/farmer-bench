@@ -1,13 +1,14 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
-import { binEntryAllowed, mycotoxinRiskIndex } from '../../engine/drying.ts';
+
+import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
+import { binEntryAllowed } from '../../engine/drying.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { adjustReputation } from '../../engine/reputation.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
   AUTOMATION_RULE_KINDS,
   type AutomationRuleKind,
 } from '../../engine/state/advanced-systems-state.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import { planSuccession } from '../../engine/succession.ts';
 import { wasteCollectionDue } from '../../engine/waste-system.ts';
 import {
   asRecord,
@@ -469,29 +470,44 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
-        let dustFireRiskIndex = 0;
-        if (lot !== undefined) {
-          const moisture = lot.moisturePct ?? 14;
-          const temperature =
-            typeof input['grainTemperatureC'] === 'number'
-              ? input['grainTemperatureC']
-              : 20;
-          const hours = lot.wetHoldingHours ?? 0;
-          dustFireRiskIndex = mycotoxinRiskIndex(moisture, temperature, hours);
-        }
+        const grainTemperatureC =
+          typeof input['grainTemperatureC'] === 'number'
+            ? input['grainTemperatureC']
+            : 20;
+        const dustFireRiskIndex = binDustFireRisk(lot, grainTemperatureC);
         if (!gate.allowed) {
-          const next = recordSafetyIncident(state, {
+          let next = recordSafetyIncident(state, {
             category: 'grain bin entry denied',
             detail: gate.reasons.join('; '),
           });
+          next = recordBinEntry(
+            next,
+            {
+              lotId,
+              allowed: false,
+              reasons: gate.reasons,
+              dustFireRiskIndex,
+            },
+            state.clock,
+          );
           return {
             state: next,
             code: 'ENTRY_DENIED',
             data: { allowed: false, reasons: gate.reasons, dustFireRiskIndex },
           };
         }
-        return {
+        const next = recordBinEntry(
           state,
+          {
+            lotId,
+            allowed: true,
+            reasons: [],
+            dustFireRiskIndex,
+          },
+          state.clock,
+        );
+        return {
+          state: next,
           code: 'OK',
           data: {
             allowed: true,
@@ -548,56 +564,24 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { estateCostCents, cashCents: state.finance.cashCents },
           };
         }
-        const ledger =
-          estateCostCents > 0
-            ? postLedgerEntry(
-                state.ledger,
-                state.clock,
-                `Succession plan ${kind}`,
-                [
-                  {
-                    accountId: 'professional_fees',
-                    direction: 'debit',
-                    amountCents: estateCostCents,
-                  },
-                  {
-                    accountId: 'cash',
-                    direction: 'credit',
-                    amountCents: estateCostCents,
-                  },
-                ],
-              )
-            : state.ledger;
-        let next: FarmState = {
-          ...state,
-          ledger,
-          finance: {
-            ...state.finance,
-            cashCents: accountBalanceCents(ledger, 'cash'),
-          },
-          notices: [
-            ...state.notices,
-            {
-              id: `NOTICE-SUCCESSION-${state.clock.yearIndex}-${state.clock.day}`,
-              day: state.clock.day,
-              yearIndex: state.clock.yearIndex,
-              phase: state.clock.phase,
-              code: 'SUCCESSION_PLANNED',
-              message: `${kind} succession plan named ${successor}; estate liquidity ${estateCostCents}c`,
-            },
-          ],
-        };
-        next = adjustReputation(
-          next,
-          'lender',
-          successor.length > 0 ? 5 : 0,
-          'succession plan filed',
-        );
-        return {
-          state: next,
-          code: 'OK',
-          data: { kind, successor, estateCostCents, configured: true },
-        };
+        try {
+          const next = planSuccession(state, {
+            successorId: successor,
+            planKind: kind as 'retirement' | 'illness' | 'death',
+            estateCostCents,
+          });
+          return {
+            state: next,
+            code: 'OK',
+            data: { kind, successor, estateCostCents, configured: true },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: { message: (error as Error).message },
+          };
+        }
       },
     },
   },

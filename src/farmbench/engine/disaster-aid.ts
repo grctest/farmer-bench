@@ -36,6 +36,13 @@ export const DISASTER_AID_POOLS_CENTS: Readonly<
 /** Notice window: a loss must be reported within 30 days. */
 export const DISASTER_AID_NOTICE_DAYS = 30;
 
+/** Semantic document ids accepted by the aid workflow. */
+export const DISASTER_AID_DOCUMENT_IDS = [
+  'feed_inventory',
+  'pasture_records',
+  'loss_evidence',
+] as const;
+
 /** Provisional reimbursement lag in days. */
 export const DISASTER_AID_LAG_DAYS = 45;
 
@@ -46,6 +53,7 @@ export interface DisasterAidInput {
   readonly lossDay: number;
   readonly reportedDay: number;
   readonly acres: number;
+  readonly maxAcres?: number;
   readonly filedDocuments: readonly string[];
   readonly requiredDocuments: readonly string[];
 }
@@ -58,7 +66,8 @@ export interface DisasterAidDecision {
     | 'UNLINKED_EVENT'
     | 'LATE_NOTICE'
     | 'MISSING_DOCUMENT'
-    | 'INVALID_ACRES';
+    | 'INVALID_ACRES'
+    | 'FUNDS_EXHAUSTED';
   readonly paymentCents: number;
   readonly poolRemainingCents: number;
   readonly dueDay: number;
@@ -70,13 +79,22 @@ export function evaluateDisasterAid(
   input: DisasterAidInput,
   poolRemainingCents: number,
 ): DisasterAidDecision {
+  for (const day of [input.lossDay, input.reportedDay]) {
+    if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+      throw new RangeError('disaster-aid days must be integers from 1 to 365');
+    }
+  }
   const event = state.events.find(
     (candidate) =>
       candidate.eventId === input.eventId &&
       candidate.yearIndex === state.clock.yearIndex,
   );
+  const active =
+    event !== undefined &&
+    state.clock.ticks >= event.startTick &&
+    state.clock.ticks <= event.expiresAtTick;
   if (
-    event === undefined ||
+    !active ||
     !(FORAGE_DISASTER_EVENTS as readonly string[]).includes(input.eventId)
   ) {
     return {
@@ -98,10 +116,14 @@ export function evaluateDisasterAid(
       dueDay: input.reportedDay,
     };
   }
+  const unknown = input.filedDocuments.filter(
+    (documentId) =>
+      !(DISASTER_AID_DOCUMENT_IDS as readonly string[]).includes(documentId),
+  );
   const missing = input.requiredDocuments.filter(
     (documentId) => !input.filedDocuments.includes(documentId),
   );
-  if (missing.length > 0) {
+  if (unknown.length > 0 || missing.length > 0) {
     return {
       eligible: false,
       code: 'MISSING_DOCUMENT',
@@ -110,7 +132,11 @@ export function evaluateDisasterAid(
       dueDay: input.reportedDay,
     };
   }
-  if (!Number.isFinite(input.acres) || input.acres <= 0) {
+  if (
+    !Number.isFinite(input.acres) ||
+    input.acres <= 0 ||
+    (input.maxAcres !== undefined && input.acres > input.maxAcres)
+  ) {
     return {
       eligible: false,
       code: 'INVALID_ACRES',
@@ -123,8 +149,17 @@ export function evaluateDisasterAid(
     input.acres * DISASTER_AID_RATES_CENTS[input.kind],
   );
   const paymentCents = Math.min(requested, Math.max(0, poolRemainingCents));
+  if (paymentCents <= 0) {
+    return {
+      eligible: false,
+      code: 'FUNDS_EXHAUSTED',
+      paymentCents: 0,
+      poolRemainingCents,
+      dueDay: input.reportedDay,
+    };
+  }
   return {
-    eligible: paymentCents > 0,
+    eligible: true,
     code: 'OK',
     paymentCents,
     poolRemainingCents: poolRemainingCents - paymentCents,

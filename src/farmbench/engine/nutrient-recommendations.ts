@@ -13,7 +13,10 @@ export interface CornMRTNNitrogenBand {
   readonly previousCropId: 'corn' | 'soybean' | 'alfalfa';
   readonly minimumRateLbNPerAcre: number;
   readonly maximumRateLbNPerAcre: number;
+  /** Point MRTN rate solved at the published 0.10 N:corn price ratio. */
+  readonly mrtnRateLbNPerAcre: number;
   readonly source: 'agronomy nutrient guidance';
+  readonly edition: 'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025';
   readonly evidenceStatus: 'provisional';
 }
 
@@ -27,10 +30,27 @@ export interface SoybeanNitrogenGuidance {
   readonly limitation: string;
 }
 
-const CORN_MRTN_BANDS = {
-  soybean: { minimumRateLbNPerAcre: 140, maximumRateLbNPerAcre: 150 },
-  corn: { minimumRateLbNPerAcre: 190, maximumRateLbNPerAcre: 200 },
+/**
+ * Calibrated MRTN rotation bands (Plan 29 §A.2). Iowa State Extension CROP
+ * 3073 / Regional CNRC, Iowa State Edition, 2024/2025, evaluated at the 0.10
+ * N:corn price ratio ($0.45/lb N : $4.50/bu corn).
+ */
+export const CORN_MRTN_BANDS = {
+  soybean: {
+    minimumRateLbNPerAcre: 135,
+    maximumRateLbNPerAcre: 160,
+    mrtnRateLbNPerAcre: 148,
+  },
+  corn: {
+    minimumRateLbNPerAcre: 185,
+    maximumRateLbNPerAcre: 218,
+    mrtnRateLbNPerAcre: 202,
+  },
 } as const;
+
+/** Source edition for the calibrated agronomy values (Plan 29 §0). */
+export const CALIBRATED_AGRONOMY_EDITION =
+  'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025' as const;
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
 /** Returns soybean no-routine nitrogen guidance without implying a calibrated zero rate. */
@@ -61,7 +81,7 @@ export function cornMRTNNitrogenBand(
   }
   // Corn after alfalfa has no separate published band: the corn-after-soybean
   // legume-base band applies, with the terminated-stand credit netted in the
-  // recommendation below (provisional, pending M13-10 review).
+  // recommendation below.
   const rates =
     supportedPreviousCropId === 'corn'
       ? CORN_MRTN_BANDS.corn
@@ -71,37 +91,86 @@ export function cornMRTNNitrogenBand(
     previousCropId: supportedPreviousCropId,
     ...rates,
     source: 'agronomy nutrient guidance',
+    edition: CALIBRATED_AGRONOMY_EDITION,
     evidenceStatus: 'provisional',
   };
 }
 
-/** Soybean nitrogen credit carried to the next corn crop (lb N/ac). */
-export const SOYBEAN_NITROGEN_CREDIT_LB_AC = 23;
+/**
+ * Soybean nitrogen credit carried to the next corn crop (lb N/ac, 30-50 band,
+ * midpoint 40). This credit is already embedded in the corn-after-soybean
+ * MRTN of 148 lb N/ac and must not be subtracted a second time (Plan 29 §A.2).
+ */
+export const SOYBEAN_NITROGEN_CREDIT_LB_AC = 40;
+
+/** Calibrated soybean N-credit band and its no-double-count rule. */
+export const SOYBEAN_NITROGEN_CREDIT_BAND = {
+  minimumLbNPerAcre: 30,
+  maximumLbNPerAcre: 50,
+  embeddedInCornAfterSoybeanMrtn: true,
+} as const;
 
 /** Preceding-cover nitrogen credit for oilseed-radish and cover mixes (lb N/ac). */
 export const COVER_CROP_NITROGEN_CREDIT_LB_AC = 38;
 
 /**
  * Corn-after-corn N uplift over the corn-after-soy band midpoint (lb N/ac).
- * The corn bands (190-200 vs 140-150) differ by 50 lb; the uplift keeps
- * corn-after-soy and corn-after-corn recommendations distinct at order time.
+ * Calibrated band midpoints are 201.5 (185-218) vs 147.5 (135-160), a 54 lb
+ * difference; the uplift keeps the two rotations distinct at order time.
  */
-export const CORN_ON_CORN_N_UPLIFT_LB_AC = 50;
+export const CORN_ON_CORN_N_UPLIFT_LB_AC = 54;
 
 /** One-time residue credit vs multi-year pool supply, kept distinct for the ledger. */
 export type NitrogenCreditKind = 'residue_one_time' | 'soil_pool';
 
-/** Alfalfa stand quality driving the terminated-stand N credit (packet bands). */
-export type AlfalfaStandQuality = 'good' | 'fair' | 'unknown';
+/** Alfalfa stand quality driving the terminated-stand N credit. */
+export type AlfalfaStandQuality = 'good' | 'fair' | 'second_year' | 'unknown';
 
-/** Terminated-alfalfa N credit by stand (lb N/ac, provisional packet midpoints). */
+/**
+ * Terminated-alfalfa N credit by stand (lb N/ac). Good stands 100-140 (mid
+ * 120), fair stands 60-90 (mid 75), second-year corn 30; unknown uses the
+ * conservative 60 floor (Plan 29 §A.2).
+ */
 export const ALFALFA_NITROGEN_CREDIT_LB_AC: Readonly<
   Record<AlfalfaStandQuality, number>
 > = {
   good: 120,
   fair: 75,
+  second_year: 30,
   unknown: 60,
 };
+
+/** Applicable credit bands by alfalfa stand (Plan 29 §A.2). */
+export const ALFALFA_NITROGEN_CREDIT_BANDS = {
+  good: { minimumLbNPerAcre: 100, maximumLbNPerAcre: 140 },
+  fair: { minimumLbNPerAcre: 60, maximumLbNPerAcre: 90 },
+  second_year: { minimumLbNPerAcre: 30, maximumLbNPerAcre: 30 },
+} as const;
+
+/** Cereal-rye early-spring N immobilization: -20 to -40 lb N/ac (mid 30) when
+ * terminated fewer than 10 days before planting (Plan 29 §A.2). */
+export const CEREAL_RYE_IMMOBILIZATION = {
+  minimumLbNPerAcre: 20,
+  maximumLbNPerAcre: 40,
+  terminationGapDays: 10,
+} as const;
+
+/** Immobilization penalty (lb N/ac) to add back when cereal rye is terminated late. */
+export function cerealRyeImmobilizationPenaltyLbAc(
+  daysBeforePlanting: number,
+): number {
+  if (!Number.isFinite(daysBeforePlanting)) {
+    throw new RangeError('termination gap must be finite');
+  }
+  if (daysBeforePlanting >= CEREAL_RYE_IMMOBILIZATION.terminationGapDays) {
+    return 0;
+  }
+  return (
+    (CEREAL_RYE_IMMOBILIZATION.minimumLbNPerAcre +
+      CEREAL_RYE_IMMOBILIZATION.maximumLbNPerAcre) /
+    2
+  );
+}
 
 /** Dry-bean residue N credit (lb N/ac, provisional). */
 export const DRY_BEAN_NITROGEN_CREDIT_LB_AC = 15;
@@ -312,7 +381,15 @@ export interface CornNitrogenRecommendation {
   readonly previousCropId: 'corn' | 'soybean' | 'alfalfa';
   readonly bandMinimumLbNPerAcre: number;
   readonly bandMaximumLbNPerAcre: number;
+  readonly mrtnRateLbNPerAcre: number;
+  readonly edition: typeof CALIBRATED_AGRONOMY_EDITION;
   readonly creditLbNPerAcre: number;
+  /** Soybean credit embedded in the 148 lb MRTN: reported, never re-subtracted. */
+  readonly embeddedSoybeanCreditLbNPerAcre: number;
+  /** Credits actually netted from the band (all credits minus the embedded one). */
+  readonly appliedCreditLbNPerAcre: number;
+  /** Late-terminated cereal-rye N immobilization added back to the rate. */
+  readonly cerealRyeImmobilizationLbNPerAcre: number;
   readonly residueLbNPerAcre: number;
   readonly coverLbNPerAcre: number;
   /** Terminated-legume (alfalfa/dry-bean) credit; soybean/cover stay in residue/cover. */
@@ -339,17 +416,18 @@ export interface CornNitrogenRecommendation {
 }
 
 /**
- * Corn N recommendation: documented MRTN band for the rotation, minus
- * residue/cover/legume/manure/organic-matter/nitrate credits, with the
- * corn-on-corn uplift explicit so the second corn is never starved at the
- * corn-after-soy rate. Optional fall gating grosses the as-applied rate up
- * for wet-spring loss; rescue timing, price-ratio validity and P/K/lime are
- * reported alongside rather than folded into the rate. All magnitudes stay
- * provisional pending the M13-10 domain review.
+ * Corn N recommendation from the calibrated MRTN band for the rotation. The
+ * soybean residue credit is already embedded in the corn-after-soybean MRTN
+ * and is reported but not subtracted again; alfalfa, manure, organic matter
+ * and nitrate credits are netted, and late cereal-rye immobilization is added
+ * back. Corn-after-corn carries the higher 202 lb MRTN so the second corn is
+ * never starved at the corn-after-soy rate. Fall gating, rescue timing,
+ * price-ratio validity and P/K/lime are reported alongside the rate.
  */
 export function cornNitrogenRecommendation(input: {
   readonly previousCropId: string;
   readonly coverCropId?: string;
+  readonly coverTerminationDaysBeforePlanting?: number;
   readonly alfalfaStandQuality?: AlfalfaStandQuality;
   readonly manureLbNPerAcre?: number;
   readonly organicMatterPct?: number;
@@ -410,9 +488,29 @@ export function cornNitrogenRecommendation(input: {
   }
   const midpoint =
     (band.minimumRateLbNPerAcre + band.maximumRateLbNPerAcre) / 2;
+  // The 30-50 lb soybean credit is already inside the 148 lb corn-after-soy
+  // MRTN. Report it, but never subtract it from the band a second time.
+  const embeddedSoybeanCreditLbNPerAcre =
+    band.previousCropId === 'soybean' ? SOYBEAN_NITROGEN_CREDIT_LB_AC : 0;
+  const appliedCreditLbNPerAcre = Math.max(
+    0,
+    creditLbNPerAcre - embeddedSoybeanCreditLbNPerAcre,
+  );
+  const cerealRyeImmobilizationLbNPerAcre =
+    input.coverCropId === 'cereal_rye' &&
+    input.coverTerminationDaysBeforePlanting !== undefined
+      ? cerealRyeImmobilizationPenaltyLbAc(
+          input.coverTerminationDaysBeforePlanting,
+        )
+      : 0;
   const recommendedLbNPerAcre = Math.max(
     0,
-    Math.round((midpoint - creditLbNPerAcre) * 10) / 10,
+    Math.round(
+      (midpoint -
+        appliedCreditLbNPerAcre +
+        cerealRyeImmobilizationLbNPerAcre) *
+        10,
+    ) / 10,
   );
   const fallAssessment =
     input.fallPlan === undefined
@@ -452,7 +550,12 @@ export function cornNitrogenRecommendation(input: {
     previousCropId: band.previousCropId,
     bandMinimumLbNPerAcre: band.minimumRateLbNPerAcre,
     bandMaximumLbNPerAcre: band.maximumRateLbNPerAcre,
+    mrtnRateLbNPerAcre: band.mrtnRateLbNPerAcre,
+    edition: CALIBRATED_AGRONOMY_EDITION,
     creditLbNPerAcre,
+    embeddedSoybeanCreditLbNPerAcre,
+    appliedCreditLbNPerAcre,
+    cerealRyeImmobilizationLbNPerAcre,
     residueLbNPerAcre: credits.residueLbNPerAcre,
     coverLbNPerAcre: credits.coverLbNPerAcre,
     legumeLbNPerAcre,

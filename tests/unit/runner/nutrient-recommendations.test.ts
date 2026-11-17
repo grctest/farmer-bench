@@ -45,8 +45,11 @@ describe('nutrient recommendations', () => {
     expect(cornAfterSoy.data).toMatchObject({
       cropId: 'corn',
       previousCropId: 'soybean',
-      minimumRateLbNPerAcre: 140,
-      maximumRateLbNPerAcre: 150,
+      minimumRateLbNPerAcre: 135,
+      maximumRateLbNPerAcre: 160,
+      mrtnRateLbNPerAcre: 148,
+      edition:
+        'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025',
       evidenceStatus: 'provisional',
       adjustmentsApplied: [],
     });
@@ -59,8 +62,9 @@ describe('nutrient recommendations', () => {
     expect(cornAfterCorn.code).toBe('OK');
     expect(cornAfterCorn.data).toMatchObject({
       previousCropId: 'corn',
-      minimumRateLbNPerAcre: 190,
-      maximumRateLbNPerAcre: 200,
+      minimumRateLbNPerAcre: 185,
+      maximumRateLbNPerAcre: 218,
+      mrtnRateLbNPerAcre: 202,
     });
 
     const unsupported = await invokeTool(session, 'get_corn_mrtn_n_rate_band', {
@@ -104,11 +108,11 @@ describe('nutrient recommendations', () => {
     expect(data.nitrateCredit.available).toBe(true);
     expect(data.adjustmentsApplied).toEqual(['soil_test_nitrate']);
     expect(data.minimumRateLbNPerAcre).toBeCloseTo(
-      Math.max(0, 140 - data.nitrateCredit.lbPerAcre),
+      Math.max(0, 135 - data.nitrateCredit.lbPerAcre),
       10,
     );
     expect(data.maximumRateLbNPerAcre).toBeCloseTo(
-      Math.max(0, 150 - data.nitrateCredit.lbPerAcre),
+      Math.max(0, 160 - data.nitrateCredit.lbPerAcre),
       10,
     );
   });

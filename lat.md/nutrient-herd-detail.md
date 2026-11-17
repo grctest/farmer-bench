@@ -14,7 +14,7 @@ Crop nutrient uptake follows stage-shaped curves rather than flat rates.
 
 Nitrogen guidance encodes agronomic rules for corn and soybeans.
 
-[[src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand]] returns an MRTN band for corn, and [[src/farmbench/engine/nutrient-recommendations.ts#soybeanNitrogenGuidance]] advises on soybeans. [[src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_LB_AC]] sets the legume credit.
+[[src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand]] returns a calibrated MRTN band for corn (135-160 lb N/ac after soybean at MRTN 148, 185-218 after corn at MRTN 202) from CROP 3073 / Regional CNRC, Iowa State Edition 2024/2025 at the 0.10 price ratio, and [[src/farmbench/engine/nutrient-recommendations.ts#soybeanNitrogenGuidance]] advises on soybeans. The 30-50 lb soybean credit in [[src/farmbench/engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_BAND]] is already embedded in the corn-after-soybean MRTN, so [[src/farmbench/engine/nutrient-recommendations.ts#cornNitrogenRecommendation]] reports it but never subtracts it twice. [[src/farmbench/engine/nutrient-recommendations.ts#ALFALFA_NITROGEN_CREDIT_BANDS]] holds good/fair/second-year alfalfa credits, and [[src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc]] grosses up N for late-terminated cereal rye.
 
 ## Timing and retention
 

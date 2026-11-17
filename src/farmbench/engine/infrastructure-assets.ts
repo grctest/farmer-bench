@@ -45,11 +45,16 @@ export interface InfrastructureState {
   readonly assets: readonly InfrastructureAssetState[];
 }
 
+/** Maximum tracked infrastructure assets per farm. */
+export const MAX_INFRASTRUCTURE_ASSETS = 100;
+
 /** Ownership transfer record for deeper succession. */
 export interface SuccessionTransferState {
   readonly successorId: string;
   readonly planKind: 'retirement' | 'illness' | 'death';
   readonly transferredParcelIds: readonly string[];
+  readonly transferredObligationIds?: readonly string[];
+  readonly transferredLeaseIds?: readonly string[];
   readonly yearIndex: number;
   readonly day: number;
   readonly estateCostCents: number;
@@ -233,21 +238,186 @@ export function repairInfrastructureAsset(
   };
 }
 
+/** True when a failed asset blocks field work on the given field. */
+export function infrastructureBlocksField(
+  state: FarmState,
+  fieldId: string,
+): boolean {
+  return (state.extendedSystems?.infrastructure?.assets ?? []).some(
+    (asset) =>
+      asset.failed === true &&
+      (asset.fieldId === fieldId || asset.fieldId === undefined),
+  );
+}
+
+/** Validates infrastructure and succession seams without changing them. */
+export function assertInfrastructureState(state: FarmState): void {
+  const assets = state.extendedSystems?.infrastructure?.assets;
+  if (assets !== undefined) {
+    if (!Array.isArray(assets) || assets.length > MAX_INFRASTRUCTURE_ASSETS) {
+      throw new TypeError('infrastructure assets must be a bounded array');
+    }
+    const ids = new Set<string>();
+    const fieldIds = new Set(state.fields.map((field) => field.id));
+    for (const asset of assets) {
+      if (asset.id.length === 0 || ids.has(asset.id)) {
+        throw new TypeError(`infrastructure asset ${asset.id} is invalid`);
+      }
+      ids.add(asset.id);
+      if (
+        !(INFRASTRUCTURE_ASSET_KINDS as readonly string[]).includes(asset.kind)
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.kind} has unknown kind`,
+        );
+      }
+      if (asset.fieldId !== undefined && !fieldIds.has(asset.fieldId)) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} references an unknown field`,
+        );
+      }
+      condition(asset.conditionPct);
+      if (
+        !Number.isSafeInteger(asset.dueDay) ||
+        asset.dueDay < 1 ||
+        asset.dueDay > 365
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} due day is invalid`,
+        );
+      }
+      if (
+        !Number.isSafeInteger(asset.repairCostCents) ||
+        asset.repairCostCents < 0
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} repair cost is invalid`,
+        );
+      }
+      if (
+        (asset.lastInspectedYearIndex === undefined) !==
+        (asset.lastInspectedDay === undefined)
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} inspection date is incomplete`,
+        );
+      }
+      if (
+        asset.failed === true &&
+        (asset.failedYearIndex === undefined || asset.failedDay === undefined)
+      ) {
+        throw new TypeError(
+          `infrastructure asset ${asset.id} failure date is missing`,
+        );
+      }
+    }
+  }
+  const succession = state.succession;
+  const seam = state.extendedSystems?.successionTransfer;
+  if (succession === undefined && seam === undefined) return;
+  if (succession !== undefined && seam !== undefined && succession !== seam) {
+    throw new TypeError('succession seams disagree');
+  }
+  const transfer = succession ?? seam;
+  if (transfer === undefined) return;
+  if (transfer.successorId.length === 0) {
+    throw new TypeError('succession successor must not be blank');
+  }
+  if (!['retirement', 'illness', 'death'].includes(transfer.planKind)) {
+    throw new TypeError('succession plan kind is invalid');
+  }
+  if (
+    !Number.isSafeInteger(transfer.yearIndex) ||
+    transfer.yearIndex < 0 ||
+    !Number.isSafeInteger(transfer.day) ||
+    transfer.day < 1 ||
+    transfer.day > 365
+  ) {
+    throw new TypeError('succession transfer date is invalid');
+  }
+  if (
+    !Number.isSafeInteger(transfer.estateCostCents) ||
+    transfer.estateCostCents < 0
+  ) {
+    throw new TypeError('succession estate cost is invalid');
+  }
+  const parcelIds = new Set(
+    state.land.parcels.map((parcel) => parcel.parcelId),
+  );
+  for (const parcelId of transfer.transferredParcelIds) {
+    if (!parcelIds.has(parcelId)) {
+      throw new TypeError(`succession references unknown parcel ${parcelId}`);
+    }
+  }
+}
+
 /** Emits overdue/failure notices for infrastructure at Night. */
 export function advanceInfrastructureNight(
   state: FarmState,
   clock: SimClock,
+  seed?: string,
 ): FarmState {
-  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
-  const flagged = assets.filter(
+  const assets = state.extendedSystems?.infrastructure?.assets;
+  if (assets === undefined || assets.length === 0) return state;
+  const inspected = [...assets];
+  if (seed !== undefined && seed.length > 0) {
+    for (const [index, asset] of assets.entries()) {
+      if (asset.failed === true) continue;
+      if (asset.lastInspectedYearIndex === clock.yearIndex) continue;
+      if (clock.day < asset.dueDay) continue;
+      const overdueYears =
+        clock.yearIndex - (asset.lastInspectedYearIndex ?? clock.yearIndex);
+      const overdueDays =
+        Math.max(0, overdueYears) * 365 + (clock.day - asset.dueDay);
+      const risk = Math.min(
+        0.9,
+        ((100 - asset.conditionPct) / 100) * 0.2 + overdueDays * 0.002,
+      );
+      const draw = uniform(
+        seed,
+        'machinery',
+        clock.day,
+        `infrastructure-night:${clock.yearIndex}:${asset.id}`,
+        0,
+      );
+      if (draw < risk) {
+        inspected[index] = {
+          ...asset,
+          failed: true,
+          failedYearIndex: clock.yearIndex,
+          failedDay: clock.day,
+          conditionPct: Math.max(0, asset.conditionPct - 15),
+        };
+      }
+    }
+  }
+  const changed = inspected.some((asset, index) => asset !== assets[index]);
+  const flagged = inspected.filter(
     (asset) =>
       asset.failed === true ||
       (asset.lastInspectedYearIndex !== clock.yearIndex &&
         clock.day >= asset.dueDay),
   );
-  if (flagged.length === 0) return state;
+  if (flagged.length === 0) {
+    if (!changed) return state;
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        infrastructure: { assets: inspected },
+      },
+    };
+  }
   return {
     ...state,
+    ...(changed
+      ? {
+          extendedSystems: {
+            ...state.extendedSystems,
+            infrastructure: { assets: inspected },
+          },
+        }
+      : {}),
     notices: [
       ...state.notices,
       ...flagged.map((asset, index) => ({

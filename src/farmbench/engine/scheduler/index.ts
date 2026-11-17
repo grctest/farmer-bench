@@ -8,6 +8,7 @@ import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
 import { applyFieldOperationCompletion } from '../crop-operations.ts';
 import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { applyEffects, type Effect } from '../effects.ts';
+import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { workerAvailable } from '../labor.ts';
 import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
 import {
@@ -289,7 +290,11 @@ export function runScheduler(
     availableSlots -= 1;
 
     const field = fieldById.get(order.fieldId);
-    if (field === undefined || !field.trafficable) {
+    if (
+      field === undefined ||
+      !field.trafficable ||
+      infrastructureBlocksField(state, order.fieldId)
+    ) {
       const pausedOrder = pauseWorkOrder(
         order,
         'weather',
@@ -417,7 +422,11 @@ export function runScheduler(
         (candidate) => candidate.id !== order.id,
       );
       const field = fieldById.get(order.fieldId);
-      if (field === undefined || !field.trafficable) {
+      if (
+        field === undefined ||
+        !field.trafficable ||
+        infrastructureBlocksField(state, order.fieldId)
+      ) {
         continue;
       }
       // Truck slots: haul/transport work only dispatches while a truck slot
@@ -683,6 +692,7 @@ function resumeWeatherPausedOrders(
     if (
       field === undefined ||
       !field.trafficable ||
+      infrastructureBlocksField(state, order.fieldId) ||
       machine === undefined ||
       machine.condition <= 0 ||
       machine.outOfService === true ||
@@ -769,7 +779,11 @@ export function createSchedulerSystem(
       const capacity = phaseCapacity(completedClock, options.resources);
       const automation =
         completedClock.phase === 'night'
-          ? runNightAutomations(state, completedClock)
+          ? runNightAutomations(
+              state,
+              completedClock,
+              typeof context.seed === 'string' ? context.seed : undefined,
+            )
           : { state, executions: [] as const };
       let working = automation.state;
       if (automation.executions.length > 0) {

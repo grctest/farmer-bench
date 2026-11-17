@@ -105,7 +105,7 @@ function fileManureManagementPlan(
   }
 
   const feeCents = isInitial
-    ? MMP_INITIAL_FILING_FEE_CENTS
+    ? MMP_INITIAL_FILING_FEE_CENTS + status.constructionPermitFeeQuoteCents
     : status.annualFeeDueCents;
   if (!Number.isSafeInteger(feeCents) || feeCents <= 0) {
     throw new RangeError('MMP filing fee must be a positive safe integer');

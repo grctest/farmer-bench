@@ -8,15 +8,64 @@ const KILOGRAMS_PER_THOUSAND_GALLONS_AT_WATER_DENSITY = 3_785.411784;
 const FIRST_WINTER_BAN_CROP_YEAR_DAY = 296;
 const LAST_WINTER_BAN_CROP_YEAR_DAY = 32;
 
+/** Canonical nutrient-analysis basis for a manure profile (Plan 29 §B). */
+export type ManureNutrientBasis = 'short_ton' | 'thousand_gallons';
+
+/** Canonical display unit for each nutrient-analysis basis. */
+export const MANURE_NUTRIENT_UNITS: Readonly<
+  Record<ManureNutrientBasis, string>
+> = {
+  short_ton: 'lb/ton',
+  thousand_gallons: 'lb/1,000 gal',
+};
+
 interface ManureProfile {
-  readonly nutrientBasis: 'short_ton' | 'thousand_gallons';
+  readonly nutrientBasis: ManureNutrientBasis;
   readonly nitrogenLb: number;
   readonly phosphorusP2o5Lb: number;
   readonly potassiumK2oLb: number;
   readonly yearOneNitrogenAvailability: number;
 }
 
-const MANURE_PROFILES = {
+/**
+ * Calibrated manure nutrient profiles (Plan 29 §B). Values are lb of N,
+ * P2O5 and K2O per 1,000 gal (liquid) or per ton (solid); first-year N
+ * availability is a fraction of total N. Source: Story County / Central Iowa
+ * calibrated build, 2024/2025 & 2025/2026 editions; each band is keyed by a
+ * named test in calibrated-manure.test.ts.
+ */
+export const MANURE_PROFILE_BANDS = {
+  swine_liquid_pit: {
+    nutrientBasis: 'thousand_gallons',
+    nitrogenLb: { value: 50, tolerancePct: 5 },
+    phosphorusP2o5Lb: { value: 35, tolerancePct: 5 },
+    potassiumK2oLb: { value: 30, tolerancePct: 5 },
+    yearOneNitrogenAvailabilityPct: { min: 90, max: 100 },
+  },
+  beef_solid_feedlot: {
+    nutrientBasis: 'short_ton',
+    nitrogenLb: { value: 15, tolerancePct: 5 },
+    phosphorusP2o5Lb: { value: 10, tolerancePct: 5 },
+    potassiumK2oLb: { value: 12, tolerancePct: 5 },
+    yearOneNitrogenAvailabilityPct: { min: 30, max: 40 },
+  },
+  dairy_liquid_slurry: {
+    nutrientBasis: 'thousand_gallons',
+    nitrogenLb: { value: 24, tolerancePct: 5 },
+    phosphorusP2o5Lb: { value: 12, tolerancePct: 5 },
+    potassiumK2oLb: { value: 22, tolerancePct: 5 },
+    yearOneNitrogenAvailabilityPct: { min: 50, max: 60 },
+  },
+  poultry_dry_litter: {
+    nutrientBasis: 'short_ton',
+    nitrogenLb: { value: 60, tolerancePct: 5 },
+    phosphorusP2o5Lb: { value: 55, tolerancePct: 5 },
+    potassiumK2oLb: { value: 40, tolerancePct: 5 },
+    yearOneNitrogenAvailabilityPct: { min: 70, max: 80 },
+  },
+} as const;
+
+export const MANURE_PROFILES = {
   swine_liquid_pit: {
     nutrientBasis: 'thousand_gallons',
     nitrogenLb: 50,
@@ -81,6 +130,116 @@ export function isWithinProvisionalWinterManureBan(
   );
 }
 
+/**
+ * Split winter spreading rules (Plan 29 §B). Snow-covered ground is banned
+ * Dec 21-Apr 1 (crop-year days 296-365 + 1-32); frozen ground is banned
+ * Feb 1-Apr 1 (days 338-365 + 1-32). The rule applies only to liquid manure
+ * from a CFO above 500 design animal units, and an emergency DNR variance is
+ * the sole exemption. Applicable range central Iowa; both windows carry a
+ * ±1-day tolerance, keyed by a named test.
+ */
+export const MANURE_WINTER_RULES = {
+  snowCovered: {
+    startCropYearDay: 296,
+    endCropYearDay: 32,
+    minimumSnowCoverCm: 10,
+    basis: 'Dec 21 - Apr 1, snow-covered ground',
+  },
+  frozenGround: {
+    startCropYearDay: 338,
+    endCropYearDay: 32,
+    basis: 'Feb 1 - Apr 1, frozen ground',
+  },
+  appliesTo: {
+    liquidNutrientBasis: 'thousand_gallons',
+    minimumCfoAnimalUnits: 500,
+  },
+  exemption: 'emergency_dnr_variance',
+  validityBands: { windowToleranceDays: 1, minimumAu: 500 },
+} as const;
+
+/** Structured winter spreading assessment for a single manure application. */
+export interface ManureWinterSpreadAssessment {
+  readonly applicable: boolean;
+  readonly prohibited: boolean;
+  readonly reasons: readonly string[];
+  readonly emergencyVariance: boolean;
+  readonly basis: string;
+}
+
+/** Evaluates the calibrated winter rule; deterministic from explicit inputs. */
+export function manureWinterSpreadAssessment(input: {
+  readonly cropYearDay: number;
+  readonly nutrientBasis: ManureNutrientBasis;
+  readonly animalUnitCapacity: number;
+  readonly snowCoverCm?: number;
+  readonly groundFrozen?: boolean;
+  readonly emergencyDnrVariance?: boolean;
+}): ManureWinterSpreadAssessment {
+  if (
+    !Number.isSafeInteger(input.cropYearDay) ||
+    input.cropYearDay < 1 ||
+    input.cropYearDay > 365
+  ) {
+    throw new RangeError('crop-year day must be an integer from 1 to 365');
+  }
+  if (!Number.isFinite(input.animalUnitCapacity) || input.animalUnitCapacity < 0) {
+    throw new RangeError('animal unit capacity must be finite and non-negative');
+  }
+  if (
+    input.snowCoverCm !== undefined &&
+    (!Number.isFinite(input.snowCoverCm) || input.snowCoverCm < 0)
+  ) {
+    throw new RangeError('snow cover must be finite and non-negative');
+  }
+  const applicable =
+    input.nutrientBasis ===
+      MANURE_WINTER_RULES.appliesTo.liquidNutrientBasis &&
+    input.animalUnitCapacity > MANURE_WINTER_RULES.appliesTo.minimumCfoAnimalUnits;
+  const emergencyVariance = input.emergencyDnrVariance === true;
+  if (!applicable) {
+    return {
+      applicable: false,
+      prohibited: false,
+      reasons: [],
+      emergencyVariance,
+      basis: 'not a liquid CFO manure application above 500 AU',
+    };
+  }
+  const inWindow = (start: number, end: number): boolean =>
+    input.cropYearDay >= start || input.cropYearDay <= end;
+  const reasons: string[] = [];
+  if (
+    inWindow(
+      MANURE_WINTER_RULES.snowCovered.startCropYearDay,
+      MANURE_WINTER_RULES.snowCovered.endCropYearDay,
+    ) &&
+    (input.snowCoverCm ?? 0) >= MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm
+  ) {
+    reasons.push('snow_covered_ground');
+  }
+  if (
+    inWindow(
+      MANURE_WINTER_RULES.frozenGround.startCropYearDay,
+      MANURE_WINTER_RULES.frozenGround.endCropYearDay,
+    ) &&
+    input.groundFrozen === true
+  ) {
+    reasons.push('frozen_ground');
+  }
+  return {
+    applicable: true,
+    prohibited: !emergencyVariance && reasons.length > 0,
+    reasons,
+    emergencyVariance,
+    basis: emergencyVariance
+      ? 'emergency DNR variance recorded'
+      : reasons.length > 0
+        ? reasons.join('+')
+        : 'outside snow-covered and frozen-ground windows',
+  };
+}
+
 const NITROGEN_VOLATILIZATION_FRACTION: Readonly<
   Record<ManureApplicationMethod, number>
 > = {
@@ -88,6 +247,141 @@ const NITROGEN_VOLATILIZATION_FRACTION: Readonly<
   incorporated_within_1_to_4_days: 0.225,
   surface_broadcast: 0.4,
 };
+
+/**
+ * Calibrated incorporation/volatilization loss bands (Plan 29 §B): direct
+ * injection or immediate incorporation under 5 hours loses under 5% (2%
+ * default), within 24 hours 10%, 1-4 days 15-30%, and surface broadcast past
+ * 4 days 30-50%. Midpoints are used where a band is supplied; each band is
+ * keyed by a named test. Source editions 2024/2025 & 2025/2026, central Iowa.
+ */
+export const MANURE_INCORPORATION_LOSS = {
+  underFiveHours: {
+    maximumPct: 5,
+    defaultPct: 2,
+    fraction: 0.02,
+  },
+  withinTwentyFourHours: { pct: 10, fraction: 0.1 },
+  oneToFourDays: { minPct: 15, maxPct: 30, fraction: 0.225 },
+  surfacePastFourDays: { minPct: 30, maxPct: 50, fraction: 0.4 },
+  fourDaysHours: 96,
+  twentyFourHours: 24,
+  fiveHours: 5,
+} as const;
+
+/** Volatilization loss fraction from a calibrated incorporation timing. */
+export function manureVolatilizationLossFraction(
+  method: ManureApplicationMethod,
+  hoursToIncorporation?: number,
+): number {
+  if (
+    hoursToIncorporation !== undefined &&
+    (!Number.isFinite(hoursToIncorporation) || hoursToIncorporation < 0)
+  ) {
+    throw new RangeError('hours to incorporation must be finite and non-negative');
+  }
+  const hours = hoursToIncorporation;
+  if (method === 'immediate_incorporation') {
+    return hours === undefined || hours < MANURE_INCORPORATION_LOSS.fiveHours
+      ? MANURE_INCORPORATION_LOSS.underFiveHours.fraction
+      : hours <= MANURE_INCORPORATION_LOSS.twentyFourHours
+        ? MANURE_INCORPORATION_LOSS.withinTwentyFourHours.fraction
+        : MANURE_INCORPORATION_LOSS.oneToFourDays.fraction;
+  }
+  if (hours !== undefined && hours <= MANURE_INCORPORATION_LOSS.twentyFourHours) {
+    return MANURE_INCORPORATION_LOSS.withinTwentyFourHours.fraction;
+  }
+  if (
+    method === 'incorporated_within_1_to_4_days' &&
+    (hours === undefined || hours <= MANURE_INCORPORATION_LOSS.fourDaysHours)
+  ) {
+    return MANURE_INCORPORATION_LOSS.oneToFourDays.fraction;
+  }
+  return MANURE_INCORPORATION_LOSS.surfacePastFourDays.fraction;
+}
+
+/** Validates a profile's units and calibrated nutrient bands. */
+export function validateManureProfile(profileId: string): {
+  readonly valid: boolean;
+  readonly issues: readonly string[];
+} {
+  const band =
+    MANURE_PROFILE_BANDS[profileId as keyof typeof MANURE_PROFILE_BANDS];
+  const profile = MANURE_PROFILES[profileId as keyof typeof MANURE_PROFILES];
+  if (band === undefined || profile === undefined) {
+    return { valid: false, issues: [`unknown_manure_profile:${profileId}`] };
+  }
+  const issues: string[] = [];
+  if (profile.nutrientBasis !== band.nutrientBasis) {
+    issues.push(`unit_mismatch:${profile.nutrientBasis}`);
+  }
+  if (MANURE_NUTRIENT_UNITS[profile.nutrientBasis] === undefined) {
+    issues.push(`unsupported_nutrient_unit:${profile.nutrientBasis}`);
+  }
+  for (const key of [
+    'nitrogenLb',
+    'phosphorusP2o5Lb',
+    'potassiumK2oLb',
+  ] as const) {
+    const expected = band[key].value;
+    const tolerance = (expected * band[key].tolerancePct) / 100;
+    if (Math.abs(profile[key] - expected) > tolerance) {
+      issues.push(`${key}_out_of_band:${profile[key]}`);
+    }
+  }
+  const availabilityPct = profile.yearOneNitrogenAvailability * 100;
+  if (
+    availabilityPct < band.yearOneNitrogenAvailabilityPct.min ||
+    availabilityPct > band.yearOneNitrogenAvailabilityPct.max
+  ) {
+    issues.push(`year_one_nitrogen_out_of_band:${availabilityPct}`);
+  }
+  return { valid: issues.length === 0, issues };
+}
+
+/** Validates the unit identities of a recorded manure application. */
+export function validateManureApplicationRecordUnits(input: {
+  readonly manureProfileId: string;
+  readonly totalNitrogenLb: number;
+  readonly yearOneAvailableNitrogenLb: number;
+  readonly volatilizedNitrogenLb: number;
+  readonly appliedNitrogenLb: number;
+  readonly acres: number;
+  readonly appliedNitrogenLbPerAcre: number;
+  readonly phosphorusP2o5LbPerAcre: number;
+  readonly potassiumK2oLbPerAcre: number;
+  readonly phosphorusP2o5Lb: number;
+  readonly potassiumK2oLb: number;
+  readonly efficacyFactor?: number;
+}): readonly string[] {
+  const issues: string[] = [...validateManureProfile(input.manureProfileId).issues];
+  if (
+    Math.abs(
+      input.appliedNitrogenLb -
+        (input.yearOneAvailableNitrogenLb - input.volatilizedNitrogenLb),
+    ) > 1e-9
+  ) {
+    issues.push('nitrogen_mass_balance');
+  }
+  if (input.acres <= 0 || !Number.isFinite(input.acres)) {
+    issues.push('invalid_acres');
+  } else {
+    for (const [total, perAcre, label] of [
+      [input.appliedNitrogenLb, input.appliedNitrogenLbPerAcre, 'nitrogen'],
+      [input.phosphorusP2o5Lb, input.phosphorusP2o5LbPerAcre, 'phosphorus'],
+      [input.potassiumK2oLb, input.potassiumK2oLbPerAcre, 'potassium'],
+    ] as const) {
+      if (Math.abs(perAcre - total / input.acres) > 1e-8) {
+        issues.push(`per_acre_unit_mismatch:${label}`);
+      }
+    }
+  }
+  const efficacy = input.efficacyFactor ?? 1;
+  if (!Number.isFinite(efficacy) || efficacy <= 0 || efficacy > 1) {
+    issues.push('efficacy_factor_out_of_range');
+  }
+  return issues;
+}
 
 /** Structured manure nutrient calculation exchanged between manure application callers. */
 export interface ManureNutrientCalculation {
@@ -118,6 +412,8 @@ export function calculateManureNutrients(input: {
   readonly acres: number;
   readonly fieldAcres: number;
   readonly applicationMethod: ManureApplicationMethod;
+  /** Calibrated incorporation timing; when supplied it selects the loss band. */
+  readonly hoursToIncorporation?: number;
 }): ManureNutrientCalculation | null {
   if (
     !Number.isFinite(input.manureKg) ||
@@ -147,9 +443,15 @@ export function calculateManureNutrients(input: {
   const totalNitrogenLb = profileQuantity * profile.nitrogenLb;
   const yearOneAvailableNitrogenLb =
     totalNitrogenLb * profile.yearOneNitrogenAvailability;
+  const volatilizationFraction =
+    input.hoursToIncorporation === undefined
+      ? NITROGEN_VOLATILIZATION_FRACTION[input.applicationMethod]
+      : manureVolatilizationLossFraction(
+          input.applicationMethod,
+          input.hoursToIncorporation,
+        );
   const volatilizedNitrogenLb =
-    yearOneAvailableNitrogenLb *
-    NITROGEN_VOLATILIZATION_FRACTION[input.applicationMethod];
+    yearOneAvailableNitrogenLb * volatilizationFraction;
   const appliedNitrogenLb = yearOneAvailableNitrogenLb - volatilizedNitrogenLb;
   const phosphorusP2o5Lb = profileQuantity * profile.phosphorusP2o5Lb;
   const potassiumK2oLb = profileQuantity * profile.potassiumK2oLb;
@@ -214,6 +516,55 @@ export const MANURE_SETBACK_M = {
   houseM: 90,
 } as const;
 
+/**
+ * Calibrated Iowa setbacks (Plan 29 §B): 200 ft from high-quality water
+ * sources, lakes, rivers, streams and sinkholes; 50 ft when injected or
+ * incorporated within 24 hours on the same date or with a 50-ft permanent
+ * vegetated buffer; 800 ft from Outstanding Iowa Waters. Source editions
+ * 2024/2025 & 2025/2026, central Iowa; tolerance ±1 ft, named band test.
+ */
+export const MANURE_SETBACK_FT = {
+  highQualityWaterFt: 200,
+  outstandingIowaWaterFt: 800,
+  mitigatedFt: 50,
+  feetToMetres: 0.3048,
+  minimumVegetatedBufferFt: 50,
+} as const;
+
+export type ManureWaterClass =
+  | 'ordinary'
+  | 'high_quality'
+  | 'outstanding_iowa_water';
+
+/** Required water setback in metres for a water class and mitigation state. */
+export function manureSetbackMetres(input: {
+  readonly waterClass: ManureWaterClass;
+  readonly incorporatedWithin24hSameDate?: boolean;
+  readonly permanentVegetatedBufferFt?: number;
+}): number {
+  const {
+    highQualityWaterFt,
+    outstandingIowaWaterFt,
+    mitigatedFt,
+    feetToMetres,
+    minimumVegetatedBufferFt,
+  } = MANURE_SETBACK_FT;
+  const buffer = input.permanentVegetatedBufferFt ?? 0;
+  if (!Number.isFinite(buffer) || buffer < 0) {
+    throw new RangeError('vegetated buffer must be finite and non-negative');
+  }
+  if (input.waterClass === 'outstanding_iowa_water') {
+    return outstandingIowaWaterFt * feetToMetres;
+  }
+  if (input.waterClass === 'high_quality') {
+    const mitigated =
+      input.incorporatedWithin24hSameDate === true ||
+      buffer >= minimumVegetatedBufferFt;
+    return (mitigated ? mitigatedFt : highQualityWaterFt) * feetToMetres;
+  }
+  return MANURE_SETBACK_M.waterM;
+}
+
 /** Structured manure setback check exchanged between manure application callers. */
 export interface ManureSetbackCheck {
   readonly waterOk: boolean;
@@ -233,6 +584,9 @@ export function manureSetbackCheck(input: {
   readonly distanceToWaterM?: number;
   readonly distanceToWellM?: number;
   readonly distanceToHouseM?: number;
+  readonly waterClass?: ManureWaterClass;
+  readonly incorporatedWithin24hSameDate?: boolean;
+  readonly permanentVegetatedBufferFt?: number;
 }): ManureSetbackCheck {
   for (const [label, value] of [
     ['distanceToWaterM', input.distanceToWaterM],
@@ -246,9 +600,24 @@ export function manureSetbackCheck(input: {
       throw new RangeError(`${label} must be finite and non-negative`);
     }
   }
+  const requiredWaterSetbackM =
+    input.waterClass === undefined
+      ? MANURE_SETBACK_M.waterM
+      : manureSetbackMetres({
+          waterClass: input.waterClass,
+          ...(input.incorporatedWithin24hSameDate === undefined
+            ? {}
+            : {
+                incorporatedWithin24hSameDate:
+                  input.incorporatedWithin24hSameDate,
+              }),
+          ...(input.permanentVegetatedBufferFt === undefined
+            ? {}
+            : { permanentVegetatedBufferFt: input.permanentVegetatedBufferFt }),
+        });
   const waterOk =
     input.distanceToWaterM === undefined ||
-    input.distanceToWaterM >= MANURE_SETBACK_M.waterM;
+    input.distanceToWaterM >= requiredWaterSetbackM;
   const wellOk =
     input.distanceToWellM === undefined ||
     input.distanceToWellM >= MANURE_SETBACK_M.wellM;

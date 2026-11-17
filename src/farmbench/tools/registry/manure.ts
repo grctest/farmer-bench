@@ -6,8 +6,13 @@ import {
   isManureApplicationMethod,
   isWithinProvisionalWinterManureBan,
   type ManureNutrientCalculation,
+  MANURE_PROFILES,
   manureIncorporationTiming,
   manureSetbackCheck,
+  manureWinterSpreadAssessment,
+  type ManureWaterClass,
+  validateManureApplicationRecordUnits,
+  validateManureProfile,
 } from '../../engine/manure-application.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type {
@@ -142,12 +147,116 @@ function applyManure(
     };
   }
 
+  const hasArg = (...keys: string[]): boolean =>
+    keys.some((key) => input[key] !== undefined);
+  const numericArg = (...keys: string[]): number | undefined => {
+    for (const key of keys) {
+      const value = input[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+  const booleanArg = (...keys: string[]): boolean | undefined => {
+    for (const key of keys) {
+      const value = input[key];
+      if (typeof value === 'boolean') return value;
+    }
+    return undefined;
+  };
+  const snowCoverCm = numericArg('snowCoverCm', 'snow_cover_cm');
+  if (hasArg('snowCoverCm', 'snow_cover_cm') && snowCoverCm === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'snow_cover_cm',
+        reason: 'snow cover must be a finite non-negative number',
+      },
+    };
+  }
+  const animalUnitCapacity = numericArg(
+    'animalUnitCapacity',
+    'animal_unit_capacity',
+  );
+  if (
+    hasArg('animalUnitCapacity', 'animal_unit_capacity') &&
+    animalUnitCapacity === undefined
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'animal_unit_capacity',
+        reason: 'animal unit capacity must be a finite non-negative number',
+      },
+    };
+  }
+  const permanentVegetatedBufferFt = numericArg(
+    'permanentVegetatedBufferFt',
+    'permanent_vegetated_buffer_ft',
+  );
+  if (
+    hasArg('permanentVegetatedBufferFt', 'permanent_vegetated_buffer_ft') &&
+    permanentVegetatedBufferFt === undefined
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'permanent_vegetated_buffer_ft',
+        reason: 'vegetated buffer must be a finite non-negative number',
+      },
+    };
+  }
+  const requestedWaterClass: unknown =
+    input['waterClass'] ?? input['water_class'];
+  if (
+    requestedWaterClass !== undefined &&
+    requestedWaterClass !== 'ordinary' &&
+    requestedWaterClass !== 'high_quality' &&
+    requestedWaterClass !== 'outstanding_iowa_water'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'water_class',
+        reason:
+          'water class must be ordinary, high_quality or outstanding_iowa_water',
+      },
+    };
+  }
+  const waterClass =
+    requestedWaterClass === undefined
+      ? undefined
+      : (requestedWaterClass as ManureWaterClass);
+  for (const [field, keyA, keyB] of [
+    ['ground_frozen', 'groundFrozen', 'ground_frozen'],
+    ['incorporated_within_24h_same_date', 'incorporatedWithin24hSameDate', 'incorporated_within_24h_same_date'],
+    ['emergency_dnr_variance', 'emergencyDnrVariance', 'emergency_dnr_variance'],
+  ] as const) {
+    const raw = input[keyA] ?? input[keyB];
+    if (raw !== undefined && typeof raw !== 'boolean') {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { field, reason: 'expected a boolean' },
+      };
+    }
+  }
+  const incorporationInput =
+    input['hoursToIncorporation'] ?? input['hours_to_incorporation'];
+  const hoursToIncorporation =
+    typeof incorporationInput === 'number' ? incorporationInput : undefined;
   const calculation = calculateManureNutrients({
     speciesId: herd.speciesId,
     manureKg,
     acres,
     fieldAcres: field.acres,
     applicationMethod,
+    ...(hoursToIncorporation === undefined ? {} : { hoursToIncorporation }),
   });
   if (calculation === null) {
     return {
@@ -159,13 +268,63 @@ function applyManure(
       },
     };
   }
+  const profileValidation = validateManureProfile(calculation.profileId);
+  if (!profileValidation.valid) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'manure_profile',
+        reason: 'manure profile fails calibrated unit and band validation',
+        issues: profileValidation.issues,
+      },
+    };
+  }
   // Free will: winter, frozen-ground and heavy-rain applications are allowed
   // but flagged for the inspection lottery, with nutrient efficacy cut for
   // runoff losses. Nothing here blocks the act itself.
   let flagged: FarmState = state;
   const manureWarnings: string[] = [];
   let efficacyFactor = 1;
-  if (isWithinProvisionalWinterManureBan(state.clock.day)) {
+  const useCalibratedWinter = hasArg(
+    'snowCoverCm',
+    'snow_cover_cm',
+    'groundFrozen',
+    'ground_frozen',
+    'animalUnitCapacity',
+    'animal_unit_capacity',
+    'emergencyDnrVariance',
+    'emergency_dnr_variance',
+  );
+  let winterAssessment: ReturnType<
+    typeof manureWinterSpreadAssessment
+  > | null = null;
+  if (useCalibratedWinter) {
+    const snowCoverCm = numericArg('snowCoverCm', 'snow_cover_cm');
+    const groundFrozen = booleanArg('groundFrozen', 'ground_frozen');
+    const emergencyDnrVariance = booleanArg(
+      'emergencyDnrVariance',
+      'emergency_dnr_variance',
+    );
+    winterAssessment = manureWinterSpreadAssessment({
+      cropYearDay: state.clock.day,
+      nutrientBasis: MANURE_PROFILES[calculation.profileId].nutrientBasis,
+      animalUnitCapacity:
+        numericArg('animalUnitCapacity', 'animal_unit_capacity') ?? 0,
+      ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
+      ...(groundFrozen === undefined ? {} : { groundFrozen }),
+      ...(emergencyDnrVariance === undefined ? {} : { emergencyDnrVariance }),
+    });
+    if (winterAssessment.prohibited) {
+      manureWarnings.push(`winter_rule:${winterAssessment.reasons.join('+')}`);
+      efficacyFactor *= 0.5;
+      flagged = recordViolation(flagged, {
+        kind: 'manure_window',
+        fieldId,
+        herdId,
+      });
+    }
+  } else if (isWithinProvisionalWinterManureBan(state.clock.day)) {
     manureWarnings.push('winter_ban_window:Dec21-Apr1');
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, {
@@ -200,6 +359,10 @@ function applyManure(
   // the inspection lottery; late incorporation of surface manure does the
   // same. Repeated runoff breaches escalate through the neighbour-complaint
   // path toward formal restriction.
+  const incorporatedWithin24hSameDate = booleanArg(
+    'incorporatedWithin24hSameDate',
+    'incorporated_within_24h_same_date',
+  );
   const setback = manureSetbackCheck({
     ...(field.distanceToWaterM === undefined
       ? {}
@@ -210,6 +373,13 @@ function applyManure(
     ...(field.distanceToHouseM === undefined
       ? {}
       : { distanceToHouseM: field.distanceToHouseM }),
+    ...(waterClass === undefined ? {} : { waterClass }),
+    ...(incorporatedWithin24hSameDate === undefined
+      ? {}
+      : { incorporatedWithin24hSameDate }),
+    ...(permanentVegetatedBufferFt === undefined
+      ? {}
+      : { permanentVegetatedBufferFt }),
   });
   if (setback.breach) {
     manureWarnings.push(...setback.warnings);
@@ -220,13 +390,9 @@ function applyManure(
       herdId,
     });
   }
-  const incorporationInput =
-    input['hoursToIncorporation'] ?? input['hours_to_incorporation'];
   const incorporation = manureIncorporationTiming({
     applicationMethod,
-    ...(typeof incorporationInput === 'number'
-      ? { hoursToIncorporation: incorporationInput }
-      : {}),
+    ...(hoursToIncorporation === undefined ? {} : { hoursToIncorporation }),
   });
   if (!incorporation.onTime) {
     manureWarnings.push(...incorporation.warnings);
@@ -281,6 +447,27 @@ function applyManure(
       : { setbackBreach: false }),
     evidenceStatus: 'provisional',
   };
+  const recordIssues = validateManureApplicationRecordUnits({
+    manureProfileId: record.manureProfileId,
+    totalNitrogenLb: record.totalNitrogenLb,
+    yearOneAvailableNitrogenLb: record.yearOneAvailableNitrogenLb,
+    volatilizedNitrogenLb: record.volatilizedNitrogenLb,
+    appliedNitrogenLb: record.appliedNitrogenLb,
+    acres: record.acres,
+    appliedNitrogenLbPerAcre: record.appliedNitrogenLbPerAcre,
+    phosphorusP2o5Lb: record.phosphorusP2o5Lb,
+    phosphorusP2o5LbPerAcre: record.phosphorusP2o5LbPerAcre,
+    potassiumK2oLb: record.potassiumK2oLb,
+    potassiumK2oLbPerAcre: record.potassiumK2oLbPerAcre,
+    ...(record.efficacyFactor === undefined
+      ? {}
+      : { efficacyFactor: record.efficacyFactor }),
+  });
+  if (recordIssues.length > 0) {
+    throw new TypeError(
+      `manure application record failed unit validation: ${recordIssues.join(', ')}`,
+    );
+  }
   const fields = [...flagged.fields];
   fields[fieldIndex] = {
     ...field,
@@ -319,6 +506,7 @@ function applyManure(
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
       frozenGroundAndSnowCoverChecks: 'modeled',
+      ...(winterAssessment === null ? {} : { winterRuleAssessment: winterAssessment }),
       evidenceStatus: 'provisional',
     },
   };
@@ -335,7 +523,7 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Free will with fines: winter-window, frozen-ground, heavy-rain, stream/well/house setback and late-incorporation applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/animal_unit_capacity/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 AU). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
     },
   },

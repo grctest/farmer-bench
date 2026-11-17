@@ -8,11 +8,17 @@ import {
 } from '../../../src/farmbench/engine/crop-nutrients.ts';
 import { maltingBarleyQuality } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
+  ALFALFA_NITROGEN_CREDIT_BANDS,
+  CALIBRATED_AGRONOMY_EDITION,
+  CEREAL_RYE_IMMOBILIZATION,
+  CORN_MRTN_BANDS,
   CORN_ON_CORN_N_UPLIFT_LB_AC,
   COVER_CROP_NITROGEN_CREDIT_LB_AC,
+  cerealRyeImmobilizationPenaltyLbAc,
   cornMRTNNitrogenBand,
   cornNitrogenRecommendation,
   rotationNitrogenCredits,
+  SOYBEAN_NITROGEN_CREDIT_BAND,
   SOYBEAN_NITROGEN_CREDIT_LB_AC,
 } from '../../../src/farmbench/engine/nutrient-recommendations.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -24,16 +30,16 @@ import {
 // @lat: [[unit-engine#Engine unit tests#soybean/cover N credits and corn-on-corn uplift]]
 describe('soybean/cover N credits and corn-on-corn uplift', () => {
   test('plan-table credits match the rotation budget', () => {
-    expect(SOYBEAN_NITROGEN_CREDIT_LB_AC).toBe(23);
+    expect(SOYBEAN_NITROGEN_CREDIT_LB_AC).toBe(40);
     expect(COVER_CROP_NITROGEN_CREDIT_LB_AC).toBe(38);
-    expect(CORN_ON_CORN_N_UPLIFT_LB_AC).toBe(50);
+    expect(CORN_ON_CORN_N_UPLIFT_LB_AC).toBe(54);
   });
 
   test('rotation credits separate residue from cover', () => {
     expect(rotationNitrogenCredits({}).totalLbNPerAcre).toBe(0);
     expect(
       rotationNitrogenCredits({ lastCropId: 'soybean' }).residueLbNPerAcre,
-    ).toBe(23);
+    ).toBe(40);
     expect(
       rotationNitrogenCredits({ coverCropId: 'cover_mix' }).coverLbNPerAcre,
     ).toBe(38);
@@ -41,7 +47,7 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
       lastCropId: 'soybean',
       coverCropId: 'cover_mix',
     });
-    expect(both.totalLbNPerAcre).toBe(61);
+    expect(both.totalLbNPerAcre).toBe(78);
     expect(both.kinds).toEqual(['residue_one_time']);
   });
 
@@ -49,31 +55,37 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
     const afterSoy = cornMRTNNitrogenBand('soybean');
     const afterCorn = cornMRTNNitrogenBand('corn');
     expect(afterSoy).toMatchObject({
-      minimumRateLbNPerAcre: 140,
-      maximumRateLbNPerAcre: 150,
+      minimumRateLbNPerAcre: 135,
+      maximumRateLbNPerAcre: 160,
+      mrtnRateLbNPerAcre: 148,
     });
     expect(afterCorn).toMatchObject({
-      minimumRateLbNPerAcre: 190,
-      maximumRateLbNPerAcre: 200,
+      minimumRateLbNPerAcre: 185,
+      maximumRateLbNPerAcre: 218,
+      mrtnRateLbNPerAcre: 202,
     });
   });
 
   test('recommendation nets credits and flags the uplift', () => {
     const afterSoy = cornNitrogenRecommendation({ previousCropId: 'soybean' });
-    expect(afterSoy?.creditLbNPerAcre).toBe(23);
-    expect(afterSoy?.recommendedLbNPerAcre).toBeCloseTo(122);
+    expect(afterSoy?.creditLbNPerAcre).toBe(40);
+    // The soybean credit is embedded in the 148 lb MRTN, never re-subtracted.
+    expect(afterSoy?.embeddedSoybeanCreditLbNPerAcre).toBe(40);
+    expect(afterSoy?.appliedCreditLbNPerAcre).toBe(0);
+    expect(afterSoy?.recommendedLbNPerAcre).toBeCloseTo(147.5);
     expect(afterSoy?.cornOnCornUpliftApplied).toBe(false);
     expect(afterSoy?.creditKinds).toEqual(['residue_one_time']);
     expect(afterSoy?.fallAdjustedLbNPerAcre).toBeNull();
     const afterCorn = cornNitrogenRecommendation({ previousCropId: 'corn' });
     expect(afterCorn?.cornOnCornUpliftApplied).toBe(true);
-    expect(afterCorn?.recommendedLbNPerAcre).toBeCloseTo(195);
+    expect(afterCorn?.recommendedLbNPerAcre).toBeCloseTo(201.5);
     const withCover = cornNitrogenRecommendation({
       previousCropId: 'soybean',
       coverCropId: 'cover_mix',
     });
-    expect(withCover?.creditLbNPerAcre).toBe(61);
-    expect(withCover?.recommendedLbNPerAcre).toBeCloseTo(84);
+    expect(withCover?.creditLbNPerAcre).toBe(78);
+    expect(withCover?.appliedCreditLbNPerAcre).toBe(38);
+    expect(withCover?.recommendedLbNPerAcre).toBeCloseTo(109.5);
     expect(cornNitrogenRecommendation({ previousCropId: 'wheat' })).toBeNull();
   });
 
@@ -84,13 +96,16 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
       organicMatterPct: 5,
       soilNitrateLbNPerAcre: 12,
     });
-    // 23 residue + 40 manure + 30 OM ((5-3)*15) + 12 nitrate = 105.
+    // 40 residue + 40 manure + 30 OM ((5-3)*15) + 12 nitrate = 122;
+    // the embedded 40 lb soybean credit leaves 82 lb actually netted.
     expect(stacked?.manureLbNPerAcre).toBe(40);
     expect(stacked?.organicMatterLbNPerAcre).toBe(30);
     expect(stacked?.soilNitrateLbNPerAcre).toBe(12);
-    expect(stacked?.creditLbNPerAcre).toBe(105);
+    expect(stacked?.creditLbNPerAcre).toBe(122);
+    expect(stacked?.embeddedSoybeanCreditLbNPerAcre).toBe(40);
+    expect(stacked?.appliedCreditLbNPerAcre).toBe(82);
     expect(stacked?.creditKinds).toEqual(['residue_one_time', 'soil_pool']);
-    expect(stacked?.recommendedLbNPerAcre).toBeCloseTo(40);
+    expect(stacked?.recommendedLbNPerAcre).toBeCloseTo(65.5);
   });
 
   test('organic-matter credit floors at the 3% baseline and caps', () => {
@@ -113,15 +128,70 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
       previousCropId: 'alfalfa',
       alfalfaStandQuality: 'good',
     });
-    expect(good?.bandMinimumLbNPerAcre).toBe(140);
-    expect(good?.bandMaximumLbNPerAcre).toBe(150);
+    expect(good?.bandMinimumLbNPerAcre).toBe(135);
+    expect(good?.bandMaximumLbNPerAcre).toBe(160);
     expect(good?.legumeLbNPerAcre).toBe(120);
-    expect(good?.recommendedLbNPerAcre).toBeCloseTo(25);
+    expect(good?.recommendedLbNPerAcre).toBeCloseTo(27.5);
     const fair = cornNitrogenRecommendation({ previousCropId: 'alfalfa' });
     expect(fair?.legumeLbNPerAcre).toBe(60);
-    expect(fair?.recommendedLbNPerAcre).toBeCloseTo(85);
+    expect(fair?.recommendedLbNPerAcre).toBeCloseTo(87.5);
+    const secondYear = cornNitrogenRecommendation({
+      previousCropId: 'alfalfa',
+      alfalfaStandQuality: 'second_year',
+    });
+    expect(secondYear?.legumeLbNPerAcre).toBe(30);
+    expect(secondYear?.recommendedLbNPerAcre).toBeCloseTo(117.5);
     const beans = cornNitrogenRecommendation({ previousCropId: 'dry_bean' });
     expect(beans).toBeNull();
+  });
+
+  test('calibrated MRTN bands and credit bands carry source, range and no-double-count rule', () => {
+    expect(CALIBRATED_AGRONOMY_EDITION).toContain('CROP 3073');
+    expect(CORN_MRTN_BANDS.soybean).toEqual({
+      minimumRateLbNPerAcre: 135,
+      maximumRateLbNPerAcre: 160,
+      mrtnRateLbNPerAcre: 148,
+    });
+    expect(CORN_MRTN_BANDS.corn).toEqual({
+      minimumRateLbNPerAcre: 185,
+      maximumRateLbNPerAcre: 218,
+      mrtnRateLbNPerAcre: 202,
+    });
+    expect(SOYBEAN_NITROGEN_CREDIT_BAND).toEqual({
+      minimumLbNPerAcre: 30,
+      maximumLbNPerAcre: 50,
+      embeddedInCornAfterSoybeanMrtn: true,
+    });
+    expect(ALFALFA_NITROGEN_CREDIT_BANDS.good).toEqual({
+      minimumLbNPerAcre: 100,
+      maximumLbNPerAcre: 140,
+    });
+    expect(ALFALFA_NITROGEN_CREDIT_BANDS.fair).toEqual({
+      minimumLbNPerAcre: 60,
+      maximumLbNPerAcre: 90,
+    });
+    expect(ALFALFA_NITROGEN_CREDIT_BANDS.second_year.minimumLbNPerAcre).toBe(30);
+  });
+
+  test('late-terminated cereal rye immobilizes N and grosses up the recommendation', () => {
+    expect(CEREAL_RYE_IMMOBILIZATION.terminationGapDays).toBe(10);
+    expect(cerealRyeImmobilizationPenaltyLbAc(3)).toBe(30);
+    expect(cerealRyeImmobilizationPenaltyLbAc(10)).toBe(0);
+    expect(cerealRyeImmobilizationPenaltyLbAc(21)).toBe(0);
+    const late = cornNitrogenRecommendation({
+      previousCropId: 'corn',
+      coverCropId: 'cereal_rye',
+      coverTerminationDaysBeforePlanting: 4,
+    });
+    expect(late?.cerealRyeImmobilizationLbNPerAcre).toBe(30);
+    expect(late?.recommendedLbNPerAcre).toBeCloseTo(231.5);
+    const early = cornNitrogenRecommendation({
+      previousCropId: 'corn',
+      coverCropId: 'cereal_rye',
+      coverTerminationDaysBeforePlanting: 14,
+    });
+    expect(early?.cerealRyeImmobilizationLbNPerAcre).toBe(0);
+    expect(early?.recommendedLbNPerAcre).toBeCloseTo(201.5);
   });
 
   test('fall-N gating blocks warm fall anhydrous and grosses up wet-spring loss', () => {

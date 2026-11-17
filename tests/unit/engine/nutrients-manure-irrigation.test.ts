@@ -313,7 +313,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
         organicMatterNote: string;
       };
     };
-    expect(data.nitrogenCredits.residueOneTimeLbNPerAcre).toBe(23);
+    expect(data.nitrogenCredits.residueOneTimeLbNPerAcre).toBe(40);
     // Organic matter is reported, explicitly not credited (no OM table).
     expect(typeof data.nitrogenCredits.organicMatterPct).toBe('number');
     expect(data.nitrogenCredits.organicMatterNote).toContain('not credited');

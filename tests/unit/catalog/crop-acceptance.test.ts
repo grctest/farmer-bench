@@ -200,12 +200,12 @@ describe('catalog margin and break-even indicators', () => {
       bundle.equipment,
     );
     expect(indicators.seedCostCentsPerAcre).toBe(10_120);
-    expect(indicators.nitrogenCostCentsPerAcre).toBe(8_800);
-    expect(indicators.variableCostCentsPerAcre).toBe(18_920);
+    expect(indicators.nitrogenCostCentsPerAcre).toBe(8_140);
+    expect(indicators.variableCostCentsPerAcre).toBe(18_260);
     expect(indicators.grossRevenueCentsPerAcre).toBe(101_200);
-    expect(indicators.grossMarginCentsPerAcre).toBe(82_280);
+    expect(indicators.grossMarginCentsPerAcre).toBe(82_940);
     expect(indicators.breakEvenYield?.unit).toBe('bu');
-    expect(indicators.breakEvenYield?.quantity).toBeCloseTo(18_920 / 460, 10);
+    expect(indicators.breakEvenYield?.quantity).toBeCloseTo(18_260 / 460, 10);
     expect(indicators.seedCostShare).toBeCloseTo(0.1, 10);
     expect(indicators.machineHoursPerHa).toBeGreaterThan(0);
   });

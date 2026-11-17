@@ -5,6 +5,7 @@ import { planOperation } from './physics.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
+import { advanceSuccessionNight } from './succession.ts';
 
 /** One rule execution outcome, retained as a short notice. */
 export interface AutomationExecution {
@@ -19,11 +20,15 @@ export interface AutomationExecution {
 export function runNightAutomations(
   state: FarmState,
   clock: SimClock,
+  seed?: string,
 ): {
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
 } {
-  let next = advanceInfrastructureNight(state, clock);
+  let next = advanceSuccessionNight(
+    advanceInfrastructureNight(state, clock, seed),
+    clock,
+  );
   const rules = state.automation?.rules ?? [];
   if (rules.length === 0) return { state: next, executions: [] };
   const executions: AutomationExecution[] = [];

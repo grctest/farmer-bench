@@ -163,14 +163,17 @@ export function celsiusToFahrenheit(celsius: number): number {
   );
 }
 
+/** Fahrenheit degree-days per Celsius degree-day (Plan 29 §0: GDD_F = 1.8 * GDD_C). */
+export const GDD_FAHRENHEIT_PER_CELSIUS_DAY = 1.8;
+
 /** Converts Fahrenheit degree-days to the canonical Celsius degree-day unit. */
 export function fahrenheitDaysToCelsiusDays(fahrenheitDays: number): number {
-  return convertByFactor(fahrenheitDays, 5 / 9);
+  return convertByFactor(fahrenheitDays, 1 / GDD_FAHRENHEIT_PER_CELSIUS_DAY);
 }
 
 /** Converts Celsius degree-days to Fahrenheit degree-days. */
 export function celsiusDaysToFahrenheitDays(celsiusDays: number): number {
-  return convertByFactor(celsiusDays, 9 / 5);
+  return convertByFactor(celsiusDays, GDD_FAHRENHEIT_PER_CELSIUS_DAY);
 }
 
 /** Scales a value into a safe integer representation with half-even rounding. */

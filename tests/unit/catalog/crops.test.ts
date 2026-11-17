@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import {
+  assertCanonicalGddUnits,
   loadCropCatalog,
   parseCropCatalog,
 } from '../../../src/farmbench/catalog/crops.ts';
@@ -80,6 +81,24 @@ describe('crop catalog', () => {
     }
     firstCrop['unplanned_field'] = true;
     expect(() => parseCropCatalog(extraField)).toThrow(/additional properties/);
+  });
+
+  test('rejects unit-ambiguous GDD rows at load time', () => {
+    const ambiguous = JSON.parse(
+      JSON.stringify(parseCropCatalog(cropCatalogInput)),
+    ) as {
+      crops: Array<{ id: string; gdd: Record<string, unknown> }>;
+      schema_version: number;
+    };
+    const corn = ambiguous.crops.find((crop) => crop.id === 'corn');
+    if (corn === undefined) throw new Error('missing corn fixture');
+    corn.gdd['to_maturity_f_days'] = 2565;
+    expect(() => assertCanonicalGddUnits(ambiguous)).toThrow(
+      /Ambiguous GDD units.*to_maturity_f_days.*scaling with 1\.8/,
+    );
+    expect(() => parseCropCatalog(ambiguous)).toThrow(
+      /Ambiguous GDD units.*to_maturity_f_days.*scaling with 1\.8/,
+    );
   });
 
   test('rejects duplicate IDs and impossible calendar dates', () => {

@@ -17,6 +17,36 @@ export const MMP_ANNUAL_FEE_MIN_CENTS = 1_500;
 /** Shared mmp annual fee cap cents constant used across manure management calculations. */
 export const MMP_ANNUAL_FEE_CAP_CENTS = 50_000;
 
+/** Record retention for application, yield and soil records (Plan 29 §B). */
+export const MMP_RECORD_RETENTION_YEARS = 5;
+
+/**
+ * Calibrated MMP framework constants (Plan 29 §B). CFO classification is fixed
+ * design capacity over 500 AU; construction permit fee is $250 at or above
+ * 1,000 AU; annual fee is $0.15/AU; P-Index and soil tests update every 4
+ * years with one soil sample per 10 acres; application/yield/soil records are
+ * retained for 5 years. Source: Iowa Code §459 / 567 IAC Ch. 65 framework as
+ * supplied, 2024/2025 & 2025/2026 editions, central Iowa. Each value has a
+ * named band test in calibrated-manure.test.ts.
+ */
+export const MMP_CALIBRATED_FRAMEWORK = {
+  cfoAnimalUnitThreshold: MMP_ANIMAL_UNIT_THRESHOLD,
+  constructionPermitAuThreshold: 1_000,
+  constructionPermitFeeCents: 25_000,
+  initialFilingFeeCents: MMP_INITIAL_FILING_FEE_CENTS,
+  annualFeeCentsPerAu: MMP_ANNUAL_FEE_CENTS_PER_AU,
+  annualFeeMinCents: MMP_ANNUAL_FEE_MIN_CENTS,
+  annualFeeCapCents: MMP_ANNUAL_FEE_CAP_CENTS,
+  pIndexUpdateYears: 4,
+  soilTestYears: 4,
+  soilSampleAcres: 10,
+  recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
+  syntheticNThresholdEnforcement: 'disabled',
+} as const;
+
+/** Synthetic-NMP enforcement stays disabled: no statutory N threshold exists. */
+export const SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'disabled' as const;
+
 const CROP_YEAR_MONTH_END_DAYS = [
   31, 61, 92, 122, 153, 184, 214, 245, 275, 306, 337, 365,
 ] as const;
@@ -113,6 +143,13 @@ export function manureManagementStatus(
     externalSubmission: 'not_performed',
     constructionPermitReviewRequired: animalUnitCapacity >= 1_000,
     masterMatrixReviewRequired: animalUnitCapacity >= 1_000,
+    constructionPermitFeeQuoteCents:
+      mmpConstructionPermitFeeCents(animalUnitCapacity),
+    pIndexUpdateYears: MMP_CALIBRATED_FRAMEWORK.pIndexUpdateYears,
+    soilTestYears: MMP_CALIBRATED_FRAMEWORK.soilTestYears,
+    soilSampleAcres: MMP_CALIBRATED_FRAMEWORK.soilSampleAcres,
+    recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
+    syntheticNThresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
     constructionPermitEnforcement: 'unconfigured',
   };
 }
@@ -179,6 +216,80 @@ export function calendarMonthForCropYearDay(day: number): number {
     throw new RangeError('crop-year day has no calendar month');
   }
   return month;
+}
+
+/** Construction permit fee quoted at or above the calibrated 1,000 AU threshold. */
+export function mmpConstructionPermitFeeCents(
+  animalUnitCapacity: number,
+): number {
+  if (!Number.isFinite(animalUnitCapacity) || animalUnitCapacity < 0) {
+    throw new RangeError('animal-unit capacity must be finite and non-negative');
+  }
+  return animalUnitCapacity >= MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold
+    ? MMP_CALIBRATED_FRAMEWORK.constructionPermitFeeCents
+    : 0;
+}
+
+/** True once the 4-year full P-Index update interval has elapsed. */
+export function mmpPIndexUpdateDue(
+  lastUpdateYearIndex: number,
+  currentYearIndex: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(lastUpdateYearIndex) ||
+    !Number.isSafeInteger(currentYearIndex)
+  ) {
+    throw new RangeError('year indices must be safe integers');
+  }
+  return (
+    currentYearIndex - lastUpdateYearIndex >=
+    MMP_CALIBRATED_FRAMEWORK.pIndexUpdateYears
+  );
+}
+
+/** True once the 4-year soil-test interval has elapsed. */
+export function mmpSoilTestDue(
+  lastSoilTestYearIndex: number,
+  currentYearIndex: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(lastSoilTestYearIndex) ||
+    !Number.isSafeInteger(currentYearIndex)
+  ) {
+    throw new RangeError('year indices must be safe integers');
+  }
+  return (
+    currentYearIndex - lastSoilTestYearIndex >=
+    MMP_CALIBRATED_FRAMEWORK.soilTestYears
+  );
+}
+
+/** One soil sample per 10 acres, rounded up to a whole sample. */
+export function mmpSoilSamplesRequired(acres: number): number {
+  if (!Number.isFinite(acres) || acres < 0) {
+    throw new RangeError('acres must be finite and non-negative');
+  }
+  return Math.ceil(acres / MMP_CALIBRATED_FRAMEWORK.soilSampleAcres);
+}
+
+/** True on crop-year days that fall in the filing's anniversary month. */
+export function mmpAnniversaryMonthDue(
+  cropYearDay: number,
+  anniversaryMonth: number,
+): boolean {
+  if (
+    !Number.isSafeInteger(anniversaryMonth) ||
+    anniversaryMonth < 1 ||
+    anniversaryMonth > 12
+  ) {
+    throw new RangeError('anniversary month must be 1-12');
+  }
+  return calendarMonthForCropYearDay(cropYearDay) === anniversaryMonth;
+}
+
+/** Synthetic-NMP threshold enforcement is intentionally disabled. */
+export function syntheticNmpThresholdEnforcementStatus(): typeof SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT {
+  return SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT;
 }
 
 /** Manure facility capacity. */

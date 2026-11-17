@@ -54,7 +54,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           : [];
         const aidKind = kind as DisasterAidKind;
         const applicationId = `${aidKind}_disaster`;
-        const poolKey = `${applicationId}_pool`;
+        const poolKey = applicationId;
         const poolRemaining =
           state.programsState?.funds[poolKey] ??
           DISASTER_AID_POOLS_CENTS[aidKind];
@@ -68,6 +68,10 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               lossDay,
               reportedDay,
               acres,
+              maxAcres: state.fields.reduce(
+                (total, field) => total + field.acres,
+                0,
+              ),
               filedDocuments,
               requiredDocuments: REQUIRED_DOCUMENTS[aidKind],
             },
@@ -88,7 +92,9 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
                 ? 'DEADLINE_PASSED'
                 : decision.code === 'MISSING_DOCUMENT'
                   ? 'MISSING_DOCUMENT'
-                  : 'VALIDATION_ERROR',
+                  : decision.code === 'FUNDS_EXHAUSTED'
+                    ? 'FUNDS_EXHAUSTED'
+                    : 'VALIDATION_ERROR',
             data: { ...decision, noticeDays: DISASTER_AID_NOTICE_DAYS },
           };
         }

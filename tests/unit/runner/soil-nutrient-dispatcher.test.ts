@@ -460,7 +460,7 @@ describe('dispatcher: MRTN nitrogen credits', () => {
       };
     };
     // Soybean residue is a one-time credit, distinct from the soil pool.
-    expect(data.nitrogenCredits.residueOneTimeLbNPerAcre).toBe(23);
+    expect(data.nitrogenCredits.residueOneTimeLbNPerAcre).toBe(40);
     expect(data.nitrogenCredits.residueDetail?.kinds).toEqual([
       'residue_one_time',
     ]);
@@ -468,8 +468,8 @@ describe('dispatcher: MRTN nitrogen credits', () => {
     expect(data.nitrogenCredits.appliedToBand).toBe(false);
     expect(data.nitrogenCredits.evidenceStatus).toBe('provisional');
     // The published band itself is untouched by the informational credits.
-    expect(data.minimumRateLbNPerAcre).toBe(140);
-    expect(data.maximumRateLbNPerAcre).toBe(150);
+    expect(data.minimumRateLbNPerAcre).toBe(135);
+    expect(data.maximumRateLbNPerAcre).toBe(160);
   });
 });
 

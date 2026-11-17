@@ -1920,6 +1920,18 @@ Verifies soybean/cover N credits and corn-on-corn uplift: plan-table credits mat
 
 Covers [[tests/unit/engine/nutrient-credits-quality.test.ts]] with 10 tests.
 
+## calibrated agronomy bands (Plan 29 batch 1)
+
+Verifies the calibrated Plan 29 batch 1 tables: GDD scaling, planting-delay tiers, crusting, replant triggers, flowering heat, Ky ET response, and the continuous-corn penalty.
+
+Covers [[tests/unit/engine/calibrated-agronomy.test.ts]] with 8 tests.
+
+## calibrated manure and NMP rules (Plan 29 batch 2)
+
+Verifies the calibrated Plan 29 batch 2 rules: manure profile units, application-record validation, incorporation volatilization bands, feet-based setbacks, split winter spreading rules, and the MMP fee calendar.
+
+Covers [[tests/unit/engine/calibrated-manure.test.ts]] with 8 tests.
+
 ## N-to-protein link for malting barley
 
 Verifies N-to-protein link for malting barley: restrained N holds the malting band; excess blows it; late N pushes protein harder than base N.
