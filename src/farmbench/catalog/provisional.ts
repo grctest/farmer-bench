@@ -725,6 +725,42 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'cents; percent; cents/acre',
     'Tax, lender and land benchmark values are plan-supplied calibrated bands pending review.',
   ),
+  provisional(
+    'ames-weather-anchor',
+    '959.0 mm/37.75 in, 9.2 C/48.6 F, 101.8 wet days, 15.3 MJ, 3.2 mm ET0',
+    'weather',
+    'weather-anchor-unverified',
+    10,
+    'mm; C; days; MJ/m2/day',
+    'Ames station anchor and normals are plan-supplied without a retrieved station dataset.',
+  ),
+  provisional(
+    'weather-stochastic-bands',
+    'Markov 0.26/0.48 MAM to 0.15/0.35 DJF; Gamma 0.65/18.2 and 0.88/9.5; exp(-d/8.5)',
+    'weather',
+    'weather-stochastic-unverified',
+    10,
+    'probability; mm; km',
+    'Stochastic weather structure is plan-supplied; the live generator keeps its legacy draws.',
+  ),
+  provisional(
+    'calibrated-extreme-bands',
+    '8 extremes with 1-in-3 to 1-in-20 returns and calibrated impact bands',
+    'events',
+    'extreme-bands-unverified',
+    10,
+    'years; fraction; days',
+    'Extreme return intervals and impact bands are plan-supplied; heavier packs are opt-in.',
+  ),
+  provisional(
+    'calibrated-moisture-bands',
+    'corn 15%/18-26%, soy 13%/11-16%; VPD 1.2/0.4 kPa; shatter 0.5 bu/ac below 11%',
+    'harvest',
+    'moisture-bands-unverified',
+    10,
+    'percent; %/day; kPa; bu/ac',
+    'Moisture and drydown bands are plan-supplied; the live VPD path remains legacy.',
+  ),
 ];
 
 /** Validates one register row before it is accepted. */

@@ -5,6 +5,11 @@ import type {
 } from '../catalog/schemas.ts';
 
 import { calendarDateFromRunDay } from '../core/calendar.ts';
+export {
+  convectiveRainCorrelation,
+  PRECIPITATION_GAMMA,
+  WET_DRY_MARKOV,
+} from './calibrated-weather.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { normal, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';

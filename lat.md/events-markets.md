@@ -20,7 +20,7 @@ Forward contracts and futures positions let agents hedge, with margin and delive
 
 Events are rolled, staged, revealed, and scored for response quality.
 
-[[src/farmbench/engine/events.ts#rollEvents]] selects events and [[src/farmbench/engine/events.ts#stageForTick]] advances their lifecycle. [[src/farmbench/engine/events.ts#isEventActive]] gates effects, [[src/farmbench/engine/events.ts#scoreEventResponse]] grades responses, and [[src/farmbench/engine/events.ts#createEventSystem]] wires them into the tick.
+[[src/farmbench/engine/events.ts#rollEvents]] selects events and [[src/farmbench/engine/events.ts#stageForTick]] advances their lifecycle. [[src/farmbench/engine/events.ts#isEventActive]] gates effects, [[src/farmbench/engine/events.ts#scoreEventResponse]] grades responses, and [[src/farmbench/engine/events.ts#createEventSystem]] wires them into the tick. Calibrated return intervals, impact bands and opt-in extreme packs for derecho, flood, drought, heat dome, hail, late frost, early freeze and blizzard are in [[src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES]], with [[src/farmbench/engine/calibrated-weather.ts#extremeEnabled]] gating heavier scenarios.
 
 ## Supply shocks and competitors
 

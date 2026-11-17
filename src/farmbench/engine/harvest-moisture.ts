@@ -1,6 +1,12 @@
 /** Estimates standing-crop moisture changes from weather before harvest. */
 import { type DailyWeather, NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
+export {
+  calibratedDrydownRatePctPerDay,
+  soybeanEmcMoisturePct,
+  soybeanShatterBushelsPerAcre,
+} from './calibrated-weather.ts';
+
 const FIELD_REWET_CEILING_PCT = 35;
 
 /** Structured field harvest moisture input exchanged between harvest moisture callers. */

@@ -1938,6 +1938,12 @@ Verifies the calibrated Plan 29 batch 3 tables: contract fee bands, RMA crop pro
 
 Covers [[tests/unit/engine/calibrated-finance.test.ts]] with 8 tests.
 
+## calibrated weather and moisture (Plan 29 batch 4)
+
+Verifies the calibrated Plan 29 batch 4 weather anchor, season coherence, wet/dry Markov transitions, precipitation Gamma bands, spatial decay, extreme return-interval bands, and corn/soybean drydown and shatter behavior.
+
+Covers [[tests/unit/engine/calibrated-weather.test.ts]] with 7 tests.
+
 ## N-to-protein link for malting barley
 
 Verifies N-to-protein link for malting barley: restrained N holds the malting band; excess blows it; late N pushes protein harder than base N.
