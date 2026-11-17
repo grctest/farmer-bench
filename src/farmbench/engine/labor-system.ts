@@ -1,6 +1,7 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
+import { advanceDelegationNight } from './delegation.ts';
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
@@ -22,6 +23,11 @@ import {
   workersCompPremiumCents,
 } from './labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  consumeOwnerExposure,
+  type OwnerExposureKind,
+  ownerExposureHazard,
+} from './owner-exposure.ts';
 import { safetyIncidentRate } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
@@ -29,7 +35,12 @@ import {
   advanceOwnerWellbeing,
   createOwnerInjurySeam,
   isOwnerUnavailable,
+  OWNER_IMMOBILE_DAYS,
+  OWNER_RECOVERY_DAYS,
+  type OwnerCapability,
+  type OwnerInjurySeam,
   ownerInjuryProbability,
+  ownerInjurySeverity,
 } from './wellbeing-system.ts';
 
 /** Rolling morale target anchor for a newly hired worker. */
@@ -131,6 +142,57 @@ function ownerDistress(state: FarmState, clock: FarmState['clock']): number {
   return Math.min(100, distress);
 }
 
+/** Maps the exposure that caused an injury to the capability it blocks. */
+function blockedCapabilitiesFor(
+  kind: OwnerExposureKind | undefined,
+): readonly OwnerCapability[] {
+  switch (kind) {
+    case 'confined_space':
+      return ['bin_entry'];
+    case 'night_work':
+      return ['night_work'];
+    case 'chemical':
+      return ['chemical_handling'];
+    case 'heat':
+      return ['heat_work'];
+    case 'heavy_machinery':
+      return ['heavy_machinery'];
+    default:
+      return ['heavy_machinery'];
+  }
+}
+
+/** Maps a hazardous exposure to the injury kind the engine records. */
+function injuryKindFor(
+  kind: OwnerExposureKind | undefined,
+): 'strain' | 'heat_stress' | 'respiratory' | 'crush' {
+  switch (kind) {
+    case 'confined_space':
+    case 'chemical':
+      return 'respiratory';
+    case 'heat':
+      return 'heat_stress';
+    case 'heavy_machinery':
+      return 'crush';
+    default:
+      return 'strain';
+  }
+}
+
+/** Clears injury detail fields once recovery completes. */
+function clearInjuryDetails(seam: OwnerInjurySeam): OwnerInjurySeam {
+  return {
+    unavailable: false,
+    sinceDay: seam.sinceDay,
+    sinceYearIndex: seam.sinceYearIndex,
+    waitingDays: seam.waitingDays,
+    disabilityEnrolled: seam.disabilityEnrolled,
+    waitingPeriodDays: seam.waitingPeriodDays,
+    sickPayCentsPerDay: seam.sickPayCentsPerDay,
+    recoveryDaysRemaining: 0,
+  };
+}
+
 /** Advances owner wellbeing even when no hired workers exist. */
 function advanceOwnerWellbeingTick(
   state: FarmState,
@@ -157,8 +219,12 @@ function advanceOwnerWellbeingTick(
     };
   }
   const injurySeam = state.extendedSystems?.ownerInjury;
-  const unavailable = isOwnerUnavailable(injurySeam);
+  let unavailable = isOwnerUnavailable(injurySeam);
+  const wasUnavailable = unavailable;
   const accumulated = unavailable ? 0 : (wellbeing.workedHoursToday ?? 0);
+  const exposure = ownerExposureHazard(
+    state.extendedSystems?.ownerExposure?.events ?? [],
+  );
   const advanced = advanceOwnerWellbeing(
     {
       fatigue: wellbeing.fatigue,
@@ -180,7 +246,7 @@ function advanceOwnerWellbeingTick(
   // Owner injury roll: only hands that actually worked (or are already
   // fatigued) face the hazard, so a rested no-op owner never rolls.
   if (!unavailable && (accumulated > 0 || wellbeing.fatigue > 0)) {
-    const probability = ownerInjuryProbability(
+    const baseProbability = ownerInjuryProbability(
       {
         fatigue: wellbeing.fatigue,
         sleepDebt: wellbeing.sleepDebt ?? 0,
@@ -190,6 +256,7 @@ function advanceOwnerWellbeingTick(
       },
       { hoursWorked: Math.max(0, Math.min(24, accumulated)) },
     );
+    const probability = Math.min(0.5, baseProbability * exposure.multiplier);
     const draw = uniform(
       seed,
       'labor',
@@ -198,28 +265,53 @@ function advanceOwnerWellbeingTick(
       2,
     );
     if (draw < probability) {
+      const severity = ownerInjurySeverity(exposure.severityBoost);
       ownerInjury = {
         ...(injurySeam ?? createOwnerInjurySeam()),
         unavailable: true,
         sinceDay: clock.day,
         sinceYearIndex: clock.yearIndex,
         waitingDays: 0,
+        severity,
+        kind: injuryKindFor(exposure.kind),
+        cause: exposure.cause ?? `owner-night-${clock.yearIndex}-${clock.day}`,
+        recoveryDaysRemaining: OWNER_RECOVERY_DAYS[severity],
+        blockedCapabilities: blockedCapabilitiesFor(exposure.kind),
       };
+      unavailable = true;
       notices.push({
         id: `NOTICE-OWNER-INJURY-${clock.yearIndex}-${clock.day}`,
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'OWNER_INJURY',
-        message:
-          'Owner injured; W-owner bookings blocked, off-farm income stopped',
+        message: `Owner injured (${exposure.cause ?? 'overload'}); W-owner bookings blocked, off-farm income stopped`,
       });
     }
   }
+  // A previously injured owner recovers deterministically. Full immobility
+  // ends first, then a partial-capacity convalescence band runs to zero.
+  if (wasUnavailable && ownerInjury !== undefined) {
+    const severity = ownerInjury.severity ?? 1;
+    const remaining = Math.max(
+      0,
+      (ownerInjury.recoveryDaysRemaining ?? OWNER_RECOVERY_DAYS[severity]) - 1,
+    );
+    const immobile = OWNER_IMMOBILE_DAYS[severity];
+    unavailable = remaining > OWNER_RECOVERY_DAYS[severity] - immobile;
+    ownerInjury =
+      remaining === 0
+        ? clearInjuryDetails(ownerInjury)
+        : {
+            ...ownerInjury,
+            recoveryDaysRemaining: remaining,
+            unavailable,
+          };
+  }
   // An unavailable owner waits out the injury; enrolled disability cover
   // posts flat sick pay once the waiting period is met.
-  if (isOwnerUnavailable(ownerInjury) && ownerInjury !== undefined) {
-    const waitingDays = ownerInjury.waitingDays + (unavailable ? 1 : 0);
+  if (unavailable && ownerInjury !== undefined) {
+    const waitingDays = ownerInjury.waitingDays + (wasUnavailable ? 1 : 0);
     ownerInjury = { ...ownerInjury, waitingDays };
     if (
       disabilityCoverPays({
@@ -252,7 +344,7 @@ function advanceOwnerWellbeingTick(
       });
     }
   }
-  return {
+  const next: FarmState = {
     ...state,
     ...(ledger === state.ledger ? {} : { ledger }),
     ...(financeCashCents === state.finance.cashCents
@@ -279,6 +371,7 @@ function advanceOwnerWellbeingTick(
       },
     ],
   };
+  return consumeOwnerExposure(next);
 }
 
 /**
@@ -405,7 +498,9 @@ export function createLaborSystem(): TickSystem {
         if (isNight && alone.extendedSystems?.household !== undefined) {
           alone = applyHouseholdNight(alone, clock);
         }
-        return advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed);
+        return advanceDelegationNight(
+          advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed),
+        );
       }
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
@@ -720,6 +815,7 @@ export function createLaborSystem(): TickSystem {
         notices,
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
+      if (isNight) next = advanceDelegationNight(next);
       if (isNight && next.extendedSystems?.household !== undefined) {
         next = applyHouseholdNight(next, clock);
       } else if (next.extendedSystems?.household !== undefined) {

@@ -1,5 +1,7 @@
 # Owner work capacity and injury
 
+> **Implementation status — Phase 1 (foundation):** exposure recording, injury cause/severity, deterministic recovery, capacity readout, and the exposure hooks on `bin_entry`/`assign_task` are implemented. See `lat.md/community-welfare.md#Owner work capacity`. Not yet implemented: the `resolveOwnerExposure` dispatcher-wide choke (exposure is currently appended by the two tool handlers), per-capability tool gating, and premium-hire pricing.
+
 ## Gap
 
 There is already an owner-injury seam, but it is effectively a one-way switch. `OwnerInjurySeam` (`src/farmbench/engine/wellbeing-system.ts`) carries `unavailable`, `sinceDay/sinceYearIndex`, `waitingDays`, `disabilityEnrolled`, `waitingPeriodDays`, and `sickPayCentsPerDay`. Every Night, `labor-system.ts#advanceOwnerWellbeingTick` rolls `ownerInjuryProbability` over the hours the owner worked plus fatigue/sleep/stress/health, and on a hit flips `unavailable: true`. While unavailable, `W-owner` bookings are blocked (`scheduler/index.ts`), off-farm income is forced to zero, and enrolled disability cover pays flat sick pay after the waiting period. `get_owner_status` publishes `ownerStatusPayload` with this data.

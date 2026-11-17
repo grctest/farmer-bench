@@ -32,7 +32,7 @@ Markets, specialty channels, market channels, storage, logistics, and inputs mov
 
 Machinery, repair, auction, labor, payroll, and training tools keep capacity running.
 
-[[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]], [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]], and [[src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries]] manage equipment. [[src/farmbench/tools/registry/labor.ts#laborToolEntries]], [[src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries]], and [[src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries]] manage people.
+[[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]], [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]], and [[src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries]] manage equipment. [[src/farmbench/tools/registry/labor.ts#laborToolEntries]], [[src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries]], and [[src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries]] manage people. [[src/farmbench/tools/registry/delegation.ts#delegationToolEntries]] adds supervisor hierarchy and task-review tools (`assign_report`, `verify_task`, `get_org_chart`, `get_task_queue`).
 
 ## Info, compliance, and systems
 

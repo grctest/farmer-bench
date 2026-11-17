@@ -3,6 +3,7 @@
 import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { appendOwnerExposure } from '../../engine/owner-exposure.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
   AUTOMATION_RULE_KINDS,
@@ -496,13 +497,23 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { allowed: false, reasons: gate.reasons, dustFireRiskIndex },
           };
         }
-        const next = recordBinEntry(
+        const recorded = recordBinEntry(
           state,
           {
             lotId,
             allowed: true,
             reasons: [],
             dustFireRiskIndex,
+          },
+          state.clock,
+        );
+        const next = appendOwnerExposure(
+          recorded,
+          {
+            id: `EXPOSURE-BIN-${lotId || 'unknown'}-${state.clock.day}`,
+            kind: 'confined_space',
+            guarded: true,
+            sourceId: 'bin_entry',
           },
           state.clock,
         );

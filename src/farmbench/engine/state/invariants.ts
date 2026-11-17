@@ -39,6 +39,8 @@ import {
 import {
   assertCertifications,
   assertConditions,
+  assertDelegationState,
+  assertOwnerWorkState,
   assertScheduledItems,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
@@ -68,6 +70,8 @@ export function assertStateInvariants(state: FarmState): void {
   assertFinance(state);
   assertLand(state);
   assertConditions(state);
+  assertOwnerWorkState(state);
+  assertDelegationState(state);
   assertLivestock(state);
   assertApiaryContracts(state);
   assertEvents(state);

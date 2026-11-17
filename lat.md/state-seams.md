@@ -14,7 +14,7 @@ Field, record, sensing, storage, and finance seams hold the daily operational st
 
 Animal care, community, compliance, land auctions, and water live in their own seams.
 
-[[src/farmbench/engine/state/herd-care-state.ts]] holds care ledgers and health episodes. [[src/farmbench/engine/state/community-state.ts]] holds neighbours, reputation, and counterparties, and [[src/farmbench/engine/state/compliance-state.ts]] holds certifications and violations. [[src/farmbench/engine/state/land-auction-state.ts]] and [[src/farmbench/engine/state/water-state.ts]] cover land auctions and water infrastructure.
+[[src/farmbench/engine/state/herd-care-state.ts]] holds care ledgers and health episodes. [[src/farmbench/engine/state/community-state.ts]] holds neighbours, reputation, and counterparties, and [[src/farmbench/engine/state/compliance-state.ts]] holds certifications and violations. [[src/farmbench/engine/state/land-auction-state.ts]] and [[src/farmbench/engine/state/water-state.ts]] cover land auctions and water infrastructure. Daily hazardous owner actions are held in the bounded `ownerExposure` seam declared by [[src/farmbench/engine/owner-exposure.ts]]; standing worker managers live on the worker seam as `managerId`.
 
 ## Manure and advanced systems
 

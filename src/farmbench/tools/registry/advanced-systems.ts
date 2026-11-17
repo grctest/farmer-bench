@@ -164,6 +164,19 @@ const delegationTool: OrderedToolDefinition = {
           ...(state.delegation?.lastDelegationDay === undefined
             ? {}
             : { lastDelegationDay: state.delegation.lastDelegationDay }),
+          supervisors: (state.labour?.workers ?? [])
+            .filter((worker) => worker.employed && worker.role === 'foreman')
+            .map((worker) => worker.id),
+          tasks: (state.taskAssignments ?? [])
+            .filter((task) => task.status !== undefined)
+            .slice(-50)
+            .map((task) => ({
+              id: task.id,
+              kind: task.kind,
+              status: task.status,
+              managerId: task.managerId,
+              reviewState: task.reviewState,
+            })),
         },
       };
     },

@@ -1,5 +1,7 @@
 # Delegation and supervision
 
+> **Implementation status — Phase 1 (foundation):** the org graph, foreman role, bounded span, lifecycle fields, review tool, Night failure for critical unreviewed work, and readouts are implemented. See `lat.md/scheduler.md#Supervisor hierarchy`. Not yet implemented: two-way blocker/clarification/refusal actions, `delegate_work_order` on the scheduler, and foreman re-delegation allowlists.
+
 ## Gap
 
 Delegation looks rich on paper but is thin in execution. There is a real chore vocabulary — 14 kinds in `TASK_KINDS` (`night_check`, `lambing_watch`, `scouting_transect`, `water_round`/`water_rounds`, `records_filing`, `parts_run`, `forage_cut_check`, `feeding_assist`, `spray_guard`, `harvest_support`, `fence_patrol`, `ditch_mowing`, `lane_culvert_check`) with `TASK_KIND_SPECS` (base hours, skill floor, critical flag, escalation threshold) in `src/farmbench/engine/task-assignments.ts`. `scoreTaskInstruction` grades the actual instruction (word count, work-id mention), `rollTaskAttendance`/`noShowProbFor`/`reliabilityScoreFor` roll attendance, cover factors price liability, and `cdlGateForHaul` enforces licensing. `get_delegation_status` reports manager-to-worker records, and `scoreDelegationInstruction`/`persistDelegationRecord` store bounded evidence.

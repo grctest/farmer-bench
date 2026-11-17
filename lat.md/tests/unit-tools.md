@@ -287,3 +287,9 @@ Covers [[tests/unit/tools/work-order-label-zones.test.ts]] with 3 tests.
 Verifies §E fertilize create: top-dress cut-off carries per-zone lines: late top-dress on a zoned order blocks with zone detail.
 
 Covers [[tests/unit/tools/work-order-label-zones.test.ts]] with 1 test.
+
+## delegation hierarchy and task review
+
+Verifies delegation: the run starts with only the owner, hiring a foreman builds a tree, non-foremen cannot supervise, foreman span is bounded, task verification records review, and critical unreviewed lifecycle work fails closed at Night.
+
+Covers [[tests/unit/tools/delegation-hierarchy.test.ts]] with 5 tests.

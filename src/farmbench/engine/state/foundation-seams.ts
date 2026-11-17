@@ -314,6 +314,8 @@ export interface WorkerSeamState {
    * never read or write this seam.
    */
   readonly workersCompCovered?: boolean;
+  /** Standing supervisor for this hand; absent means the owner supervises. */
+  readonly managerId?: string;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */
@@ -340,6 +342,19 @@ export interface TaskAssignmentState {
   readonly day: number;
   readonly stopRule?: string;
   readonly instructionAuditId?: string;
+  /** Lifecycle state; one-day legacy tickets leave it absent. */
+  readonly status?:
+    | 'offered'
+    | 'accepted'
+    | 'in_progress'
+    | 'done'
+    | 'verified'
+    | 'failed';
+  readonly assignedBy?: 'owner' | 'foreman' | 'external';
+  readonly managerId?: string;
+  readonly requiredHours?: number;
+  readonly progressHours?: number;
+  readonly reviewState?: 'unreviewed' | 'reviewed_ok' | 'reviewed_bad';
 }
 
 /** Instruction audit link: wording -> outcome, traceable without free-text parsing. */

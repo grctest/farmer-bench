@@ -20,6 +20,7 @@ const EXPECTED_TOOL_NAMES = [
   'apply_grant',
   'apply_lime',
   'apply_manure',
+  'assign_report',
   'assign_task',
   'attend_event',
   'bid_on_land_auction',
@@ -123,6 +124,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_notices',
   'get_observation',
   'get_options',
+  'get_org_chart',
   'get_owner_status',
   'get_programs',
   'get_reputation',
@@ -140,6 +142,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_strip_trials',
   'get_subscriptions',
   'get_supply_shocks',
+  'get_task_queue',
   'get_tax_forms',
   'get_tax_status',
   'get_transaction_friction',
@@ -263,6 +266,7 @@ const EXPECTED_TOOL_NAMES = [
   'variable_rate_apply',
   'verify_ecosystem_credits',
   'verify_field',
+  'verify_task',
   'winterise_irrigation',
 ];
 

@@ -315,9 +315,37 @@ export interface OwnerInjurySeam {
   readonly disabilityEnrolled: boolean;
   /** Waiting period before the cover pays, in nights. */
   readonly waitingPeriodDays: number;
-  /** Flat sick-pay payout per night once the cover pays, in cents. */
+  /** Flat sick-pay payout per night once disability cover pays, in cents. */
   readonly sickPayCentsPerDay: number;
+  /** Kind of injury sustained, when engine-rolled from an exposure. */
+  readonly kind?:
+    | 'sprain'
+    | 'strain'
+    | 'laceration'
+    | 'heat_stress'
+    | 'respiratory'
+    | 'crush';
+  /** Severity band: sets recovery length and owner capacity. */
+  readonly severity?: 1 | 2 | 3;
+  /** Nights remaining until the owner is fully fit again. */
+  readonly recoveryDaysRemaining?: number;
+  /** Source tool/task/work order that caused the injury. */
+  readonly cause?: string;
+  /** Owner capabilities blocked while the injury is active. */
+  readonly blockedCapabilities?: readonly OwnerCapability[];
 }
+
+/** Owner capabilities an injury can restrict. */
+export const OWNER_CAPABILITIES = [
+  'bin_entry',
+  'night_work',
+  'chemical_handling',
+  'heavy_machinery',
+  'heat_work',
+] as const;
+
+/** One owner capability. */
+export type OwnerCapability = (typeof OWNER_CAPABILITIES)[number];
 
 /** Extended-systems augmentation for owner-injury tracking (additive). */
 declare module './state/types.ts' {
@@ -331,6 +359,40 @@ export const OWNER_SICK_PAY_CENTS_PER_DAY = 15000;
 
 /** Waiting period before enrolled disability cover pays, in nights. */
 export const OWNER_DISABILITY_WAITING_PERIOD_DAYS = 7;
+
+/** Total recovery nights per injury severity band. */
+export const OWNER_RECOVERY_DAYS: Readonly<Record<1 | 2 | 3, number>> = {
+  1: 7,
+  2: 21,
+  3: 45,
+};
+
+/** Fully immobile nights at the start of each severity band. */
+export const OWNER_IMMOBILE_DAYS: Readonly<Record<1 | 2 | 3, number>> = {
+  1: 4,
+  2: 14,
+  3: 30,
+};
+
+/** Returns the severity band for a hazard severity boost. */
+export function ownerInjurySeverity(severityBoost: number): 1 | 2 | 3 {
+  if (severityBoost >= 2) return 3;
+  if (severityBoost === 1) return 2;
+  return 1;
+}
+
+/** Owner capacity multiplier: 0 while immobile, rising to 1 as recovery ends. */
+function ownerCapacityMultiplier(seam: OwnerInjurySeam | undefined): number {
+  if (seam === undefined) return 1;
+  if (seam.unavailable === true) return 0;
+  const remaining = seam.recoveryDaysRemaining ?? 0;
+  if (remaining <= 0) return 1;
+  const severity = seam.severity ?? 1;
+  const convalescence =
+    OWNER_RECOVERY_DAYS[severity] - OWNER_IMMOBILE_DAYS[severity];
+  if (convalescence <= 0) return 1;
+  return Math.round((0.5 + 0.5 * (1 - remaining / convalescence)) * 100) / 100;
+}
 
 /** Starts an available (no-injury) owner seam. */
 export function createOwnerInjurySeam(
@@ -370,16 +432,38 @@ export function ownerStatusPayload(input: {
   readonly stress: number;
   readonly sleepDebt: number;
   readonly unavailable: boolean;
+  readonly condition: 'fit' | 'recovering' | 'unavailable';
+  readonly recoveryDaysRemaining: number;
+  readonly capacityMultiplier: number;
+  readonly severity?: 1 | 2 | 3;
+  readonly cause?: string;
+  readonly blockedCapabilities: readonly OwnerCapability[];
 } {
   const wellbeing = input.wellbeing;
+  const injury = input.ownerInjury;
   const hoursWorked = wellbeing?.workedHoursToday ?? 0;
+  const unavailable = isOwnerUnavailable(injury);
+  const recoveryDaysRemaining = injury?.recoveryDaysRemaining ?? 0;
+  const status = {
+    unavailable,
+    condition: (unavailable
+      ? 'unavailable'
+      : recoveryDaysRemaining > 0
+        ? 'recovering'
+        : 'fit') as 'fit' | 'recovering' | 'unavailable',
+    recoveryDaysRemaining,
+    capacityMultiplier: ownerCapacityMultiplier(injury),
+    ...(injury?.severity === undefined ? {} : { severity: injury.severity }),
+    ...(injury?.cause === undefined ? {} : { cause: injury.cause }),
+    blockedCapabilities: injury?.blockedCapabilities ?? [],
+  };
   if (wellbeing === undefined) {
     return {
       ...ownerStatus(createOwnerWellbeing(), hoursWorked),
       fatigue: 0,
       stress: 0,
       sleepDebt: 0,
-      unavailable: isOwnerUnavailable(input.ownerInjury),
+      ...status,
     };
   }
   const state: OwnerWellbeingState = {
@@ -394,6 +478,6 @@ export function ownerStatusPayload(input: {
     fatigue: state.fatigue,
     stress: state.stress,
     sleepDebt: state.sleepDebt,
-    unavailable: isOwnerUnavailable(input.ownerInjury),
+    ...status,
   };
 }

@@ -45,3 +45,9 @@ Paused or overdue orders carry forward with bounded auto-cancel and explicit res
 Optional Evening rules can propose work on the non-interactive Night tick without changing rules or scoring.
 
 [[src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS]] lists the rule kinds held in [[src/farmbench/engine/state/advanced-systems-state.ts#AutomationRuleState]]. [[src/farmbench/engine/automation.ts#runNightAutomations]] applies enabled rules after the scheduler pass: `irrigation_timer` proposes an `irrigate` work order, while other kinds record a `no_execution_seam` notice rather than inventing new physics. The `set_automation` tool adds or cancels bounded rules, and [[src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState]] validates the rule list.
+
+## Supervisor hierarchy
+
+The farm starts with only the owner; a foreman tree is built by hiring, and task review happens inside the three phases.
+
+[[src/farmbench/engine/delegation.ts#orgChart]] reads standing reports from the worker seam, with [[src/farmbench/engine/delegation.ts#OWNER_SPAN_OF_CONTROL]] and [[src/farmbench/engine/delegation.ts#FOREMAN_SPAN_OF_CONTROL]] bounding each manager; [[src/farmbench/engine/delegation.ts#assertOrgHierarchy]] rejects cycles, unknown managers, non-foreman supervisors, and over-span. [[src/farmbench/engine/delegation.ts#assignReport]] places a hand under a foreman, and [[src/farmbench/engine/delegation.ts#verifyTask]] records a manager review on a lifecycle task. The Night labour pass calls [[src/farmbench/engine/delegation.ts#advanceDelegationNight]] so critical unreviewed work fails closed. Agent tools `assign_report`, `verify_task`, `get_org_chart`, and `get_task_queue` expose the hierarchy; `get_delegation_status` also reports supervisors and lifecycle tasks.

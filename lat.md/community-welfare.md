@@ -43,3 +43,9 @@ Housing type and stocking pressure set disease, predation, welfare, and feed ban
 Owner hours, fatigue, injury, and household draw bound sustainable operation.
 
 [[src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing]] advances owner state and [[src/farmbench/engine/wellbeing-system.ts#wellbeingScore]] summarizes it. [[src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability]] models injury risk, and [[src/farmbench/engine/household-system.ts#householdDrawCentsPerDay]] plus [[src/farmbench/engine/household-system.ts#disabilityCoverPays]] handle household finance.
+
+## Owner work capacity
+
+Hazardous instructions are recorded as exposure, and a rolled injury now has a cause, severity, and deterministic recovery.
+
+Tools append bounded daily exposure events through [[src/farmbench/engine/owner-exposure.ts#appendOwnerExposure]]; [[src/farmbench/engine/owner-exposure.ts#ownerExposureHazard]] turns guarded and unguarded work into a capped hazard multiplier and an injury cause. The Night labour pass applies that multiplier to [[src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability]] and consumes the events with [[src/farmbench/engine/owner-exposure.ts#consumeOwnerExposure]]. An injury records `severity`, `kind`, `cause`, `recoveryDaysRemaining`, and `blockedCapabilities`; [[src/farmbench/engine/wellbeing-system.ts#OWNER_RECOVERY_DAYS]] and [[src/farmbench/engine/wellbeing-system.ts#OWNER_IMMOBILE_DAYS]] drive a deterministic immobile-then-convalescent recovery, and [[src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload]] publishes condition, capacity, cause, and blocked capabilities to `get_owner_status`. The existing `W-owner` booking block and disability sick pay are unchanged.

@@ -16,6 +16,7 @@ import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
+import { delegationToolEntries } from './registry/delegation.ts';
 import { disasterAidToolEntries } from './registry/disaster-aid.ts';
 import { documentsToolEntries } from './registry/documents.ts';
 import { eventsToolEntries } from './registry/events.ts';
@@ -97,6 +98,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...machineryToolEntries,
   ...laborToolEntries,
   ...laborPayrollToolEntries,
+  ...delegationToolEntries,
   ...inputsToolEntries,
   ...clockToolEntries,
   ...livestockToolEntries,

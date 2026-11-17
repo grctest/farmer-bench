@@ -2,6 +2,7 @@
 import { errorMessage } from '../../core/errors.ts';
 
 import { recordCertificationPractice } from '../../engine/certifications.ts';
+import { managerFor } from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import {
   applyCertificationInspection,
@@ -16,6 +17,7 @@ import {
   setLabourReserve,
 } from '../../engine/labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { appendOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   appendInstructionAudit,
   appendTaskAssignment,
@@ -63,7 +65,13 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'HEADCOUNT_EXCEEDED', data: { max: 10 } };
         }
         const role = stringArg(input, 'role') || 'operator';
-        const validRoles = ['operator', 'field', 'livestock', 'logistics'];
+        const validRoles = [
+          'operator',
+          'field',
+          'livestock',
+          'logistics',
+          'foreman',
+        ];
         if (!validRoles.includes(role)) {
           return {
             state,
@@ -570,6 +578,19 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           id: taskId,
           kind,
           workerId: worker.id,
+          ...(plan.attendance === 'no_show'
+            ? {}
+            : {
+                status: 'accepted' as const,
+                assignedBy: 'owner' as const,
+                managerId: managerFor(state, worker.id),
+              }),
+          ...(typeof plan.effectiveHours === 'number'
+            ? { progressHours: plan.effectiveHours }
+            : {}),
+          ...(typeof plan.requestedHours === 'number'
+            ? { requiredHours: plan.requestedHours }
+            : {}),
           ...(typeof plan.requestedHours === 'number' &&
           plan.attendance !== 'no_show'
             ? { hours: Math.min(24, plan.effectiveHours) }
@@ -597,6 +618,21 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }),
           instructionAuditId: auditId,
         });
+        if (kind === 'night_check' || kind === 'lambing_watch') {
+          const guarded =
+            plan.instructionQuality === 'specific' &&
+            (contactArg.length > 0 || worker.skill >= 0.8);
+          next = appendOwnerExposure(
+            next,
+            {
+              id: `EXPOSURE-NIGHT-${taskId}`,
+              kind: 'night_work',
+              guarded,
+              sourceId: taskId,
+            },
+            state.clock,
+          );
+        }
         const updatedWorker: WorkerState = {
           ...worker,
           fatigue: Math.min(

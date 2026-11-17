@@ -14,7 +14,7 @@ The hub composes every domain assertion and is the only entry point callers use.
 
 Foundation seams and miscellaneous record rules cover versioned bounds and scheduled items.
 
-[[src/farmbench/engine/state/invariants-foundation.ts]] validates foundation seam enums and bounds. [[src/farmbench/engine/state/invariants-extra.ts]] validates certifications, conditions, and scheduled items.
+[[src/farmbench/engine/state/invariants-foundation.ts]] validates foundation seam enums and bounds. [[src/farmbench/engine/state/invariants-extra.ts]] validates certifications, conditions, scheduled items, owner injury/exposure seams (`assertOwnerWorkState`), and the supervisor hierarchy plus task lifecycle (`assertDelegationState`).
 
 ## Livestock and community
 

@@ -1,5 +1,109 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
+
+import { assertOrgHierarchy } from '../delegation.ts';
+import {
+  MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
+  OWNER_EXPOSURE_KINDS,
+} from '../owner-exposure.ts';
+import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
+
+/** Validates the supervisor hierarchy and delegated-task lifecycle. */
+export function assertDelegationState(state: FarmState): void {
+  assertOrgHierarchy(state);
+  for (const task of state.taskAssignments ?? []) {
+    if (
+      task.status !== undefined &&
+      ![
+        'offered',
+        'accepted',
+        'in_progress',
+        'done',
+        'verified',
+        'failed',
+      ].includes(task.status)
+    ) {
+      throw new TypeError(`task ${task.id} has an invalid status`);
+    }
+    if (
+      task.reviewState !== undefined &&
+      !['unreviewed', 'reviewed_ok', 'reviewed_bad'].includes(task.reviewState)
+    ) {
+      throw new TypeError(`task ${task.id} has an invalid review state`);
+    }
+    if (
+      task.progressHours !== undefined &&
+      (!Number.isFinite(task.progressHours) || task.progressHours < 0)
+    ) {
+      throw new TypeError(`task ${task.id} has invalid progress hours`);
+    }
+    if (
+      task.requiredHours !== undefined &&
+      task.progressHours !== undefined &&
+      task.progressHours > task.requiredHours
+    ) {
+      throw new TypeError(`task ${task.id} exceeds its required hours`);
+    }
+    if (task.status === 'verified' && task.reviewState === undefined) {
+      throw new TypeError(`task ${task.id} was verified without a review`);
+    }
+  }
+}
+
+/** Validates owner injury and daily exposure seams. */
+export function assertOwnerWorkState(state: FarmState): void {
+  const injury = state.extendedSystems?.ownerInjury;
+  if (injury !== undefined) {
+    if (typeof injury.unavailable !== 'boolean') {
+      throw new TypeError('ownerInjury.unavailable must be a boolean');
+    }
+    if (
+      !Number.isSafeInteger(injury.waitingDays) ||
+      injury.waitingDays < 0 ||
+      !Number.isSafeInteger(injury.sinceDay) ||
+      !Number.isSafeInteger(injury.sinceYearIndex)
+    ) {
+      throw new TypeError('ownerInjury counters are invalid');
+    }
+    if (injury.severity !== undefined && ![1, 2, 3].includes(injury.severity)) {
+      throw new TypeError('ownerInjury.severity must be 1, 2 or 3');
+    }
+    if (
+      injury.recoveryDaysRemaining !== undefined &&
+      (!Number.isSafeInteger(injury.recoveryDaysRemaining) ||
+        injury.recoveryDaysRemaining < 0)
+    ) {
+      throw new TypeError(
+        'ownerInjury.recoveryDaysRemaining must be non-negative',
+      );
+    }
+    if ((injury.kind === undefined) !== (injury.severity === undefined)) {
+      throw new TypeError('ownerInjury kind and severity must appear together');
+    }
+    if (
+      injury.blockedCapabilities?.some(
+        (capability) => !OWNER_CAPABILITIES.includes(capability),
+      ) === true
+    ) {
+      throw new TypeError('ownerInjury has an unknown blocked capability');
+    }
+  }
+  const events = state.extendedSystems?.ownerExposure?.events;
+  if (events === undefined) return;
+  if (events.length > MAX_OWNER_EXPOSURE_EVENTS_PER_DAY) {
+    throw new TypeError('ownerExposure exceeds its daily cap');
+  }
+  for (const event of events) {
+    if (
+      !OWNER_EXPOSURE_KINDS.includes(event.kind) ||
+      typeof event.guarded !== 'boolean' ||
+      event.id.length === 0 ||
+      event.sourceId.length === 0
+    ) {
+      throw new TypeError(`owner exposure ${event.id} is invalid`);
+    }
+  }
+}
 
 // @lat: [[invariants#Invariants#Foundation and extra]]
 /** Validates scheduled input-delivery records. */

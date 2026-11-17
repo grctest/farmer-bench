@@ -2777,3 +2777,9 @@ Covers [[tests/unit/engine/zone-persistence.test.ts]] with 3 tests.
 Verifies VRA persist + per-zone rates: realism persist writes zones keyed to prescriptions; standard persist keeps no zones key (legacy shape).
 
 Covers [[tests/unit/engine/zone-persistence.test.ts]] with 4 tests.
+
+## owner work capacity and injury exposure
+
+Verifies owner work capacity: hazardous exposure raises the nightly injury hazard and names its cause, daily exposure is bounded and consumed, capacity falls to zero while immobile then recovers, a recovered owner is releaseable at Night, and vague night instructions are recorded as unguarded exposure.
+
+Covers [[tests/unit/engine/owner-work-capacity.test.ts]] with 5 tests.
