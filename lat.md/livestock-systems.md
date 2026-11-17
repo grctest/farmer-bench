@@ -45,3 +45,5 @@ Movement records, auction processing, and reportable diseases close the animal l
 Routine husbandry procedures are paid, skill-gated herd actions with bounded records and seeded complications.
 
 [[src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES]] defines dehorning, castration, tagging, hoof trimming and dental checks; [[src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure]] gates on operator skill and cash, posts the cost, rolls a complication on the `husbandry.routine` stream, and appends a bounded record to the herd. The existing `manage_livestock` action table dispatches these actions. Vet calls and birth assistance were already implemented and remain unchanged.
+
+[[src/farmbench/engine/animal-enterprises.ts#shearWool]] takes an annual wool clip into a saleable lot; [[src/farmbench/engine/animal-enterprises.ts#buildFishPond]], [[src/farmbench/engine/animal-enterprises.ts#stockFishPond]], [[src/farmbench/engine/animal-enterprises.ts#harvestFishPond]] and [[src/farmbench/engine/animal-enterprises.ts#sellFish]] implement a bounded this-year aquaculture cycle with published provisional prices.

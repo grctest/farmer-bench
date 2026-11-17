@@ -11,6 +11,7 @@ import type {
   WaterState,
   WellCapacityState,
 } from './state/types.ts';
+import { variableIrrigationFactor } from './variable-irrigation.ts';
 
 /** Minimal catalog water-source contract used by the engine helpers. */
 export interface WaterSourceLike {
@@ -815,7 +816,11 @@ export function applyIrrigateCompletion(
     mm: appliedMm,
   });
   const effectiveMm =
-    appliedMm * stageWeight * uniformityFactor * setback.efficacyFactor;
+    appliedMm *
+    stageWeight *
+    uniformityFactor *
+    setback.efficacyFactor *
+    variableIrrigationFactor(field);
   const volumeMl =
     irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML;
   const energyKwh = irrigationEnergyKwh({

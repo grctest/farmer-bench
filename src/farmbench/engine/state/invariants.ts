@@ -42,6 +42,7 @@ import {
   assertCropAnimalCareState,
   assertDelegationState,
   assertDiversifiedState,
+  assertExpansionState,
   assertLeverageState,
   assertOwnerWorkState,
   assertScheduledItems,
@@ -77,6 +78,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertCropAnimalCareState(state);
   assertLeverageState(state);
   assertDiversifiedState(state);
+  assertExpansionState(state);
   assertDelegationState(state);
   assertLivestock(state);
   assertApiaryContracts(state);

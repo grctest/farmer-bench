@@ -8,6 +8,7 @@ import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
+import { advanceProtectedNight } from './protected-cultivation.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -32,7 +33,9 @@ export function runNightAutomations(
   readonly executions: readonly AutomationExecution[];
 } {
   let next = advanceSuccessionNight(
-    advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
+    advanceProtectedNight(
+      advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
+    ),
     clock,
   );
   const rules = state.automation?.rules ?? [];

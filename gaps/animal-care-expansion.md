@@ -1,6 +1,6 @@
 # Animal care expansion
 
-> **Implementation status — Phase 2 (execution depth):** routine husbandry procedures (dehorn, castrate, tag, hoof trim, dental) are implemented. Vet calls, birth assistance, predation proofing and poultry/egg revenue were already present and are unchanged. Not yet implemented: saleable wool lots and aquaculture.
+> **Implementation status — Phase 2 (execution depth):** routine husbandry procedures (dehorn, castrate, tag, hoof trim, dental) are implemented. Vet calls, birth assistance, predation proofing and poultry/egg revenue were already present and are unchanged. Annual wool clipping into a saleable lot and a bounded fish-pond enterprise are now implemented (final expansion batch).
 
 
 ## Gap and intent

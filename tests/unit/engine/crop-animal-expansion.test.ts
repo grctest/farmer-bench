@@ -1,0 +1,340 @@
+/** Crop/animal expansion: post-harvest, protection, VRI/fertigation, wool and fish. */
+import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  buildFishPond,
+  harvestFishPond,
+  sellFish,
+  shearWool,
+  stockFishPond,
+} from '../../../src/farmbench/engine/animal-enterprises.ts';
+import { runNightAutomations } from '../../../src/farmbench/engine/automation.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  buildPostharvestLine,
+  processHarvestLot,
+} from '../../../src/farmbench/engine/postharvest.ts';
+import {
+  buildProtectedStructure,
+  frostBufferC,
+  protectedYieldFactor,
+} from '../../../src/farmbench/engine/protected-cultivation.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { frostKillFactor } from '../../../src/farmbench/engine/timing-curves.ts';
+import {
+  setVariableIrrigation,
+  variableIrrigationFactor,
+} from '../../../src/farmbench/engine/variable-irrigation.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+const catalog = await loadCatalogBundle();
+
+// @lat: [[unit-engine#Engine unit tests#crop and animal expansion]]
+describe('crop and animal expansion', () => {
+  test('post-harvest lines grade lots and respect daily capacity', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    const lineBuilt = buildPostharvestLine(rich, 'wash_pack', rich.clock);
+    expect(lineBuilt.ok).toBe(true);
+    if (!lineBuilt.ok) throw new TypeError('line failed');
+    const lineId =
+      lineBuilt.state.extendedSystems?.postharvest?.lines[0]?.id ?? '';
+    const withLot = {
+      ...lineBuilt.state,
+      inventory: [
+        ...lineBuilt.state.inventory,
+        {
+          id: 'LOT-VEG',
+          productId: 'potato',
+          quantity: 100,
+          unit: 'kg',
+          valueCents: 10_000,
+        },
+      ],
+    };
+    const processed = processHarvestLot(withLot, 'LOT-VEG', lineId, rich.clock);
+    expect(processed.ok).toBe(true);
+    if (!processed.ok) throw new TypeError('process failed');
+    const lot = processed.state.inventory.find(
+      (entry) => entry.id === 'LOT-VEG',
+    );
+    expect(lot?.grade).toBe('A');
+    expect(lot?.valueCents ?? 0).toBeGreaterThan(10_000);
+    expect(
+      processed.state.extendedSystems?.postharvest?.processedKg,
+    ).toBeDefined();
+  });
+
+  test('protected structures improve field quality and cost energy nightly', () => {
+    const base = buildStartingState(catalog);
+    const funded = postLedgerEntry(base.ledger, base.clock, 'test funding', [
+      { accountId: 'cash', direction: 'debit', amountCents: 190_000_000 },
+      {
+        accountId: 'owner_equity',
+        direction: 'credit',
+        amountCents: 190_000_000,
+      },
+    ]);
+    const rich = {
+      ...base,
+      ledger: funded,
+      finance: { ...base.finance, cashCents: 200_000_000 },
+    };
+    const fieldId = rich.fields[0]?.id ?? 'F-001';
+    const fieldForTest = (state: typeof base) => {
+      const field = state.fields[0];
+      if (field === undefined) throw new TypeError('no field');
+      return field;
+    };
+    const built = buildProtectedStructure(
+      rich,
+      fieldId,
+      'high_tunnel',
+      rich.clock,
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new TypeError('build failed');
+    expect(
+      protectedYieldFactor(built.state.fields[0] ?? fieldForTest(base)),
+    ).toBeGreaterThan(1);
+    expect(
+      buildProtectedStructure(built.state, fieldId, 'greenhouse', rich.clock)
+        .ok,
+    ).toBe(false);
+    const cashBefore = built.state.finance.cashCents;
+    const withStructure = {
+      ...built.state,
+      extendedSystems: {
+        ...built.state.extendedSystems,
+        protectedStructures: [
+          {
+            id: 'P-1',
+            fieldId,
+            kind: 'greenhouse' as const,
+            installedYearIndex: 0,
+            installedDay: 1,
+          },
+        ],
+      },
+    };
+    // Nightly energy is posted through the Night automation bundle.
+    const night = { ...withStructure.clock, phase: 'night' as const };
+    const after = runNightAutomations(withStructure, night, 'protect-energy');
+    expect(after.state.finance.cashCents).toBeLessThan(cashBefore);
+  });
+
+  test('protected structures buffer frost kill', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    expect(frostBufferC(field)).toBe(0);
+    const sheltered = {
+      ...field,
+      protectedStructure: {
+        kind: 'greenhouse' as const,
+        installedYearIndex: 0,
+        installedDay: 1,
+      },
+    };
+    expect(frostBufferC(sheltered)).toBe(4);
+    const exposed = frostKillFactor(-2, 0, false);
+    const buffered = frostKillFactor(-2 + frostBufferC(sheltered), 0, false);
+    expect(buffered).toBeGreaterThan(exposed);
+    expect(buffered).toBe(1);
+  });
+
+  test('protected structures refuse energy-converted fields', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 200_000_000 },
+    };
+    const fieldId = rich.fields[0]?.id ?? 'F-001';
+    const fields = [...rich.fields.map((field) => field)];
+    expect(fields[0]).toBeDefined();
+    const converted = {
+      ...rich,
+      fields: fields.map((field, index) =>
+        index === 0
+          ? {
+              ...field,
+              energyUse: {
+                technology: 'solar' as const,
+                installedYearIndex: 0,
+                installedDay: 1,
+              },
+            }
+          : field,
+      ),
+    };
+    expect(
+      buildProtectedStructure(converted, fieldId, 'high_tunnel', rich.clock).ok,
+    ).toBe(false);
+  });
+
+  test('variable irrigation and fertigation are agent-controlled records', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const withZones = {
+      ...base,
+      fields: [
+        {
+          ...field,
+          managementZones: [
+            { id: 'Z1', acres: field.acres / 2, soilClass: 'loam' },
+            { id: 'Z2', acres: field.acres / 2, soilClass: 'loam' },
+          ],
+        },
+      ],
+    };
+    const rates = [
+      { zoneId: 'Z1', factor: 1.2 },
+      { zoneId: 'Z2', factor: 0.8 },
+    ];
+    const set = setVariableIrrigation(withZones, field.id, rates);
+    expect(set.ok).toBe(true);
+    if (!set.ok) throw new TypeError('vri failed');
+    expect(variableIrrigationFactor(set.state.fields[0] ?? field)).toBe(1);
+    expect(
+      setVariableIrrigation(withZones, field.id, [{ zoneId: 'BAD', factor: 1 }])
+        .ok,
+    ).toBe(false);
+  });
+
+  test('wool shear is annual and produces a saleable lot', async () => {
+    const run = await createRun({ seed: 'wool-expansion' });
+    const session = createSession(run);
+    const bought = await invokeTool(session, 'buy_livestock', {
+      species: 'sheep',
+      head: 50,
+      valueCentsPerHead: 20_000,
+    });
+    expect(bought.code).toBe('OK');
+    const sheepHerd = session.run.state.livestock.find(
+      (entry) => entry.speciesId === 'sheep',
+    );
+    expect(sheepHerd).toBeDefined();
+    const herdId = sheepHerd?.id ?? 'H-001';
+    const wrongSpecies = session.run.state.livestock.find(
+      (entry) => entry.speciesId !== 'sheep',
+    );
+    if (wrongSpecies !== undefined) {
+      expect(
+        (await invokeTool(session, 'shear_wool', { herdId: wrongSpecies.id }))
+          .code,
+      ).toBe('WRONG_SPECIES');
+    }
+    const shorn = await invokeTool(session, 'shear_wool', { herdId });
+    expect(shorn.code).toBe('OK');
+    const lot = session.run.state.inventory.find(
+      (entry) => entry.productId === 'wool',
+    );
+    expect(lot?.quantity ?? 0).toBeGreaterThan(0);
+    const again = await invokeTool(session, 'shear_wool', { herdId });
+    expect(again.code).toBe('ALREADY_SHEARED');
+    const sold = await invokeTool(session, 'sell_product', {
+      product: 'wool',
+      quantity: 1,
+    });
+    expect(sold.code).toBe('OK');
+  });
+
+  test('expansion tools are reachable through the dispatcher', async () => {
+    const run = await createRun({ seed: 'expansion-tools' });
+    const session = createSession(run);
+    expect((await invokeTool(session, 'get_postharvest_status', {})).code).toBe(
+      'OK',
+    );
+    expect(
+      (await invokeTool(session, 'get_protected_structure_status', {})).code,
+    ).toBe('OK');
+    const line = await invokeTool(session, 'build_postharvest_line', {
+      lineKind: 'wash_pack',
+    });
+    expect(['OK', 'INSUFFICIENT_FUNDS']).toContain(line.code);
+    const structure = await invokeTool(session, 'build_protected_structure', {
+      fieldId: session.run.state.fields[0]?.id ?? 'F-001',
+      structureKind: 'cold_frame',
+    });
+    expect(['OK', 'INSUFFICIENT_FUNDS']).toContain(structure.code);
+    const sell = await invokeTool(session, 'sell_fish', { quantityLb: 1 });
+    expect(sell.code).toBe('INSUFFICIENT_INVENTORY');
+  });
+
+  test('fertigation books a paired irrigation and fertilizer work order', async () => {
+    const run = await createRun({ seed: 'fertigation-pair' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'L-N',
+            productId: 'fertilizer-n',
+            quantity: 5000,
+            unit: 'lb',
+            valueCents: 50000,
+          },
+        ],
+      },
+    };
+    const fertilized = await invokeTool(session, 'schedule_fertigation', {
+      fieldId: session.run.state.fields[0]?.id ?? 'F-001',
+      mm: 5,
+      productId: 'fertilizer-n',
+      rateLbPerAcre: 40,
+    });
+    expect(fertilized.code).toBe('OK');
+    const data = fertilized.data as {
+      irrigationId?: string;
+      fertilizerId?: string;
+    };
+    expect(typeof data.irrigationId).toBe('string');
+    expect(typeof data.fertilizerId).toBe('string');
+  });
+
+  test('fish ponds reach a saleable harvest after the growth window', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    const built = buildFishPond(rich, 2, rich.clock);
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new TypeError('pond failed');
+    const pondId = built.state.extendedSystems?.aquaculture?.ponds[0]?.id ?? '';
+    const stocked = stockFishPond(built.state, pondId, 100, rich.clock);
+    expect(stocked.ok).toBe(true);
+    if (!stocked.ok) throw new TypeError('stock failed');
+    const early = harvestFishPond(stocked.state, pondId, rich.clock);
+    expect(early.ok).toBe(false);
+    const mature = harvestFishPond(stocked.state, pondId, {
+      ...rich.clock,
+      yearIndex: 1,
+      day: 30,
+    });
+    expect(mature.ok).toBe(true);
+    if (!mature.ok) throw new TypeError('harvest failed');
+    const sold = sellFish(mature.state, mature.quantity, rich.clock);
+    expect(sold.ok).toBe(true);
+    if (!sold.ok) throw new TypeError('sale failed');
+    expect(sold.revenueCents).toBeGreaterThan(0);
+  });
+});
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(buildPostharvestLine).not.toBeAny();
+expectTypeOf(shearWool).not.toBeAny();
+expectTypeOf(frostBufferC).not.toBeAny();
+expectTypeOf(frostKillFactor).not.toBeAny();

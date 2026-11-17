@@ -41,3 +41,9 @@ Advice, information economy, certification, compliance, documents, events, commu
 [[src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries]] and [[src/farmbench/tools/registry/info-value.ts#infoValueToolEntries]] sell information. [[src/farmbench/tools/registry/certification.ts#certificationToolEntries]], [[src/farmbench/tools/registry/compliance.ts#complianceToolEntries]], and [[src/farmbench/tools/registry/documents.ts#documentsToolEntries]] enforce rules. [[src/farmbench/tools/registry/events.ts#eventsToolEntries]], [[src/farmbench/tools/registry/community.ts#communityToolEntries]], [[src/farmbench/tools/registry/water.ts#waterToolEntries]], and [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] cover the rest. The advanced group also exposes climate history and non-scoring human-baseline records to the agent.
 
 [[src/farmbench/tools/registry/diversification.ts#diversificationToolEntries]] adds diversified-enterprise tools (agritourism, field-to-energy conversion, digester and digestate).
+
+## Crop and animal expansion
+
+Post-harvest lines, protected structures, variable-rate irrigation, fertigation, wool and aquaculture tools extend the field and animal surface.
+
+[[src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries]] registers wash/pack, cooling, grading, greenhouse, VRI, fertigation, shear, pond, harvest and sale tools in field_work, livestock and markets domains.

@@ -43,6 +43,8 @@ export interface HerdState {
   speciesId: string;
   /** Bounded history of routine husbandry procedures. */
   readonly procedures?: readonly HusbandryProcedureRecord[];
+  /** Last year a wool clip was taken, for once-per-year shearing. */
+  readonly woolLastShearYearIndex?: number;
   head: number;
   valueCents: number;
   feedReserveKg?: number;

@@ -13,6 +13,7 @@ import {
 import { advancedSystemsToolEntries } from './registry/advanced-systems.ts';
 import { animalCareToolEntries } from './registry/animal-care.ts';
 import { certificationToolEntries } from './registry/certification.ts';
+import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
@@ -101,6 +102,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...laborPayrollToolEntries,
   ...delegationToolEntries,
   ...diversificationToolEntries,
+  ...cropAnimalExpansionToolEntries,
   ...inputsToolEntries,
   ...clockToolEntries,
   ...livestockToolEntries,

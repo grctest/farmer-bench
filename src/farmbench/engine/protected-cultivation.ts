@@ -1,0 +1,222 @@
+/**
+ * Protected cultivation: greenhouses, high tunnels, nurseries and cold frames.
+ *
+ * Structures are capital assets recorded on the field and as structures (so
+ * NAV applies). They raise field quality through a published multiplier and
+ * charge a nightly energy cost; they do not reveal hidden weather truth.
+ */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FieldState } from './state/field-state.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Published protected structure profiles (provisional bands). */
+// @lat: [[crops#Crops and soil#Crop development]]
+export const PROTECTED_STRUCTURES = {
+  greenhouse: {
+    id: 'greenhouse',
+    label: 'Greenhouse',
+    capitalCentsPerAcre: 6_000_000,
+    yieldMultiplier: 1.35,
+    energyCentsPerNight: 900,
+    seasonExtensionDays: 90,
+  },
+  high_tunnel: {
+    id: 'high_tunnel',
+    label: 'High tunnel',
+    capitalCentsPerAcre: 2_400_000,
+    yieldMultiplier: 1.18,
+    energyCentsPerNight: 100,
+    seasonExtensionDays: 45,
+  },
+  nursery: {
+    id: 'nursery',
+    label: 'Nursery',
+    capitalCentsPerAcre: 1_800_000,
+    yieldMultiplier: 1.1,
+    energyCentsPerNight: 200,
+    seasonExtensionDays: 30,
+  },
+  cold_frame: {
+    id: 'cold_frame',
+    label: 'Cold frame',
+    capitalCentsPerAcre: 600_000,
+    yieldMultiplier: 1.06,
+    energyCentsPerNight: 0,
+    seasonExtensionDays: 20,
+  },
+} as const;
+
+/** One protected structure kind. */
+export type ProtectedStructureKind = keyof typeof PROTECTED_STRUCTURES;
+
+/** Upper bound on installed protected structures. */
+export const MAX_PROTECTED_STRUCTURES = 20;
+
+/** One installed protected structure. */
+export interface ProtectedStructureState {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly kind: ProtectedStructureKind;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+}
+
+/** Extended-systems augmentation (additive and optional). */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly protectedStructures?: readonly ProtectedStructureState[];
+  }
+}
+
+/** True when a string names a published protected structure. */
+export function isProtectedStructure(
+  value: string,
+): value is ProtectedStructureKind {
+  return Object.hasOwn(PROTECTED_STRUCTURES, value);
+}
+
+export const FROST_BUFFER_C: Readonly<Record<ProtectedStructureKind, number>> =
+  {
+    greenhouse: 4,
+    high_tunnel: 2.5,
+    nursery: 1.5,
+    cold_frame: 1,
+  };
+
+/** Extra degrees against frost kill inside a protected structure. */
+export function frostBufferC(field: FieldState): number {
+  const kind = field.protectedStructure?.kind;
+  if (kind === undefined) return 0;
+  return FROST_BUFFER_C[kind] ?? 0;
+}
+
+/** Field quality multiplier from an installed protected structure. */
+export function protectedYieldFactor(field: FieldState): number {
+  const kind = field.protectedStructure?.kind;
+  return kind === undefined
+    ? 1
+    : (PROTECTED_STRUCTURES[kind]?.yieldMultiplier ?? 1);
+}
+
+/** True when the field is already protected. */
+function hasProtectedStructure(field: FieldState): boolean {
+  return field.protectedStructure !== undefined;
+}
+
+/** Result of a protected-structure action. */
+export type ProtectedResult =
+  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | { readonly ok: false; readonly code: string };
+
+/** Builds a protected structure on a field. */
+export function buildProtectedStructure(
+  state: FarmState,
+  fieldId: string,
+  kind: ProtectedStructureKind,
+  clock: SimClock,
+): ProtectedResult {
+  const profile = PROTECTED_STRUCTURES[kind];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const index = state.fields.findIndex((field) => field.id === fieldId);
+  const field = state.fields[index];
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (field.energyUse !== undefined) {
+    return { ok: false, code: 'FIELD_IS_ENERGY_SITE' };
+  }
+  if (hasProtectedStructure(field)) {
+    return { ok: false, code: 'ALREADY_PROTECTED' };
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(field.acres * profile.capitalCentsPerAcre),
+  );
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const structure: ProtectedStructureState = {
+    id: `PROTECTED-${clock.yearIndex}-${(state.extendedSystems?.protectedStructures ?? []).length + 1}`,
+    fieldId,
+    kind,
+    installedYearIndex: clock.yearIndex,
+    installedDay: clock.day,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Protected structure: ${profile.label} on ${fieldId}`,
+    [
+      { accountId: 'equipment', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    protectedStructure: {
+      kind,
+      installedYearIndex: clock.yearIndex,
+      installedDay: clock.day,
+    },
+  };
+  return {
+    ok: true,
+    costCents,
+    state: {
+      ...state,
+      fields,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      structures: [
+        ...state.structures,
+        {
+          id: structure.id,
+          name: `${profile.label} on ${fieldId}`,
+          capacity: Math.round(field.acres),
+          capacityUnit: 'acres',
+          condition: 100,
+          resaleValueCents: Math.round(costCents * 0.5),
+        },
+      ],
+      extendedSystems: {
+        ...state.extendedSystems,
+        protectedStructures: [
+          ...(state.extendedSystems?.protectedStructures ?? []),
+          structure,
+        ],
+      },
+    },
+  };
+}
+
+/** Charges one Night of protected-structure energy. */
+export function advanceProtectedNight(state: FarmState): FarmState {
+  const structures = state.extendedSystems?.protectedStructures ?? [];
+  if (structures.length === 0) return state;
+  const costCents = structures.reduce(
+    (total, structure) =>
+      total + (PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0),
+    0,
+  );
+  if (costCents === 0 || state.finance.cashCents < costCents) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Protected-structure energy',
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}

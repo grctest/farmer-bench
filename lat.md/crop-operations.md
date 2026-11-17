@@ -44,3 +44,9 @@ Combine settings, header choice, rock ingestion, and rotation history add losses
 
 The work-order completion handlers in [[src/farmbench/engine/crop-operations.ts]] translate accepted operations into crop state changes, keeping the tool layer thin.
 
+## Specialty post-harvest and protected cultivation
+
+Post-harvest lines and protected structures are capital enterprises with bounded effects.
+
+[[src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES]] publishes wash/pack, cooling and grading profiles; [[src/farmbench/engine/postharvest.ts#buildPostharvestLine]] buys a line (also a structure for NAV), and [[src/farmbench/engine/postharvest.ts#processHarvestLot]] charges labour and energy, trims loss and upgrades the lot grade within daily capacity. [[src/farmbench/engine/protected-cultivation.ts#PROTECTED_STRUCTURES]] publishes structure profiles; [[src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure]] installs one on a field and [[src/farmbench/engine/protected-cultivation.ts#protectedYieldFactor]] raises field quality, while [[src/farmbench/engine/protected-cultivation.ts#frostBufferC]] buffers the nightly frost-kill temperature and [[src/farmbench/engine/protected-cultivation.ts#advanceProtectedNight]] posts nightly energy.
+

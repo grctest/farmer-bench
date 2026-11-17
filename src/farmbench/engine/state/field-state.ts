@@ -150,6 +150,17 @@ export interface FieldState {
     readonly installedYearIndex: number;
     readonly installedDay: number;
   };
+  /** Protected structure covering this field, when one is installed. */
+  readonly protectedStructure?: {
+    readonly kind: 'greenhouse' | 'high_tunnel' | 'nursery' | 'cold_frame';
+    readonly installedYearIndex: number;
+    readonly installedDay: number;
+  };
+  /** Zone-scoped irrigation multipliers for variable-rate passes. */
+  readonly variableIrrigation?: readonly {
+    readonly zoneId: string;
+    readonly factor: number;
+  }[];
   /** Last digestate application, for bounded reporting. */
   readonly lastDigestateDay?: number;
   readonly lastDigestateYearIndex?: number;

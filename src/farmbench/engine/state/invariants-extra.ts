@@ -1,5 +1,6 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
+import { MAX_FISH_PONDS } from '../animal-enterprises.ts';
 import {
   isAutomationAssetKind,
   MAX_AUTOMATION_ASSETS,
@@ -24,13 +25,92 @@ import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
   OWNER_EXPOSURE_KINDS,
 } from '../owner-exposure.ts';
+import { MAX_POSTHARVEST_LINES } from '../postharvest.ts';
 import { MAX_OUTAGE_DAYS } from '../power-system.ts';
+import { MAX_PROTECTED_STRUCTURES } from '../protected-cultivation.ts';
 import {
   isRoutineProcedure,
   MAX_PROCEDURES_PER_HERD,
 } from '../routine-husbandry.ts';
+import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
+
+/** Validates crop/animal expansion seams. */
+export function assertExpansionState(state: FarmState): void {
+  for (const field of state.fields) {
+    const rates = field.variableIrrigation;
+    if (
+      rates !== undefined &&
+      (rates.length === 0 ||
+        rates.length > MAX_VRI_ZONES ||
+        rates.some(
+          (rate) =>
+            rate.zoneId.length === 0 ||
+            !Number.isFinite(rate.factor) ||
+            rate.factor < 0.5 ||
+            rate.factor > 1.5,
+        ))
+    ) {
+      throw new TypeError(`variable irrigation on ${field.id} is invalid`);
+    }
+  }
+  const extended = state.extendedSystems;
+  const postharvest = extended?.postharvest;
+  if (postharvest !== undefined) {
+    if (postharvest.lines.length > MAX_POSTHARVEST_LINES) {
+      throw new TypeError('postharvest lines exceed their cap');
+    }
+    const dayKeys = Object.keys(postharvest.processedKg ?? {});
+    if (
+      dayKeys.length > 3 ||
+      Object.values(postharvest.processedKg ?? {}).some((byLine) =>
+        Object.values(byLine).some((kg) => !Number.isFinite(kg) || kg < 0),
+      )
+    ) {
+      throw new TypeError('postharvest daily totals are invalid');
+    }
+    if (
+      postharvest.lines.some(
+        (line) =>
+          line.kind.length === 0 ||
+          !Number.isFinite(line.conditionPct) ||
+          line.conditionPct < 0 ||
+          line.conditionPct > 100,
+      )
+    ) {
+      throw new TypeError('postharvest line is invalid');
+    }
+  }
+  const structures = extended?.protectedStructures ?? [];
+  if (structures.length > MAX_PROTECTED_STRUCTURES) {
+    throw new TypeError('protected structures exceed their cap');
+  }
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  if (
+    structures.some(
+      (structure) =>
+        structure.kind.length === 0 || !fieldIds.has(structure.fieldId),
+    )
+  ) {
+    throw new TypeError('protected structure is invalid');
+  }
+  const ponds = extended?.aquaculture?.ponds ?? [];
+  if (ponds.length > MAX_FISH_PONDS) {
+    throw new TypeError('fish ponds exceed their cap');
+  }
+  if (
+    ponds.some(
+      (pond) =>
+        !Number.isFinite(pond.acres) ||
+        pond.acres <= 0 ||
+        (pond.fingerlings !== undefined &&
+          (!Number.isSafeInteger(pond.fingerlings) || pond.fingerlings < 0)),
+    )
+  ) {
+    throw new TypeError('fish pond is invalid');
+  }
+}
 
 /** Validates diversified enterprise records. */
 export function assertDiversifiedState(state: FarmState): void {

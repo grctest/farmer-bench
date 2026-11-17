@@ -23,6 +23,7 @@ import { postLedgerEntry } from './ledger.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
+import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
 import {
   createWorkOrder,
   type WorkOrderState,
@@ -779,6 +780,7 @@ export function createAgronomySystem(
                   : { phosphorusStratification }),
                 ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
               })) *
+          protectedYieldFactor(field) *
           (hailActive
             ? 1 -
               0.5 *
@@ -811,7 +813,7 @@ export function createAgronomySystem(
         ) {
           const hardiness = hardinessThresholdC(field.cropStand.cropId);
           const killFactor = frostKillFactor(
-            localWeather.tMinC,
+            localWeather.tMinC + frostBufferC(field),
             hardiness,
             field.cropStand.cropId === 'winter_wheat',
           );
