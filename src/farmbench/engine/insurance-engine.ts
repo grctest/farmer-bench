@@ -1,4 +1,5 @@
 /** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
+import { rmaPreventedPlantingFactor, type RmaCropId } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -90,6 +91,19 @@ export function preventedPlantingCents(
   factor = 0.55,
 ): number {
   return Math.round(acres * guaranteeCentsPerAcre * factor);
+}
+
+/** Prevented-planting indemnity using the calibrated crop factor (55/60%). */
+export function preventedPlantingCentsForCrop(
+  acres: number,
+  guaranteeCentsPerAcre: number,
+  crop: RmaCropId,
+): number {
+  return preventedPlantingCents(
+    acres,
+    guaranteeCentsPerAcre,
+    rmaPreventedPlantingFactor(crop),
+  );
 }
 
 /** Approved actual production history from the most recent 4-10 crop years. */

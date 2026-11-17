@@ -8,7 +8,7 @@ Land is the least liquid asset: purchases and leases carry multi-year obligation
 
 Parcels carry tenure, acreage, market value, and mortgages that feed NAV and obligations.
 
-[[src/farmbench/engine/state/land-state.ts]] defines parcel and machine records, including owned versus leased tenure and mortgage balances. Ownership changes flow through land auctions and acquisition paths, and land value is part of [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
+[[src/farmbench/engine/state/land-state.ts]] defines parcel and machine records, including owned versus leased tenure and mortgage balances. Ownership changes flow through land auctions and acquisition paths, and land value is part of [[src/farmbench/engine/scoring.ts#scoreFarmRun]]. Calibrated Story County cash-rent tiers, farmland value bands and FINBIN top-20% benchmarks are in [[src/farmbench/engine/calibrated-finance.ts#STORY_COUNTY_LAND]] with [[src/farmbench/engine/calibrated-finance.ts#storyCountyCashRentCentsPerAcre]] and [[src/farmbench/engine/calibrated-finance.ts#finbinTop20PercentStatus]].
 
 ## Leases
 

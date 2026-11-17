@@ -1,7 +1,11 @@
 /** Creates and settles crop marketing contracts with delivery and quality terms. */
 
+/** Calibrated HTA roll fee band midpoint, offered when the caller omits a fee. */
+export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
+
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
+import { htaRollFeeCentsPerBu } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -935,7 +939,8 @@ export function contractRollOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const feePerUnit = input.feeCentsPerUnit ?? 5;
+  const feePerUnit =
+    input.feeCentsPerUnit ?? DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU;
   if (!Number.isSafeInteger(feePerUnit) || feePerUnit < 0) {
     throw new RangeError('roll fee must be non-negative whole cents');
   }

@@ -1932,6 +1932,12 @@ Verifies the calibrated Plan 29 batch 2 rules: manure profile units, application
 
 Covers [[tests/unit/engine/calibrated-manure.test.ts]] with 8 tests.
 
+## calibrated finance values (Plan 29 batch 3)
+
+Verifies the calibrated Plan 29 batch 3 tables: contract fee bands, RMA crop profiles and deadlines, FSA reference prices and sequestration, conservation program terms, tax elections, lender triggers, and Story County land benchmarks.
+
+Covers [[tests/unit/engine/calibrated-finance.test.ts]] with 8 tests.
+
 ## N-to-protein link for malting barley
 
 Verifies N-to-protein link for malting barley: restrained N holds the malting band; excess blows it; late N pushes protein harder than base N.
