@@ -140,6 +140,31 @@ export interface FieldState {
   readonly winterisedYearIndex?: number;
   readonly winterisedDay?: number;
   readonly pivotUniformityPct?: number;
+  /** Whole-field tillage strategy; absent means legacy conventional behaviour. */
+  readonly tillageSystem?: TillageSystem;
+  /** Bounded beneficial-insect releases active on this field. */
+  readonly beneficials?: readonly BeneficialRelease[];
+}
+
+/** Published whole-field tillage strategies. */
+export const TILLAGE_SYSTEMS = [
+  'no_till',
+  'strip_till',
+  'reduced',
+  'conventional',
+  'ridge',
+] as const;
+
+/** One whole-field tillage strategy. */
+export type TillageSystem = (typeof TILLAGE_SYSTEMS)[number];
+
+/** One bounded beneficial-insect release on a field. */
+export interface BeneficialRelease {
+  readonly id: string;
+  readonly beneficialId: string;
+  readonly releasedYearIndex: number;
+  readonly releasedDay: number;
+  readonly untilDay: number;
 }
 
 /** One bounded management zone within a field. */

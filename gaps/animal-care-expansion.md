@@ -1,5 +1,8 @@
 # Animal care expansion
 
+> **Implementation status — Phase 2 (execution depth):** routine husbandry procedures (dehorn, castrate, tag, hoof trim, dental) are implemented. Vet calls, birth assistance, predation proofing and poultry/egg revenue were already present and are unchanged. Not yet implemented: saleable wool lots and aquaculture.
+
+
 ## Gap and intent
 
 The livestock model is already deep on genetics, breeding, disease, rations, welfare, housing, dairy, apiary, and care ledgers (`lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/community-welfare.md#Animal care`). The user confirmed all of the flagged animal-care gaps are important and should be addressed directly. The missing pieces are *routine procedures and service calls*, *active predation control*, *birth intervention*, and a few profitable species/products (poultry/eggs, wool marketing, aquaculture). All yield profit this year and are in scope.

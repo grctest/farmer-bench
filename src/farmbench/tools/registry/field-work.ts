@@ -4,8 +4,19 @@ import {
   fieldPestQuality,
   pestPressureComponents,
 } from '../../engine/agronomy.ts';
+import {
+  BENEFICIAL_PROFILES,
+  beneficialSuppression,
+  isBeneficialId,
+  releaseBeneficials,
+} from '../../engine/beneficials.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import { recordViolation } from '../../engine/compliance.ts';
+import {
+  cropPlanBudget,
+  latestCropPlan,
+  recordCropPlan,
+} from '../../engine/crop-plan.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -30,6 +41,7 @@ import {
   tileInstallationCostCents,
   validateTileSystem,
 } from '../../engine/tile-drainage.ts';
+import { isTillageSystem } from '../../engine/tillage-policy.ts';
 import {
   checkIrrigationFeasibility,
   fieldWaterSetbackCheck,
@@ -927,6 +939,156 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         return { state, code: 'VALIDATION_ERROR', data: { action } };
+      },
+    },
+  },
+  {
+    order: 24.5,
+    tool: {
+      name: 'set_tillage_system',
+      domain: 'field_work',
+      action: 'set_tillage_system',
+      phase: 'M/A/E',
+      description:
+        'Record a whole-field tillage strategy (no_till, strip_till, reduced, conventional, ridge) that shapes residue, compaction and erosion on later till passes.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const system = stringArgAny(input, 'tillageSystem', 'system');
+        if (!isTillageSystem(system)) {
+          return { state, code: 'VALIDATION_ERROR', data: { system } };
+        }
+        const index = state.fields.findIndex((field) => field.id === fieldId);
+        const field = state.fields[index];
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const fields = [...state.fields];
+        fields[index] = { ...field, tillageSystem: system };
+        return {
+          state: { ...state, fields },
+          code: 'OK',
+          data: { fieldId, system },
+        };
+      },
+    },
+  },
+  {
+    order: 24.6,
+    tool: {
+      name: 'release_beneficials',
+      domain: 'field_work',
+      action: 'release_beneficials',
+      phase: 'M/A/E',
+      description:
+        'Buy and release beneficial insects on a field for bounded, time-limited suppression of named pest guilds. Returns cost, release id and damage factor.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const beneficialId = stringArgAny(
+          input,
+          'beneficialId',
+          'beneficial_id',
+        );
+        if (!isBeneficialId(beneficialId)) {
+          return { state, code: 'UNKNOWN_PRODUCT', data: { beneficialId } };
+        }
+        const result = releaseBeneficials(
+          state,
+          fieldId,
+          beneficialId,
+          state.clock,
+        );
+        const releasedField = result.ok
+          ? result.state.fields.find((field) => field.id === fieldId)
+          : undefined;
+        const targetPest = BENEFICIAL_PROFILES[beneficialId]?.targetPestIds[0];
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                fieldId,
+                beneficialId,
+                costCents: result.costCents,
+                ...(releasedField === undefined || targetPest === undefined
+                  ? {}
+                  : {
+                      suppression: beneficialSuppression(
+                        releasedField,
+                        targetPest,
+                        state.clock,
+                      ),
+                    }),
+              },
+            }
+          : { state, code: result.code, data: { fieldId, beneficialId } };
+      },
+    },
+  },
+  {
+    order: 24.7,
+    tool: {
+      name: 'record_crop_plan',
+      domain: 'field_work',
+      action: 'record_crop_plan',
+      phase: 'M/A/E',
+      description:
+        'Record an agent-authored crop plan and enterprise budget for a field. All figures are supplied by the caller; no hidden yields or prices are revealed.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const num = (key: string) =>
+          typeof input[key] === 'number' ? (input[key] as number) : 0;
+        const result = recordCropPlan(
+          state,
+          {
+            fieldId: stringArgAny(input, 'fieldId', 'field_id'),
+            cropId: stringArgAny(input, 'cropId', 'crop_id', 'crop'),
+            plannedAcres: num('plannedAcres'),
+            targetYieldBuPerAcre: num('targetYieldBuPerAcre'),
+            seedCostCentsPerAcre: num('seedCostCentsPerAcre'),
+            fertilizerCostCentsPerAcre: num('fertilizerCostCentsPerAcre'),
+            chemicalCostCentsPerAcre: num('chemicalCostCentsPerAcre'),
+            expectedPriceCentsPerBu: num('expectedPriceCentsPerBu'),
+            ...(stringArgAny(input, 'notes').length === 0
+              ? {}
+              : { notes: stringArgAny(input, 'notes') }),
+          },
+          state.clock,
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { plan: result.plan, budget: cropPlanBudget(result.plan) },
+            }
+          : { state, code: result.code, data: {} };
+      },
+    },
+  },
+  {
+    order: 24.8,
+    tool: {
+      name: 'get_field_budget',
+      domain: 'field_work',
+      action: 'get_field_budget',
+      phase: '*',
+      description:
+        'Return the most recent agent-authored crop plan and its computed budget for a field; returns no plan when none was recorded.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const plan = latestCropPlan(state, fieldId);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            fieldId,
+            ...(plan === undefined
+              ? { plan: null }
+              : { plan, budget: cropPlanBudget(plan) }),
+          },
+        };
       },
     },
   },

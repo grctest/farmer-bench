@@ -38,6 +38,7 @@ import {
   haulDistanceKmForDest,
 } from '../task-assignments.ts';
 import type { TickSystem } from '../tick.ts';
+import { tillagePolicyFor } from '../tillage-policy.ts';
 import {
   isOwnerUnavailable,
   slipRate,
@@ -903,8 +904,16 @@ export function createSchedulerSystem(
       let next = result.state;
       for (const progressed of result.progressed) {
         const order = progressed.order;
-        const fuelLitresValue = progressed.hours * 12;
-        const wear = progressed.hours;
+        const tillField =
+          order.operation === 'till'
+            ? next.fields.find((field) => field.id === order.fieldId)
+            : undefined;
+        const tillageFactor =
+          tillField === undefined
+            ? 1
+            : tillagePolicyFor(tillField).fuelMultiplier;
+        const fuelLitresValue = progressed.hours * 12 * tillageFactor;
+        const wear = progressed.hours * tillageFactor;
         next = postWorkOrderCosts(
           next,
           order,

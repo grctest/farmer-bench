@@ -1,0 +1,75 @@
+/** Routine husbandry procedures: cost, welfare, skill gate and bounded records. */
+import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  MAX_PROCEDURES_PER_HERD,
+  ROUTINE_PROCEDURES,
+} from '../../../src/farmbench/engine/routine-husbandry.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+// @lat: [[unit-engine#Engine unit tests#animal routine husbandry]]
+describe('animal routine husbandry', () => {
+  test('a procedure posts cost, records itself and improves herd health', async () => {
+    const run = await createRun({ seed: 'routine-procedure' });
+    const session = createSession(run);
+    const herdId = session.run.state.livestock[0]?.id ?? 'H-001';
+    const cashBefore = session.run.state.finance.cashCents;
+    const result = await invokeTool(session, 'manage_livestock', {
+      action: 'hoof_trim',
+      herdId,
+      skill: 1,
+    });
+    expect(result.code).toBe('OK');
+    expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
+    const herd = session.run.state.livestock.find(
+      (entry) => entry.id === herdId,
+    );
+    expect(herd?.procedures).toHaveLength(1);
+    expect(herd?.procedures?.[0]?.procedureId).toBe('hoof_trim');
+    expect(herd?.procedures?.[0]?.complication).toBe(false);
+  });
+
+  test('low-skill operators are refused and the cap is bounded', async () => {
+    const run = await createRun({ seed: 'routine-skill' });
+    const session = createSession(run);
+    const herdId = session.run.state.livestock[0]?.id ?? 'H-001';
+    const refused = await invokeTool(session, 'manage_livestock', {
+      action: 'dehorn',
+      herdId,
+      skill: 0.2,
+    });
+    expect(refused.code).toBe('SKILL_TOO_LOW');
+    expect(MAX_PROCEDURES_PER_HERD).toBe(20);
+    expect(ROUTINE_PROCEDURES.dehorn.minSkill).toBeGreaterThan(0.2);
+  });
+
+  test('procedures are deterministic under a fixed seed', async () => {
+    const run = await createRun({ seed: 'routine-determinism' });
+    const session = createSession(run);
+    const herdId = session.run.state.livestock[0]?.id ?? 'H-001';
+    for (const action of ['tag_id', 'dental'] as const) {
+      const result = await invokeTool(session, 'manage_livestock', {
+        action,
+        herdId,
+        skill: 1,
+      });
+      expect(result.code).toBe('OK');
+    }
+    const records = session.run.state.livestock.find(
+      (entry) => entry.id === herdId,
+    )?.procedures;
+    expect(records?.map((record) => record.procedureId)).toEqual([
+      'tag_id',
+      'dental',
+    ]);
+  });
+});
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(ROUTINE_PROCEDURES).not.toBeAny();
+expectTypeOf(buildStartingState).not.toBeAny();

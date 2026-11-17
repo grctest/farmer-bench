@@ -33,11 +33,17 @@ import {
   SEMEN_FEES_CENTS,
 } from '../../engine/livestock-ration.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
+import {
+  applyRoutineProcedure,
+  isRoutineProcedure,
+  ROUTINE_PROCEDURES,
+} from '../../engine/routine-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
@@ -1200,6 +1206,52 @@ function tankServiceLivestock(
   };
 }
 
+/** Dispatches routine husbandry procedures recorded on the herd. */
+function routineProcedureHusbandry(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herd: HerdState,
+  _index: number,
+  context: ToolInvocationContext | undefined,
+): ToolInvocationResult {
+  const action = stringArg(input, 'action') || '';
+  if (!isRoutineProcedure(action)) {
+    return { state, code: 'UNKNOWN_PROCEDURE', data: { action } };
+  }
+  const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+  const worker =
+    operatorId.length === 0
+      ? undefined
+      : state.labour?.workers.find((candidate) => candidate.id === operatorId);
+  const skill = numberArg(input, 'skill', worker?.skill ?? 1);
+  const result = applyRoutineProcedure(
+    state,
+    herd.id,
+    action,
+    skill,
+    state.clock,
+    context?.seed ?? 'farmbench',
+  );
+  if (!result.ok) {
+    return { state, code: result.code, data: { herdId: herd.id, action } };
+  }
+  return {
+    state: result.state,
+    code: 'OK',
+    data: {
+      herdId: herd.id,
+      action,
+      costCents: Math.max(
+        1,
+        Math.round(
+          ROUTINE_PROCEDURES[action].costCents * Math.max(1, herd.head),
+        ),
+      ),
+      complication: result.complication,
+    },
+  };
+}
+
 const HUSBANDRY_ACTION_HANDLERS: Readonly<
   Record<string, HusbandryActionHandler>
 > = {
@@ -1214,4 +1266,9 @@ const HUSBANDRY_ACTION_HANDLERS: Readonly<
   treat: treatLivestock,
   microclimate: microclimateLivestock,
   tank_service: tankServiceLivestock,
+  dehorn: routineProcedureHusbandry,
+  castrate: routineProcedureHusbandry,
+  tag_id: routineProcedureHusbandry,
+  hoof_trim: routineProcedureHusbandry,
+  dental: routineProcedureHusbandry,
 };

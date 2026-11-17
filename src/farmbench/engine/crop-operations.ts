@@ -39,6 +39,7 @@ import {
   applyLime,
   applyNutrients,
   compactionUplift,
+  coverCropNitrogenCredit,
   updatePhosphorusStratification,
   withOrganicMatter,
 } from './soil.ts';
@@ -48,6 +49,7 @@ import {
 } from './spatial-nutrients-spray-health.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { tillagePolicyFor } from './tillage-policy.ts';
 import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
   dailyWeather,
@@ -614,6 +616,13 @@ export function applySprayWorkOrder(
     const reiHours = 12;
     const reiUntilTick = reiUntilTickFromHours(completedClock.ticks, reiHours);
     const reiUntilDay = completedClock.day + (reiHours > 6 ? 1 : 0);
+    // Broad-spectrum chemistry disrupts beneficial insects: active releases
+    // end on the spray day, so chemical and biological control trade off.
+    const survivingBeneficials = (field.beneficials ?? []).filter(
+      (release) =>
+        release.releasedYearIndex !== completedClock.yearIndex ||
+        release.untilDay < completedClock.day,
+    );
     return {
       ...field,
       sprayApplications: (field.sprayApplications ?? 0) + 1 + resistancePasses,
@@ -622,6 +631,9 @@ export function applySprayWorkOrder(
         [effectData.productId]:
           (priorRates[effectData.productId] ?? 0) + effectData.rateLPerAcre,
       },
+      ...(survivingBeneficials.length >= (field.beneficials ?? []).length
+        ? {}
+        : { beneficials: survivingBeneficials }),
       rei: {
         untilTick: reiUntilTick,
         untilDay: reiUntilDay > 365 ? reiUntilDay - 365 : reiUntilDay,
@@ -742,6 +754,40 @@ export function applySprayWorkOrder(
  * with zero field effect; they now move residue mass, clear failed stands,
  * and relocate grain to elevator storage.
  */
+/** Terminating a cover crop returns biomass N and residue to the field. */
+function applyCoverTermination(
+  state: FarmState,
+  fieldIndex: number,
+  completedClock: SimClock,
+): FarmState {
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const stand = field.cropStand;
+  if (
+    stand === undefined ||
+    (stand.cropId !== 'cover_mix' && stand.cropId !== 'alfalfa')
+  ) {
+    return state;
+  }
+  const biomassKgHa = Math.max(0, field.forageKgHa ?? field.residueKgHa ?? 0);
+  const nitrogenKgHa = coverCropNitrogenCredit(biomassKgHa);
+  const { cropStand: _removed, ...rest } = field;
+  void _removed;
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...rest,
+    soil:
+      nitrogenKgHa > 0
+        ? applyNutrients(field.soil, { nitrogenKgHa })
+        : field.soil,
+    residueKgHa: (field.residueKgHa ?? 0) + biomassKgHa * 0.6,
+    weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85,
+    lastTillageYearIndex: completedClock.yearIndex,
+    lastTillageDay: completedClock.day,
+  };
+  return { ...state, fields };
+}
+
 export function applyFieldOperationCompletion(
   state: FarmState,
   order: WorkOrderState,
@@ -753,6 +799,13 @@ export function applyFieldOperationCompletion(
   }
   if (effectData?.kind === 'repair_tile') {
     return applyTileRepairCompletion(state, order, effectData, completedClock);
+  }
+  if (order.operation === 'terminate_cover') {
+    return applyCoverTermination(
+      state,
+      state.fields.findIndex((field) => field.id === order.fieldId),
+      completedClock,
+    );
   }
   if (
     order.operation !== 'till' &&
@@ -822,7 +875,8 @@ export function applyFieldOperationCompletion(
       field.soil.saturation > 0.85
         ? (field.compaction ?? 0) + 0.15
         : (field.compaction ?? 0);
-    const relieved = wetBase * 0.7;
+    const policy = tillagePolicyFor(field);
+    const relieved = wetBase * 0.7 * policy.compactionFactor;
     const compacted = Math.min(1, relieved + uplift);
     // tillage incorporates pending lime toward full credit.
     const incorporatesLime =
@@ -843,7 +897,7 @@ export function applyFieldOperationCompletion(
       const { cropStand: _removed, ...cleared } = field;
       fields[fieldIndex] = {
         ...cleared,
-        residueKgHa: (field.residueKgHa ?? 0) * 0.3,
+        residueKgHa: (field.residueKgHa ?? 0) * policy.residueRetention * 0.6,
         // Roots and residue work in: small organic-matter bump, compaction relief.
         soil: incorporatedSoil,
         compaction: compacted,
@@ -882,7 +936,7 @@ export function applyFieldOperationCompletion(
         : field;
     fields[fieldIndex] = {
       ...clearedPlow,
-      residueKgHa: (field.residueKgHa ?? 0) * 0.5,
+      residueKgHa: (field.residueKgHa ?? 0) * policy.residueRetention,
       soil: incorporatedSoil,
       weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.9,
       phosphorusStratification: (field.phosphorusStratification ?? 0.2) * 0.7,

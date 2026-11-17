@@ -33,3 +33,9 @@ Strip trials estimate product response over replicates and years at a real cost.
 Pest and disease models combine degree days, leaf wetness, and treatment decisions.
 
 [[src/farmbench/engine/pests.ts#PEST_PROFILES]] defines pests and [[src/farmbench/engine/pests.ts#advancePestPressure]] advances pressure. [[src/farmbench/engine/pests.ts#diseaseInfectionPressure]] and [[src/farmbench/engine/pests.ts#pestTreatmentDecision]] drive treatment, feeding [[crops#Yield and harvest]]. [[src/farmbench/engine/pests.ts#pestDegreeDayPressure]] and [[src/farmbench/engine/pests.ts#economicThresholdPressure]] set the intervention threshold, and [[src/farmbench/engine/pests.ts#projectResistanceTrajectory]] compounds same-mode spray resistance across seasons.
+
+## Beneficial insects
+
+Beneficial releases are paid, bounded field records that suppress named pest guilds for a limited window.
+
+[[src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES]] publishes target pests, efficacy, cost and persistence; [[src/farmbench/engine/beneficials.ts#releaseBeneficials]] posts the purchase and stores a capped release record on the field. [[src/farmbench/engine/beneficials.ts#beneficialFieldFactor]] scales pest damage in [[src/farmbench/engine/agronomy.ts#fieldPestQuality]] while an optional trailing factor, so runs without releases are bit-identical. The `release_beneficials` tool exposes the action.

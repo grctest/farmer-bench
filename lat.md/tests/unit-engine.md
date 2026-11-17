@@ -2783,3 +2783,15 @@ Covers [[tests/unit/engine/zone-persistence.test.ts]] with 4 tests.
 Verifies owner work capacity: hazardous exposure raises the nightly injury hazard and names its cause, daily exposure is bounded and consumed, capacity falls to zero while immobile then recovers, a recovered owner is releaseable at Night, and vague night instructions are recorded as unguarded exposure.
 
 Covers [[tests/unit/engine/owner-work-capacity.test.ts]] with 5 tests.
+
+## crop care expansion
+
+Verifies crop care expansion: tillage policy defaults to legacy conventional and changes residue on till, beneficial releases suppress pest damage within a bounded window, agent-authored crop plans produce transparent budgets, and crop tools are reachable through the dispatcher.
+
+Covers [[tests/unit/engine/crop-care-expansion.test.ts]] with 7 tests.
+
+## animal routine husbandry
+
+Verifies routine husbandry procedures: a procedure posts cost and records itself and welfare, low-skill operators are refused, and procedure records are deterministic under a fixed seed.
+
+Covers [[tests/unit/engine/animal-care-expansion.test.ts]] with 3 tests.

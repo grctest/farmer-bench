@@ -39,3 +39,9 @@ Rotation history and crop-specific quality models turn field management into gra
 Fertilizer rates convert to nutrient applications, and rotation credits return nitrogen.
 
 [[src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication]] converts product rates into N/P/K, with [[src/farmbench/engine/fertilizer.ts#isFertilizerProductId]] validating products. [[src/farmbench/engine/soil.ts#applyNutrients]] and [[src/farmbench/engine/soil.ts#applyLime]] mutate soil, while [[src/farmbench/engine/crop-zones.ts#legumeNCreditForCrop]] credits legume rotations. Demand is spread over thermal time by [[src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake]] and [[src/farmbench/engine/nutrient-demand.ts#betaUptakePeak]], reduced for legumes by [[src/farmbench/engine/nutrient-demand.ts#cropNitrogenFixationFraction]].
+
+## Tillage strategy and field plans
+
+Whole-field tillage strategy and agent-authored crop plans are additive to the existing per-pass physics and never decide field work for the agent.
+
+[[src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES]] publishes per-system fuel, erosion, residue and compaction multipliers; [[src/farmbench/engine/tillage-policy.ts#tillagePolicyFor]] reads the optional `tillageSystem` from [[src/farmbench/engine/state/field-state.ts#FieldState]] and defaults to legacy conventional behaviour. [[src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion]] applies residue retention on `till` passes and terminates cover crops through biomass N and residue return using [[src/farmbench/engine/soil.ts#coverCropNitrogenCredit]]. Agent budgets are recorded by [[src/farmbench/engine/crop-plan.ts#recordCropPlan]] and priced only from caller-supplied assumptions via [[src/farmbench/engine/crop-plan.ts#cropPlanBudget]]; tools `set_tillage_system`, `record_crop_plan` and `get_field_budget` expose them.

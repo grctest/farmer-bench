@@ -1,12 +1,76 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
+import {
+  isBeneficialId,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+} from '../beneficials.ts';
+import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
+import {
+  isRoutineProcedure,
+  MAX_PROCEDURES_PER_HERD,
+} from '../routine-husbandry.ts';
 import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
   OWNER_EXPOSURE_KINDS,
 } from '../owner-exposure.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
+
+
+/** Validates crop plans, beneficial releases and herd procedure records. */
+export function assertCropAnimalCareState(state: FarmState): void {
+  const plans = state.extendedSystems?.cropPlans?.plans ?? [];
+  if (plans.length > MAX_CROP_PLANS) {
+    throw new TypeError('cropPlans exceeds its cap');
+  }
+  const planIds = new Set<string>();
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  for (const plan of plans) {
+    if (
+      plan.id.length === 0 ||
+      planIds.has(plan.id) ||
+      !fieldIds.has(plan.fieldId) ||
+      !Number.isFinite(plan.targetYieldBuPerAcre) ||
+      plan.targetYieldBuPerAcre < 0
+    ) {
+      throw new TypeError(`crop plan ${plan.id} is invalid`);
+    }
+    planIds.add(plan.id);
+  }
+  for (const field of state.fields) {
+    const releases = field.beneficials ?? [];
+    if (releases.length > MAX_BENEFICIAL_RELEASES_PER_FIELD) {
+      throw new TypeError(`beneficial releases on ${field.id} exceed their cap`);
+    }
+    if (
+      releases.some(
+        (release) =>
+          !isBeneficialId(release.beneficialId) ||
+          release.untilDay < release.releasedDay ||
+          release.untilDay > 365,
+      )
+    ) {
+      throw new TypeError(`beneficial release on ${field.id} is invalid`);
+    }
+  }
+  for (const herd of state.livestock) {
+    const procedures = herd.procedures ?? [];
+    if (procedures.length > MAX_PROCEDURES_PER_HERD) {
+      throw new TypeError(`procedures on ${herd.id} exceed their cap`);
+    }
+    if (
+      procedures.some(
+        (record) =>
+          !isRoutineProcedure(record.procedureId) ||
+          record.day < 1 ||
+          record.day > 365,
+      )
+    ) {
+      throw new TypeError(`procedure on ${herd.id} is invalid`);
+    }
+  }
+}
 
 /** Validates the supervisor hierarchy and delegated-task lifecycle. */
 export function assertDelegationState(state: FarmState): void {

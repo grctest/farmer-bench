@@ -29,9 +29,20 @@ import type { AnimalState, CohortState } from './realism-contracts.ts';
 // `standard` leaves them absent, which is legacy-identical because canonical
 // JSON omits absent keys.
 /** Structured herd state exchanged between types callers. */
+/** One bounded routine-procedure record on a herd. */
+export interface HusbandryProcedureRecord {
+  readonly id: string;
+  readonly procedureId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly complication: boolean;
+}
+
 export interface HerdState {
   id: string;
   speciesId: string;
+  /** Bounded history of routine husbandry procedures. */
+  readonly procedures?: readonly HusbandryProcedureRecord[];
   head: number;
   valueCents: number;
   feedReserveKg?: number;

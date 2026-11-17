@@ -171,6 +171,13 @@ export function createOperationWorkOrder(
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
   }
+  if (operation === 'till' && field.tillageSystem === 'no_till') {
+    return {
+      state,
+      code: 'TILLAGE_SYSTEM_CONFLICT',
+      data: { fieldId, tillageSystem: 'no_till' },
+    };
+  }
   if (operation === 'spray' && effectData === undefined) {
     return {
       state,

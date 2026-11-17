@@ -7,6 +7,7 @@ import {
   forageWeatherFactor,
   pollinationFactor,
 } from './bees.ts';
+import { beneficialFieldFactor } from './beneficials.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
 import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import {
@@ -47,6 +48,7 @@ import {
   stormTileBlowoutProbability,
   tileReopensField,
 } from './tile-drainage.ts';
+import { tillagePolicyFor } from './tillage-policy.ts';
 import { frostKillFactor } from './timing-curves.ts';
 import {
   BURST_PIPE_REPAIR_COST_CENTS,
@@ -223,8 +225,11 @@ export function fieldPestQuality(
   driftBlown = false,
   sprayResistance = 0,
   weedSeedbank = 0,
+  beneficialFactor = 1,
 ): number {
   const seedbankPenalty = 0.2 * Math.max(0, Math.min(1, weedSeedbank));
+  const withBeneficials = (quality: number): number =>
+    Math.max(0, 1 - (1 - quality) * beneficialFactor);
   if (recentlySprayed || recentlyWeeded) {
     // Mechanical control resets weed pressure like chemistry; under an active
     // outbreak the ceiling drops (resistance narrative; provisional).
@@ -239,7 +244,7 @@ export function fieldPestQuality(
     const controlled = driftBlown
       ? Math.min(reset, pestOutbreakActive ? 0.6 : 0.9)
       : reset;
-    return Math.max(0, controlled - seedbankPenalty);
+    return withBeneficials(Math.max(0, controlled - seedbankPenalty));
   }
   const pressure = pestPressureComponents(
     seed,
@@ -249,7 +254,9 @@ export function fieldPestQuality(
     daysPlanted,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
-  return Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty);
+  return withBeneficials(
+    Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty),
+  );
 }
 
 /** Soil temperature below which wheat accumulates full chilling hours. */
@@ -638,7 +645,7 @@ export function createAgronomySystem(
               annualRainMm: 900 + localWeather.precipMm * 10,
               coverPct,
               residueKgHa: field.residueKgHa ?? 0,
-            })
+            }) * tillagePolicyFor(field).erosionMultiplier
           : field.erosionLossKgHa;
         const blightPressure =
           field.cropStand?.cropId === 'potato'
@@ -730,6 +737,7 @@ export function createAgronomySystem(
                 ),
                 Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
                 field.weedSeedbank ?? 0,
+                beneficialFieldFactor(field, context.completedClock),
               )) *
           (blightPressure === undefined
             ? 1

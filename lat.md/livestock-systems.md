@@ -39,3 +39,9 @@ Housing kinds, paddock rest, and pasture growth constrain stocking and movement.
 Movement records, auction processing, and reportable diseases close the animal lifecycle.
 
 [[src/farmbench/engine/livestock-movements.ts#appendHerdMovement]] logs movement under [[src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP]]. [[src/farmbench/engine/livestock-processing.ts#AUCTION_BID_SPREAD_FRACTION]] prices auctions, and [[src/farmbench/engine/livestock-reportable.ts#REPORTABLE_PATHOGENS]] plus [[src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS]] enforce disease reporting. [[src/farmbench/engine/livestock-movements.ts#issueMovementCertificate]] blocks moves under standstill; [[src/farmbench/engine/livestock-processing.ts#auctionFeeSchedule]] and [[src/farmbench/engine/livestock-processing.ts#processorDeliverySlots]] price commission against finite [[src/farmbench/engine/livestock-processing.ts#DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD]] capacity; [[src/farmbench/engine/livestock-reportable.ts#orderStandstill]] and [[src/farmbench/engine/livestock-reportable.ts#depopulationPlan]] apply [[src/farmbench/engine/livestock-reportable.ts#DEPOPULATION_INDEMNITY_RATE]].
+
+## Routine procedures
+
+Routine husbandry procedures are paid, skill-gated herd actions with bounded records and seeded complications.
+
+[[src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES]] defines dehorning, castration, tagging, hoof trimming and dental checks; [[src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure]] gates on operator skill and cash, posts the cost, rolls a complication on the `husbandry.routine` stream, and appends a bounded record to the herd. The existing `manage_livestock` action table dispatches these actions. Vet calls and birth assistance were already implemented and remain unchanged.
