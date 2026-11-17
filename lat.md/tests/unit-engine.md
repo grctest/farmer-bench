@@ -2813,3 +2813,9 @@ Covers [[tests/unit/engine/labour-compliance-safety.test.ts]] with 5 tests.
 Verifies agritourism revenue/labour/season/capacity, field conversion with capital, NAV and once-per-year settlement, digester scale gate with biogas revenue and digestate nitrogen, and tool reachability.
 
 Covers [[tests/unit/engine/diversified-enterprises.test.ts]] with 4 tests.
+
+## deferred wiring
+
+Verifies the deferred seams: two-way task blockers/refusal/re-instruction, delegated work orders, foreman chore allowlists, owner capability blocking at the dispatcher, urgency hire pricing during injury, failed-infrastructure consumer gates, and live weather heat hazard.
+
+Covers [[tests/unit/engine/deferred-wiring.test.ts]] with 8 tests.

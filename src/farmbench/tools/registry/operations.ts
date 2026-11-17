@@ -9,7 +9,7 @@ import {
 import { binDustFireRisk, recordBinEntry } from '../../engine/bin-entry.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { appendOwnerExposure } from '../../engine/owner-exposure.ts';
+import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import { powerAvailable, reportGridOutage } from '../../engine/power-system.ts';
 import { recordSafetyIncident } from '../../engine/safety.ts';
 import {
@@ -514,7 +514,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           },
           state.clock,
         );
-        const next = appendOwnerExposure(
+        const next = resolveOwnerExposure(
           recorded,
           {
             id: `EXPOSURE-BIN-${lotId || 'unknown'}-${state.clock.day}`,

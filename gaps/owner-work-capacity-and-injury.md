@@ -1,6 +1,6 @@
 # Owner work capacity and injury
 
-> **Implementation status — Phase 1 (foundation):** exposure recording, injury cause/severity, deterministic recovery, capacity readout, and the exposure hooks on `bin_entry`/`assign_task` are implemented. See `lat.md/community-welfare.md#Owner work capacity`. Not yet implemented: the `resolveOwnerExposure` dispatcher-wide choke (exposure is currently appended by the two tool handlers), per-capability tool gating, and premium-hire pricing.
+> **Implementation status — Phase 1 (foundation):** exposure recording, injury cause/severity, deterministic recovery, capacity readout, and the exposure hooks on `bin_entry`/`assign_task` are implemented. See `lat.md/community-welfare.md#Owner work capacity`. Exposure now flows through the single `resolveOwnerExposure` choke, selected tools are gated by `blockedCapabilities` at the dispatcher, and short-notice hires carry an urgency premium (deferred batch).
 
 ## Gap
 

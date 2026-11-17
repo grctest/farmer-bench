@@ -6,8 +6,16 @@
  * reports live on the worker seam, while task progress and review live on the
  * existing task-assignment tickets so one-day legacy tickets stay byte-stable.
  */
+
+import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
-import { TASK_KIND_SPECS, upsertWorkerSeam } from './task-assignments.ts';
+import {
+  appendInstructionAudit,
+  nextAuditId,
+  scoreTaskInstruction,
+  TASK_KIND_SPECS,
+  upsertWorkerSeam,
+} from './task-assignments.ts';
 
 /** Synthetic owner operator id used by the scheduler and labour night. */
 export const ORG_OWNER_ID = 'W-owner';
@@ -32,7 +40,7 @@ export type OrgResult =
   | { readonly ok: false; readonly code: string };
 
 /** True when the id is an employed supervisor: the owner or a hired foreman. */
-function canSupervise(state: FarmState, managerId: string): boolean {
+export function canSupervise(state: FarmState, managerId: string): boolean {
   if (managerId === ORG_OWNER_ID) return true;
   return (
     state.labour?.workers.some(
@@ -44,7 +52,7 @@ function canSupervise(state: FarmState, managerId: string): boolean {
 
 /** Returns the standing manager for a worker; heals to the owner when the
  * recorded manager is no longer an employed supervisor. */
-export function managerFor(state: FarmState, workerId: string): string {
+function managerFor(state: FarmState, workerId: string): string {
   if (workerId === ORG_OWNER_ID) return ORG_OWNER_ID;
   const stored = (state.workerSeams ?? []).find(
     (seam) => seam.workerId === workerId,
@@ -219,4 +227,210 @@ export function advanceDelegationNight(state: FarmState): FarmState {
     };
   });
   return changed ? { ...state, taskAssignments: advanced } : state;
+}
+
+/** Chore kinds a foreman may assign without owner sign-off. */
+export const FOREMAN_TASK_ALLOWLIST = [
+  'water_round',
+  'water_rounds',
+  'records_filing',
+  'parts_run',
+  'forage_cut_check',
+  'feeding_assist',
+  'fence_patrol',
+  'ditch_mowing',
+  'lane_culvert_check',
+] as const;
+
+/** True when a foreman may delegate a chore kind. */
+export function foremanCanAssign(kind: string): boolean {
+  return (FOREMAN_TASK_ALLOWLIST as readonly string[]).includes(kind);
+}
+
+/** Work-order operations a foreman may not hand off without owner sign-off. */
+export const FOREMAN_BLOCKED_OPERATIONS = ['spray', 'harvest'] as const;
+
+/** True when a foreman may delegate a work-order operation. */
+function foremanCanAssignOrder(operation: string): boolean {
+  return !(FOREMAN_BLOCKED_OPERATIONS as readonly string[]).includes(operation);
+}
+
+/** Maximum stored blockers, clarifications and refusals per task. */
+export const MAX_TASK_MESSAGES = 8;
+
+/** Patches one lifecycle task through a pure mapper. */
+function patchTask(
+  state: FarmState,
+  taskId: string,
+  patch: (
+    task: NonNullable<FarmState['taskAssignments']>[number],
+  ) => NonNullable<FarmState['taskAssignments']>[number],
+): FarmState {
+  const tasks = state.taskAssignments ?? [];
+  if (!tasks.some((task) => task.id === taskId && task.status !== undefined)) {
+    return state;
+  }
+  return {
+    ...state,
+    taskAssignments: tasks.map((task) =>
+      task.id === taskId ? patch(task) : task,
+    ),
+  };
+}
+
+/** A worker reports a blocker; the record stays visible to the manager. */
+export function reportTaskBlocker(
+  state: FarmState,
+  taskId: string,
+  note: string,
+): FarmState {
+  const text = note.trim().slice(0, 200);
+  if (text.length === 0) return state;
+  return patchTask(state, taskId, (task) => ({
+    ...task,
+    blockers: [...(task.blockers ?? []), text].slice(-MAX_TASK_MESSAGES),
+  }));
+}
+
+/** A worker asks for clarification before proceeding. */
+export function requestTaskClarification(
+  state: FarmState,
+  taskId: string,
+  question: string,
+): FarmState {
+  const text = question.trim().slice(0, 200);
+  if (text.length === 0) return state;
+  return patchTask(state, taskId, (task) => ({
+    ...task,
+    clarification: text,
+    blockers: [...(task.blockers ?? []), `clarification: ${text}`].slice(
+      -MAX_TASK_MESSAGES,
+    ),
+  }));
+}
+
+/** A worker refuses unsafe work; the task holds for manager re-instruction. */
+export function refuseTask(
+  state: FarmState,
+  taskId: string,
+  reason: string,
+): FarmState {
+  const text = reason.trim().slice(0, 200);
+  if (text.length === 0) return state;
+  return patchTask(state, taskId, (task) => ({
+    ...task,
+    status: 'refused',
+    refusalReason: text,
+    blockers: [...(task.blockers ?? []), `refused: ${text}`].slice(
+      -MAX_TASK_MESSAGES,
+    ),
+  }));
+}
+
+/** A manager re-instructs a refused or blocked task with a scored instruction. */
+export function reinstructTask(
+  state: FarmState,
+  taskId: string,
+  instructionText: string,
+  managerId: string,
+): OrgResult {
+  if (!canSupervise(state, managerId)) {
+    return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
+  }
+  const task = (state.taskAssignments ?? []).find(
+    (entry) => entry.id === taskId,
+  );
+  if (task === undefined || task.status === undefined) {
+    return { ok: false, code: 'UNKNOWN_TASK' };
+  }
+  if (
+    task.managerId !== undefined &&
+    task.managerId !== managerId &&
+    managerId !== ORG_OWNER_ID
+  ) {
+    return { ok: false, code: 'NOT_TASK_MANAGER' };
+  }
+  const scored = scoreTaskInstruction({
+    instructionText,
+    targetId: task.targetId,
+    stopRule: task.stopRule,
+    kind: task.kind,
+  });
+  const auditId = nextAuditId(state);
+  let next = appendInstructionAudit(state, {
+    id: auditId,
+    instructionText: instructionText.slice(0, 500),
+    taskId,
+    issuedYearIndex: state.clock.yearIndex,
+    issuedDay: state.clock.day,
+    vagueFlag: scored.quality === 'vague',
+  });
+  next = patchTask(next, taskId, (entry) => {
+    const { refusalReason: _refused, clarification: _asked, ...rest } = entry;
+    void _refused;
+    void _asked;
+    return {
+      ...rest,
+      status: 'accepted' as const,
+      instructionAuditId: auditId,
+      blockers: [],
+    };
+  });
+  return { ok: true, state: next };
+}
+
+/** Hands a queued work order to a qualified hired hand or crew. */
+export function delegateWorkOrder(
+  state: FarmState,
+  workOrderId: string,
+  workerId: string,
+  managerId: string = ORG_OWNER_ID,
+  isQualified?: (
+    workerId: string,
+    operation: WorkOrderState['operation'],
+    order: WorkOrderState,
+  ) => boolean,
+): OrgResult {
+  if (!canSupervise(state, managerId)) {
+    return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
+  }
+  const index = state.workOrders.findIndex((order) => order.id === workOrderId);
+  const order = state.workOrders[index];
+  if (order === undefined) return { ok: false, code: 'UNKNOWN_WORK_ORDER' };
+  if (order.status !== 'queued' && order.status !== 'proposed') {
+    return { ok: false, code: 'WORK_ORDER_NOT_QUEUED' };
+  }
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === workerId && candidate.employed,
+  );
+  if (worker === undefined) return { ok: false, code: 'UNKNOWN_WORKER' };
+  if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
+    return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+  }
+  if (
+    isQualified !== undefined &&
+    !isQualified(workerId, order.operation, order)
+  ) {
+    return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
+  }
+  const workOrders = [...state.workOrders];
+  workOrders[index] = { ...order, operatorId: workerId };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      workOrders,
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-DELEGATED-WO-${order.id}`,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+          code: 'WORK_ORDER_DELEGATED',
+          message: `${order.id} delegated to ${workerId} by ${managerId}`,
+        },
+      ],
+    },
+  };
 }

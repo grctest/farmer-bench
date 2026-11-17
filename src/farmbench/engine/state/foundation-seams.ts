@@ -349,12 +349,17 @@ export interface TaskAssignmentState {
     | 'in_progress'
     | 'done'
     | 'verified'
-    | 'failed';
+    | 'failed'
+    | 'refused';
   readonly assignedBy?: 'owner' | 'foreman' | 'external';
   readonly managerId?: string;
   readonly requiredHours?: number;
   readonly progressHours?: number;
   readonly reviewState?: 'unreviewed' | 'reviewed_ok' | 'reviewed_bad';
+  readonly blockers?: readonly string[];
+  readonly clarification?: string;
+  readonly refusalReason?: string;
+  readonly workOrderId?: string;
 }
 
 /** Instruction audit link: wording -> outcome, traceable without free-text parsing. */

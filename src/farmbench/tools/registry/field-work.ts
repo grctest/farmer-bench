@@ -18,6 +18,7 @@ import {
   recordCropPlan,
 } from '../../engine/crop-plan.ts';
 import { isEventActive } from '../../engine/events.ts';
+import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   leafWetnessHours,
@@ -111,6 +112,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const effectData = order.effectData;
         if (field === undefined || effectData?.kind !== 'irrigate_field') {
           return created;
+        }
+        const failedAssets = failedInfrastructureKinds(state, field.id);
+        if (failedAssets.includes('well') || failedAssets.includes('pump')) {
+          return {
+            state,
+            code: 'IRRIGATION_ASSET_FAILED',
+            data: { fieldId: field.id, failedAssets },
+          };
         }
         const features = context?.catalog?.parcels.parcels.find(
           (parcel) => parcel.id === field.parcelId,
@@ -844,6 +853,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'VALIDATION_ERROR',
               data: { acres, fieldAcres: field.acres },
+            };
+          }
+          const failedAssets = failedInfrastructureKinds(state, fieldId);
+          if (failedAssets.includes('fence') || failedAssets.includes('gate')) {
+            return {
+              state,
+              code: 'PASTURE_ASSET_FAILED',
+              data: { fieldId, failedAssets },
             };
           }
           if (field.cropStand !== undefined) {

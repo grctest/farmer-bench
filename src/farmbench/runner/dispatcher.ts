@@ -13,6 +13,7 @@ import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { snapshot } from '../engine/facade.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
+import { requiredOwnerCapability } from '../engine/owner-exposure.ts';
 import { quietDayHint } from '../engine/realism/zone-observation.ts';
 import {
   type CapacityResources,
@@ -769,6 +770,23 @@ export function invokeToolCore(
       session,
       'UNKNOWN_TOOL',
       { name },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  const blockedCapability = requiredOwnerCapability(name);
+  if (
+    blockedCapability !== undefined &&
+    session.run.state.extendedSystems?.ownerInjury?.blockedCapabilities?.includes(
+      blockedCapability,
+    ) === true
+  ) {
+    const result = rejectedToolEnvelope(
+      session,
+      'OWNER_CAPABILITY_BLOCKED',
+      { tool: name, capability: blockedCapability },
       { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);

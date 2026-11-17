@@ -8,6 +8,7 @@
  */
 import type { SimClock } from './clock.ts';
 import type { FarmState } from './state/types.ts';
+import type { OwnerCapability } from './wellbeing-system.ts';
 
 /** Recognised hazardous owner exposures. */
 export const OWNER_EXPOSURE_KINDS = [
@@ -130,4 +131,37 @@ export function ownerExposureHazard(
       ? {}
       : { cause: unguarded[0].sourceId, kind: unguarded[0].kind }),
   };
+}
+
+/** Tool-to-capability map used by the dispatcher's owner-exposure choke. */
+export const OWNER_CAPABILITY_TOOLS: Readonly<Record<string, OwnerCapability>> =
+  {
+    bin_entry: 'bin_entry',
+    spray_field: 'chemical_handling',
+    harvest_field: 'heavy_machinery',
+    manage_livestock: 'livestock_handling',
+  };
+
+/**
+ * Single choke for recording a hazardous tool action. Tools call this rather
+ * than writing the seam directly, so exposure attribution stays in one place.
+ */
+export function resolveOwnerExposure(
+  state: FarmState,
+  action: {
+    readonly id: string;
+    readonly kind: OwnerExposureKind;
+    readonly guarded: boolean;
+    readonly sourceId: string;
+  },
+  clock: SimClock,
+): FarmState {
+  return appendOwnerExposure(state, action, clock);
+}
+
+/** Capability a tool needs, when one is published for it. */
+export function requiredOwnerCapability(
+  toolName: string,
+): OwnerCapability | undefined {
+  return OWNER_CAPABILITY_TOOLS[toolName];
 }

@@ -263,6 +263,20 @@ export function repairInfrastructureAsset(
 }
 
 /** True when a failed asset blocks field work on the given field. */
+/** Failed asset kinds that block work on a field. */
+export function failedInfrastructureKinds(
+  state: FarmState,
+  fieldId: string,
+): readonly InfrastructureAssetKind[] {
+  return (state.extendedSystems?.infrastructure?.assets ?? [])
+    .filter(
+      (asset) =>
+        asset.failed === true &&
+        (asset.fieldId === fieldId || asset.fieldId === undefined),
+    )
+    .map((asset) => asset.kind);
+}
+
 export function infrastructureBlocksField(
   state: FarmState,
   fieldId: string,

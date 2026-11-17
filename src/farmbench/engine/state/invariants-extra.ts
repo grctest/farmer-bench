@@ -200,6 +200,7 @@ export function assertDelegationState(state: FarmState): void {
         'done',
         'verified',
         'failed',
+        'refused',
       ].includes(task.status)
     ) {
       throw new TypeError(`task ${task.id} has an invalid status`);
@@ -225,6 +226,31 @@ export function assertDelegationState(state: FarmState): void {
     }
     if (task.status === 'verified' && task.reviewState === undefined) {
       throw new TypeError(`task ${task.id} was verified without a review`);
+    }
+    if (
+      task.blockers !== undefined &&
+      (task.blockers.length > 8 ||
+        task.blockers.some((note) => note.length > 200))
+    ) {
+      throw new TypeError(`task ${task.id} has invalid blockers`);
+    }
+    if (
+      (task.clarification !== undefined && task.clarification.length > 200) ||
+      (task.refusalReason !== undefined && task.refusalReason.length > 200)
+    ) {
+      throw new TypeError(`task ${task.id} has an oversized message`);
+    }
+    if (
+      task.status === 'refused' &&
+      (task.refusalReason === undefined || task.refusalReason.length === 0)
+    ) {
+      throw new TypeError(`task ${task.id} was refused without a reason`);
+    }
+    if (
+      task.workOrderId !== undefined &&
+      !state.workOrders.some((order) => order.id === task.workOrderId)
+    ) {
+      throw new TypeError(`task ${task.id} references an unknown work order`);
     }
   }
 }

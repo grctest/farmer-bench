@@ -452,17 +452,32 @@ export function runScheduler(
       );
       // Skills dispatch: the booking NOT_CERTIFIED/INSUFFICIENT_SKILL gates
       // apply to auto-dispatch too, so unqualified hands queue instead of
-      // progressing.
-      let operatorId = operatorIds.find(
-        (candidate) =>
-          !usedOperatorIds.has(candidate) &&
-          operatorQualifiedForOperation(
-            state,
-            candidate,
-            order.operation,
-            order,
-          ),
-      );
+      // progressing. A delegated operator takes precedence when still
+      // available and qualified; otherwise the scheduler picks the next hand.
+      const preferredOperator =
+        order.operatorId !== null &&
+        order.operatorId !== undefined &&
+        !usedOperatorIds.has(order.operatorId) &&
+        operatorQualifiedForOperation(
+          state,
+          order.operatorId,
+          order.operation,
+          order,
+        )
+          ? order.operatorId
+          : undefined;
+      let operatorId =
+        preferredOperator ??
+        operatorIds.find(
+          (candidate) =>
+            !usedOperatorIds.has(candidate) &&
+            operatorQualifiedForOperation(
+              state,
+              candidate,
+              order.operation,
+              order,
+            ),
+        );
 
       if (
         remainingSlots === 0 ||
@@ -493,16 +508,26 @@ export function runScheduler(
           machineId = machineIds.find(
             (candidate) => !usedMachineIds.has(candidate),
           );
-          operatorId = operatorIds.find(
-            (candidate) =>
-              !usedOperatorIds.has(candidate) &&
-              operatorQualifiedForOperation(
-                state,
-                candidate,
-                order.operation,
-                order,
-              ),
-          );
+          operatorId =
+            preferredOperator !== undefined &&
+            !usedOperatorIds.has(preferredOperator) &&
+            operatorQualifiedForOperation(
+              state,
+              preferredOperator,
+              order.operation,
+              order,
+            )
+              ? preferredOperator
+              : operatorIds.find(
+                  (candidate) =>
+                    !usedOperatorIds.has(candidate) &&
+                    operatorQualifiedForOperation(
+                      state,
+                      candidate,
+                      order.operation,
+                      order,
+                    ),
+                );
         }
       }
 

@@ -1,14 +1,21 @@
 /** Agent tools for the supervisor hierarchy and delegated-task lifecycle. */
 import {
   assignReport,
+  delegateWorkOrder,
   ORG_OWNER_ID,
   orgChart,
+  refuseTask,
+  reinstructTask,
+  reportTaskBlocker,
+  requestTaskClarification,
   verifyTask,
 } from '../../engine/delegation.ts';
+import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
@@ -107,6 +114,144 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
           )
           .slice(-50);
         return { state, code: 'OK', data: { tasks } };
+      },
+    },
+  },
+  {
+    order: 116,
+    tool: {
+      name: 'report_task_blocker',
+      domain: 'labor',
+      action: 'report_task_blocker',
+      phase: 'M/A/E',
+      description:
+        'Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const taskId = stringArgAny(input, 'taskId', 'task_id');
+        const next = reportTaskBlocker(
+          state,
+          taskId,
+          stringArgAny(input, 'note'),
+        );
+        return {
+          state: next,
+          code: next === state ? 'UNKNOWN_TASK' : 'OK',
+          data: { taskId },
+        };
+      },
+    },
+  },
+  {
+    order: 117,
+    tool: {
+      name: 'request_task_clarification',
+      domain: 'labor',
+      action: 'request_task_clarification',
+      phase: 'M/A/E',
+      description:
+        'Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const taskId = stringArgAny(input, 'taskId', 'task_id');
+        const question = stringArgAny(input, 'question');
+        if (question.trim().length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'question' },
+          };
+        }
+        const next = requestTaskClarification(state, taskId, question);
+        return {
+          state: next,
+          code: next === state ? 'UNKNOWN_TASK' : 'OK',
+          data: { taskId },
+        };
+      },
+    },
+  },
+  {
+    order: 118,
+    tool: {
+      name: 'refuse_task',
+      domain: 'labor',
+      action: 'refuse_task',
+      phase: 'M/A/E',
+      description:
+        'Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const taskId = stringArgAny(input, 'taskId', 'task_id');
+        const reason = stringArgAny(input, 'reason');
+        if (reason.trim().length === 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { field: 'reason' } };
+        }
+        const next = refuseTask(state, taskId, reason);
+        return {
+          state: next,
+          code: next === state ? 'UNKNOWN_TASK' : 'OK',
+          data: { taskId },
+        };
+      },
+    },
+  },
+  {
+    order: 119,
+    tool: {
+      name: 'reinstruct_task',
+      domain: 'labor',
+      action: 'reinstruct_task',
+      phase: 'M/A/E',
+      description:
+        'Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const taskId = stringArgAny(input, 'taskId', 'task_id');
+        const managerId =
+          stringArgAny(input, 'managerId', 'manager_id') || ORG_OWNER_ID;
+        const result = reinstructTask(
+          state,
+          taskId,
+          stringArgAny(input, 'instructionText', 'instruction'),
+          managerId,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: { taskId, managerId } }
+          : { state, code: result.code, data: { taskId } };
+      },
+    },
+  },
+  {
+    order: 120,
+    tool: {
+      name: 'delegate_work_order',
+      domain: 'labor',
+      action: 'delegate_work_order',
+      phase: 'M/A/E',
+      description:
+        'Hand a queued work order to a qualified hired hand under the owner or a foreman; the scheduler still owns progress, fuel and wear.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const orderId = stringArgAny(input, 'workOrderId', 'work_order_id');
+        const workerId = stringArgAny(input, 'workerId', 'worker_id');
+        const managerId =
+          stringArgAny(input, 'managerId', 'manager_id') || ORG_OWNER_ID;
+        const result = delegateWorkOrder(
+          state,
+          orderId,
+          workerId,
+          managerId,
+          (candidate, operation, order) =>
+            operatorQualifiedForOperation(state, candidate, operation, order),
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { orderId, workerId, managerId },
+            }
+          : { state, code: result.code, data: { orderId, workerId } };
       },
     },
   },

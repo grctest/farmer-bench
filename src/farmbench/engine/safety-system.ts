@@ -16,6 +16,15 @@ export function safetyIncidentRate(
   );
 }
 
+/** Temperature above which field work adds a heat injury hazard. */
+export const HEAT_STRESS_TEMP_C = 32;
+
+/** Heat multiplier for the Night injury roll, derived from live weather. */
+export function heatInjuryFactor(tMaxC: number): number {
+  if (!Number.isFinite(tMaxC)) return 1;
+  return 1 + Math.max(0, tMaxC - HEAT_STRESS_TEMP_C) * 0.08;
+}
+
 /** Checks whether the road width meets the applicable equipment-access limit. */
 export function roadWidthAllowed(widthM: number, maxWidthM: number): boolean {
   return widthM <= maxWidthM;

@@ -342,6 +342,7 @@ export const OWNER_CAPABILITIES = [
   'chemical_handling',
   'heavy_machinery',
   'heat_work',
+  'livestock_handling',
 ] as const;
 
 /** One owner capability. */

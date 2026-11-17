@@ -1,6 +1,6 @@
 # Delegation and supervision
 
-> **Implementation status — Phase 1 (foundation):** the org graph, foreman role, bounded span, lifecycle fields, review tool, Night failure for critical unreviewed work, and readouts are implemented. See `lat.md/scheduler.md#Supervisor hierarchy`. Not yet implemented: two-way blocker/clarification/refusal actions, `delegate_work_order` on the scheduler, and foreman re-delegation allowlists.
+> **Implementation status — Phase 1 (foundation):** the org graph, foreman role, bounded span, lifecycle fields, review tool, Night failure for critical unreviewed work, and readouts are implemented. See `lat.md/scheduler.md#Supervisor hierarchy`. Two-way blocker/clarification/refusal with re-instruction, `delegate_work_order` on the scheduler, foreman chore allowlists and owner capability gating are now implemented (deferred batch).
 
 ## Gap
 

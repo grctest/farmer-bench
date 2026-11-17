@@ -2,7 +2,11 @@
 import { errorMessage } from '../../core/errors.ts';
 
 import { recordCertificationPractice } from '../../engine/certifications.ts';
-import { managerFor } from '../../engine/delegation.ts';
+import {
+  canSupervise,
+  foremanCanAssign,
+  ORG_OWNER_ID,
+} from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import {
   applyCertificationInspection,
@@ -17,7 +21,7 @@ import {
   setLabourReserve,
 } from '../../engine/labour-management.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { appendOwnerExposure } from '../../engine/owner-exposure.ts';
+import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   appendInstructionAudit,
   appendTaskAssignment,
@@ -32,13 +36,18 @@ import {
   unattendedLossCoverFactor,
   upsertWorkerSeam,
 } from '../../engine/task-assignments.ts';
+import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 import { laborTrainingToolEntries } from './labor-training.ts';
+
+/** Short-notice hiring premium while the owner is unavailable. */
+export const URGENCY_HIRE_PREMIUM_CENTS = 5_000;
 
 /** Clamps a morale value to its published 0..100 band. */
 function clampMorale(morale: number): number {
@@ -196,10 +205,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const surgeMultiplier = hireSurgeMultiplier(seasonPhase);
-        const HIRING_COST_CENTS = hiringCostCents(
-          seasonPhase,
-          reliabilityScore,
-        );
+        // Short-notice cover while the owner is out costs a premium. This is
+        // the priced workaround that makes an owner injury survivable but
+        // expensive; it is zero for the normal path.
+        const urgencyPremiumCents = isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+        )
+          ? URGENCY_HIRE_PREMIUM_CENTS
+          : 0;
+        const HIRING_COST_CENTS =
+          hiringCostCents(seasonPhase, reliabilityScore) + urgencyPremiumCents;
         // T11 comp flag: covered hands (default) bill the deductible on
         // injury; uncovered hands bill the full claim schedule.
         const compRaw =
@@ -299,6 +314,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...worker,
             hiringCostCents: HIRING_COST_CENTS,
+            urgencyPremiumCents,
             hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
             seasonPhase,
             surgeMultiplier,
@@ -511,6 +527,19 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { workerId, reason: 'worker is injured' },
           };
         }
+        const managerId =
+          stringArgAny(input, 'managerId', 'manager_id') || ORG_OWNER_ID;
+        if (managerId !== ORG_OWNER_ID && !canSupervise(state, managerId)) {
+          return { state, code: 'MANAGER_NOT_FOREMAN', data: { managerId } };
+        }
+        if (managerId !== ORG_OWNER_ID && !foremanCanAssign(kind)) {
+          return {
+            state,
+            code: 'FOREMAN_NOT_AUTHORISED',
+            data: { managerId, kind },
+          };
+        }
+        const assignedBy = managerId === ORG_OWNER_ID ? 'owner' : 'foreman';
         const planned = planChore({
           state,
           worker,
@@ -582,8 +611,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : {
                 status: 'accepted' as const,
-                assignedBy: 'owner' as const,
-                managerId: managerFor(state, worker.id),
+                assignedBy,
+                managerId,
               }),
           ...(typeof plan.effectiveHours === 'number'
             ? { progressHours: plan.effectiveHours }
@@ -622,7 +651,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           const guarded =
             plan.instructionQuality === 'specific' &&
             (contactArg.length > 0 || worker.skill >= 0.8);
-          next = appendOwnerExposure(
+          next = resolveOwnerExposure(
             next,
             {
               id: `EXPOSURE-NIGHT-${taskId}`,

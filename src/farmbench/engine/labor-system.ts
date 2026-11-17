@@ -32,9 +32,10 @@ import {
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
-import { safetyIncidentRate } from './safety-system.ts';
+import { heatInjuryFactor, safetyIncidentRate } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
+import { dailyWeather } from './weather.ts';
 import {
   advanceOwnerWellbeing,
   createOwnerInjurySeam,
@@ -81,12 +82,15 @@ function rollInjury(
   day: number,
   yearIndex: number,
   ppeFactor = 1,
+  heatFactor = 1,
 ): WorkerInjuryState | undefined {
   if (worker.injury !== undefined || hoursWorked < 8) return undefined;
   const certified = (worker.certifications ?? []).some((cert) =>
     ['equipment_training', 'wps_handler'].includes(cert),
   );
-  const rate = safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor);
+  const rate =
+    safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor) *
+    heatFactor;
   const draw = uniform(
     seed,
     'labor',
@@ -583,6 +587,11 @@ export function createLaborSystem(): TickSystem {
           updated.hourlyWageCents > 0
             ? Math.min(24, updated.payAccruedCents / updated.hourlyWageCents)
             : 0;
+        const nightWeather = isNight
+          ? dailyWeather(seed, clock.day)
+          : undefined;
+        const heatFactor =
+          nightWeather === undefined ? 1 : heatInjuryFactor(nightWeather.tMaxC);
         const rolledInjury =
           isNight && injury === undefined
             ? rollInjury(
@@ -592,6 +601,7 @@ export function createLaborSystem(): TickSystem {
                 clock.day,
                 clock.yearIndex,
                 ppeHazardFactor(state),
+                heatFactor,
               )
             : undefined;
         if (rolledInjury !== undefined) {
