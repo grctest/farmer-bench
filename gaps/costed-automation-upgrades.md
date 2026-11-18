@@ -1,6 +1,6 @@
 # Costed automation upgrades
 
-> **Implementation status — Phase 3 (leverage):** capital automation assets, scale/cash gates, residual human labour, asset-gated rule execution with once-per-night wear/service, and power dependency are implemented. Irrigation timers keep their legacy behaviour; other rules without an installed asset stay `no_execution_seam`. See `lat.md/scheduler.md#Capital automation`. This is the Layer-B capital layer; the free Layer-A Night rules are unchanged.
+> **Implementation status — Phase 3 (leverage):** capital automation assets, scale/cash gates, residual human labour, asset-gated rule execution with once-per-night wear/service, power dependency and real Night effects (feed/eggs/milk/scraping/ventilation) are implemented. Irrigation timers keep their legacy behaviour; other rules without an installed asset stay `no_execution_seam`. See `lat.md/scheduler.md#Capital automation`. This is the Layer-B capital layer; the free Layer-A Night rules are unchanged.
 
 
 ## Gap

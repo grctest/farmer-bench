@@ -1,6 +1,6 @@
 # Crop care expansion
 
-> **Implementation status — Phase 2 (execution depth):** tillage policy (fuel/residue/compaction/erosion multipliers, no-till till refusal), spray-disrupted beneficial insects, cover-crop termination N return and agent-authored crop plans/budgets are implemented. See `lat.md/crops.md#Tillage strategy and field plans` and `lat.md/precision-agronomy.md#Beneficial insects`. Specialty post-harvest lines, protected cultivation (structures, yield, frost buffering, energy; transplant raising remains future work), agent-authored variable-rate irrigation and paired fertigation are now implemented (final expansion batch).
+> **Implementation status — Phase 2 (execution depth):** tillage policy (fuel/residue/compaction/erosion multipliers, no-till till refusal), spray-disrupted beneficial insects, cover-crop termination N return and agent-authored crop plans/budgets are implemented. See `lat.md/crops.md#Tillage strategy and field plans` and `lat.md/precision-agronomy.md#Beneficial insects`. Specialty post-harvest lines, protected cultivation (structures, yield, frost buffering, energy; transplant raising remains future work), agent-authored variable-rate irrigation, sensor-probe irrigation scheduling and paired fertigation are now implemented (final expansion batch).
 
 
 ## Gap and intent

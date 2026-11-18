@@ -2825,3 +2825,9 @@ Covers [[tests/unit/engine/deferred-wiring.test.ts]] with 8 tests.
 Verifies post-harvest line grading and capacity, protected structure yield, frost buffering, nightly energy and energy-field refusal, VRI record validation, paired fertigation orders, annual wool clipping, and fish pond growth/harvest/sale.
 
 Covers [[tests/unit/engine/crop-animal-expansion.test.ts]] with 9 tests.
+
+## effect completeness
+
+Verifies that capital automation produces real Night effects (feed, eggs, milking clock, scraping, ventilation) with and without standing rules, scopes effects to a linked herd, robotic milkers satisfy the parlor gate, sensor probes tighten irrigation advice and schedule passes, and repetitive work adds an ergonomic strain hazard.
+
+Covers [[tests/unit/engine/effect-completeness.test.ts]] with 11 tests.

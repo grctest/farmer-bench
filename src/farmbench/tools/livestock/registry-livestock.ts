@@ -1,5 +1,6 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 
+import { assetForRule } from '../../engine/automation-assets.ts';
 import {
   deriveMilkComponents,
   milkAndBlock,
@@ -408,13 +409,14 @@ function collectLivestock(
       },
     };
   }
-  // Dairy mechanization gate: milking requires a parlor (canonical gap
-  // now blocking instead of unmodeled).
+  // Dairy mechanization gate: milking requires a parlor or a serviced
+  // robotic milker (canonical gap now blocking instead of unmodeled).
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
     const hasParlor = state.machinery.machines.some(
       (m) => m.equipmentId === 'milking_parlor',
     );
-    if (!hasParlor) {
+    const hasRobot = assetForRule(state, 'set_milking', herd.id) !== undefined;
+    if (!hasParlor && !hasRobot) {
       return {
         state,
         code: 'PREREQUISITE',

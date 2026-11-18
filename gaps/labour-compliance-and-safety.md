@@ -1,6 +1,6 @@
 # Labour compliance and safety
 
-> **Implementation status — Phase 3 (leverage):** employment filings with deadlines and penalties, PPE stock with a hazard discount that also lowers both worker and owner injury rolls, and the power tools are implemented. See `lat.md/compliance-trade.md#Employment compliance and PPE`. Live-weather heat above 32 C now scales the worker Night injury hazard (deferred batch).
+> **Implementation status — Phase 3 (leverage):** employment filings with deadlines and penalties, PPE stock with a hazard discount that also lowers both worker and owner injury rolls, and the power tools are implemented. See `lat.md/compliance-trade.md#Employment compliance and PPE`. Live-weather heat above 32 C and repetitive-work strain now scale the worker Night injury hazard (depth batch).
 
 
 ## Gap

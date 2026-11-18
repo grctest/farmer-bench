@@ -4,6 +4,7 @@ import {
   assetForRule,
   useAutomationAsset,
 } from './automation-assets.ts';
+import { applyAutomationEffect } from './automation-effects.ts';
 import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
@@ -20,6 +21,34 @@ export interface AutomationExecution {
   readonly kind: string;
   readonly applied: boolean;
   readonly reason: string;
+}
+
+/** Applies one asset effect and turns its notes into bounded notices. */
+function applyAssetEffect(
+  state: FarmState,
+  kind: Parameters<typeof applyAutomationEffect>[1],
+  clock: SimClock,
+  linkedId?: string,
+): FarmState {
+  const effect = applyAutomationEffect(state, kind, clock, linkedId);
+  let next = effect.state;
+  for (const note of effect.notes) {
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-AUTO-EFFECT-${clock.yearIndex}-${clock.day}-${kind}-${note.code}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: note.code,
+          message: note.message,
+        },
+      ],
+    };
+  }
+  return next;
 }
 
 /** Applies enabled Night rules, returning the next state and execution log. */
@@ -39,7 +68,6 @@ export function runNightAutomations(
     clock,
   );
   const rules = state.automation?.rules ?? [];
-  if (rules.length === 0) return { state: next, executions: [] };
   const executions: AutomationExecution[] = [];
   const wornAssets = new Set<string>();
   for (const rule of rules) {
@@ -160,11 +188,40 @@ export function runNightAutomations(
     }
     next = used.state;
     wornAssets.add(asset.id);
+    next = applyAssetEffect(next, asset.kind, clock, asset.linkedId);
     executions.push({
       ruleId: rule.id,
       kind: rule.kind,
       applied: true,
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
+    });
+  }
+  // Continuous automation: a serviced, powered asset acts every Night even
+  // without a standing rule (robotic milker, scrapers, ventilation, feeders,
+  // collectors). Rules remain the explicit intent layer for scheduled or
+  // conditional work such as the irrigation timer.
+  const assets = next.extendedSystems?.automationAssets?.assets ?? [];
+  for (const asset of assets) {
+    if (wornAssets.has(asset.id)) continue;
+    if (!powerAvailable(next)) {
+      executions.push({
+        ruleId: `asset:${asset.id}`,
+        kind: asset.kind,
+        applied: false,
+        reason: 'power_unavailable',
+      });
+      continue;
+    }
+    const used = useAutomationAsset(next, asset.id);
+    if (used === undefined) continue;
+    next = used.state;
+    wornAssets.add(asset.id);
+    next = applyAssetEffect(next, asset.kind, clock, asset.linkedId);
+    executions.push({
+      ruleId: `asset:${asset.id}`,
+      kind: asset.kind,
+      applied: true,
+      reason: `asset_executed:${asset.kind}`,
     });
   }
   return { state: next, executions };

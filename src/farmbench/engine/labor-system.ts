@@ -32,7 +32,11 @@ import {
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
-import { heatInjuryFactor, safetyIncidentRate } from './safety-system.ts';
+import {
+  ergonomicInjuryRate,
+  heatInjuryFactor,
+  safetyIncidentRate,
+} from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { dailyWeather } from './weather.ts';
@@ -84,10 +88,27 @@ function rollInjury(
   ppeFactor = 1,
   heatFactor = 1,
 ): WorkerInjuryState | undefined {
-  if (worker.injury !== undefined || hoursWorked < 8) return undefined;
+  if (worker.injury !== undefined || hoursWorked < 6) return undefined;
   const certified = (worker.certifications ?? []).some((cert) =>
     ['equipment_training', 'wps_handler'].includes(cert),
   );
+  const serious = !certified && worker.fatigue > 60;
+  const ergonomicRate = ergonomicInjuryRate(hoursWorked, worker.fatigue);
+  const ergonomicDraw = uniform(
+    seed,
+    'labor',
+    day,
+    rngPhaseCoordinate(yearIndex, 'night', 'ergonomic', worker.id),
+    0,
+  );
+  if (ergonomicDraw < ergonomicRate) {
+    return {
+      kind: 'strain',
+      severity: serious ? 'serious' : 'minor',
+      daysRemaining: serious ? 4 : 2,
+    };
+  }
+  if (hoursWorked < 8) return undefined;
   const rate =
     safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor) *
     heatFactor;
@@ -99,7 +120,6 @@ function rollInjury(
     0,
   );
   if (draw >= rate) return undefined;
-  const serious = !certified && worker.fatigue > 60;
   const kinds: readonly WorkerInjuryState['kind'][] = [
     'sprain',
     'strain',

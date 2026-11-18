@@ -16,6 +16,19 @@ export function safetyIncidentRate(
   );
 }
 
+/** Hours of repetitive field work before strain risk starts accruing. */
+export const ERGONOMIC_HOURS_THRESHOLD = 6;
+
+/** Additional strain risk from repetitive work and accumulated fatigue. */
+export function ergonomicInjuryRate(
+  hoursWorked: number,
+  fatigue: number,
+): number {
+  if (!Number.isFinite(hoursWorked) || !Number.isFinite(fatigue)) return 0;
+  const extra = Math.max(0, hoursWorked - ERGONOMIC_HOURS_THRESHOLD);
+  return Math.min(0.002, extra * 0.00008 * (1 + Math.max(0, fatigue) / 100));
+}
+
 /** Temperature above which field work adds a heat injury hazard. */
 export const HEAT_STRESS_TEMP_C = 32;
 

@@ -255,6 +255,7 @@ const EXPECTED_TOOL_NAMES = [
   'run_strip_trial',
   'schedule_delivery',
   'schedule_fertigation',
+  'schedule_irrigation',
   'schedule_maintenance',
   'scout_field',
   'scout_field_visit',

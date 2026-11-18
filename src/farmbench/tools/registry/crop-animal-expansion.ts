@@ -18,6 +18,7 @@ import {
   isProtectedStructure,
   PROTECTED_STRUCTURES,
 } from '../../engine/protected-cultivation.ts';
+import { sensorIrrigationAdvice } from '../../engine/sensor-irrigation.ts';
 import { setVariableIrrigation } from '../../engine/variable-irrigation.ts';
 import {
   asRecord,
@@ -201,6 +202,57 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           return result.ok
             ? { state: result.state, code: 'OK', data: { rates } }
             : { state, code: result.code, data: {} };
+        },
+      },
+    },
+    {
+      order: 146.5,
+      tool: {
+        name: 'schedule_irrigation',
+        domain: 'field_work',
+        action: 'schedule_irrigation',
+        phase: 'M/A/E',
+        description:
+          'Propose an irrigation pass from a noisy soil-moisture reading. An installed soil probe narrows the error; the exact hidden moisture is never revealed.',
+        invoke: (state, args, context) => {
+          const input = asRecord(args);
+          const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+          const field = state.fields.find(
+            (candidate) => candidate.id === fieldId,
+          );
+          if (field === undefined) {
+            return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          }
+          if (field.energyUse !== undefined) {
+            return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
+          }
+          const advice = sensorIrrigationAdvice(
+            field,
+            state.sensors,
+            { yearIndex: state.clock.yearIndex, day: state.clock.day },
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          );
+          if (advice.advisedMm <= 0) {
+            return {
+              state,
+              code: 'NO_IRRIGATION_NEEDED',
+              data: { fieldId, advice },
+            };
+          }
+          const created = createIrrigateWorkOrder(state, {
+            fieldId,
+            mm: advice.advisedMm,
+          });
+          if (created.code !== 'OK') return created;
+          return {
+            state: created.state,
+            code: 'OK',
+            data: {
+              fieldId,
+              advice,
+              orderId: (created.data as { id?: string }).id,
+            },
+          };
         },
       },
     },
