@@ -61,6 +61,14 @@ export function checkKindForOperation(
   return null;
 }
 
+/** Operations-log action that a behind-the-machine check expects to find. */
+function recordActionForCheck(checkKind: VerifyCheckKind): string | null {
+  if (checkKind === 'dig_check') return 'plant';
+  if (checkKind === 'coverage_check') return 'spray';
+  if (checkKind === 'loss_check') return 'harvest';
+  return null;
+}
+
 /** One verification finding with machine-readable reasons and rework cost. */
 export interface VerificationOutcome {
   readonly finding: 'PASS' | 'ISSUE_FOUND';
@@ -111,6 +119,8 @@ export function evaluateVerificationCheck(input: {
   readonly workerSkill?: number | undefined;
   readonly calibrationOverdue?: boolean | undefined;
   readonly auditReadings?: VerifyAuditReadings | undefined;
+  /** Filed operations-log actions; when supplied, a missing check record is a finding. */
+  readonly loggedActions?: readonly string[] | undefined;
 }): VerificationOutcome {
   const reasons: string[] = [];
   const condition = input.machineCondition;
@@ -123,6 +133,14 @@ export function evaluateVerificationCheck(input: {
   if (input.calibrationOverdue === true) {
     const finding = calibrationFindingForCheck(input.checkKind);
     if (finding !== null) reasons.push(finding);
+  }
+  const requiredRecord = recordActionForCheck(input.checkKind);
+  if (
+    input.loggedActions !== undefined &&
+    requiredRecord !== null &&
+    !input.loggedActions.includes(requiredRecord)
+  ) {
+    reasons.push(`missing_record:${requiredRecord}`);
   }
   const effect = input.effectData;
   switch (input.checkKind) {

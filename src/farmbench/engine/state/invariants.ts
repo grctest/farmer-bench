@@ -43,9 +43,16 @@ import {
   assertDelegationState,
   assertDiversifiedState,
   assertExpansionState,
+  assertFarmPlanState,
+  assertImageryState,
+  assertIncidentState,
+  assertLandEnterpriseState,
   assertLeverageState,
+  assertOperationsLogState,
   assertOwnerWorkState,
   assertScheduledItems,
+  assertSecurityState,
+  assertValueAddedState,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
 import {
@@ -80,6 +87,13 @@ export function assertStateInvariants(state: FarmState): void {
   assertDiversifiedState(state);
   assertExpansionState(state);
   assertDelegationState(state);
+  assertFarmPlanState(state);
+  assertImageryState(state);
+  assertLandEnterpriseState(state);
+  assertIncidentState(state);
+  assertSecurityState(state);
+  assertValueAddedState(state);
+  assertOperationsLogState(state);
   assertLivestock(state);
   assertApiaryContracts(state);
   assertEvents(state);

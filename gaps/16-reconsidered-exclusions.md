@@ -2,6 +2,12 @@
 
 Several farming-adjacent domains are **explicitly declared out of scope** in the existing docs. This document does not demand they all be built; it flags which exclusions are worth revisiting because they are genuine farm-management decisions, distinct from the two areas the user placed out of scope (home life and post-death succession).
 
+## Implementation status
+
+**Implemented (v1, two domains).** `src/farmbench/engine/land-enterprises.ts` adds annual conservation easements (paid rent, field removed from crop development via `enterpriseUse`) and hunting leases (paid fee, safety notice), with early-exit clawback, bounds and alerts. Tools: `enroll_land_enterprise`, `terminate_land_enterprise`, `get_land_enterprise_status`. See `lat.md/land-water.md#Reconsidered land enterprises` and `tests/unit/engine/land-enterprises.test.ts`.
+
+Still excluded by design: utility easements, water-quality trading (covered in principle by `ecosystem-markets.ts`), exchange-traded brokerage and multi-decade forestry.
+
 ## Exclusions found in the docs
 
 - `lat.md/enterprise-economics.md#Diversified enterprises`: "Hunting leases, easements, water-quality trading, exchange brokerage and forestry remain out of scope."

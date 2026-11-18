@@ -1,5 +1,6 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
+import { isSyncProtocolId } from '../advanced-reproduction.ts';
 import { MAX_FISH_PONDS } from '../animal-enterprises.ts';
 import {
   isAutomationAssetKind,
@@ -16,15 +17,38 @@ import {
   MAX_ENERGY_SITES,
 } from '../diversified-enterprises.ts';
 import {
+  isIncidentKind,
+  MAX_INCIDENT_ACTIONS,
+  MAX_INCIDENTS,
+} from '../emergency-response.ts';
+import {
+  isSecurityControlId,
+  MAX_SECURITY_ALARMS,
+  MAX_SECURITY_CONTROLS,
+} from '../farm-security.ts';
+import {
+  isHealthTaskKind,
+  MAX_HEALTH_TASKS_PER_HERD,
+} from '../herd-health-programme.ts';
+import { isImageryProductId, MAX_IMAGERY_ORDERS } from '../imagery.ts';
+import { isIntercropId, MAX_GRAZING_RECORDS } from '../intercropping.ts';
+import {
   isLabourFilingId,
   MAX_LABOUR_FILINGS,
   MAX_PPE_LINES,
   PPE_PROFILES,
 } from '../labour-compliance.ts';
+import { isLandEnterpriseId } from '../land-enterprises.ts';
+import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
   OWNER_EXPOSURE_KINDS,
 } from '../owner-exposure.ts';
+import {
+  isPerennialCropId,
+  isTrainingSystem,
+  MAX_BLOCK_YIELD_HISTORY,
+} from '../perennial-blocks.ts';
 import { MAX_POSTHARVEST_LINES } from '../postharvest.ts';
 import { MAX_OUTAGE_DAYS } from '../power-system.ts';
 import { MAX_PROTECTED_STRUCTURES } from '../protected-cultivation.ts';
@@ -32,7 +56,14 @@ import {
   isRoutineProcedure,
   MAX_PROCEDURES_PER_HERD,
 } from '../routine-husbandry.ts';
+import { isAmendmentId, MAX_AMENDMENTS_PER_FIELD } from '../soil-amendments.ts';
+import { isSpeciesChoreId } from '../species-husbandry.ts';
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
+import {
+  isProcessingLineId,
+  MAX_PROCESSING_BATCHES,
+  MAX_PROCESSING_LINES,
+} from '../value-added-processing.ts';
 import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import {
@@ -40,6 +71,7 @@ import {
   MAX_WILDLIFE_CONTROLS_PER_FIELD,
   MAX_WILDLIFE_OBSERVATIONS_PER_FIELD,
 } from '../wildlife.ts';
+import { FOUNDATION_BOUNDS } from './foundation-seams.ts';
 import type { FarmState } from './types.ts';
 
 /** Validates crop/animal expansion seams. */
@@ -268,6 +300,58 @@ export function assertCropAnimalCareState(state: FarmState): void {
     ) {
       throw new TypeError(`beneficial release on ${field.id} is invalid`);
     }
+    const amendments = field.amendments ?? [];
+    if (amendments.length > MAX_AMENDMENTS_PER_FIELD) {
+      throw new TypeError(`amendments on ${field.id} exceed their cap`);
+    }
+    if (
+      amendments.some(
+        (record) =>
+          !isAmendmentId(record.amendmentId) ||
+          record.appliedDay < 1 ||
+          record.appliedDay > 365 ||
+          record.untilDay < record.appliedDay ||
+          record.untilDay > 730,
+      )
+    ) {
+      throw new TypeError(`amendment on ${field.id} is invalid`);
+    }
+    const block = field.perennialBlock;
+    if (block !== undefined) {
+      if (
+        !isPerennialCropId(block.cropId) ||
+        !isTrainingSystem(block.trainingSystem) ||
+        block.establishedDay < 1 ||
+        block.establishedDay > 365 ||
+        (block.cropLoadPct !== undefined &&
+          (block.cropLoadPct < 0 || block.cropLoadPct > 100)) ||
+        block.yieldHistory.length > MAX_BLOCK_YIELD_HISTORY ||
+        block.yieldHistory.some(
+          (entry) =>
+            !Number.isFinite(entry.score) || entry.score < 0 || entry.score > 1,
+        )
+      ) {
+        throw new TypeError(`perennial block on ${field.id} is invalid`);
+      }
+    }
+    const intercrop = field.intercrop;
+    if (intercrop !== undefined) {
+      if (
+        !isIntercropId(intercrop.companionId) ||
+        intercrop.plantedDay < 1 ||
+        intercrop.plantedDay > 365 ||
+        intercrop.grazing.length > MAX_GRAZING_RECORDS ||
+        intercrop.grazing.some(
+          (entry) =>
+            entry.day < 1 ||
+            entry.day > 365 ||
+            !Number.isFinite(entry.forageConsumedKgHa) ||
+            entry.forageConsumedKgHa < 0,
+        )
+      ) {
+        throw new TypeError(`intercrop on ${field.id} is invalid`);
+      }
+    }
     const wildlife = field.wildlife;
     if (wildlife === undefined) continue;
     if (
@@ -313,6 +397,70 @@ export function assertCropAnimalCareState(state: FarmState): void {
       )
     ) {
       throw new TypeError(`procedure on ${herd.id} is invalid`);
+    }
+    const tasks = herd.healthProgramme?.tasks ?? [];
+    if (tasks.length > MAX_HEALTH_TASKS_PER_HERD) {
+      throw new TypeError(`health programme on ${herd.id} exceeds its cap`);
+    }
+    if (
+      tasks.some(
+        (task) =>
+          !isHealthTaskKind(task.kind) ||
+          task.dueDay < 1 ||
+          task.dueDay > 365 ||
+          !Number.isSafeInteger(task.dueYearIndex) ||
+          task.dueYearIndex < 0 ||
+          (task.result !== undefined &&
+            (!Number.isFinite(task.result) ||
+              task.result < 0 ||
+              task.result > 1)),
+      )
+    ) {
+      throw new TypeError(`health task on ${herd.id} is invalid`);
+    }
+    const detail = herd.speciesDetail;
+    if (detail !== undefined) {
+      if (
+        !['poultry', 'small_ruminant', 'working_dog'].includes(detail.kind) ||
+        (detail.litterConditionPct !== undefined &&
+          (detail.litterConditionPct < 0 || detail.litterConditionPct > 100)) ||
+        (detail.eggsCollectedDozens !== undefined &&
+          !Number.isSafeInteger(detail.eggsCollectedDozens)) ||
+        (detail.brooderTempC !== undefined &&
+          (!Number.isFinite(detail.brooderTempC) ||
+            detail.brooderTempC < 0 ||
+            detail.brooderTempC > 50)) ||
+        (detail.lastChoreId !== undefined &&
+          !isSpeciesChoreId(detail.lastChoreId)) ||
+        (detail.lastEggCollectDay !== undefined &&
+          (detail.lastEggCollectDay < 1 || detail.lastEggCollectDay > 365))
+      ) {
+        throw new TypeError(`species detail on ${herd.id} is invalid`);
+      }
+    }
+    const reproduction = herd.advancedReproduction;
+    if (reproduction !== undefined) {
+      if (
+        reproduction.protocols.length > FOUNDATION_BOUNDS.maxSyncProtocols ||
+        reproduction.protocols.some(
+          (protocol) =>
+            !isSyncProtocolId(protocol.protocolId) ||
+            protocol.startedDay < 1 ||
+            protocol.startedDay > 365 ||
+            protocol.aiDay < 1 ||
+            protocol.aiDay > 365 ||
+            typeof protocol.completed !== 'boolean' ||
+            typeof protocol.succeeded !== 'boolean',
+        ) ||
+        reproduction.transfers.some(
+          (transfer) =>
+            transfer.day < 1 ||
+            transfer.day > 365 ||
+            typeof transfer.succeeded !== 'boolean',
+        )
+      ) {
+        throw new TypeError(`advanced reproduction on ${herd.id} is invalid`);
+      }
     }
   }
 }
@@ -532,5 +680,237 @@ export function assertCertifications(state: FarmState): void {
       throw new TypeError('certification application is invalid');
     }
     ids.add(application.id);
+  }
+}
+
+/** Validates owned value-added lines and their finished-goods batches. */
+export function assertValueAddedState(state: FarmState): void {
+  const valueAdded = state.extendedSystems?.valueAdded;
+  if (valueAdded === undefined) return;
+  if (
+    valueAdded.lines.length > MAX_PROCESSING_LINES ||
+    valueAdded.batches.length > MAX_PROCESSING_BATCHES
+  ) {
+    throw new TypeError('valueAdded collections exceed their caps');
+  }
+  const lineIds = new Set(valueAdded.lines.map((line) => line.id));
+  const lotIds = new Set(state.inventory.map((lot) => lot.id));
+  if (
+    valueAdded.lines.some(
+      (line) =>
+        !isProcessingLineId(line.kind) ||
+        line.id.length === 0 ||
+        lineIds.size !== valueAdded.lines.length,
+    )
+  ) {
+    throw new TypeError('value-added line is invalid');
+  }
+  if (
+    valueAdded.batches.some(
+      (batch) =>
+        !lineIds.has(batch.lineId) ||
+        !lotIds.has(batch.outputLotId) ||
+        batch.producedDay < 1 ||
+        batch.producedDay > 365 ||
+        batch.shelfLifeDays < 1 ||
+        typeof batch.spoiled !== 'boolean',
+    )
+  ) {
+    throw new TypeError('value-added batch is invalid');
+  }
+}
+
+/** Validates bounded security controls and alarm events. */
+export function assertSecurityState(state: FarmState): void {
+  const security = state.extendedSystems?.security;
+  if (security === undefined) return;
+  if (
+    security.controls.length > MAX_SECURITY_CONTROLS ||
+    security.alarms.length > MAX_SECURITY_ALARMS
+  ) {
+    throw new TypeError('security collections exceed their caps');
+  }
+  const controlIds = new Set(security.controls.map((control) => control.id));
+  const alarmIds = new Set(security.alarms.map((alarm) => alarm.id));
+  if (
+    controlIds.size !== security.controls.length ||
+    alarmIds.size !== security.alarms.length ||
+    security.controls.some(
+      (control) =>
+        !isSecurityControlId(control.controlId) ||
+        control.siteId.length === 0 ||
+        control.conditionPct < 0 ||
+        control.conditionPct > 100 ||
+        control.installedDay < 1 ||
+        control.installedDay > 365,
+    )
+  ) {
+    throw new TypeError('security control is invalid');
+  }
+  if (
+    security.alarms.some(
+      (alarm) =>
+        alarm.siteId.length === 0 ||
+        alarm.day < 1 ||
+        alarm.day > 365 ||
+        typeof alarm.investigated !== 'boolean',
+    )
+  ) {
+    throw new TypeError('security alarm is invalid');
+  }
+}
+
+/** Validates bounded land-enterprise enrollments. */
+export function assertLandEnterpriseState(state: FarmState): void {
+  const enrollments = state.extendedSystems?.landEnterprises?.enrollments;
+  if (enrollments === undefined) return;
+  if (
+    !Array.isArray(enrollments) ||
+    enrollments.length > FOUNDATION_BOUNDS.maxLandEnrollments
+  ) {
+    throw new TypeError('landEnterprises must be a bounded array');
+  }
+  const ids = new Set<string>();
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  for (const entry of enrollments) {
+    if (
+      entry.id.length === 0 ||
+      ids.has(entry.id) ||
+      !isLandEnterpriseId(entry.kind) ||
+      !fieldIds.has(entry.fieldId) ||
+      !Number.isFinite(entry.acres) ||
+      entry.acres <= 0 ||
+      entry.enrolledDay < 1 ||
+      entry.enrolledDay > 365 ||
+      !Number.isSafeInteger(entry.expiresYearIndex) ||
+      entry.expiresYearIndex < entry.enrolledYearIndex ||
+      !Number.isSafeInteger(entry.annualPaymentCents)
+    ) {
+      throw new TypeError(`land enrollment ${entry.id} is invalid`);
+    }
+    ids.add(entry.id);
+  }
+}
+
+/** Validates bounded imagery orders and their noisy index values. */
+export function assertImageryState(state: FarmState): void {
+  const orders = state.extendedSystems?.imagery?.orders;
+  if (orders === undefined) return;
+  if (!Array.isArray(orders) || orders.length > MAX_IMAGERY_ORDERS) {
+    throw new TypeError('imagery must be a bounded array');
+  }
+  const ids = new Set<string>();
+  const bands: readonly (keyof (typeof orders)[number]['values'])[] = [
+    'vigour',
+    'moisture',
+    'nitrogen',
+  ];
+  for (const order of orders) {
+    if (
+      order.id.length === 0 ||
+      ids.has(order.id) ||
+      !isImageryProductId(order.productId) ||
+      order.orderedDay < 1 ||
+      order.orderedDay > 365 ||
+      order.validUntilDay < order.orderedDay ||
+      order.validUntilDay > 365 ||
+      order.confidence < 0 ||
+      order.confidence > 1 ||
+      bands.some(
+        (band) =>
+          !Number.isFinite(order.values[band]) ||
+          order.values[band] < 0 ||
+          order.values[band] > 1,
+      )
+    ) {
+      throw new TypeError(`imagery order ${order.id} is invalid`);
+    }
+    ids.add(order.id);
+  }
+}
+
+/** Validates the bounded whole-farm plan archive. */
+export function assertFarmPlanState(state: FarmState): void {
+  const plans = state.extendedSystems?.farmPlan?.plans;
+  if (plans === undefined) return;
+  if (!Array.isArray(plans) || plans.length > FOUNDATION_BOUNDS.maxFarmPlans) {
+    throw new TypeError('farmPlan must be a bounded array');
+  }
+  const ids = new Set<string>();
+  const years = new Set<number>();
+  for (const plan of plans) {
+    if (
+      plan.id.length === 0 ||
+      ids.has(plan.id) ||
+      years.has(plan.yearIndex) ||
+      !Number.isSafeInteger(plan.yearIndex) ||
+      plan.yearIndex < 0 ||
+      plan.filedDay < 1 ||
+      plan.filedDay > 365 ||
+      !Number.isSafeInteger(plan.plannedRevenueCents) ||
+      plan.plannedRevenueCents < 0 ||
+      !Number.isSafeInteger(plan.plannedExpenseCents) ||
+      plan.plannedExpenseCents < 0 ||
+      !Number.isSafeInteger(plan.capitalIntentCents) ||
+      plan.capitalIntentCents < 0 ||
+      Object.values(
+        plan.acreageByEnterprise as Readonly<Record<string, number>>,
+      ).some((value) => !Number.isFinite(value) || value < 0)
+    ) {
+      throw new TypeError(`farm plan ${plan.id} is invalid`);
+    }
+    ids.add(plan.id);
+    years.add(plan.yearIndex);
+  }
+}
+
+/** Validates bounded emergency incidents and their response actions. */
+export function assertIncidentState(state: FarmState): void {
+  const incidents = state.extendedSystems?.incidents;
+  if (incidents === undefined) return;
+  if (!Array.isArray(incidents) || incidents.length > MAX_INCIDENTS) {
+    throw new TypeError('incidents must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const incident of incidents) {
+    if (
+      incident.id.length === 0 ||
+      ids.has(incident.id) ||
+      !isIncidentKind(incident.kind) ||
+      incident.openedDay < 1 ||
+      incident.openedDay > 365 ||
+      incident.actions.length > MAX_INCIDENT_ACTIONS ||
+      typeof incident.lossPosted !== 'boolean'
+    ) {
+      throw new TypeError(`incident ${incident.id} is invalid`);
+    }
+    ids.add(incident.id);
+  }
+}
+
+/** Validates the bounded daily operations log and its agent-filed evidence. */
+export function assertOperationsLogState(state: FarmState): void {
+  const log = state.extendedSystems?.operationsLog;
+  if (log === undefined) return;
+  if (!Array.isArray(log) || log.length > MAX_OPERATIONS_LOG_ENTRIES) {
+    throw new TypeError('operationsLog must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const entry of log) {
+    if (
+      entry.id.length === 0 ||
+      ids.has(entry.id) ||
+      entry.day < 1 ||
+      entry.day > 365 ||
+      !Number.isSafeInteger(entry.yearIndex) ||
+      entry.yearIndex < 0 ||
+      entry.action.length === 0 ||
+      entry.action.length > 64 ||
+      (entry.note !== undefined && entry.note.length > 200) ||
+      typeof entry.filedByAgent !== 'boolean'
+    ) {
+      throw new TypeError(`operations log entry ${entry.id} is invalid`);
+    }
+    ids.add(entry.id);
   }
 }

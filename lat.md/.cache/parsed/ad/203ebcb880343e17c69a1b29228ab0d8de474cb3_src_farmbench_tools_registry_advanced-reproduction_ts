@@ -1,0 +1,2 @@
+v6:ed43a9cdf63ff9557121aeeba998f035eb128f65
+{"path":"src/farmbench/tools/registry/advanced-reproduction.ts","symbols":[{"name":"advancedReproductionToolEntries","kind":"const","startLine":16,"endLine":107,"signature":"const advancedReproductionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":2.495842000000266,"hashMs":0.026861999998800457,"cacheReadMs":1.2894559999986086,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5900089999995544}}

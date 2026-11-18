@@ -1,0 +1,107 @@
+/** Tools for preventive herd-health schedules and diagnostics. */
+// @lat: [[livestock-systems#Preventive herd health]]
+import {
+  dueHealthTasks,
+  healthProgrammeCoverage,
+  isHealthTaskKind,
+  runHealthDiagnostic,
+  scheduleHealthProgramme,
+} from '../../engine/herd-health-programme.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+/** Tool entries for the optional preventive-health surface. */
+export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 94.1,
+    tool: {
+      name: 'schedule_health_programme',
+      domain: 'livestock',
+      action: 'schedule_health_programme',
+      phase: 'M/A/E',
+      description:
+        'Add or reschedule one preventive-health task (vaccinate, preg_check, lameness_score, fec or scc) on a herd. Scheduling is free; diagnostics are paid and skill-gated.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const kind = stringArgAny(input, 'kind', 'task');
+        if (!isHealthTaskKind(kind)) {
+          return { state, code: 'UNKNOWN_TASK', data: { herdId, kind } };
+        }
+        const result = scheduleHealthProgramme(
+          state,
+          herdId,
+          kind,
+          state.clock,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { herdId, kind } };
+      },
+    },
+  },
+  {
+    order: 94.2,
+    tool: {
+      name: 'run_herd_diagnostic',
+      domain: 'livestock',
+      action: 'run_herd_diagnostic',
+      phase: 'M/A/E',
+      description:
+        'Run one scheduled herd-health diagnostic or vaccination. Charges the veterinary account, requires operator skill, and records a bounded noisy result.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const kind = stringArgAny(input, 'kind', 'task');
+        if (!isHealthTaskKind(kind)) {
+          return { state, code: 'UNKNOWN_TASK', data: { herdId, kind } };
+        }
+        const skill = numberArg(input, 'operatorSkill', 1);
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const result = runHealthDiagnostic(
+          state,
+          herdId,
+          kind,
+          skill,
+          state.clock,
+          seed,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { herdId, kind } };
+      },
+    },
+  },
+  {
+    order: 94.3,
+    tool: {
+      name: 'get_herd_health_status',
+      domain: 'livestock',
+      action: 'get_herd_health_status',
+      phase: '*',
+      readOnly: true,
+      description:
+        "Report one herd's scheduled health tasks, results, overdue work and programme coverage. Read-only.",
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd = state.livestock.find((item) => item.id === herdId);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            herdId,
+            tasks: herd?.healthProgramme?.tasks ?? [],
+            due: dueHealthTasks(state).filter((task) => task.herdId === herdId),
+            coveragePct: healthProgrammeCoverage(state),
+          },
+        };
+      },
+    },
+  },
+];

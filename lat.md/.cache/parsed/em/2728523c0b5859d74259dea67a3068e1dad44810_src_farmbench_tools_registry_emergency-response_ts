@@ -1,0 +1,2 @@
+v6:f6a7561b8d3136e8046e44cd5300d52873382ca9
+{"path":"src/farmbench/tools/registry/emergency-response.ts","symbols":[{"name":"emergencyResponseToolEntries","kind":"const","startLine":17,"endLine":88,"signature":"const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.362827999997535,"hashMs":0.0283320000016829,"cacheReadMs":1.3583099999996193,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5334560000010242}}

@@ -220,10 +220,23 @@ export function advanceDelegationNight(state: FarmState): FarmState {
     if (!overdue) return task;
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
-    const failed = critical && task.reviewState === undefined;
+    const managerId = task.managerId ?? ORG_OWNER_ID;
+    const autoVerified =
+      critical &&
+      task.reviewState === undefined &&
+      managerId !== ORG_OWNER_ID &&
+      (state.workerSeams?.some(
+        (seam) => seam.workerId === managerId && seam.autoVerify === true,
+      ) ??
+        false);
+    const failed = critical && task.reviewState === undefined && !autoVerified;
     return {
       ...task,
-      status: (failed ? 'failed' : 'done') as 'failed' | 'done',
+      status: (failed ? 'failed' : autoVerified ? 'verified' : 'done') as
+        | 'failed'
+        | 'verified'
+        | 'done',
+      ...(autoVerified ? { reviewState: 'reviewed_ok' as const } : {}),
     };
   });
   return changed ? { ...state, taskAssignments: advanced } : state;

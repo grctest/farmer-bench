@@ -1,0 +1,2 @@
+v6:16c9ad60e0c7ab6d4e0e62b7a4c932a022a94ad3
+{"path":"src/farmbench/tools/registry/wildlife.ts","symbols":[{"name":"wildlifeToolEntries","kind":"const","startLine":22,"endLine":168,"signature":"const wildlifeToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.469303999998374,"hashMs":0.0286420000011276,"cacheReadMs":1.3100969999977679,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8752690000001166}}

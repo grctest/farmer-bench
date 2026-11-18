@@ -1,0 +1,2 @@
+v6:d18ddbd5082c6db3b8057128b6cd24c382372f55
+{"path":"src/farmbench/tools/registry/intercropping.ts","symbols":[{"name":"intercroppingToolEntries","kind":"const","startLine":19,"endLine":114,"signature":"const intercroppingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.101520000000164,"hashMs":0.027001999998901738,"cacheReadMs":1.5115910000022268,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7663520000023709}}

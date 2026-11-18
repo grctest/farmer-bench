@@ -2,6 +2,12 @@
 
 FarmBench models information as a priced, noisy economy — scouting, soil tests, sensors, subscriptions and advice (`lat.md/precision-agronomy.md`, `lat.md/information-programs.md`). What is missing is the **remote/on-farm sensing and analytics layer** that modern precision agriculture relies on: satellite/drone imagery, vegetation indices (NDVI), on-farm weather stations, yield monitors, and the analytics that turn them into prescriptions. The benchmark currently sees fields mostly through soil tests and bounded manual scouting.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/imagery.ts` adds three paid imagery products with seeded noisy vigour/moisture/nitrogen estimates on a dedicated `imagery` RNG stream, bounded advice, real per-zone variable-irrigation effects on zoned fields, stale-reading alerts and invariants. Tools: `order_imagery`, `apply_imagery_prescription`, `get_imagery_status`. See `lat.md/crops.md#Precision imagery and decision support` and `tests/unit/engine/imagery.test.ts`.
+
+Not yet implemented: on-farm weather stations, yield-monitor maps, grid-cell imagery tied to `realism_v1` rasters, and imagery subscription fidelity upgrades. Only noisy estimates are stored; the hidden truth behind a reading is never published.
+
 ## What exists today
 
 - Scouting with cost, owner hours, bounded history and `scoutingTruth` — `lat.md/precision-agronomy.md#Scouting`.

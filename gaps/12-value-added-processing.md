@@ -2,6 +2,12 @@
 
 FarmBench grades and sells raw commodities and already has some processing: wash/pack/cooling lines, dairy, slaughter/auction, honey extraction, wool, and biogas/digestate (`lat.md/crop-operations.md#Specialty post-harvest and protected cultivation`, `lat.md/livestock.md#Dairy and processing`, `lat.md/enterprise-economics.md#Apiary quality`). Missing is the broad **value-added processing and food-preservation layer** farms use to capture margin and cut spoilage: cheese/butter, canning, freezing, curing/smoking, fermentation, and dried goods.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/value-added-processing.ts` adds five capital lines (cheese, butter, canning, freezing, curing) as NAV-bearing structures, consumes raw kg lots into graded finished lots with real labour/energy costs, and applies a one-time shelf-life haircut at Night. Tools are `build_processing_line`, `process_value_added_batch` and `get_value_added_status`. See `lat.md/crop-operations.md#Value-added processing` and `tests/unit/engine/value-added-processing.test.ts`.
+
+Not yet implemented: facility certification, packaging/label workflow, and direct-sale pricing of finished goods (finished lots currently carry preserved value only).
+
 ## What exists today
 
 - Wash/pack, cooling and grading lines with capacity, labour and energy — `processHarvestLot`, `POSTHARVEST_LINES` in `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation`.

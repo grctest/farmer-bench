@@ -1,0 +1,107 @@
+/** Tools for advanced reproduction protocols and embryo transfer. */
+// @lat: [[livestock-systems#Advanced reproduction]]
+import {
+  advancedReproductionAlerts,
+  isSyncProtocolId,
+  scheduleSyncProtocol,
+  transferEmbryo,
+} from '../../engine/advanced-reproduction.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+/** Tool entries for the advanced-reproduction surface. */
+export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
+  [
+    {
+      order: 94.9,
+      tool: {
+        name: 'schedule_sync_protocol',
+        domain: 'livestock',
+        action: 'schedule_sync_protocol',
+        phase: 'M/A/E',
+        description:
+          'Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.',
+        invoke: (state, args) => {
+          const input = asRecord(args);
+          const herdId = stringArgAny(input, 'herdId', 'herd_id');
+          const protocolId = stringArgAny(input, 'protocolId', 'protocol_id');
+          if (!isSyncProtocolId(protocolId)) {
+            return { state, code: 'UNKNOWN_PRODUCT', data: { protocolId } };
+          }
+          const result = scheduleSyncProtocol(
+            state,
+            herdId,
+            protocolId,
+            state.clock,
+          );
+          return result.ok
+            ? { state: result.state, code: 'OK', data: result.data }
+            : { state, code: result.code, data: { herdId, protocolId } };
+        },
+      },
+    },
+    {
+      order: 94.91,
+      tool: {
+        name: 'transfer_embryo',
+        domain: 'livestock',
+        action: 'transfer_embryo',
+        phase: 'M/A/E',
+        description:
+          'Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.',
+        invoke: (state, args, context) => {
+          const input = asRecord(args);
+          const donorHerdId = stringArgAny(input, 'donorHerdId', 'donor_id');
+          const recipientHerdId = stringArgAny(
+            input,
+            'recipientHerdId',
+            'recipient_id',
+          );
+          const seed =
+            typeof context?.seed === 'string' ? context.seed : 'farmbench';
+          const result = transferEmbryo(
+            state,
+            donorHerdId,
+            recipientHerdId,
+            state.clock,
+            seed,
+          );
+          return result.ok
+            ? { state: result.state, code: 'OK', data: result.data }
+            : {
+                state,
+                code: result.code,
+                data: { donorHerdId, recipientHerdId },
+              };
+        },
+      },
+    },
+    {
+      order: 94.92,
+      tool: {
+        name: 'get_advanced_reproduction_status',
+        domain: 'livestock',
+        action: 'get_advanced_reproduction_status',
+        phase: '*',
+        readOnly: true,
+        description:
+          'Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.',
+        invoke: (state) => ({
+          state,
+          code: 'OK',
+          data: {
+            herds: state.livestock
+              .filter((herd) => herd.advancedReproduction !== undefined)
+              .map((herd) => ({
+                herdId: herd.id,
+                ...herd.advancedReproduction,
+              })),
+            pending: advancedReproductionAlerts(state).length,
+          },
+        }),
+      },
+    },
+  ];

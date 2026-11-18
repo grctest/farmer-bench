@@ -2,6 +2,12 @@
 
 FarmBench has a solid mineral-fertilizer and manure model, but it largely ignores the **biological and organic soil-input toolbox** that many modern farms rely on: compost, biochar, microbial inoculants, and seed treatments. This is a crop-care gap that also weakens the benchmark's ability to model soil-health trajectories.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/soil-amendments.ts` adds four paid amendment profiles, a bounded field seam, expiry, uptake/water-holding factors and a slow-release nitrogen credit; the uptake factor feeds crop quality in `agronomy.ts`. Tools are `apply_soil_amendment` and `get_amendment_status`. See `lat.md/crops.md#Soil amendments and biologicals` and `tests/unit/engine/soil-amendments.test.ts`.
+
+Not yet implemented: catalog-backed profiles, seed-treatment effects on establishment/operator exposure, and direct mutation of soil nutrient pools from the amendment's N credit.
+
 ## What exists today
 
 - Mineral nutrients: `fertilizerNutrientApplication`, `applyNutrients`, `applyLime`, legume N credits, beta-shaped uptake, MRTN guidance — `lat.md/crops.md#Nutrients and fertilizer`, `lat.md/nutrient-herd-detail.md#Recommendations`, `lat.md/nutrient-herd-detail.md#Uptake shapes`.

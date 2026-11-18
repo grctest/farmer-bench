@@ -2,6 +2,12 @@
 
 FarmBench's crop model is effectively **one crop stand per field/zone per season**. Real farms frequently run mixed systems — intercropping, companion planting, relay cropping, and grazing of cover crops — that create different yield, weed, fertility, and labour trade-offs. This gap limits the benchmark's ability to test diversified cropping decisions.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/intercropping.ts` adds three companion profiles, a priced field-level companion seam, paid grazing that moves forage into herd feed and manure, rest-window enforcement, a termination nitrogen credit, and a neutral-when-absent crop-quality factor. Tools: `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `get_intercrop_status`. See `lat.md/crops.md#Intercropping and polyculture` and `tests/unit/engine/intercropping.test.ts`.
+
+Deliberately deferred: multi-stand (`stands: CropStand[]`) generalisation of `cropStand`, relay planting, living mulches, and per-stand harvest lots. The v1 models the companion as a field-level seam so catalog-validated planting paths remain untouched.
+
 ## What exists today
 
 - One `CropStand` per field/zone with GDD-driven stages and stress-limited yield — `lat.md/crops.md#Crop development`, `lat.md/state-seams.md#Field and records`.

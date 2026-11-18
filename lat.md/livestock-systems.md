@@ -47,3 +47,21 @@ Routine husbandry procedures are paid, skill-gated herd actions with bounded rec
 [[src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES]] defines dehorning, castration, tagging, hoof trimming and dental checks; [[src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure]] gates on operator skill and cash, posts the cost, rolls a complication on the `husbandry.routine` stream, and appends a bounded record to the herd. The existing `manage_livestock` action table dispatches these actions. Vet calls and birth assistance were already implemented and remain unchanged.
 
 [[src/farmbench/engine/animal-enterprises.ts#shearWool]] takes an annual wool clip into a saleable lot; [[src/farmbench/engine/animal-enterprises.ts#buildFishPond]], [[src/farmbench/engine/animal-enterprises.ts#stockFishPond]], [[src/farmbench/engine/animal-enterprises.ts#harvestFishPond]] and [[src/farmbench/engine/animal-enterprises.ts#sellFish]] implement a bounded this-year aquaculture cycle with published provisional prices.
+
+## Preventive herd health
+
+Optional per-herd schedules turn vaccination, pregnancy checks, lameness scoring, faecal egg counts and somatic-cell tests into paid, skill-gated decisions.
+
+[[src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS]] publishes the task costs, intervals and skill floors; [[src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme]] adds or reschedules a bounded task on the herd's optional `healthProgramme` seam. [[src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic]] charges the veterinary account, draws a noisy result on the `health.treatment` stream, records it, and routes vaccination through [[src/farmbench/engine/livestock-disease.ts#vaccinateHerd]]. [[src/farmbench/engine/herd-health-programme.ts#dueHealthTasks]] and [[src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage]] drive agent alerts in [[src/farmbench/engine/observe.ts#buildObservation]]; the `schedule_health_programme`, `run_herd_diagnostic` and `get_herd_health_status` tools expose the surface.
+
+## Species-specific husbandry
+
+Poultry, small-ruminant and guardian-dog herds can be enabled for a set of paid chores that change real herd state.
+
+[[src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES]] publishes brooder checks, litter management, egg collection, hoof and parasite checks, and guardian-dog walks with costs, intervals and health effects. [[src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail]] enables the optional herd seam with a species gate; [[src/farmbench/engine/species-husbandry.ts#performSpeciesChore]] charges the labour account and updates litter condition, egg product units or check stamps. [[src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts]] drives due-work alerts. Tools: `register_species_detail`, `perform_species_chore`, `get_species_status`.
+
+## Advanced reproduction
+
+Synchronisation with timed AI and embryo transfer extend the existing `breed` action; pregnancy checks and natural service remain in their existing handlers.
+
+[[src/farmbench/engine/advanced-reproduction.ts#SYNC_PROTOCOLS]] publishes ovsynch, presynch and cosynch with cost, interval and efficacy; [[src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol]] books one paid protocol on a breedable herd. [[src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight]] resolves timed AI at Night using [[src/farmbench/engine/livestock-ration.ts#conceptionProbability]] on the `breeding.conception` stream. [[src/farmbench/engine/advanced-reproduction.ts#transferEmbryo]] performs a paid, seeded donor-to-recipient transfer, and [[src/farmbench/engine/advanced-reproduction.ts#advancedReproductionAlerts]] surfaces pending AI. Tools: `schedule_sync_protocol`, `transfer_embryo`, `get_advanced_reproduction_status`.

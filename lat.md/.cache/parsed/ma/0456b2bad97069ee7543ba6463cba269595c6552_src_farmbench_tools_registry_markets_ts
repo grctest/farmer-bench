@@ -1,2 +1,2 @@
-v6:773003e61baddb036beebf894f4f217ed8b76c8a
-{"path":"src/farmbench/tools/registry/markets.ts","symbols":[{"name":"marketsToolEntries","kind":"const","startLine":71,"endLine":1285,"signature":"const marketsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.35140000000001237,"hashMs":0.11180000000013024,"cacheReadMs":0.29750000000012733,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.688800000000356}}
+v6:254bcc56a6895daff403ceb96d49bacbd8a68b6f
+{"path":"src/farmbench/tools/registry/markets.ts","symbols":[{"name":"marketsToolEntries","kind":"const","startLine":71,"endLine":1288,"signature":"const marketsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3781290000006265,"hashMs":0.05059299999993527,"cacheReadMs":2.410800999998173,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.681239000001369}}

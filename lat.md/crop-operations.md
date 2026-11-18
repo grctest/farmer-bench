@@ -50,3 +50,9 @@ Post-harvest lines and protected structures are capital enterprises with bounded
 
 [[src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES]] publishes wash/pack, cooling and grading profiles; [[src/farmbench/engine/postharvest.ts#buildPostharvestLine]] buys a line (also a structure for NAV), and [[src/farmbench/engine/postharvest.ts#processHarvestLot]] charges labour and energy, trims loss and upgrades the lot grade within daily capacity. [[src/farmbench/engine/protected-cultivation.ts#PROTECTED_STRUCTURES]] publishes structure profiles; [[src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure]] installs one on a field and [[src/farmbench/engine/protected-cultivation.ts#protectedYieldFactor]] raises field quality, while [[src/farmbench/engine/protected-cultivation.ts#frostBufferC]] buffers the nightly frost-kill temperature and [[src/farmbench/engine/protected-cultivation.ts#advanceProtectedNight]] posts nightly energy.
 
+## Value-added processing
+
+Capital processing lines turn raw lots into graded finished goods whose value decays after a dated shelf life.
+
+[[src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES]] publishes cheese, butter, canning, freezing and curing profiles with yield, capacity, labour, energy and shelf life; [[src/farmbench/engine/value-added-processing.ts#buildProcessingLine]] posts capital and appends a NAV-bearing structure. [[src/farmbench/engine/value-added-processing.ts#processValueAddedBatch]] consumes a raw kg lot through [[src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity]], charges labour and energy, and mints a graded finished lot. [[src/farmbench/engine/value-added-processing.ts#advanceProcessingNight]] applies one shelf-life haircut to expired lots. The `build_processing_line`, `process_value_added_batch` and `get_value_added_status` tools expose the surface.
+

@@ -29,6 +29,69 @@ import type { AnimalState, CohortState } from './realism-contracts.ts';
 // `standard` leaves them absent, which is legacy-identical because canonical
 // JSON omits absent keys.
 /** Structured herd state exchanged between types callers. */
+/** One scheduled synchronisation protocol with timed AI. */
+export interface SyncProtocolRecord {
+  readonly id: string;
+  readonly protocolId: string;
+  readonly startedYearIndex: number;
+  readonly startedDay: number;
+  readonly aiYearIndex: number;
+  readonly aiDay: number;
+  readonly completed: boolean;
+  readonly succeeded: boolean;
+}
+
+/** One embryo transfer between a donor and recipient herd. */
+export interface EmbryoTransferRecord {
+  readonly id: string;
+  readonly donorHerdId: string;
+  readonly recipientHerdId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly succeeded: boolean;
+}
+
+/** Optional advanced reproduction state on a herd. */
+export interface AdvancedReproductionState {
+  readonly protocols: readonly SyncProtocolRecord[];
+  readonly transfers: readonly EmbryoTransferRecord[];
+}
+
+/** Optional species-specific husbandry record on a herd. */
+export interface SpeciesDetailState {
+  readonly kind: 'poultry' | 'small_ruminant' | 'working_dog';
+  readonly litterConditionPct?: number;
+  readonly brooderTempC?: number;
+  readonly eggsCollectedDozens?: number;
+  readonly lastHoofCheckYearIndex?: number;
+  readonly lastHoofCheckDay?: number;
+  readonly lastParasiteCheckYearIndex?: number;
+  readonly lastParasiteCheckDay?: number;
+  readonly lastGuardianWalkYearIndex?: number;
+  readonly lastGuardianWalkDay?: number;
+  readonly lastBrooderCheckYearIndex?: number;
+  readonly lastBrooderCheckDay?: number;
+  readonly lastLitterYearIndex?: number;
+  readonly lastLitterDay?: number;
+  readonly lastChoreId?: string;
+  readonly lastChoreYearIndex?: number;
+  readonly lastChoreDay?: number;
+  readonly lastEggCollectYearIndex?: number;
+  readonly lastEggCollectDay?: number;
+}
+
+/** One bounded scheduled preventive-health task on a herd. */
+export interface HealthTaskRecord {
+  readonly id: string;
+  readonly kind: string;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly status: 'scheduled' | 'complete' | 'missed';
+  readonly lastDoneYearIndex?: number;
+  readonly lastDoneDay?: number;
+  readonly result?: number;
+}
+
 /** One bounded routine-procedure record on a herd. */
 export interface HusbandryProcedureRecord {
   readonly id: string;
@@ -150,4 +213,12 @@ export interface HerdState {
   readonly vetVisitDueYearIndex?: number;
   readonly vetVisitDueDay?: number;
   readonly aiTechnicianId?: string;
+  /** Bounded preventive-health schedule and diagnostic results. */
+  readonly healthProgramme?: {
+    readonly tasks: readonly HealthTaskRecord[];
+  };
+  /** Optional species-specific husbandry detail. */
+  readonly speciesDetail?: SpeciesDetailState;
+  /** Optional advanced reproduction protocols and embryo transfers. */
+  readonly advancedReproduction?: AdvancedReproductionState;
 }

@@ -2,6 +2,12 @@
 
 FarmBench's livestock model is strongly cattle/dairy-shaped, with generic per-species rations, growth curves and housing caps (`lat.md/livestock.md#Herds`, `lat.md/livestock-systems.md#Nutrition and growth`). Poultry, small ruminants, and working/farm dogs have only shallow or generic treatment. Adding species-specific chores would substantially widen the animal-care tasks available to agents.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/species-husbandry.ts` adds an optional species-detail herd seam with six paid, species-gated chores — brooder checks, litter management, egg collection, hoof checks, parasite checks and guardian-dog walks — that change litter condition, egg product units and herd health, plus due-chore alerts. Tools: `register_species_detail`, `perform_species_chore`, `get_species_status`. See `lat.md/livestock-systems.md#Species-specific husbandry` and `tests/unit/engine/species-husbandry.test.ts`.
+
+Not yet implemented: egg grading and direct sale, species-specific welfare premiums, and per-animal detail for poultry/small ruminants.
+
 ## What exists today
 
 - Generic species rations, growth curves and lifecycle baselines — `lat.md/livestock-systems.md#Nutrition and growth`, `lat.md/nutrient-herd-detail.md#Reserves and mortality`.

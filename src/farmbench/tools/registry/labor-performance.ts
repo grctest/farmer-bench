@@ -1,0 +1,105 @@
+/** Tools for worker performance feedback, autonomy policy and conduct readouts. */
+// @lat: [[machinery-labor#Worker performance and coaching]]
+import {
+  coachWorker,
+  delegationQuality,
+  setAutonomyPolicy,
+  warnWorker,
+  workerPerformanceReport,
+} from '../../engine/worker-performance.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+/** Tool entries for the optional worker-performance surface. */
+export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 49.51,
+    tool: {
+      name: 'coach_worker',
+      domain: 'labor',
+      action: 'coach_worker',
+      phase: 'M/A/E',
+      description:
+        'Record one coaching session for a hand who has completed reviewed work. Bounded per worker and raises the rolling quality score; no free cash benefit.',
+      invoke: (state, args) => {
+        const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
+        const result = coachWorker(state, workerId);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { workerId } };
+      },
+    },
+  },
+  {
+    order: 49.52,
+    tool: {
+      name: 'warn_worker',
+      domain: 'labor',
+      action: 'warn_worker',
+      phase: 'M/A/E',
+      description:
+        'Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.',
+      invoke: (state, args) => {
+        const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
+        const result = warnWorker(state, workerId);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { workerId } };
+      },
+    },
+  },
+  {
+    order: 49.53,
+    tool: {
+      name: 'set_autonomy_policy',
+      domain: 'labor',
+      action: 'set_autonomy_policy',
+      phase: 'M/A/E',
+      description:
+        'Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Owner supervision is never assignable.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId = stringArgAny(input, 'workerId', 'worker_id');
+        const threshold = numberArg(input, 'reviewThreshold', 0.5);
+        const autoVerify = input['autoVerify'] === true;
+        const result = setAutonomyPolicy(
+          state,
+          workerId,
+          threshold,
+          autoVerify,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { workerId } };
+      },
+    },
+  },
+  {
+    order: 49.54,
+    tool: {
+      name: 'get_worker_performance',
+      domain: 'labor',
+      action: 'get_worker_performance',
+      phase: '*',
+      readOnly: true,
+      description:
+        "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
+      invoke: (state, args) => {
+        const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
+        return {
+          state,
+          code: 'OK',
+          data: {
+            workerId,
+            performance: workerPerformanceReport(state, workerId),
+            delegationQuality: delegationQuality(state),
+          },
+        };
+      },
+    },
+  },
+];

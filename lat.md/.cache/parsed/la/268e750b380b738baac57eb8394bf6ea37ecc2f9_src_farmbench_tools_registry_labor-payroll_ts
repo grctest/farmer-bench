@@ -1,2 +1,2 @@
-v6:54eb2b79c79caec7b22dc9e358dbc61019b9d227
-{"path":"src/farmbench/tools/registry/labor-payroll.ts","symbols":[{"name":"laborPayrollToolEntries","kind":"const","startLine":14,"endLine":211,"signature":"const laborPayrollToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9877359999991313,"hashMs":0.02425999999832129,"cacheReadMs":2.0658259999981965,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9847889999982726}}
+v6:eef07b0931880b3ab84fcf553077f7e7367bb1c3
+{"path":"src/farmbench/tools/registry/labor-payroll.ts","symbols":[{"name":"laborPayrollToolEntries","kind":"const","startLine":14,"endLine":211,"signature":"const laborPayrollToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1429520000019693,"hashMs":0.027321999998093816,"cacheReadMs":2.384848999998212,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.060341000000335}}

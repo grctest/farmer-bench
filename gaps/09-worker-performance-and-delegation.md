@@ -2,6 +2,12 @@
 
 FarmBench already has a notable supervisor-hierarchy and task-review system (`lat.md/scheduler.md#Supervisor hierarchy`) plus worker morale, training and hiring (`lat.md/machinery-labor.md#Hiring, morale, and comp`). What is missing is the **performance-feedback loop**: measuring how well a hired hand actually performed, coaching or disciplining them, deciding whether to keep or fire them, and calibrating how much autonomy to grant. For a benchmark about AI agents delegating work, this is a central gap.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/worker-performance.ts` folds finished lifecycle tasks into a bounded rolling score on `WorkerSeamState`, adds coaching/warning and foreman autonomy-policy actions, publishes `delegationQuality` in conduct, and lets `autoVerify` foremen close critical tasks. Tools are in `tools/registry/labor-performance.ts`. Termination deliberately reuses the existing `fire_worker` tool instead of adding a duplicate. See `lat.md/machinery-labor.md#Worker performance and coaching` and `tests/unit/engine/worker-performance.test.ts`.
+
+Not yet implemented: pay/bonus being driven automatically by the score, and a standalone worker-performance seam separate from `WorkerSeamState`.
+
 ## What exists today
 
 - `orgChart`, spans of control, `assignReport`, `verifyTask`, `advanceDelegationNight`, and two-way blocker/clarification/refuse/reinstruct messages — `lat.md/scheduler.md#Supervisor hierarchy`.

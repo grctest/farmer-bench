@@ -2,6 +2,12 @@
 
 FarmBench has genetics, mating selection, breeding windows and gestation (`lat.md/livestock-systems.md#Genetics and breeding`), but it stops short of the **operational reproductive technologies** that define modern herd management: heat detection, artificial insemination (AI), synchronisation, embryo transfer, and pregnancy diagnosis as timed, skilled, decision-rich tasks.
 
+## Implementation status
+
+**Implemented (v1, advanced portion).** `src/farmbench/engine/advanced-reproduction.ts` adds three paid synchronisation protocols with Night-resolved timed AI, seeded embryo transfer between compatible herds, and pending-AI alerts. Tools: `schedule_sync_protocol`, `transfer_embryo`, `get_advanced_reproduction_status`. See `lat.md/livestock-systems.md#Advanced reproduction` and `tests/unit/engine/advanced-reproduction.test.ts`.
+
+Already implemented before this work: AI via the `breed` action with `semenSku`, `heatDetection`, `conceptionProbability` and service fees, plus `pregnancy_check`. Those were deliberately not duplicated. Still deferred: sexed semen, synchronisation tied to individual cohorts, and advanced sire catalogs.
+
 ## What exists today
 
 - `BREEDING_WINDOWS`, `advanceGestation`, `cullValueCents` — `lat.md/livestock-systems.md#Genetics and breeding`.

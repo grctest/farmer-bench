@@ -2,6 +2,12 @@
 
 FarmBench has extensive **compliance evidence** — filings, certifications, spray tickets, chain audits, food-safety traceability, care ledgers and lifecycle chains (`lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`, `lat.md/enterprise-economics.md#Chains and sale paths`). What is missing is the **daily recordkeeping workflow**: the routine logbook entries and document-handling decisions a farmer or delegated worker must make to stay audit-ready, and the agent's ability to perceive and act on record gaps.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/operations-log.ts` adds an optional bounded operations log with agent-filed entries, records-due detection for completed field work, coverage scoring and observation alerts; `executeCommand` emits non-agent entries and `evaluateVerificationCheck` can sample filed actions. Tools are `file_log_entry` and `get_records_status`. See `lat.md/compliance-trade.md#Records and logbooks` and `tests/unit/engine/operations-log.test.ts`.
+
+Not yet implemented: automatic log entries from every tool invocation (currently only commands and explicit filings), document freshness citations, and a per-worker filing-quality score.
+
 ## What exists today
 
 - Compliance filings, annual audits, violations — `lat.md/compliance-trade.md#Compliance filings`.

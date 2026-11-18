@@ -412,7 +412,28 @@ function assertWorkerSeams(
       (seam.escalationContact !== undefined &&
         !boundedId(seam.escalationContact)) ||
       (seam.cdlExemptMiles !== undefined &&
-        !nonNegativeFinite(seam.cdlExemptMiles))
+        !nonNegativeFinite(seam.cdlExemptMiles)) ||
+      (seam.performanceScore !== undefined &&
+        !inRange(seam.performanceScore, 0, 1)) ||
+      (seam.reviewThreshold !== undefined &&
+        !inRange(seam.reviewThreshold, 0, 1)) ||
+      (seam.tasksCompleted !== undefined &&
+        !(
+          Number.isSafeInteger(seam.tasksCompleted) && seam.tasksCompleted >= 0
+        )) ||
+      (seam.reworkCount !== undefined &&
+        !(Number.isSafeInteger(seam.reworkCount) && seam.reworkCount >= 0)) ||
+      (seam.incidentCount !== undefined &&
+        !(
+          Number.isSafeInteger(seam.incidentCount) && seam.incidentCount >= 0
+        )) ||
+      (seam.coachingCount !== undefined &&
+        !(
+          Number.isSafeInteger(seam.coachingCount) && seam.coachingCount >= 0
+        )) ||
+      (seam.warningCount !== undefined &&
+        !(Number.isSafeInteger(seam.warningCount) && seam.warningCount >= 0)) ||
+      (seam.lastScoredTaskId !== undefined && !boundedId(seam.lastScoredTaskId))
     ) {
       throw new TypeError(`worker seam ${seam.workerId} is invalid`);
     }

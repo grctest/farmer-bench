@@ -2,6 +2,12 @@
 
 FarmBench already books nightly theft and lets installed cameras reduce realized loss (`lat.md/finance-night.md#Transfers and compliance`, `lat.md/scheduler.md#Capital automation` → `installedSecurityCameras`). What is missing is the **proactive security layer**: patrols, lighting, alarms, access control and recovery work that an agent can decide to invest in and direct. This is a legitimate farm-operations concern and a distinct agentic decision.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/farm-security.ts` adds four priced controls, paid patrols, bounded alarm events with investigation work, and a `theftDeterrenceFactor` that `theftNight` now uses to reduce realized theft loss. Tools: `install_security_control`, `run_security_patrol`, `raise_security_alarm`, `investigate_security_alarm`, `get_security_status`. See `lat.md/land-water.md#Farm security` and `tests/unit/engine/farm-security.test.ts`.
+
+Not yet implemented: access control tied to worker/contractor identity, insurance claim effects, vandalism as a separate event, and multi-day sleep interruption (wake alerts remain zone/pen-only).
+
 ## What exists today
 
 - `theftNight` settles losses; serviced security cameras reduce realized loss — `lat.md/finance-night.md#Transfers and compliance`, `lat.md/scheduler.md#Capital automation`.

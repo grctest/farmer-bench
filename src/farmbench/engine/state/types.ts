@@ -105,11 +105,16 @@ export type {
   WasteSpillRecordState,
 } from './compliance-state.ts';
 export type {
+  AmendmentRecord,
+  CoverGrazingRecord,
   FieldCropQualityState,
   FieldHistoryEntry,
   FieldState,
+  IntercropState,
   ManagementPrescriptionState,
   ManagementZoneState,
+  PerennialBlockState,
+  PerennialYieldRecord,
   ScoutingObservationState,
   WildlifeControlRecord,
   WildlifeFieldState,
@@ -133,7 +138,14 @@ export type {
   HerdVaccinationRecord,
   HerdWaterQualityState,
 } from './herd-care-state.ts';
-export type { HerdState } from './herd-state.ts';
+export type {
+  AdvancedReproductionState,
+  EmbryoTransferRecord,
+  HealthTaskRecord,
+  HerdState,
+  SpeciesDetailState,
+  SyncProtocolRecord,
+} from './herd-state.ts';
 export type {
   LandAuctionLotState,
   LandAuctionState,

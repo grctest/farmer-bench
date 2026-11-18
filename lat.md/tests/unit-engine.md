@@ -2843,3 +2843,87 @@ Covers [[tests/unit/engine/remaining-gaps.test.ts]] with 5 tests.
 Verifies seeded wildlife pressure, opt-in damage, control efficacy decay, bounded observation records and alerts, invariant rejection of malformed records, and dispatcher reachability of wildlife tools.
 
 Covers [[tests/unit/engine/wildlife.test.ts]] with 9 tests.
+
+## Worker performance feedback
+
+Verifies rolling task quality, idempotent night scoring, bounded coaching and warnings, foreman-only autonomy policy, self-review of critical work, and delegation-quality reporting.
+
+Covers [[tests/unit/engine/worker-performance.test.ts]] with 9 tests.
+
+## Records and logbooks
+
+Verifies bounded operator entries, records due for completed field work, observation alerts, invariant checks, verification findings for missing records, and dispatcher reachability.
+
+Covers [[tests/unit/engine/operations-log.test.ts]] with 7 tests.
+
+## Preventive herd health
+
+Verifies closed health-task ids, scheduling without duplicates, skill gates, ledger charges, diagnostic results, vaccination records, overdue alerts, coverage and dispatcher reachability.
+
+Covers [[tests/unit/engine/herd-health-programme.test.ts]] with 8 tests.
+
+## Soil amendments and biologicals
+
+Verifies neutral factors without amendments, paid bounded records, water-holding and uptake effects, slow-release nitrogen credit, expiry, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/soil-amendments.test.ts]] with 7 tests.
+
+## Emergency response playbooks
+
+Verifies closed incident kinds, notices and alerts, skill-free playbook execution with real costs, single-loss escalation on a missed deadline, invariant rejection and dispatcher reachability.
+
+Covers [[tests/unit/engine/emergency-response.test.ts]] with 6 tests.
+
+## Value-added processing
+
+Verifies capital lines as NAV structures, raw-lot consumption and finished-lot minting, product/capacity gates, single shelf-life spoilage, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/value-added-processing.test.ts]] with 7 tests.
+
+## Orchard and perennial husbandry
+
+Verifies closed orchard ids, paid establishment, windowed annual pruning and thinning, neutral factors without a block, biennial history, overdue alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/perennial-blocks.test.ts]] with 8 tests.
+
+## Farm security
+
+Verifies closed control ids, paid installation and patrols, alarm investigation, a smaller realized theft loss on a secured farm, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/farm-security.test.ts]] with 7 tests.
+
+## Intercropping and polyculture
+
+Verifies closed companion ids, paid planting, forage-to-feed grazing with rest limits, nitrogen termination, neutral factors without a companion, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/intercropping.test.ts]] with 6 tests.
+
+## Species-specific husbandry
+
+Verifies closed chore ids, species-gated registration, poultry litter/egg effects, incompatible-species refusal, due-chore alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/species-husbandry.test.ts]] with 7 tests.
+
+## Whole-farm planning and budgeting
+
+Verifies caller-supplied budgets, one-plan-per-year filing, ledger-derived variance, unfiled-year alerts, malformed-plan rejection and tool reachability.
+
+Covers [[tests/unit/engine/farm-plan.test.ts]] with 6 tests.
+
+## Precision imagery and decision support
+
+Verifies closed product ids, paid bounded noisy readings, seed reproducibility, bounded advice, real per-zone VRI effects, stale-reading alerts and tool reachability.
+
+Covers [[tests/unit/engine/imagery.test.ts]] with 6 tests.
+
+## Advanced reproduction
+
+Verifies closed protocol ids, species gates and paid scheduling, idempotent Night timed AI, seeded embryo transfer, malformed-protocol rejection and tool reachability.
+
+Covers [[tests/unit/engine/advanced-reproduction.test.ts]] with 7 tests.
+
+## Reconsidered land enterprises
+
+Verifies paid enrollment and obligations, cropping restriction for easements, one-enrollment-per-field limits, early-exit clawback, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/land-enterprises.test.ts]] with 8 tests.

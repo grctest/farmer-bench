@@ -2,6 +2,12 @@
 
 FarmBench can grow and harvest annual row crops in impressive detail, but it cannot run a fruit orchard, vineyard, or managed perennial stand as an *agent-managed enterprise*. This is one of the largest crop-care gaps.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/perennial-blocks.ts` adds four code-level orchard profiles, a priced field-level block seam, windowed annual pruning and thinning, bounded yield history with biennial-bearing effects, a crop-quality factor that is exactly 1 without a block, and overdue care alerts. Tools: `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `get_perennial_status`. See `lat.md/crops.md#Orchard and perennial husbandry` and `tests/unit/engine/perennial-blocks.test.ts`.
+
+Deliberately deferred: catalog crop ids and dedicated work orders (orchard ids are block-level and avoid catalog-validated planting paths), per-zone fruit quality, frost-pocket microclimate and stand replacement decisions.
+
 ## What exists today
 
 - Annual crop lifecycle: GDD phenology, stage gates, yield factors, harvest grading and moisture — `lat.md/crops.md#Crop development`, `lat.md/crops.md#Yield and harvest`.

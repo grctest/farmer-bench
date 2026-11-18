@@ -1,0 +1,2 @@
+v6:e5a7596a8963558ae4f7b5c9d6d854be4b2b41c4
+{"path":"src/farmbench/tools/registry/herd-health.ts","symbols":[{"name":"herdHealthToolEntries","kind":"const","startLine":18,"endLine":107,"signature":"const herdHealthToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4385829999991984,"hashMs":0.02536099999997532,"cacheReadMs":1.1653880000012578,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.633482000001095}}

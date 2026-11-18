@@ -1,0 +1,2 @@
+v6:2d0686921cb48fbcd6417a35f386e03fa682ef23
+{"path":"src/farmbench/tools/registry/records.ts","symbols":[{"name":"recordsToolEntries","kind":"const","startLine":16,"endLine":73,"signature":"const recordsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.6426360000004934,"hashMs":0.0315020000016375,"cacheReadMs":1.535381999998208,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5158549999978277}}

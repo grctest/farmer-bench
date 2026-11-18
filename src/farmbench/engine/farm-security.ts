@@ -1,0 +1,372 @@
+/**
+ * Farm security controls, patrols and theft deterrence.
+ *
+ * Controls are optional and bounded. The theft payment path multiplies its
+ * realized loss by `theftDeterrenceFactor`, so controls and fresh patrols have
+ * real economic value rather than a read-only indicator.
+ */
+import { uniform } from '../core/rng.ts';
+import { installedSecurityCameras } from './automation-assets.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { powerAvailable } from './power-system.ts';
+import type { FarmState } from './state/types.ts';
+
+// @lat: [[land-water#Farm security]]
+/** Published security controls with provisional coverage and upkeep bands. */
+export const SECURITY_CONTROLS = {
+  lighting: {
+    label: 'Yard and entrance lighting',
+    costCents: 180_000,
+    coverage: 0.2,
+    powerRequired: true,
+    persistenceDays: 365,
+  },
+  alarm: {
+    label: 'Perimeter alarm',
+    costCents: 260_000,
+    coverage: 0.28,
+    powerRequired: true,
+    persistenceDays: 365,
+  },
+  lock: {
+    label: 'Improved locks and latches',
+    costCents: 45_000,
+    coverage: 0.12,
+    powerRequired: false,
+    persistenceDays: 365,
+  },
+  gps_tracker: {
+    label: 'Machine GPS tracker',
+    costCents: 120_000,
+    coverage: 0.22,
+    powerRequired: false,
+    persistenceDays: 365,
+  },
+} as const;
+
+/** One security control id. */
+export type SecurityControlId = keyof typeof SECURITY_CONTROLS;
+
+/** Upper bound on retained security controls. */
+export const MAX_SECURITY_CONTROLS = 12;
+
+/** Upper bound on retained alarm events. */
+export const MAX_SECURITY_ALARMS = 12;
+
+/** Base loss share when a serviced, powered camera is installed. */
+export const CAMERA_LOSS_SHARE = 0.25;
+
+/** Cost of one patrol or alarm investigation. */
+export const PATROL_COST_CENTS = 1_200;
+export const INVESTIGATION_COST_CENTS = 800;
+
+/** True when a string names a published security control. */
+export function isSecurityControlId(value: string): value is SecurityControlId {
+  return Object.hasOwn(SECURITY_CONTROLS, value);
+}
+
+/** One bounded installed control at a farm site. */
+export interface SecurityControlRecord {
+  readonly id: string;
+  readonly siteId: string;
+  readonly controlId: SecurityControlId;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+  readonly conditionPct: number;
+}
+
+/** One bounded alarm event. */
+export interface SecurityAlarmRecord {
+  readonly id: string;
+  readonly siteId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly investigated: boolean;
+}
+
+/** Optional farm-level security state. */
+export interface SecurityState {
+  readonly controls: readonly SecurityControlRecord[];
+  readonly alarms: readonly SecurityAlarmRecord[];
+  readonly lastPatrolYearIndex?: number;
+  readonly lastPatrolDay?: number;
+}
+
+/** Augmentation: security state is optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly security?: SecurityState;
+  }
+}
+
+/** Result of a security action. */
+export type SecurityResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** Posts a cost to the repairs account and returns the updated state. */
+function paySecurity(
+  state: FarmState,
+  clock: SimClock,
+  costCents: number,
+  memo: string,
+): FarmState {
+  const ledger = postLedgerEntry(state.ledger, clock, memo, [
+    { accountId: 'repairs', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/** Buys and installs one security control at a site. */
+export function installSecurityControl(
+  state: FarmState,
+  siteId: string,
+  controlId: SecurityControlId,
+  clock: SimClock,
+): SecurityResult {
+  const profile = SECURITY_CONTROLS[controlId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  const controls = state.extendedSystems?.security?.controls ?? [];
+  if (controls.length >= MAX_SECURITY_CONTROLS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  if (state.finance.cashCents < profile.costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const id = `SEC-${siteId}-${controlId}-${controls.length + 1}`;
+  const record: SecurityControlRecord = {
+    id,
+    siteId,
+    controlId,
+    installedYearIndex: clock.yearIndex,
+    installedDay: clock.day,
+    conditionPct: 100,
+  };
+  const paid = paySecurity(
+    state,
+    clock,
+    profile.costCents,
+    `Security control: ${profile.label} at ${siteId}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...paid,
+      extendedSystems: {
+        ...paid.extendedSystems,
+        security: {
+          controls: [...controls, record],
+          alarms: state.extendedSystems?.security?.alarms ?? [],
+          ...(state.extendedSystems?.security?.lastPatrolYearIndex === undefined
+            ? {}
+            : {
+                lastPatrolYearIndex:
+                  state.extendedSystems.security.lastPatrolYearIndex,
+              }),
+          ...(state.extendedSystems?.security?.lastPatrolDay === undefined
+            ? {}
+            : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+        },
+      },
+    },
+    data: { id, costCents: profile.costCents },
+  };
+}
+
+/** Runs one paid patrol, refreshing the deterrence clock. */
+export function runSecurityPatrol(
+  state: FarmState,
+  siteId: string,
+  clock: SimClock,
+): SecurityResult {
+  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (state.finance.cashCents < PATROL_COST_CENTS) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const id = `PATROL-${siteId}-${clock.yearIndex}-${clock.day}`;
+  const paid = paySecurity(
+    state,
+    clock,
+    PATROL_COST_CENTS,
+    `Security patrol: ${siteId}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...paid,
+      extendedSystems: {
+        ...paid.extendedSystems,
+        security: {
+          controls: state.extendedSystems?.security?.controls ?? [],
+          alarms: state.extendedSystems?.security?.alarms ?? [],
+          lastPatrolYearIndex: clock.yearIndex,
+          lastPatrolDay: clock.day,
+        },
+      },
+    },
+    data: { id, costCents: PATROL_COST_CENTS },
+  };
+}
+
+/** Raises one bounded alarm event. */
+export function raiseSecurityAlarm(
+  state: FarmState,
+  siteId: string,
+  clock: SimClock,
+  seed: string,
+): SecurityResult {
+  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  const alarms = state.extendedSystems?.security?.alarms ?? [];
+  if (alarms.length >= MAX_SECURITY_ALARMS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const draw = uniform(
+    seed,
+    'events',
+    clock.day,
+    `alarm:${siteId}:${clock.yearIndex}`,
+    0,
+  );
+  const id = `ALARM-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
+  const record: SecurityAlarmRecord = {
+    id,
+    siteId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    investigated: false,
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        security: {
+          controls: state.extendedSystems?.security?.controls ?? [],
+          alarms: [...alarms, record],
+          ...(state.extendedSystems?.security?.lastPatrolYearIndex === undefined
+            ? {}
+            : {
+                lastPatrolYearIndex:
+                  state.extendedSystems.security.lastPatrolYearIndex,
+              }),
+          ...(state.extendedSystems?.security?.lastPatrolDay === undefined
+            ? {}
+            : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+        },
+      },
+    },
+    data: { id, costCents: 0 },
+  };
+}
+
+/** Investigates one open alarm for a real labour cost. */
+export function investigateSecurityAlarm(
+  state: FarmState,
+  alarmId: string,
+  clock: SimClock,
+): SecurityResult {
+  const alarms = state.extendedSystems?.security?.alarms ?? [];
+  const index = alarms.findIndex((candidate) => candidate.id === alarmId);
+  const alarm = alarms[index];
+  if (alarm === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (alarm.investigated) return { ok: false, code: 'ALREADY_CONTAINED' };
+  if (state.finance.cashCents < INVESTIGATION_COST_CENTS) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const next = [...alarms];
+  next[index] = { ...alarm, investigated: true };
+  const paid = paySecurity(
+    state,
+    clock,
+    INVESTIGATION_COST_CENTS,
+    `Alarm investigation: ${alarm.siteId}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...paid,
+      extendedSystems: {
+        ...paid.extendedSystems,
+        security: {
+          controls: state.extendedSystems?.security?.controls ?? [],
+          alarms: next,
+          ...(state.extendedSystems?.security?.lastPatrolYearIndex === undefined
+            ? {}
+            : {
+                lastPatrolYearIndex:
+                  state.extendedSystems.security.lastPatrolYearIndex,
+              }),
+          ...(state.extendedSystems?.security?.lastPatrolDay === undefined
+            ? {}
+            : { lastPatrolDay: state.extendedSystems.security.lastPatrolDay }),
+        },
+      },
+    },
+    data: { id: alarmId, costCents: INVESTIGATION_COST_CENTS },
+  };
+}
+
+/** Multiplicative realized-loss share from cameras, controls and patrols. */
+export function theftDeterrenceFactor(state: FarmState): number {
+  let factor = installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
+  const security = state.extendedSystems?.security;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  for (const control of security?.controls ?? []) {
+    const profile = SECURITY_CONTROLS[control.controlId];
+    const elapsed =
+      (state.clock.yearIndex - control.installedYearIndex) * 365 +
+      state.clock.day -
+      control.installedDay;
+    if (
+      profile === undefined ||
+      elapsed < 0 ||
+      elapsed > profile.persistenceDays ||
+      control.conditionPct <= 0
+    ) {
+      continue;
+    }
+    if (profile.powerRequired && !powerAvailable(state)) continue;
+    factor *= 1 - profile.coverage * (control.conditionPct / 100);
+  }
+  if (
+    security?.lastPatrolYearIndex !== undefined &&
+    security.lastPatrolDay !== undefined
+  ) {
+    const sincePatrol =
+      now - (security.lastPatrolYearIndex * 365 + security.lastPatrolDay);
+    if (sincePatrol >= 0 && sincePatrol <= 7) factor *= 0.9;
+  }
+  return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
+}
+
+/** Uninvestigated alarms needing attention. */
+export function securityAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  return (state.extendedSystems?.security?.alarms ?? [])
+    .filter((alarm) => !alarm.investigated)
+    .map((alarm) => ({
+      id: `security:${alarm.id}`,
+      kind: 'event' as const,
+      message: `Uninvestigated alarm at ${alarm.siteId}`,
+      severity: 'high' as const,
+    }));
+}

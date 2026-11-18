@@ -26,7 +26,7 @@ Tax audits, lease rent, machinery leases, property tax, and upkeep reserves sett
 
 Patronage, theft, grants, and CRP rental transfer value; inspections and notices enforce rules.
 
-[[src/farmbench/engine/finance/transfers-night.ts#patronageNight]] and [[src/farmbench/engine/finance/transfers-night.ts#theftNight]] settle transfers. [[src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight]] books cost-share grant receipts from the approval receivable, and [[src/farmbench/engine/finance/transfers-night.ts#crpRentalNight]] pays CRP rental on day 200 with a breach fine on unenrollment. [[src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight]] runs inspections and [[src/farmbench/engine/finance/compliance-night.ts#statusNoticesNight]] issues notices.
+[[src/farmbench/engine/finance/transfers-night.ts#patronageNight]] and [[src/farmbench/engine/finance/transfers-night.ts#theftNight]] settle transfers; theft loss is multiplied by [[src/farmbench/engine/farm-security.ts#theftDeterrenceFactor]]. [[src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight]] books cost-share grant receipts from the approval receivable, and [[src/farmbench/engine/finance/transfers-night.ts#crpRentalNight]] pays CRP rental on day 200 with a breach fine on unenrollment. [[src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight]] runs inspections and [[src/farmbench/engine/finance/compliance-night.ts#statusNoticesNight]] issues notices.
 
 ## Lending and covenants
 

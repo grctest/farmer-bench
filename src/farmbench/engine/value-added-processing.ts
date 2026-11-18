@@ -1,0 +1,353 @@
+/**
+ * Value-added processing lines and finished-goods batches.
+ *
+ * A line is a capital structure counted in NAV; processing consumes a raw lot
+ * and mints a graded finished lot. Both are optional, so runs without them are
+ * byte-identical.
+ */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { StructureState } from './state/storage-state.ts';
+import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
+
+// @lat: [[crop-operations#Value-added processing]]
+/** Published value-added lines with provisional yield and cost bands. */
+export const PROCESSING_LINES = {
+  cheese: {
+    label: 'Farmhouse cheese',
+    capitalCents: 9_000_000,
+    capacityKgPerDay: 120,
+    labourMinutesPerKg: 18,
+    energyCentsPerKg: 420,
+    yieldRatio: 0.11,
+    shelfLifeDays: 60,
+    grade: 'artisan',
+    inputProductId: 'milk',
+  },
+  butter: {
+    label: 'Cultured butter',
+    capitalCents: 4_500_000,
+    capacityKgPerDay: 180,
+    labourMinutesPerKg: 9,
+    energyCentsPerKg: 260,
+    yieldRatio: 0.045,
+    shelfLifeDays: 45,
+    grade: 'artisan',
+    inputProductId: 'milk',
+  },
+  canning: {
+    label: 'Canning line',
+    capitalCents: 3_200_000,
+    capacityKgPerDay: 240,
+    labourMinutesPerKg: 14,
+    energyCentsPerKg: 310,
+    yieldRatio: 0.9,
+    shelfLifeDays: 365,
+    grade: 'preserved',
+    inputProductId: 'produce',
+  },
+  freezing: {
+    label: 'Blast freezer',
+    capitalCents: 5_600_000,
+    capacityKgPerDay: 300,
+    labourMinutesPerKg: 6,
+    energyCentsPerKg: 480,
+    yieldRatio: 0.97,
+    shelfLifeDays: 180,
+    grade: 'frozen',
+    inputProductId: 'produce',
+  },
+  curing: {
+    label: 'Curing and smoking',
+    capitalCents: 6_800_000,
+    capacityKgPerDay: 90,
+    labourMinutesPerKg: 22,
+    energyCentsPerKg: 540,
+    yieldRatio: 0.72,
+    shelfLifeDays: 90,
+    grade: 'cured',
+    inputProductId: 'meat',
+  },
+} as const;
+
+/** One value-added line id. */
+export type ProcessingLineId = keyof typeof PROCESSING_LINES;
+
+/** Upper bound on owned processing lines. */
+export const MAX_PROCESSING_LINES = 6;
+
+/** Upper bound on retained finished-goods batches. */
+export const MAX_PROCESSING_BATCHES = 24;
+
+/** Loss applied once when a finished lot passes its shelf life. */
+export const SHELF_LIFE_SPOILAGE_SHARE = 0.6;
+
+/** True when a string names a published processing line. */
+export function isProcessingLineId(value: string): value is ProcessingLineId {
+  return Object.hasOwn(PROCESSING_LINES, value);
+}
+
+/** One owned processing line. */
+export interface ProcessingLineState {
+  readonly id: string;
+  readonly kind: ProcessingLineId;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+}
+
+/** One finished-goods batch with a dated shelf life. */
+export interface ProcessingBatchState {
+  readonly id: string;
+  readonly lineId: string;
+  readonly outputLotId: string;
+  readonly kind: ProcessingLineId;
+  readonly producedYearIndex: number;
+  readonly producedDay: number;
+  readonly shelfLifeDays: number;
+  readonly spoiled: boolean;
+}
+
+/** Optional farm-level value-added state. */
+export interface ValueAddedState {
+  readonly lines: readonly ProcessingLineState[];
+  readonly batches: readonly ProcessingBatchState[];
+}
+
+/** Augmentation: value-added lines are optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly valueAdded?: ValueAddedState;
+  }
+}
+
+/** Result of a value-added action. */
+export type ValueAddedResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents?: number };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** Buys a processing line and records it as a NAV-bearing structure. */
+export function buildProcessingLine(
+  state: FarmState,
+  kind: ProcessingLineId,
+  clock: SimClock,
+): ValueAddedResult {
+  const profile = PROCESSING_LINES[kind];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const lines = state.extendedSystems?.valueAdded?.lines ?? [];
+  if (lines.length >= MAX_PROCESSING_LINES) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  if (state.finance.cashCents < profile.capitalCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const id = `VAL-${kind}-${clock.yearIndex}-${clock.day}-${lines.length + 1}`;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Processing line: ${profile.label}`,
+    [
+      {
+        accountId: 'equipment',
+        direction: 'debit',
+        amountCents: profile.capitalCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: profile.capitalCents,
+      },
+    ],
+  );
+  const structure: StructureState = {
+    id,
+    name: profile.label,
+    capacity: profile.capacityKgPerDay,
+    capacityUnit: 'kg/day',
+    condition: 100,
+    resaleValueCents: Math.round(profile.capitalCents / 2),
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      structures: [...state.structures, structure],
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        valueAdded: {
+          lines: [
+            ...lines,
+            {
+              id,
+              kind,
+              installedYearIndex: clock.yearIndex,
+              installedDay: clock.day,
+            },
+          ],
+          batches: state.extendedSystems?.valueAdded?.batches ?? [],
+        },
+      },
+    },
+    data: { id, costCents: profile.capitalCents },
+  };
+}
+
+/** Processes one raw lot into a graded finished lot on an owned line. */
+export function processValueAddedBatch(
+  state: FarmState,
+  lineId: string,
+  lotId: string,
+  clock: SimClock,
+): ValueAddedResult {
+  const valueAdded = state.extendedSystems?.valueAdded;
+  const line = valueAdded?.lines.find((entry) => entry.id === lineId);
+  if (line === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const profile = PROCESSING_LINES[line.kind];
+  const source = state.inventory.find((lot) => lot.id === lotId);
+  if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  if (source.unit !== 'kg') return { ok: false, code: 'INVALID_QUANTITY' };
+  if (source.productId !== profile.inputProductId) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
+  if (source.quantity > profile.capacityKgPerDay) {
+    return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  }
+  const batches = valueAdded?.batches ?? [];
+  if (batches.length >= MAX_PROCESSING_BATCHES) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const labourCostCents = Math.round(
+    (source.quantity * profile.labourMinutesPerKg * 25) / 60,
+  );
+  const energyCostCents = Math.round(
+    source.quantity * profile.energyCentsPerKg,
+  );
+  const totalCostCents = labourCostCents + energyCostCents;
+  if (state.finance.cashCents < totalCostCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const outputKg = Math.round(source.quantity * profile.yieldRatio * 100) / 100;
+  if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  const valuePerKg = source.valueCents / source.quantity;
+  const outputValueCents = Math.round(valuePerKg * outputKg);
+  const inventory = consumeInventoryQuantity(
+    state.inventory,
+    lotId,
+    source.quantity,
+  );
+  const outputLotId = `VAL-LOT-${lineId}-${clock.yearIndex}-${clock.day}-${batches.length + 1}`;
+  const batch: ProcessingBatchState = {
+    id: `VAL-BATCH-${batches.length + 1}`,
+    lineId,
+    outputLotId,
+    kind: line.kind,
+    producedYearIndex: clock.yearIndex,
+    producedDay: clock.day,
+    shelfLifeDays: profile.shelfLifeDays,
+    spoiled: false,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Value-added processing: ${profile.label}`,
+    [
+      {
+        accountId: 'labor',
+        direction: 'debit',
+        amountCents: labourCostCents,
+      },
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: energyCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: totalCostCents,
+      },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      inventory: [
+        ...inventory,
+        {
+          id: outputLotId,
+          productId: `processed_${line.kind}`,
+          quantity: outputKg,
+          unit: 'kg',
+          valueCents: outputValueCents,
+          grade: profile.grade,
+        },
+      ],
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        valueAdded: {
+          lines: valueAdded?.lines ?? [],
+          batches: [...batches, batch],
+        },
+      },
+    },
+    data: { id: batch.id, costCents: totalCostCents },
+  };
+}
+
+/** Applies one shelf-life haircut to finished lots that have expired. */
+export function advanceProcessingNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const batches = state.extendedSystems?.valueAdded?.batches;
+  if (batches === undefined) return state;
+  const now = clock.yearIndex * 365 + clock.day;
+  const expired = batches.filter(
+    (batch) =>
+      !batch.spoiled &&
+      now >=
+        batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays,
+  );
+  if (expired.length === 0) return state;
+  const spoiledIds = new Set(expired.map((batch) => batch.outputLotId));
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) =>
+      spoiledIds.has(lot.id)
+        ? {
+            ...lot,
+            valueCents: Math.round(
+              lot.valueCents * (1 - SHELF_LIFE_SPOILAGE_SHARE),
+            ),
+          }
+        : lot,
+    ),
+    extendedSystems: {
+      ...state.extendedSystems,
+      valueAdded: {
+        lines: state.extendedSystems?.valueAdded?.lines ?? [],
+        batches: batches.map((batch) =>
+          spoiledIds.has(batch.outputLotId)
+            ? { ...batch, spoiled: true }
+            : batch,
+        ),
+      },
+    },
+  };
+}

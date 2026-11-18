@@ -2,6 +2,7 @@
 /** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';
+import { appendOperationsLogEntry } from './operations-log.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[engine-support#Engine support utilities#Effects and commands]]
@@ -65,7 +66,18 @@ export function executeCommand<Input, Data>(
   const plan = definition.plan(state, resolved);
   const dryRun = options.dryRun === true;
   const stateHashBefore = canonicalHash(state);
-  const next = dryRun ? state : applyEffects(state, plan.effects);
+  const applied = dryRun ? state : applyEffects(state, plan.effects);
+  const next = dryRun
+    ? applied
+    : appendOperationsLogEntry(applied, {
+        id: `LOG-${applied.clock.yearIndex}-${applied.clock.day}-CMD-${definition.name}-${canonicalHash(applied).slice(0, 8)}`,
+        yearIndex: applied.clock.yearIndex,
+        day: applied.clock.day,
+        phase: applied.clock.phase,
+        actor: 'owner',
+        action: definition.name,
+        filedByAgent: false,
+      });
   return {
     state: next,
     result: {

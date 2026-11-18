@@ -1,0 +1,2 @@
+v6:ccb162c5eaea88c7da0d614cbc54b6989638a7ad
+{"path":"src/farmbench/tools/registry/farm-security.ts","symbols":[{"name":"farmSecurityToolEntries","kind":"const","startLine":19,"endLine":126,"signature":"const farmSecurityToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3331749999997555,"hashMs":0.027192000001377892,"cacheReadMs":1.4463570000007167,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7380490000032296}}

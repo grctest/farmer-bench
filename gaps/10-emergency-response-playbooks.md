@@ -2,6 +2,12 @@
 
 FarmBench rolls events and grades the quality of responses (`lat.md/events-markets.md#Events`, `scoreEventResponse`), and it models hazards such as power outage, failed pumps/fences/bin fires and road closures (`lat.md/land-water.md#Farm utilities`, `lat.md/environmental-systems.md#Worker safety`, `lat.md/engine-support.md#Zones and spatial readers`). What is missing is a **first-class emergency-action layer**: concrete, time-critical response tasks with triage, resource contention, and scored decisions, rather than mostly automatic loss application.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/emergency-response.ts` adds five incident playbooks with ordered paid actions, notices and high-severity observation alerts, a single unmitigated-loss charge per missed deadline, containment tracking and invariants. Tools are `open_incident`, `respond_to_incident` and `get_incident_status`. See `lat.md/runner-scripts.md#Emergency response playbooks` and `tests/unit/engine/emergency-response.test.ts`.
+
+Not yet implemented: work-order integration, skill gates, casualty response, and multi-day sleep wake-up (wake alerts are driven only by zone/pen truths).
+
 ## What exists today
 
 - Events are rolled, staged, revealed and scored — `lat.md/events-markets.md#Events` (`rollEvents`, `stageForTick`, `scoreEventResponse`).

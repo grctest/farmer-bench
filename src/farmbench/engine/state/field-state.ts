@@ -146,6 +146,14 @@ export interface FieldState {
   readonly beneficials?: readonly BeneficialRelease[];
   /** Bounded vertebrate depredation state; absent means no wildlife model applies. */
   readonly wildlife?: WildlifeFieldState;
+  /** Bounded organic/biological soil amendments applied to this field. */
+  readonly amendments?: readonly AmendmentRecord[];
+  /** Optional managed orchard/vineyard block on this field. */
+  readonly perennialBlock?: PerennialBlockState;
+  /** Optional companion-crop / cover-crop grazing state on this field. */
+  readonly intercrop?: IntercropState;
+  /** Land-use restriction from an enrolled conservation enterprise. */
+  readonly enterpriseUse?: 'conservation_easement';
   /** Energy installation that has replaced cropping on this field. */
   readonly energyUse?: {
     readonly technology: 'solar' | 'wind';
@@ -188,6 +196,55 @@ export interface BeneficialRelease {
   readonly beneficialId: string;
   readonly releasedYearIndex: number;
   readonly releasedDay: number;
+  readonly untilDay: number;
+}
+
+/** One bounded managed orchard or vineyard block on a field. */
+export interface PerennialBlockState {
+  readonly cropId: string;
+  readonly trainingSystem: string;
+  readonly establishedYearIndex: number;
+  readonly establishedDay: number;
+  readonly lastPruneYearIndex?: number;
+  readonly lastPruneDay?: number;
+  readonly lastThinYearIndex?: number;
+  readonly lastThinDay?: number;
+  readonly cropLoadPct?: number;
+  readonly yieldHistory: readonly PerennialYieldRecord[];
+}
+
+/** One bounded grazing bout on a cover-crop field. */
+export interface CoverGrazingRecord {
+  readonly id: string;
+  readonly herdId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly forageConsumedKgHa: number;
+  readonly manureKgHa: number;
+}
+
+/** Optional companion crop and cover-crop grazing record for a field. */
+export interface IntercropState {
+  readonly companionId: string;
+  readonly plantedYearIndex: number;
+  readonly plantedDay: number;
+  readonly terminatedYearIndex?: number;
+  readonly terminatedDay?: number;
+  readonly grazing: readonly CoverGrazingRecord[];
+}
+
+/** One bounded annual yield observation for a perennial block. */
+export interface PerennialYieldRecord {
+  readonly year: number;
+  readonly score: number;
+}
+
+/** One bounded soil-amendment application on a field. */
+export interface AmendmentRecord {
+  readonly id: string;
+  readonly amendmentId: string;
+  readonly appliedYearIndex: number;
+  readonly appliedDay: number;
   readonly untilDay: number;
 }
 

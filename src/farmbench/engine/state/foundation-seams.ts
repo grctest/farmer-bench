@@ -8,6 +8,9 @@ export const FOUNDATION_BOUNDS = {
   maxTreatmentPrecision: 16,
   maxInstructionAudits: 200,
   maxWorkerSeams: 32,
+  maxFarmPlans: 12,
+  maxSyncProtocols: 8,
+  maxLandEnrollments: 12,
   maxApiarySeams: 40,
   maxTaskAssignments: 120,
   maxContractorTerms: 32,
@@ -316,6 +319,22 @@ export interface WorkerSeamState {
   readonly workersCompCovered?: boolean;
   /** Standing supervisor for this hand; absent means the owner supervises. */
   readonly managerId?: string;
+  /** Rolling 0..1 task-quality score; absent means the default baseline. */
+  readonly performanceScore?: number;
+  /** Count of scored lifecycle tasks (excludes refusals). */
+  readonly tasksCompleted?: number;
+  /** Count of reviewed-bad outcomes. */
+  readonly reworkCount?: number;
+  /** Count of failed or refused lifecycle tasks. */
+  readonly incidentCount?: number;
+  /** Bounded coaching and warning counts. */
+  readonly coachingCount?: number;
+  readonly warningCount?: number;
+  /** Last lifecycle task id already folded into the rolling score. */
+  readonly lastScoredTaskId?: string;
+  /** Review policy: 0..1 quality floor and optional manager self-review. */
+  readonly reviewThreshold?: number;
+  readonly autoVerify?: boolean;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

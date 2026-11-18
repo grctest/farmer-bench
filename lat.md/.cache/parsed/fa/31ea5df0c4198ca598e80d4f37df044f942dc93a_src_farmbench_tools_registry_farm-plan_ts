@@ -1,0 +1,2 @@
+v6:2d9c041e5be55e50180fbda974a80c3dc1ddc0ad
+{"path":"src/farmbench/tools/registry/farm-plan.ts","symbols":[{"name":"farmPlanToolEntries","kind":"const","startLine":18,"endLine":115,"signature":"const farmPlanToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.582642000001215,"hashMs":0.028742000002239365,"cacheReadMs":1.3405099999981758,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6225510000003851}}

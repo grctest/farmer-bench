@@ -1,0 +1,2 @@
+v6:7aad2ffd9ea9df39f33c28a50725752fc17111da
+{"path":"src/farmbench/tools/registry/delegation.ts","symbols":[{"name":"delegationToolEntries","kind":"const","startLine":23,"endLine":258,"signature":"const delegationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.829788999999437,"hashMs":0.033262000000831904,"cacheReadMs":1.6095170000007784,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.2294629999996687}}

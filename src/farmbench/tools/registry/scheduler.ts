@@ -488,6 +488,13 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               ? { grainMoisturePct: grainMoisture }
               : {}),
           },
+          ...(state.extendedSystems?.operationsLog === undefined
+            ? {}
+            : {
+                loggedActions: state.extendedSystems.operationsLog.map(
+                  (entry) => entry.action,
+                ),
+              }),
         });
         const field = state.fields.find(
           (candidate) => candidate.id === prior.fieldId,

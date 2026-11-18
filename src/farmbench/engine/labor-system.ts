@@ -1,7 +1,9 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { advanceReproductionNight } from './advanced-reproduction.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { advanceDelegationNight } from './delegation.ts';
+import { advanceIncidentsNight } from './emergency-response.ts';
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
@@ -39,6 +41,7 @@ import {
 } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
+import { advanceProcessingNight } from './value-added-processing.ts';
 import { dailyWeather } from './weather.ts';
 import {
   advanceOwnerWellbeing,
@@ -51,6 +54,7 @@ import {
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
+import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 
 /** Rolling morale target anchor for a newly hired worker. */
 const STARTING_MORALE = 75;
@@ -858,6 +862,10 @@ export function createLaborSystem(): TickSystem {
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
         next = advanceDelegationNight(next);
+        next = advanceWorkerPerformanceNight(next);
+        next = advanceIncidentsNight(next, clock);
+        next = advanceReproductionNight(next, clock, seed);
+        next = advanceProcessingNight(next, clock);
         next = advanceLabourComplianceNight(next);
       }
       if (isNight && next.extendedSystems?.household !== undefined) {

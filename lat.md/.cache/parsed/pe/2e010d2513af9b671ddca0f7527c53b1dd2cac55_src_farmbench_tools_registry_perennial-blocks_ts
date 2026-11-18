@@ -1,0 +1,2 @@
+v6:29faa180d53205028ae31e5fa88afa8346781d5c
+{"path":"src/farmbench/tools/registry/perennial-blocks.ts","symbols":[{"name":"perennialBlockToolEntries","kind":"const","startLine":19,"endLine":114,"signature":"const perennialBlockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.390959999996994,"hashMs":0.0272720000029949,"cacheReadMs":1.3501299999988987,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6583239999999932}}

@@ -1,0 +1,2 @@
+v6:23ce319e67149892b583095931aa11df89dbd0f6
+{"path":"src/farmbench/tools/registry/species-husbandry.ts","symbols":[{"name":"speciesHusbandryToolEntries","kind":"const","startLine":16,"endLine":84,"signature":"const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3008240000017395,"hashMs":0.024820999999064952,"cacheReadMs":1.488828999998077,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5359059999973397}}

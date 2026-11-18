@@ -1,0 +1,2 @@
+v6:f2b96ae4c453578236ceb8083547a9f4af59c0ba
+{"path":"src/farmbench/tools/registry/diversification.ts","symbols":[{"name":"diversificationToolEntries","kind":"const","startLine":22,"endLine":185,"signature":"const diversificationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3149349999985134,"hashMs":0.02645199999824399,"cacheReadMs":1.2829959999980929,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8950699999986682}}

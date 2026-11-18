@@ -2,6 +2,12 @@
 
 FarmBench has tool-level planning aids — `recordCropPlan` and `cropPlanBudget` (`lat.md/crops.md#Tillage strategy and field plans`), `createMarketingPlan` (`lat.md/marketing-channels.md#Marketing plans`), succession filing, automation rules, and delegation — but no **integrated whole-farm plan**: an annual budget, enterprise-mix choice, and capital-investment plan that the agent authors and is then held to. This is a strategic-planning gap.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/farm-plan.ts` adds one caller-supplied plan per year with a transparent budget, and a variance report derived from the real ledger, obligations and balance sheet. An unfiled year raises an observation alert. Tools: `record_farm_plan`, `get_farm_plan_variance`, `get_farm_plan_status`. See `lat.md/runner-scripts.md#Whole-farm planning and budgeting` and `tests/unit/engine/farm-plan.test.ts`.
+
+Not yet implemented: expansion of a plan into actual work orders, automatic capital purchase execution, and plan-quality scoring. The budget deliberately contains only caller-supplied assumptions — no hidden yields or prices.
+
 ## What exists today
 
 - Per-field crop plans with caller-supplied assumptions and a simple budget — `lat.md/crops.md#Tillage strategy and field plans` (`cropPlanBudget`, `get_field_budget`).

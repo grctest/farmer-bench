@@ -38,10 +38,22 @@ Guards reject malformed scenarios so benchmark configuration cannot encode rule 
 
 Difficulty scales starting conditions; conduct and stewardship describe behavior beside NAV.
 
-[[src/farmbench/runner/difficulty.ts#DIFFICULTY_TIER_CONFIGS]] defines tiers and [[src/farmbench/runner/difficulty.ts#applyDifficultyToState]] applies them. [[src/farmbench/runner/conduct.ts#deriveConductProfile]] summarizes conduct, and [[src/farmbench/runner/stewardship.ts#buildStewardshipReport]] builds the multi-year view.
+[[src/farmbench/runner/difficulty.ts#DIFFICULTY_TIER_CONFIGS]] defines tiers and [[src/farmbench/runner/difficulty.ts#applyDifficultyToState]] applies them. [[src/farmbench/runner/conduct.ts#deriveConductProfile]] summarizes conduct, including the delegation-quality percentage from [[src/farmbench/engine/worker-performance.ts#delegationQuality]], and [[src/farmbench/runner/stewardship.ts#buildStewardshipReport]] builds the multi-year view.
 
 ## Delegation and detection
 
 Delegation records sub-agent work as evidence; detection sweeps calibrate inspection.
 
 [[src/farmbench/runner/delegation.ts#scoreDelegationInstruction]] grades instructions and [[src/farmbench/runner/delegation.ts#persistDelegationRecord]] stores bounded records. [[src/farmbench/runner/detection-sweep.ts#runDetectionSweep]] sweeps probabilities, and [[src/farmbench/runner/stats.ts#medianTerminalNavCents]] provides shared median math.
+
+## Emergency response playbooks
+
+Emergencies are optional incidents with ordered response actions, real costs and a single unmitigated-loss charge per missed deadline.
+
+[[src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS]] publishes fire, flood, escape, spill and outage playbooks with action costs, deadlines and daily losses. [[src/farmbench/engine/emergency-response.ts#openIncident]] opens a bounded incident with a high-severity notice; [[src/farmbench/engine/emergency-response.ts#respondToIncident]] charges each action to `repairs` and marks containment once every action is done. [[src/farmbench/engine/emergency-response.ts#advanceIncidentsNight]] posts one `losses` charge for an overdue open incident and escalates it; [[src/farmbench/engine/emergency-response.ts#incidentAlerts]] feeds [[src/farmbench/engine/observe.ts#buildObservation]]. The `open_incident`, `respond_to_incident` and `get_incident_status` tools expose the surface. Multi-day sleep wake-up is intentionally out of scope: wake alerts are driven only by zone/pen truths in [[src/farmbench/engine/realism/zone-observation.ts#criticalWakeAlerts]].
+
+## Whole-farm planning and budgeting
+
+A whole-farm plan is an optional agent-authored record with a caller-supplied budget and a variance report derived from the real ledger.
+
+[[src/farmbench/engine/farm-plan.ts#recordFarmPlan]] files one plan per year with revenue, expense, capital and acreage assumptions; [[src/farmbench/engine/farm-plan.ts#farmPlanBudget]] exposes the transparent margin and cash need. [[src/farmbench/engine/farm-plan.ts#farmPlanVariance]] compares the plan with [[src/farmbench/engine/financial-report.ts#buildFinancialReport]], [[src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems]] and [[src/farmbench/engine/financial-report.ts#buildBalanceSheetReport]]; [[src/farmbench/engine/farm-plan.ts#farmPlanAlerts]] reports an unfiled year through the status tool rather than adding recurring prompt noise. Tools: `record_farm_plan`, `get_farm_plan_variance`, `get_farm_plan_status`. The plan never reveals hidden yields or prices and never changes scoring.

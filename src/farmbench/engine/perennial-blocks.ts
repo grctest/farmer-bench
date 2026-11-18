@@ -1,0 +1,407 @@
+/**
+ * Managed orchard and vineyard blocks.
+ *
+ * Blocks are optional field records with code-level profiles: orchard crop ids
+ * are not in the annual crop catalog, so blocks never enter catalog-validated
+ * planting paths. Fields without a block return a neutral quality factor.
+ */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FieldState, PerennialBlockState } from './state/field-state.ts';
+import type { FarmState } from './state/types.ts';
+
+// @lat: [[crops#Orchard and perennial husbandry]]
+/** Published perennial profiles with provisional management bands. */
+export const PERENNIAL_PROFILES = {
+  apple: {
+    label: 'Apple orchard',
+    chillHours: 900,
+    dormantStartDay: 350,
+    dormantEndDay: 70,
+    thinStartDay: 100,
+    thinEndDay: 160,
+    bearingAgeYears: 4,
+    biennialStrength: 0.18,
+    targetCropLoadPct: 65,
+    establishmentCostCentsPerAcre: 1_800_000,
+    pruneCostCentsPerAcre: 24_000,
+    thinCostCentsPerAcre: 32_000,
+  },
+  grape: {
+    label: 'Vineyard',
+    chillHours: 700,
+    dormantStartDay: 345,
+    dormantEndDay: 60,
+    thinStartDay: 110,
+    thinEndDay: 170,
+    bearingAgeYears: 3,
+    biennialStrength: 0.07,
+    targetCropLoadPct: 70,
+    establishmentCostCentsPerAcre: 2_200_000,
+    pruneCostCentsPerAcre: 28_000,
+    thinCostCentsPerAcre: 26_000,
+  },
+  peach: {
+    label: 'Peach orchard',
+    chillHours: 800,
+    dormantStartDay: 350,
+    dormantEndDay: 60,
+    thinStartDay: 90,
+    thinEndDay: 150,
+    bearingAgeYears: 3,
+    biennialStrength: 0.12,
+    targetCropLoadPct: 60,
+    establishmentCostCentsPerAcre: 1_500_000,
+    pruneCostCentsPerAcre: 22_000,
+    thinCostCentsPerAcre: 30_000,
+  },
+  cherry: {
+    label: 'Cherry orchard',
+    chillHours: 1000,
+    dormantStartDay: 355,
+    dormantEndDay: 65,
+    thinStartDay: 105,
+    thinEndDay: 165,
+    bearingAgeYears: 5,
+    biennialStrength: 0.1,
+    targetCropLoadPct: 68,
+    establishmentCostCentsPerAcre: 2_000_000,
+    pruneCostCentsPerAcre: 26_000,
+    thinCostCentsPerAcre: 28_000,
+  },
+} as const;
+
+/** Published training systems for perennial blocks. */
+export const TRAINING_SYSTEMS = [
+  'open_center',
+  'vertical_shoot',
+  'pergola',
+  'spur_pruned',
+] as const;
+
+/** One orchard crop id. */
+export type PerennialCropId = keyof typeof PERENNIAL_PROFILES;
+
+/** One training system id. */
+export type TrainingSystem = (typeof TRAINING_SYSTEMS)[number];
+
+/** Upper bound on retained annual yield observations per block. */
+export const MAX_BLOCK_YIELD_HISTORY = 4;
+
+/** True when a string names a published perennial crop. */
+export function isPerennialCropId(value: string): value is PerennialCropId {
+  return Object.hasOwn(PERENNIAL_PROFILES, value);
+}
+
+/** True when a string names a published training system. */
+export function isTrainingSystem(value: string): value is TrainingSystem {
+  return (TRAINING_SYSTEMS as readonly string[]).includes(value);
+}
+
+/** Result of a block action. */
+export type PerennialResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly fieldId: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** True when a day falls inside an inclusive wrap-around window. */
+function inWindow(day: number, start: number, end: number): boolean {
+  return start <= end ? day >= start && day <= end : day >= start || day <= end;
+}
+
+/** Establishes one priced perennial block on a field. */
+export function establishBlock(
+  state: FarmState,
+  fieldId: string,
+  cropId: PerennialCropId,
+  trainingSystem: TrainingSystem,
+  clock: SimClock,
+): PerennialResult {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  const profile = PERENNIAL_PROFILES[cropId];
+  if (profile === undefined || !isTrainingSystem(trainingSystem)) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
+  if (field.perennialBlock !== undefined) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(field.acres * profile.establishmentCostCentsPerAcre),
+  );
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      cropId,
+      trainingSystem,
+      establishedYearIndex: clock.yearIndex,
+      establishedDay: clock.day,
+      cropLoadPct: profile.targetCropLoadPct,
+      yieldHistory: [],
+    },
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Perennial establishment: ${profile.label}`,
+    [
+      {
+        accountId: 'equipment',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fields,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: { fieldId, costCents },
+  };
+}
+
+/** Performs one dormant-season pruning pass. */
+export function pruneBlock(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): PerennialResult {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) {
+    return { ok: false, code: 'UNKNOWN_FIELD' };
+  }
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  if (!inWindow(clock.day, profile.dormantStartDay, profile.dormantEndDay)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  if (block.lastPruneYearIndex === clock.yearIndex) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(field.acres * profile.pruneCostCentsPerAcre),
+  );
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  return applyBlockWork(
+    state,
+    index,
+    field,
+    block,
+    clock,
+    costCents,
+    {
+      lastPruneYearIndex: clock.yearIndex,
+      lastPruneDay: clock.day,
+    },
+    `Dormant pruning: ${profile.label}`,
+  );
+}
+
+/** Sets a fruit thinning target inside the crop's thinning window. */
+export function thinFruit(
+  state: FarmState,
+  fieldId: string,
+  cropLoadPct: number,
+  clock: SimClock,
+): PerennialResult {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) {
+    return { ok: false, code: 'UNKNOWN_FIELD' };
+  }
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  if (!Number.isFinite(cropLoadPct) || cropLoadPct < 0 || cropLoadPct > 100) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (!inWindow(clock.day, profile.thinStartDay, profile.thinEndDay)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  if (block.lastThinYearIndex === clock.yearIndex) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(field.acres * profile.thinCostCentsPerAcre),
+  );
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  return applyBlockWork(
+    state,
+    index,
+    field,
+    block,
+    clock,
+    costCents,
+    {
+      lastThinYearIndex: clock.yearIndex,
+      lastThinDay: clock.day,
+      cropLoadPct: Math.round(cropLoadPct),
+    },
+    `Fruit thinning: ${profile.label}`,
+  );
+}
+
+/** Shared paid ledger posting and block patch for pruning and thinning. */
+function applyBlockWork(
+  state: FarmState,
+  index: number,
+  field: FieldState,
+  block: PerennialBlockState,
+  clock: SimClock,
+  costCents: number,
+  patch: Partial<PerennialBlockState>,
+  memo: string,
+): PerennialResult {
+  const fields = [...state.fields];
+  fields[index] = { ...field, perennialBlock: { ...block, ...patch } };
+  const ledger = postLedgerEntry(state.ledger, clock, memo, [
+    {
+      accountId: 'labor',
+      direction: 'debit',
+      amountCents: costCents,
+    },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fields,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: { fieldId: field.id, costCents },
+  };
+}
+
+/** Records one annual yield observation for biennial-bearing decisions. */
+export function recordBlockYield(
+  state: FarmState,
+  fieldId: string,
+  yieldScore: number,
+  clock: SimClock,
+): FarmState {
+  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
+  const field = state.fields[index];
+  const block = field?.perennialBlock;
+  if (field === undefined || block === undefined) return state;
+  if (
+    !Number.isFinite(yieldScore) ||
+    yieldScore < 0 ||
+    block.yieldHistory.at(-1)?.year === clock.yearIndex
+  ) {
+    return state;
+  }
+  const fields = [...state.fields];
+  fields[index] = {
+    ...field,
+    perennialBlock: {
+      ...block,
+      yieldHistory: [
+        ...block.yieldHistory,
+        { year: clock.yearIndex, score: Math.round(yieldScore * 100) / 100 },
+      ].slice(-MAX_BLOCK_YIELD_HISTORY),
+    },
+  };
+  return { ...state, fields };
+}
+
+/** Whole-field quality multiplier from perennial management (1 when absent). */
+export function perennialBlockFactor(
+  field: FieldState,
+  clock: SimClock,
+  seed: string,
+): number {
+  const block = field.perennialBlock;
+  if (block === undefined) return 1;
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return 1;
+  const age = Math.max(1, clock.yearIndex - block.establishedYearIndex + 1);
+  let factor = Math.min(1, 0.25 + age / (profile.bearingAgeYears * 1.5));
+  if (block.lastPruneYearIndex !== clock.yearIndex) factor *= 0.85;
+  const load = block.cropLoadPct ?? profile.targetCropLoadPct;
+  if (load > profile.targetCropLoadPct) {
+    factor *= 1 - Math.min(0.25, (load - profile.targetCropLoadPct) * 0.005);
+  }
+  const history = block.yieldHistory;
+  if (profile.biennialStrength > 0 && history.length >= 2) {
+    const last = history.at(-1)?.score ?? 0;
+    const mean =
+      history.reduce((sum, entry) => sum + entry.score, 0) / history.length;
+    if (last > mean) factor *= 1 - profile.biennialStrength;
+  }
+  const phase = rngPhaseCoordinate(
+    clock.yearIndex,
+    'night',
+    'perennial',
+    field.id,
+  );
+  const noise = uniform(seed, 'agronomy.yield_noise', clock.day, phase, 0);
+  factor *= 0.97 + noise * 0.03;
+  return Math.round(Math.max(0.4, Math.min(1, factor)) * 1000) / 1000;
+}
+
+/** Agent-visible alerts for overdue perennial work. */
+export function perennialBlockAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  for (const field of state.fields) {
+    const block = field.perennialBlock;
+    if (block === undefined) continue;
+    if (block.lastPruneYearIndex !== state.clock.yearIndex) {
+      alerts.push({
+        id: `perennial:prune:${field.id}`,
+        kind: 'event',
+        message: `${block.cropId} block on ${field.id} needs dormant pruning`,
+        severity: 'medium',
+      });
+    }
+    if (block.lastThinYearIndex !== state.clock.yearIndex) {
+      alerts.push({
+        id: `perennial:thin:${field.id}`,
+        kind: 'event',
+        message: `${block.cropId} block on ${field.id} needs fruit thinning`,
+        severity: 'low',
+      });
+    }
+  }
+  return alerts;
+}

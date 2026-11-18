@@ -47,3 +47,27 @@ Whole-field tillage strategy and agent-authored crop plans are additive to the e
 [[src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES]] publishes per-system fuel, erosion, residue and compaction multipliers; [[src/farmbench/engine/tillage-policy.ts#tillagePolicyFor]] reads the optional `tillageSystem` from [[src/farmbench/engine/state/field-state.ts#FieldState]] and defaults to legacy conventional behaviour. [[src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion]] applies residue retention on `till` passes, scales posted fuel/wear by policy, and terminates cover crops through biomass N and residue return using [[src/farmbench/engine/soil.ts#coverCropNitrogenCredit]]; a `till` order on a no-till field is refused. Agent budgets are recorded by [[src/farmbench/engine/crop-plan.ts#recordCropPlan]] and priced only from caller-supplied assumptions via [[src/farmbench/engine/crop-plan.ts#cropPlanBudget]]; tools `set_tillage_system`, `record_crop_plan` and `get_field_budget` expose them.
 
 Nurseries and greenhouses raise transplants through [[src/farmbench/engine/transplants.ts#raiseTransplants]] into bounded, dated batches; [[src/farmbench/engine/transplants.ts#useTransplantBatch]] consumes a ready batch and banks a capped establishment bonus that normal planting settlement already reads. The `raise_transplants` and `plant_transplants` tools expose the cycle.
+
+## Soil amendments and biologicals
+
+Organic and biological amendments are paid bounded field records with slow nutrient, water-holding and uptake effects that leave unamended runs unchanged.
+
+[[src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES]] publishes compost, biochar, mycorrhizal inoculant and seed-treatment profiles; [[src/farmbench/engine/soil-amendments.ts#applySoilAmendment]] charges the fertilizer account and stores a capped dated record on the optional field seam. [[src/farmbench/engine/soil-amendments.ts#amendmentUptakeFactor]] multiplies crop quality in [[src/farmbench/engine/agronomy.ts#createAgronomySystem]], [[src/farmbench/engine/soil-amendments.ts#amendmentWaterFactor]] prices water holding, and [[src/farmbench/engine/soil-amendments.ts#amendmentNitrogenCredit]] reports a slow-release N credit. All three return neutral values when no record is active. The `apply_soil_amendment` and `get_amendment_status` tools expose the surface.
+
+## Orchard and perennial husbandry
+
+Managed orchard and vineyard blocks are optional field records with code-level profiles; orchard ids stay out of the annual crop catalog and never enter catalog-validated planting paths.
+
+[[src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES]] publishes apple, grape, peach and cherry dormancy and thinning windows, bearing ages, biennial-bearing strength and costs; [[src/farmbench/engine/perennial-blocks.ts#establishBlock]] establishes a priced block with a training system. [[src/farmbench/engine/perennial-blocks.ts#pruneBlock]] and [[src/farmbench/engine/perennial-blocks.ts#thinFruit]] are windowed, annual, paid actions, and [[src/farmbench/engine/perennial-blocks.ts#recordBlockYield]] keeps bounded annual yield history. [[src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor]] applies juvenile-age, pruning, crop-load and biennial effects to crop quality, returning exactly 1 when no block exists; [[src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts]] surfaces overdue care. Tools: `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `get_perennial_status`.
+
+## Intercropping and polyculture
+
+Companion crops are optional field records that provide grazing forage, a nitrogen credit on termination and a short establishment competition penalty.
+
+[[src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES]] publishes clover, vetch and cereal rye seed costs, competition, nitrogen credits and forage; [[src/farmbench/engine/intercropping.ts#plantIntercrop]] plants one companion crop. [[src/farmbench/engine/intercropping.ts#grazeCoverCrop]] turns standing forage into herd feed and manure, respecting [[src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED]]; [[src/farmbench/engine/intercropping.ts#terminateIntercrop]] banks [[src/farmbench/engine/soil.ts#coverCropNitrogenCredit]] and residue. [[src/farmbench/engine/intercropping.ts#intercropFactor]] is exactly 1 without an active companion. Tools: `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `get_intercrop_status`.
+
+## Precision imagery and decision support
+
+Purchased imagery produces noisy, bounded index estimates whose hidden field truth is never published; fresh readings can drive real per-zone irrigation multipliers.
+
+[[src/farmbench/engine/imagery.ts#IMAGERY_PRODUCTS]] publishes satellite and drone products with cost, revisit, cloud risk and noise bands; [[src/farmbench/engine/imagery.ts#orderImagery]] draws vigour, moisture and nitrogen estimates on the dedicated `imagery` stream in [[src/farmbench/core/rng.ts#RNG_STREAMS]]. [[src/farmbench/engine/imagery.ts#imageryAdvice]] converts a reading into bounded input factors, and [[src/farmbench/engine/imagery.ts#applyImageryPrescription]] writes them through [[src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation]] on a zoned field. [[src/farmbench/engine/imagery.ts#imageryAlerts]] surfaces stale readings. Tools: `order_imagery`, `apply_imagery_prescription`, `get_imagery_status`.

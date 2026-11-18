@@ -1,0 +1,2 @@
+v6:519a3b0994a27e508d9a54c88fd484b602ad6641
+{"path":"src/farmbench/tools/registry/value-added-processing.ts","symbols":[{"name":"valueAddedToolEntries","kind":"const","startLine":15,"endLine":86,"signature":"const valueAddedToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2304999999978463,"hashMs":0.02691200000117533,"cacheReadMs":1.4331859999983863,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7832930000004126}}

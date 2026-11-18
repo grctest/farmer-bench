@@ -1,0 +1,2 @@
+v6:74142a34d8d32ebf83a2f6c0a32c70176e1cde7a
+{"path":"src/farmbench/tools/registry/labor-performance.ts","symbols":[{"name":"laborPerformanceToolEntries","kind":"const","startLine":18,"endLine":105,"signature":"const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.373677999999927,"hashMs":0.02766200000041863,"cacheReadMs":1.3094469999996363,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5987300000015239}}

@@ -1,0 +1,84 @@
+/** Tools for species-specific husbandry chores. */
+// @lat: [[livestock-systems#Species-specific husbandry]]
+import {
+  isSpeciesChoreId,
+  performSpeciesChore,
+  registerSpeciesDetail,
+  speciesChoreAlerts,
+} from '../../engine/species-husbandry.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+} from '../registry-types.ts';
+
+/** Tool entries for the species-husbandry surface. */
+export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 94.6,
+    tool: {
+      name: 'register_species_detail',
+      domain: 'livestock',
+      action: 'register_species_detail',
+      phase: 'M/A/E',
+      description:
+        'Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.',
+      invoke: (state, args) => {
+        const herdId = stringArgAny(asRecord(args), 'herdId', 'herd_id');
+        const result = registerSpeciesDetail(state, herdId);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: { herdId } }
+          : { state, code: result.code, data: { herdId } };
+      },
+    },
+  },
+  {
+    order: 94.7,
+    tool: {
+      name: 'perform_species_chore',
+      domain: 'livestock',
+      action: 'perform_species_chore',
+      phase: 'M/A/E',
+      description:
+        'Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const choreId = stringArgAny(input, 'choreId', 'chore');
+        if (!isSpeciesChoreId(choreId)) {
+          return { state, code: 'UNKNOWN_TASK', data: { choreId } };
+        }
+        const result = performSpeciesChore(state, herdId, choreId, state.clock);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { herdId, choreId } };
+      },
+    },
+  },
+  {
+    order: 94.8,
+    tool: {
+      name: 'get_species_status',
+      domain: 'livestock',
+      action: 'get_species_status',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Report species detail, due chores and collected egg units for herds. Read-only.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          herds: state.livestock
+            .filter((herd) => herd.speciesDetail !== undefined)
+            .map((herd) => ({
+              herdId: herd.id,
+              speciesId: herd.speciesId,
+              ...herd.speciesDetail,
+            })),
+          due: speciesChoreAlerts(state).length,
+        },
+      }),
+    },
+  },
+];

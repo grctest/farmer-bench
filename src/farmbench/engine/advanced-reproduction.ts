@@ -1,0 +1,370 @@
+/**
+ * Advanced reproduction: synchronisation with timed AI, and embryo transfer.
+ *
+ * These extend the existing AI `breed` action rather than duplicating it.
+ * Pregnancy checks and natural service remain in their existing handlers.
+ */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { BREEDING_WINDOWS, breedingReady } from './livestock-breeding.ts';
+import { conceptionProbability } from './livestock-ration.ts';
+import { conditionScoreFromHealth } from './livestock-reserves.ts';
+import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
+import type {
+  EmbryoTransferRecord,
+  SyncProtocolRecord,
+} from './state/herd-state.ts';
+import type { FarmState } from './state/types.ts';
+
+// @lat: [[livestock-systems#Advanced reproduction]]
+/** Published synchronisation protocols with timed-AI intervals and efficacy. */
+export const SYNC_PROTOCOLS = {
+  ovsynch: {
+    label: 'Ovsynch timed AI',
+    daysToAi: 10,
+    costCents: 32_000,
+    efficacy: 1.05,
+  },
+  presynch: {
+    label: 'Presynch timed AI',
+    daysToAi: 14,
+    costCents: 26_000,
+    efficacy: 1.0,
+  },
+  co_synch: {
+    label: 'Cosynch timed AI',
+    daysToAi: 7,
+    costCents: 38_000,
+    efficacy: 1.1,
+  },
+} as const;
+
+/** One synchronisation protocol id. */
+export type SyncProtocolId = keyof typeof SYNC_PROTOCOLS;
+
+/** Cost of one embryo transfer attempt. */
+export const EMBRYO_TRANSFER_COST_CENTS = 250_000;
+
+/** Base success share for an embryo transfer. */
+export const EMBRYO_TRANSFER_SUCCESS = 0.5;
+
+/** True when a string names a published synchronisation protocol. */
+export function isSyncProtocolId(value: string): value is SyncProtocolId {
+  return Object.hasOwn(SYNC_PROTOCOLS, value);
+}
+
+/** Result of an advanced reproduction action. */
+export type ReproductionResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** Mirrors the readiness floor of the established breed action. */
+function isBreedingReady(
+  herd: import('./state/herd-state.ts').HerdState,
+): boolean {
+  const species = breedable(herd.speciesId);
+  if (species === null) return false;
+  const window = BREEDING_WINDOWS[species];
+  if (window === undefined) return false;
+  const age = herd.daysSinceBirth ?? window.minAgeDays;
+  const condition = Math.max(
+    1,
+    Math.min(
+      5,
+      herd.conditionScore ??
+        conditionScoreFromHealth(
+          Math.max(0, Math.min(100, herd.healthPct ?? 100)),
+        ),
+    ),
+  );
+  return breedingReady(
+    {
+      id: herd.id,
+      ageDays: Math.max(0, age),
+      conditionScore: condition,
+      status: herd.breeding?.status ?? 'open',
+      daysBred: Math.max(0, herd.breeding?.daysBred ?? 0),
+    },
+    species,
+  );
+}
+
+/** Species ids with a breeding window that can be synchronised. */
+function breedable(speciesId: string): 'cow' | 'ewe' | 'doe' | null {
+  if (speciesId === 'dairy_cow' || speciesId === 'beef_cow_calf') return 'cow';
+  if (speciesId === 'sheep') return 'ewe';
+  if (speciesId === 'goat' || speciesId === 'doe') return 'doe';
+  return null;
+}
+
+/** Posts a service cost and returns the updated state. */
+function pay(
+  state: FarmState,
+  clock: SimClock,
+  costCents: number,
+  memo: string,
+): FarmState {
+  const ledger = postLedgerEntry(state.ledger, clock, memo, [
+    { accountId: 'veterinary', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/** Schedules one timed-AI protocol on a breedable herd. */
+export function scheduleSyncProtocol(
+  state: FarmState,
+  herdId: string,
+  protocolId: SyncProtocolId,
+  clock: SimClock,
+): ReproductionResult {
+  const profile = SYNC_PROTOCOLS[protocolId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const herd = state.livestock.find((candidate) => candidate.id === herdId);
+  if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  if (breedable(herd.speciesId) === null) {
+    return { ok: false, code: 'WRONG_SPECIES' };
+  }
+  if (!isBreedingReady(herd)) {
+    return { ok: false, code: 'BREEDING_NOT_READY' };
+  }
+  const protocols = herd.advancedReproduction?.protocols ?? [];
+  if (protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  if (protocols.some((entry) => !entry.completed)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  if (state.finance.cashCents < profile.costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const id = `SYNC-${herdId}-${clock.yearIndex}-${clock.day}`;
+  const record: SyncProtocolRecord = {
+    id,
+    protocolId,
+    startedYearIndex: clock.yearIndex,
+    startedDay: clock.day,
+    aiYearIndex: clock.yearIndex,
+    aiDay: Math.min(365, clock.day + profile.daysToAi),
+    completed: false,
+    succeeded: false,
+  };
+  const paid = pay(
+    state,
+    clock,
+    profile.costCents,
+    `Sync protocol: ${profile.label}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...paid,
+      livestock: paid.livestock.map((candidate) =>
+        candidate.id === herdId
+          ? {
+              ...candidate,
+              advancedReproduction: {
+                protocols: [...protocols, record],
+                transfers: candidate.advancedReproduction?.transfers ?? [],
+              },
+            }
+          : candidate,
+      ),
+    },
+    data: { id, costCents: profile.costCents },
+  };
+}
+
+/** Performs timed AI for protocols that have reached their insemination day. */
+export function advanceReproductionNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  let next = state;
+  const now = clock.yearIndex * 365 + clock.day;
+  for (const herd of state.livestock) {
+    for (const protocol of herd.advancedReproduction?.protocols ?? []) {
+      if (protocol.completed) continue;
+      const aiDay = protocol.aiYearIndex * 365 + protocol.aiDay;
+      if (now < aiDay) continue;
+      const profile = SYNC_PROTOCOLS[protocol.protocolId as SyncProtocolId];
+      const chance = conceptionProbability({
+        semenSku: 'standard',
+        heatDetection: 'synchronized',
+      }).probability;
+      const phase = rngPhaseCoordinate(
+        protocol.aiYearIndex,
+        'night',
+        'sync_ai',
+        herd.id,
+      );
+      const draw = uniform(
+        seed,
+        'breeding.conception',
+        protocol.aiDay,
+        phase,
+        0,
+      );
+      const succeeded = draw < chance * (profile?.efficacy ?? 1);
+      next = {
+        ...next,
+        livestock: next.livestock.map((candidate) => {
+          if (candidate.id !== herd.id) return candidate;
+          const protocols =
+            candidate.advancedReproduction?.protocols.map((entry) =>
+              entry.id === protocol.id
+                ? { ...entry, completed: true, succeeded }
+                : entry,
+            ) ?? [];
+          const stillOpen =
+            candidate.breeding === undefined ||
+            candidate.breeding.status === 'open';
+          return {
+            ...candidate,
+            ...(succeeded && stillOpen
+              ? {
+                  breeding: {
+                    status: 'bred' as const,
+                    daysBred: 0,
+                    species: breedable(candidate.speciesId) ?? ('cow' as const),
+                  },
+                }
+              : {}),
+            advancedReproduction: {
+              protocols,
+              transfers: candidate.advancedReproduction?.transfers ?? [],
+            },
+          };
+        }),
+      };
+    }
+  }
+  return next;
+}
+
+/** Transfers one embryo from a donor herd into a recipient herd. */
+export function transferEmbryo(
+  state: FarmState,
+  donorHerdId: string,
+  recipientHerdId: string,
+  clock: SimClock,
+  seed: string,
+): ReproductionResult {
+  if (donorHerdId === recipientHerdId) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const donor = state.livestock.find((herd) => herd.id === donorHerdId);
+  const recipient = state.livestock.find((herd) => herd.id === recipientHerdId);
+  if (donor === undefined || recipient === undefined) {
+    return { ok: false, code: 'UNKNOWN_HERD' };
+  }
+  if (
+    breedable(donor.speciesId) === null ||
+    breedable(donor.speciesId) !== breedable(recipient.speciesId)
+  ) {
+    return { ok: false, code: 'WRONG_SPECIES' };
+  }
+  if (
+    recipient.breeding !== undefined &&
+    recipient.breeding.status !== 'open'
+  ) {
+    return { ok: false, code: 'BREEDING_NOT_READY' };
+  }
+  const transfers = recipient.advancedReproduction?.transfers ?? [];
+  if (state.finance.cashCents < EMBRYO_TRANSFER_COST_CENTS) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const phase = rngPhaseCoordinate(
+    clock.yearIndex,
+    'night',
+    'embryo_transfer',
+    `${donorHerdId}:${recipientHerdId}`,
+  );
+  const succeeded =
+    uniform(seed, 'breeding.conception', clock.day, phase, 0) <
+    EMBRYO_TRANSFER_SUCCESS;
+  const record: EmbryoTransferRecord = {
+    id: `ET-${clock.yearIndex}-${clock.day}-${transfers.length + 1}`,
+    donorHerdId,
+    recipientHerdId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    succeeded,
+  };
+  const paid = pay(
+    state,
+    clock,
+    EMBRYO_TRANSFER_COST_CENTS,
+    `Embryo transfer: ${donorHerdId} -> ${recipientHerdId}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...paid,
+      livestock: paid.livestock.map((candidate) =>
+        candidate.id === recipientHerdId
+          ? {
+              ...candidate,
+              ...(succeeded
+                ? {
+                    breeding: {
+                      status: 'bred' as const,
+                      daysBred: 0,
+                      species:
+                        breedable(candidate.speciesId) ?? ('cow' as const),
+                    },
+                  }
+                : {}),
+              advancedReproduction: {
+                protocols: candidate.advancedReproduction?.protocols ?? [],
+                transfers: [...transfers, record],
+              },
+            }
+          : candidate,
+      ),
+    },
+    data: { id: record.id, costCents: EMBRYO_TRANSFER_COST_CENTS },
+  };
+}
+
+/** Agent-visible reproduction alerts for pending timed AI. */
+export function advancedReproductionAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  for (const herd of state.livestock) {
+    for (const protocol of herd.advancedReproduction?.protocols ?? []) {
+      if (protocol.completed) continue;
+      const due = protocol.aiYearIndex * 365 + protocol.aiDay;
+      alerts.push({
+        id: `repro:${protocol.id}`,
+        kind: 'event',
+        message: `Timed AI due on ${herd.id}${now > due ? ' (overdue)' : ''}`,
+        severity: now > due ? 'high' : 'medium',
+      });
+    }
+  }
+  return alerts;
+}

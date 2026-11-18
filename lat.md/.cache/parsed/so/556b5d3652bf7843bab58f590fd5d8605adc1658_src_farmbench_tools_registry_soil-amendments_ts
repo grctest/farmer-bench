@@ -1,0 +1,2 @@
+v6:f49fdfec46530306633a5eae82f94c95f277c72e
+{"path":"src/farmbench/tools/registry/soil-amendments.ts","symbols":[{"name":"soilAmendmentToolEntries","kind":"const","startLine":17,"endLine":77,"signature":"const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.294233999997232,"hashMs":0.02412200000253506,"cacheReadMs":1.149225999997725,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.560817000001407}}

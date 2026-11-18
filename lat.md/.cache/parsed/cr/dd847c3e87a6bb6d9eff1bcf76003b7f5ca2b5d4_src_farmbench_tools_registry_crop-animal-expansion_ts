@@ -1,0 +1,2 @@
+v6:c327eb595ddce9dd1eb2e0a31b78b47227b50e64
+{"path":"src/farmbench/tools/registry/crop-animal-expansion.ts","symbols":[{"name":"cropAnimalExpansionToolEntries","kind":"const","startLine":45,"endLine":510,"signature":"const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":2.293682000003173,"hashMs":0.032642000001942506,"cacheReadMs":1.4211940000022878,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.4051409999992757}}

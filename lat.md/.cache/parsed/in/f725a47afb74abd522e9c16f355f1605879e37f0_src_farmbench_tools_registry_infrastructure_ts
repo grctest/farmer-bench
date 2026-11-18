@@ -1,0 +1,2 @@
+v6:a9f49e0238ed3380b0f1c52b1a3110f8bf3d86b5
+{"path":"src/farmbench/tools/registry/infrastructure.ts","symbols":[{"name":"infrastructureToolEntries","kind":"const","startLine":17,"endLine":164,"signature":"const infrastructureToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.5805289999989327,"hashMs":0.02758199999880162,"cacheReadMs":1.5686730000015814,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8622469999972964}}

@@ -7,6 +7,7 @@ import { sharedAjv } from '../catalog/validate.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { delegationQuality } from '../engine/worker-performance.ts';
 import type { Stance } from './stance.ts';
 
 const CountSchema = Type.Integer({ minimum: 0 });
@@ -93,6 +94,7 @@ export const ConductProfileSchema = Type.Object(
     soil: SoilSchema,
     livestock: LivestockSchema,
     labour: LabourSchema,
+    delegationQualityPct: Type.Optional(PctSchema),
   },
   { additionalProperties: false },
 );
@@ -341,6 +343,7 @@ export function deriveConductProfile(
     soil: soilProfile(state, input.opening),
     livestock: livestockProfile(state),
     labour: labourProfile(state, revenue),
+    delegationQualityPct: Math.round(delegationQuality(state) * 100),
   };
   return validateConductProfile(profile);
 }
@@ -401,6 +404,10 @@ const CONDUCT_FEATURES: readonly {
   {
     name: 'labourWageRatioPct',
     select: (profile) => profile.labour.wageRatioPct,
+  },
+  {
+    name: 'delegationQualityPct',
+    select: (profile) => profile.delegationQualityPct ?? 0,
   },
 ];
 

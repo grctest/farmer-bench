@@ -67,13 +67,23 @@ export function cachedObservation(
   return observation;
 }
 
+import { advancedReproductionAlerts } from './advanced-reproduction.ts';
+import { incidentAlerts } from './emergency-response.ts';
+import { securityAlerts } from './farm-security.ts';
 import { buildFinancialReport } from './financial-report.ts';
+import { herdHealthAlerts } from './herd-health-programme.ts';
+import { imageryAlerts } from './imagery.ts';
+import { intercropAlerts } from './intercropping.ts';
+import { landEnterpriseAlerts } from './land-enterprises.ts';
+import { operationsLogAlerts } from './operations-log.ts';
+import { perennialBlockAlerts } from './perennial-blocks.ts';
 import {
   zoneBriefingAlerts,
   zoneWorkOrderSlice,
 } from './realism/zone-observation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { isBankrupt } from './scoring.ts';
+import { speciesChoreAlerts } from './species-husbandry.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type {
   EventState,
@@ -422,7 +432,21 @@ export function buildObservation(
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
   const zoneAlerts = zoneBriefingAlerts(state);
-  const allAlerts = [...alerts, ...zoneAlerts, ...wildlifeAlerts(state)].sort(
+  const allAlerts = [
+    ...alerts,
+    ...zoneAlerts,
+    ...wildlifeAlerts(state),
+    ...operationsLogAlerts(state),
+    ...herdHealthAlerts(state),
+    ...incidentAlerts(state),
+    ...perennialBlockAlerts(state),
+    ...securityAlerts(state),
+    ...intercropAlerts(state),
+    ...speciesChoreAlerts(state),
+    ...imageryAlerts(state),
+    ...advancedReproductionAlerts(state),
+    ...landEnterpriseAlerts(state),
+  ].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );

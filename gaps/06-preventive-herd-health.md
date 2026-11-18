@@ -2,6 +2,12 @@
 
 FarmBench models livestock disease, vaccination, treatment and withdrawal in depth, and `lat.md/livestock-systems.md#Routine procedures` states that vet calls and birth assistance were already implemented. What is still missing is a **preventive, diagnostic, whole-herd health-program layer** — the recurring scouting, testing, and decision workflow a farmer actually runs, and delegates, rather than one-off treatments.
 
+## Implementation status
+
+**Implemented (v1).** `src/farmbench/engine/herd-health-programme.ts` adds optional per-herd schedules for vaccination, pregnancy checks, lameness scoring, faecal egg counts and somatic-cell tests, with skill-gated paid diagnostics on the `health.treatment` stream, due-task alerts and coverage reporting. Tools are `schedule_health_programme`, `run_herd_diagnostic` and `get_herd_health_status`. See `lat.md/livestock-systems.md#Preventive herd health` and `tests/unit/engine/herd-health-programme.test.ts`.
+
+Not yet implemented: automatic nightly programme rollover, hospital-pen isolation, and biosecurity intake testing gates. AI/heat detection and embryo transfer were deliberately not duplicated — the existing `breed` action already implements AI, semen selection and conception probability.
+
 ## What exists today
 
 - Pathogen SEIR spread, quarantine, vaccination, treatment, withdrawal and sale gates — `lat.md/livestock-systems.md#Disease and health`.

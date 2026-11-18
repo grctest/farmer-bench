@@ -19,7 +19,9 @@ import {
   refinedRotationQualityFactor,
 } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
+import { intercropFactor } from './intercropping.ts';
 import { postLedgerEntry } from './ledger.ts';
+import { perennialBlockFactor } from './perennial-blocks.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
@@ -40,6 +42,11 @@ import {
   updateSoil,
   waterStress,
 } from './soil.ts';
+import {
+  amendmentNitrogenCredit,
+  amendmentUptakeFactor,
+  amendmentWaterFactor,
+} from './soil-amendments.ts';
 import { applyGridTickToState, type GridWorld } from './spatial/grid-tick.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
@@ -402,7 +409,12 @@ export function createAgronomySystem(
       const fields = state.fields.map((field) => {
         // Converted energy fields no longer grow crops; their soil still
         // settles, but no crop development or pest pressure is advanced.
-        if (field.energyUse !== undefined) return field;
+        if (
+          field.energyUse !== undefined ||
+          field.enterpriseUse !== undefined
+        ) {
+          return field;
+        }
         const localWeather = fieldWeather(
           weather,
           seed,
@@ -594,9 +606,21 @@ export function createAgronomySystem(
           context.completedClock.phase === 'night' &&
           context.completedClock.yearIndex - field.cropStand.plantingYear + 1 >=
             field.cropStand.valuation.standLifeYears;
+        const amendmentCreditKgHa = amendmentNitrogenCredit(
+          field,
+          context.completedClock,
+        );
+        const amendedSoil =
+          amendmentCreditKgHa > 0
+            ? {
+                ...soilAfterRunoff,
+                nitrateNitrogenKgHa:
+                  soilAfterRunoff.nitrateNitrogenKgHa + amendmentCreditKgHa,
+              }
+            : soilAfterRunoff;
         const cropNutrients =
           field.cropStand !== undefined && !expiredPerennial
-            ? applyCropNutrientUptake(soilAfterRunoff, field.cropStand, cropGdd)
+            ? applyCropNutrientUptake(amendedSoil, field.cropStand, cropGdd)
             : {
                 soil: soilAfterRunoff,
                 nutrientQuality: 1,
@@ -796,6 +820,9 @@ export function createAgronomySystem(
                   : { phosphorusStratification }),
                 ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
               })) *
+          amendmentUptakeFactor(field, context.completedClock) *
+          perennialBlockFactor(field, context.completedClock, seed) *
+          intercropFactor(field, context.completedClock) *
           protectedYieldFactor(field) *
           (hailActive
             ? 1 -
@@ -908,8 +935,12 @@ export function createAgronomySystem(
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
           gdd: cropGdd,
-          waterQuality:
-            (1 - waterStress(cropNutrients.soil)) * (floodActive ? 0.5 : 1),
+          waterQuality: Math.min(
+            1,
+            (1 - waterStress(cropNutrients.soil)) *
+              (floodActive ? 0.5 : 1) *
+              amendmentWaterFactor(field, context.completedClock),
+          ),
           nutrientQuality:
             cropNutrients.nutrientQuality *
             phQualityFactor(cropNutrients.soil.ph),
