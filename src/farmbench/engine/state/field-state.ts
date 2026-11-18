@@ -144,6 +144,8 @@ export interface FieldState {
   readonly tillageSystem?: TillageSystem;
   /** Bounded beneficial-insect releases active on this field. */
   readonly beneficials?: readonly BeneficialRelease[];
+  /** Bounded vertebrate depredation state; absent means no wildlife model applies. */
+  readonly wildlife?: WildlifeFieldState;
   /** Energy installation that has replaced cropping on this field. */
   readonly energyUse?: {
     readonly technology: 'solar' | 'wind';
@@ -187,6 +189,28 @@ export interface BeneficialRelease {
   readonly releasedYearIndex: number;
   readonly releasedDay: number;
   readonly untilDay: number;
+}
+
+/** One bounded installed wildlife control on a field. */
+export interface WildlifeControlRecord {
+  readonly id: string;
+  readonly controlId: string;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+}
+
+/** One bounded wildlife scouting record on a field. */
+export interface WildlifeObservationRecord {
+  readonly id: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly values: Readonly<Record<string, number>>;
+}
+
+/** Field-local wildlife truth; absent keys are canonically omitted. */
+export interface WildlifeFieldState {
+  readonly controls: readonly WildlifeControlRecord[];
+  readonly observations: readonly WildlifeObservationRecord[];
 }
 
 /** One bounded management zone within a field. */

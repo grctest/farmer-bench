@@ -69,6 +69,7 @@ export const RNG_STREAMS = [
   'upkeep.neglect',
   'labor.market',
   'husbandry.routine',
+  'wildlife',
 ] as const;
 
 /** Union of canonical RNG stream names used to address isolated random draws. */

@@ -8,7 +8,7 @@ Each seam owns one domain shape so adding optional enterprises never touches the
 
 Field, record, sensing, storage, and finance seams hold the daily operational state.
 
-[[src/farmbench/engine/state/field-state.ts]] defines field, crop-stand, and soil state. [[src/farmbench/engine/state/record-state.ts]] holds events, notices, programs, evidence, and scheduled items. [[src/farmbench/engine/state/sensing-state.ts]] holds forecasts, sensors, marketing plans, trials, and harvest logs, while [[src/farmbench/engine/state/storage-state.ts]] and [[src/farmbench/engine/state/finance-state.ts]] hold inventory, structures, and financial state.
+[[src/farmbench/engine/state/field-state.ts]] defines field, crop-stand, and soil state, including the optional field-local [[src/farmbench/engine/state/field-state.ts#WildlifeFieldState]] seam of bounded control and scouting records. [[src/farmbench/engine/state/record-state.ts]] holds events, notices, programs, evidence, and scheduled items. [[src/farmbench/engine/state/sensing-state.ts]] holds forecasts, sensors, marketing plans, trials, and harvest logs, while [[src/farmbench/engine/state/storage-state.ts]] and [[src/farmbench/engine/state/finance-state.ts]] hold inventory, structures, and financial state.
 
 ## Herds, community, and compliance
 

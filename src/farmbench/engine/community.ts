@@ -15,7 +15,8 @@ export type CommunityComplaintKind =
   | 'odour'
   | 'runoff'
   | 'noise'
-  | 'trespass';
+  | 'trespass'
+  | 'crop_damage';
 
 /** Structured neighbour definition input exchanged between community callers. */
 export interface NeighbourDefinitionInput {
@@ -54,6 +55,7 @@ export const COMMUNITY_COMPLAINT_KINDS: readonly CommunityComplaintKind[] = [
   'runoff',
   'noise',
   'trespass',
+  'crop_damage',
 ];
 
 /** Maps a 0..100 standing to its published band. */

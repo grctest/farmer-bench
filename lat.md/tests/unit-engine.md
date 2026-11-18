@@ -2837,3 +2837,9 @@ Covers [[tests/unit/engine/effect-completeness.test.ts]] with 15 tests.
 Verifies nursery transplant raising, maturation and establishment bonus, transplant tool gates, reduced housing capacity from a failed barn, and higher grain shrink from failed storage assets.
 
 Covers [[tests/unit/engine/remaining-gaps.test.ts]] with 5 tests.
+
+## vertebrate pest protection
+
+Verifies seeded wildlife pressure, opt-in damage, control efficacy decay, bounded observation records and alerts, invariant rejection of malformed records, and dispatcher reachability of wildlife tools.
+
+Covers [[tests/unit/engine/wildlife.test.ts]] with 9 tests.

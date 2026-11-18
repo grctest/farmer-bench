@@ -64,6 +64,7 @@ import {
   hailSwathIntensity,
   weatherForRunDay,
 } from './weather.ts';
+import { wildlifeFieldFactor } from './wildlife.ts';
 import {
   frostStressFactor,
   heatStressFactor,
@@ -227,10 +228,20 @@ export function fieldPestQuality(
   sprayResistance = 0,
   weedSeedbank = 0,
   beneficialFactor = 1,
+  wildlifeFactor = 1,
 ): number {
+  if (
+    !Number.isFinite(wildlifeFactor) ||
+    wildlifeFactor < 0 ||
+    wildlifeFactor > 1
+  ) {
+    throw new RangeError('wildlife factor must be between 0 and 1');
+  }
   const seedbankPenalty = 0.2 * Math.max(0, Math.min(1, weedSeedbank));
   const withBeneficials = (quality: number): number =>
     Math.max(0, 1 - (1 - quality) * beneficialFactor);
+  const withWildlife = (quality: number): number =>
+    Math.max(0, Math.min(1, quality * wildlifeFactor));
   if (recentlySprayed || recentlyWeeded) {
     // Mechanical control resets weed pressure like chemistry; under an active
     // outbreak the ceiling drops (resistance narrative; provisional).
@@ -245,7 +256,9 @@ export function fieldPestQuality(
     const controlled = driftBlown
       ? Math.min(reset, pestOutbreakActive ? 0.6 : 0.9)
       : reset;
-    return withBeneficials(Math.max(0, controlled - seedbankPenalty));
+    return withWildlife(
+      withBeneficials(Math.max(0, controlled - seedbankPenalty)),
+    );
   }
   const pressure = pestPressureComponents(
     seed,
@@ -255,8 +268,10 @@ export function fieldPestQuality(
     daysPlanted,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
-  return withBeneficials(
-    Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty),
+  return withWildlife(
+    withBeneficials(
+      Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty),
+    ),
   );
 }
 
@@ -742,6 +757,7 @@ export function createAgronomySystem(
                 Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
                 field.weedSeedbank ?? 0,
                 beneficialFieldFactor(field, context.completedClock),
+                wildlifeFieldFactor(field, context.completedClock, seed),
               )) *
           (blightPressure === undefined
             ? 1

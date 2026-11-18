@@ -35,6 +35,11 @@ import {
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
 import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
+import {
+  isWildlifeControlId,
+  MAX_WILDLIFE_CONTROLS_PER_FIELD,
+  MAX_WILDLIFE_OBSERVATIONS_PER_FIELD,
+} from '../wildlife.ts';
 import type { FarmState } from './types.ts';
 
 /** Validates crop/animal expansion seams. */
@@ -262,6 +267,36 @@ export function assertCropAnimalCareState(state: FarmState): void {
       )
     ) {
       throw new TypeError(`beneficial release on ${field.id} is invalid`);
+    }
+    const wildlife = field.wildlife;
+    if (wildlife === undefined) continue;
+    if (
+      wildlife.controls.length > MAX_WILDLIFE_CONTROLS_PER_FIELD ||
+      wildlife.observations.length > MAX_WILDLIFE_OBSERVATIONS_PER_FIELD
+    ) {
+      throw new TypeError(`wildlife records on ${field.id} exceed their caps`);
+    }
+    if (
+      wildlife.controls.some(
+        (control) =>
+          !isWildlifeControlId(control.controlId) ||
+          control.installedDay < 1 ||
+          control.installedDay > 365,
+      )
+    ) {
+      throw new TypeError(`wildlife control on ${field.id} is invalid`);
+    }
+    if (
+      wildlife.observations.some(
+        (observation) =>
+          observation.day < 1 ||
+          observation.day > 365 ||
+          Object.values(observation.values).some(
+            (value) => !Number.isFinite(value) || value < 0 || value > 1,
+          ),
+      )
+    ) {
+      throw new TypeError(`wildlife observation on ${field.id} is invalid`);
     }
   }
   for (const herd of state.livestock) {

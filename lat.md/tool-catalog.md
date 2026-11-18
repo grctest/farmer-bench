@@ -14,7 +14,7 @@ Observation, observability, and memory tools ground the agent before acting.
 
 Field work, work orders, housing, manure, livestock, apiary, and animal care cover production.
 
-[[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] handles planting through harvest, [[src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries]] manages orders, and [[src/farmbench/tools/registry/housing.ts#housingToolEntries]] manages facilities. [[src/farmbench/tools/livestock/livestock.ts#livestockToolEntries]], [[src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries]], and [[src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries]] cover animals.
+[[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] handles planting through harvest, [[src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries]] manages orders, and [[src/farmbench/tools/registry/housing.ts#housingToolEntries]] manages facilities. [[src/farmbench/tools/livestock/livestock.ts#livestockToolEntries]], [[src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries]], and [[src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries]] cover animals. [[src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries]] exposes `scout_wildlife`, `install_wildlife_control` and `get_wildlife_status` for vertebrate crop protection.
 
 ## Money and risk
 

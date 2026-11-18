@@ -111,6 +111,9 @@ export type {
   ManagementPrescriptionState,
   ManagementZoneState,
   ScoutingObservationState,
+  WildlifeControlRecord,
+  WildlifeFieldState,
+  WildlifeObservationRecord,
 } from './field-state.ts';
 export type {
   FinanceState,

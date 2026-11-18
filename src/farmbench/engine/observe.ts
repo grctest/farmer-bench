@@ -82,6 +82,7 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
+import { wildlifeAlerts } from './wildlife.ts';
 
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'complete',
@@ -421,7 +422,7 @@ export function buildObservation(
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
   const zoneAlerts = zoneBriefingAlerts(state);
-  const allAlerts = [...alerts, ...zoneAlerts].sort(
+  const allAlerts = [...alerts, ...zoneAlerts, ...wildlifeAlerts(state)].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );

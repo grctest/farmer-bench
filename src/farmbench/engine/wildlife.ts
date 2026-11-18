@@ -1,0 +1,422 @@
+/**
+ * Vertebrate crop depredation and physical protection.
+ *
+ * Pressure is seeded and field-addressed, so replays are bit-identical. A field
+ * only enters the wildlife model once the agent records an observation or
+ * installs a control: fields without the seam return a damage factor of exactly
+ * 1, which keeps standard runs unchanged.
+ */
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type {
+  FieldState,
+  WildlifeControlRecord,
+  WildlifeObservationRecord,
+} from './state/field-state.ts';
+import type { FarmState } from './state/types.ts';
+
+// @lat: [[precision-agronomy#Vertebrate pests]]
+/** Published vertebrate pest profiles with provisional damage and season bands. */
+export const WILDLIFE_PROFILES = {
+  deer: {
+    id: 'deer',
+    name: 'Deer',
+    crops: ['corn', 'soybean', 'alfalfa', 'wheat'],
+    peakDay: 210,
+    spreadDays: 150,
+    vulnerableFromDay: 0,
+    vulnerableToDay: 365,
+    damagePerAnimalDay: 0.045,
+  },
+  goose: {
+    id: 'goose',
+    name: 'Geese',
+    crops: ['corn', 'soybean', 'wheat'],
+    peakDay: 120,
+    spreadDays: 90,
+    vulnerableFromDay: 0,
+    vulnerableToDay: 45,
+    damagePerAnimalDay: 0.03,
+  },
+  crow: {
+    id: 'crow',
+    name: 'Crows',
+    crops: ['corn', 'soybean', 'sunflower'],
+    peakDay: 200,
+    spreadDays: 100,
+    vulnerableFromDay: 40,
+    vulnerableToDay: 140,
+    damagePerAnimalDay: 0.025,
+  },
+  vole: {
+    id: 'vole',
+    name: 'Voles',
+    crops: ['alfalfa', 'corn', 'soybean'],
+    peakDay: 30,
+    spreadDays: 120,
+    vulnerableFromDay: 0,
+    vulnerableToDay: 365,
+    damagePerAnimalDay: 0.05,
+  },
+  rabbit: {
+    id: 'rabbit',
+    name: 'Rabbits',
+    crops: ['alfalfa', 'soybean', 'wheat'],
+    peakDay: 60,
+    spreadDays: 110,
+    vulnerableFromDay: 0,
+    vulnerableToDay: 90,
+    damagePerAnimalDay: 0.035,
+  },
+} as const;
+
+/** One vertebrate pest id. */
+export type WildlifeId = keyof typeof WILDLIFE_PROFILES;
+
+/** Stable id order used to address deterministic draws. */
+export const WILDLIFE_IDS = Object.keys(
+  WILDLIFE_PROFILES,
+) as readonly WildlifeId[];
+
+/** Published physical and deterrent control profiles (provisional efficacy). */
+export const WILDLIFE_CONTROLS = {
+  deer_fence: {
+    id: 'deer_fence',
+    name: 'Deer exclusion fence',
+    targetIds: ['deer'],
+    costCentsPerAcre: 5200,
+    efficacy: 0.78,
+    persistenceDays: 365,
+    habituationPerDay: 0,
+  },
+  bird_netting: {
+    id: 'bird_netting',
+    name: 'Bird netting',
+    targetIds: ['crow', 'goose'],
+    costCentsPerAcre: 3400,
+    efficacy: 0.7,
+    persistenceDays: 120,
+    habituationPerDay: 0.0005,
+  },
+  repellent: {
+    id: 'repellent',
+    name: 'Olfactory repellent',
+    targetIds: ['deer', 'rabbit', 'goose'],
+    costCentsPerAcre: 900,
+    efficacy: 0.38,
+    persistenceDays: 30,
+    habituationPerDay: 0.009,
+  },
+  rodent_control: {
+    id: 'rodent_control',
+    name: 'Rodent baiting and burrow treatment',
+    targetIds: ['vole'],
+    costCentsPerAcre: 1400,
+    efficacy: 0.62,
+    persistenceDays: 60,
+    habituationPerDay: 0.002,
+  },
+} as const;
+
+/** One wildlife-control id. */
+export type WildlifeControlId = keyof typeof WILDLIFE_CONTROLS;
+
+/** Upper bound on retained controls per field. */
+export const MAX_WILDLIFE_CONTROLS_PER_FIELD = 4;
+
+/** Upper bound on retained scouting records per field. */
+export const MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12;
+
+/** Largest single-field damage share attributable to vertebrates. */
+export const MAX_WILDLIFE_DAMAGE_SHARE = 0.4;
+
+/** True when a string names a published vertebrate pest. */
+export function isWildlifeId(value: string): value is WildlifeId {
+  return Object.hasOwn(WILDLIFE_PROFILES, value);
+}
+
+/** True when a string names a published wildlife control. */
+export function isWildlifeControlId(value: string): value is WildlifeControlId {
+  return Object.hasOwn(WILDLIFE_CONTROLS, value);
+}
+
+/** Days since planting for a field stand, or -1 when nothing is planted. */
+function daysPlantedFor(field: FieldState, clock: SimClock): number {
+  const stand = field.cropStand;
+  if (stand === undefined) return -1;
+  return (
+    (clock.yearIndex - stand.plantingYear) * 365 + clock.day - stand.plantingDay
+  );
+}
+
+// @lat: [[precision-agronomy#Vertebrate pests#Seeded pressure]]
+/** Seeded 0..1 pressure by species for one field and day. */
+export function wildlifePressure(
+  seed: string,
+  clock: SimClock,
+  field: FieldState,
+): Readonly<Record<string, number>> {
+  const cropId = field.cropStand?.cropId ?? 'fallow';
+  const phase = rngPhaseCoordinate(
+    clock.yearIndex,
+    'wildlife',
+    'field',
+    field.id,
+  );
+  const values: Record<string, number> = {};
+  for (const [index, id] of WILDLIFE_IDS.entries()) {
+    const profile = WILDLIFE_PROFILES[id];
+    if (!(profile.crops as readonly string[]).includes(cropId)) {
+      values[id] = 0;
+      continue;
+    }
+    const raw = uniform(seed, 'wildlife', clock.day, phase, index);
+    const distance = Math.abs(clock.day - profile.peakDay);
+    const seasonal =
+      0.25 + 0.75 * Math.max(0, 1 - distance / profile.spreadDays);
+    values[id] = Math.round(raw * seasonal * 100) / 100;
+  }
+  return values;
+}
+
+/** Noisy agent-visible estimate of wildlife pressure for one field. */
+export function wildlifeObservation(
+  field: FieldState,
+  clock: SimClock,
+  seed: string,
+  noiseMultiplier = 1,
+): Readonly<Record<string, number>> {
+  const truth = wildlifePressure(seed, clock, field);
+  const phase = rngPhaseCoordinate(
+    clock.yearIndex,
+    'wildlife',
+    'scout',
+    field.id,
+  );
+  const values: Record<string, number> = {};
+  for (const [index, id] of WILDLIFE_IDS.entries()) {
+    const raw = uniform(seed, 'wildlife', clock.day, phase, 20 + index);
+    const noise = (raw - 0.5) * 0.5 * Math.max(0, noiseMultiplier);
+    values[id] = Math.max(
+      0,
+      Math.min(1, Math.round(((truth[id] ?? 0) + noise) * 100) / 100),
+    );
+  }
+  return values;
+}
+
+/** Effective efficacy of one installed control on a given day. */
+export function controlEfficacy(
+  control: WildlifeControlRecord,
+  clock: SimClock,
+): number {
+  const profile = WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+  if (profile === undefined) return 0;
+  const elapsed = Math.max(
+    0,
+    (clock.yearIndex - control.installedYearIndex) * 365 +
+      clock.day -
+      control.installedDay,
+  );
+  if (elapsed > profile.persistenceDays) return 0;
+  return Math.max(
+    0,
+    Math.round(
+      (profile.efficacy - elapsed * profile.habituationPerDay) * 1000,
+    ) / 1000,
+  );
+}
+
+/** Whole-field yield multiplier from vertebrate damage (1 when unmodelled). */
+export function wildlifeFieldFactor(
+  field: FieldState,
+  clock: SimClock,
+  seed: string,
+): number {
+  const wildlife = field.wildlife;
+  const daysPlanted = daysPlantedFor(field, clock);
+  if (wildlife === undefined || daysPlanted < 0) return 1;
+  const pressure = wildlifePressure(seed, clock, field);
+  let damage = 0;
+  for (const id of WILDLIFE_IDS) {
+    const profile = WILDLIFE_PROFILES[id];
+    if (
+      daysPlanted < profile.vulnerableFromDay ||
+      daysPlanted > profile.vulnerableToDay
+    ) {
+      continue;
+    }
+    let bestSuppression = 1;
+    for (const control of wildlife.controls) {
+      const controlProfile =
+        WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+      if (
+        controlProfile === undefined ||
+        !(controlProfile.targetIds as readonly string[]).includes(id)
+      ) {
+        continue;
+      }
+      bestSuppression = Math.min(
+        bestSuppression,
+        1 - controlEfficacy(control, clock),
+      );
+    }
+    damage +=
+      (pressure[id] ?? 0) * profile.damagePerAnimalDay * bestSuppression;
+  }
+  const capped = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage);
+  return Math.round((1 - capped) * 1000) / 1000;
+}
+
+/** Highest agent-observed pressure on a field, or 0 when never scouted. */
+export function observedWildlifePressure(field: FieldState): number {
+  const records = field.wildlife?.observations ?? [];
+  const latest = records.at(-1);
+  if (latest === undefined) return 0;
+  let highest = 0;
+  for (const value of Object.values(latest.values)) {
+    highest = Math.max(highest, value);
+  }
+  return highest;
+}
+
+/** Result of a wildlife action. */
+export type WildlifeResult =
+  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | { readonly ok: false; readonly code: string };
+
+/** Buys and records one wildlife control on a field. */
+export function installWildlifeControl(
+  state: FarmState,
+  fieldId: string,
+  controlId: WildlifeControlId,
+  clock: SimClock,
+): WildlifeResult {
+  const fieldIndex = state.fields.findIndex(
+    (candidate) => candidate.id === fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  const profile = WILDLIFE_CONTROLS[controlId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const controls = field.wildlife?.controls ?? [];
+  if (controls.length >= MAX_WILDLIFE_CONTROLS_PER_FIELD) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(field.acres * profile.costCentsPerAcre),
+  );
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const control: WildlifeControlRecord = {
+    id: `WC-${clock.yearIndex}-${clock.day}-${controls.length + 1}`,
+    controlId,
+    installedYearIndex: clock.yearIndex,
+    installedDay: clock.day,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Wildlife control: ${profile.name}`,
+    [
+      {
+        accountId: 'crop_protection',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...field,
+    wildlife: {
+      controls: [...controls, control],
+      observations: field.wildlife?.observations ?? [],
+    },
+  };
+  return {
+    ok: true,
+    costCents,
+    state: {
+      ...state,
+      fields,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+  };
+}
+
+/** Appends a bounded scouting record and creates the field wildlife seam. */
+export function recordWildlifeObservation(
+  state: FarmState,
+  fieldId: string,
+  values: Readonly<Record<string, number>>,
+  clock: SimClock,
+):
+  | { readonly ok: true; readonly state: FarmState }
+  | { readonly ok: false; readonly code: string } {
+  const fieldIndex = state.fields.findIndex(
+    (candidate) => candidate.id === fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (Object.keys(values).some((key) => !isWildlifeId(key))) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
+  const observations = field.wildlife?.observations ?? [];
+  if (observations.length >= MAX_WILDLIFE_OBSERVATIONS_PER_FIELD) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const record: WildlifeObservationRecord = {
+    id: `WS-${clock.yearIndex}-${clock.day}-${observations.length + 1}`,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    values,
+  };
+  const fields = [...state.fields];
+  fields[fieldIndex] = {
+    ...field,
+    wildlife: {
+      controls: field.wildlife?.controls ?? [],
+      observations: [...observations, record],
+    },
+  };
+  return { ok: true, state: { ...state, fields } };
+}
+
+/** Agent-visible wildlife alerts; empty when no field has a wildlife seam. */
+export function wildlifeAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  for (const field of state.fields) {
+    if (field.wildlife === undefined) continue;
+    const pressure = observedWildlifePressure(field);
+    if (pressure < 0.3) continue;
+    const species = Object.entries(
+      field.wildlife.observations.at(-1)?.values ?? {},
+    ).sort((left, right) => right[1] - left[1])[0];
+    alerts.push({
+      id: `wildlife:${field.id}`,
+      kind: 'event',
+      message: `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}`,
+      severity: pressure >= 0.55 ? 'high' : 'medium',
+    });
+  }
+  return alerts;
+}

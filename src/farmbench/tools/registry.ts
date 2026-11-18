@@ -13,10 +13,10 @@ import {
 import { advancedSystemsToolEntries } from './registry/advanced-systems.ts';
 import { animalCareToolEntries } from './registry/animal-care.ts';
 import { certificationToolEntries } from './registry/certification.ts';
-import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
+import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
 import { delegationToolEntries } from './registry/delegation.ts';
 import { disasterAidToolEntries } from './registry/disaster-aid.ts';
 import { diversificationToolEntries } from './registry/diversification.ts';
@@ -50,6 +50,7 @@ import { programsToolEntries } from './registry/programs.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
 import { storageToolEntries } from './registry/storage.ts';
 import { waterToolEntries } from './registry/water.ts';
+import { wildlifeToolEntries } from './registry/wildlife.ts';
 import type {
   OrderedToolDefinition,
   ToolDefinition,
@@ -80,6 +81,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...documentsToolEntries,
   ...schedulerToolEntries,
   ...fieldWorkToolEntries,
+  ...wildlifeToolEntries,
   ...housingToolEntries,
   ...manureToolEntries,
   ...logisticsToolEntries,

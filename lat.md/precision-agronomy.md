@@ -39,3 +39,15 @@ Pest and disease models combine degree days, leaf wetness, and treatment decisio
 Beneficial releases are paid, bounded field records that suppress named pest guilds for a limited window.
 
 [[src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES]] publishes target pests, efficacy, cost and persistence; [[src/farmbench/engine/beneficials.ts#releaseBeneficials]] posts the purchase and stores a capped release record on the field. [[src/farmbench/engine/beneficials.ts#beneficialFieldFactor]] scales pest damage in [[src/farmbench/engine/agronomy.ts#fieldPestQuality]] while an optional trailing factor, so runs without releases are bit-identical. The `release_beneficials` tool exposes the action.
+
+## Vertebrate pests
+
+Seeded vertebrate pressure is an opt-in field model: scouting or installing a control creates the seam, and fields without it keep a damage factor of exactly one.
+
+[[src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES]] publishes crops, season windows and provisional damage for deer, geese, crows, voles and rabbits; [[src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS]] publishes exclusion, netting, repellent and rodent profiles. [[src/farmbench/engine/wildlife.ts#wildlifePressure]] draws per-species pressure from the dedicated `wildlife` stream in [[src/farmbench/core/rng.ts#RNG_STREAMS]], addressed by seed, day and field. [[src/farmbench/engine/wildlife.ts#wildlifeFieldFactor]] returns 1 when the optional [[src/farmbench/engine/state/field-state.ts#WildlifeFieldState]] seam is absent, and otherwise applies stage-weighted damage reduced by active control efficacy; it feeds [[src/farmbench/engine/agronomy.ts#fieldPestQuality]] as an optional trailing factor. [[src/farmbench/engine/wildlife.ts#wildlifeObservation]] and [[src/farmbench/engine/wildlife.ts#recordWildlifeObservation]] keep bounded noisy sightings that never publish hidden truth; [[src/farmbench/engine/wildlife.ts#installWildlifeControl]] charges the ledger and stores a capped control, while [[src/farmbench/engine/wildlife.ts#controlEfficacy]] decays and expires it. High observed pressure raises an agent alert via [[src/farmbench/engine/wildlife.ts#wildlifeAlerts]] and a `crop_damage` complaint kind in [[src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS]]. The `scout_wildlife`, `install_wildlife_control` and `get_wildlife_status` tools expose the surface.
+
+### Seeded pressure
+
+Pressure draws are stream-addressed and seasonal, so every seed addresses its own isolated vertebrate field before any noise or control math applies.
+
+[[src/farmbench/engine/wildlife.ts#wildlifePressure]] combines a uniform draw on the `wildlife` stream with a peak-day seasonal band per species; [[src/farmbench/engine/wildlife.ts#wildlifeObservation]] adds bounded agent-facing noise that never publishes the hidden draw.
