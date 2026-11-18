@@ -6,6 +6,7 @@
  * grants twelfth, CRP fifteenth in the Night order.
  */
 
+import { installedSecurityCameras } from '../automation-assets.ts';
 import { patronageSplitCents } from '../coop.ts';
 import { coopPatronageCents } from '../coop-system.ts';
 import { applyEffects } from '../effects.ts';
@@ -95,6 +96,9 @@ export function patronageNight(
   return next;
 }
 
+/** Share of a theft loss that still lands with a monitored farm. */
+export const SECURITY_CAMERA_LOSS_FACTOR = 0.25;
+
 /** Applies one-time theft losses when a theft event triggers. */
 export function theftNight(
   state: FarmState,
@@ -113,7 +117,11 @@ export function theftNight(
         : event.severity === 'medium'
           ? 10000
           : 2500;
-    const lossCents = Math.min(next.finance.cashCents, lossBySeverity);
+    const rawLossCents =
+      installedSecurityCameras(next) > 0
+        ? Math.round(lossBySeverity * SECURITY_CAMERA_LOSS_FACTOR)
+        : lossBySeverity;
+    const lossCents = Math.min(next.finance.cashCents, rawLossCents);
     if (lossCents <= 0) continue;
     next = applyEffects(
       next,

@@ -7,7 +7,7 @@
  */
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { installGenerator } from './power-system.ts';
+import { installGenerator, powerAvailable } from './power-system.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published automation asset kinds. */
@@ -301,6 +301,16 @@ export function useAutomationAsset(
       },
     },
   };
+}
+
+/** Number of serviced security cameras that are installed and powered. */
+export function installedSecurityCameras(state: FarmState): number {
+  return (state.extendedSystems?.automationAssets?.assets ?? []).filter(
+    (asset) =>
+      asset.kind === 'security_camera' &&
+      asset.conditionPct > 0 &&
+      powerAvailable(state),
+  ).length;
 }
 
 /** Returns a serviced asset for a rule kind, if one is installed. */

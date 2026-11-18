@@ -9,6 +9,7 @@ import {
   applyAutomationEffect,
 } from '../../../src/farmbench/engine/automation-effects.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { theftNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import {
   ergonomicInjuryRate,
@@ -377,6 +378,124 @@ describe('effect completeness', () => {
       fieldId: session.run.state.fields[0]?.id ?? 'F-001',
     });
     expect(['OK', 'NO_IRRIGATION_NEEDED']).toContain(result.code);
+  });
+
+  test('an irrigation controller tunes tracked pivots toward full uniformity', () => {
+    const base = funded(80);
+    const fields = base.fields.map((field, index) =>
+      index === 0 ? { ...field, pivotUniformityPct: 70 } : field,
+    );
+    const withPivot = { ...base, fields };
+    const tuned = applyAutomationEffect(
+      withPivot,
+      'irrigation_controller',
+      withPivot.clock,
+    );
+    expect(tuned.state.fields[0]?.pivotUniformityPct).toBe(72);
+    expect(tuned.notes[0]?.code).toBe('AUTOMATION_IRRIGATION_TUNED');
+    const noPivot = applyAutomationEffect(
+      base,
+      'irrigation_controller',
+      base.clock,
+    );
+    expect(noPivot.notes[0]?.code).toBe('AUTOMATION_NO_PIVOT');
+  });
+
+  test('a dryer controller moves wet lots toward safe moisture and bills energy', () => {
+    const base = funded(80);
+    const withWet = {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'WET-1',
+          productId: 'corn',
+          quantity: 1000,
+          unit: 'bu',
+          valueCents: 100_000,
+          moisturePct: 20,
+        },
+      ],
+    };
+    const before = withWet.finance.cashCents;
+    const dried = applyAutomationEffect(
+      withWet,
+      'grain_dryer_controller',
+      withWet.clock,
+    );
+    const lot = dried.state.inventory.find((entry) => entry.id === 'WET-1');
+    expect(lot?.moisturePct).toBe(19.5);
+    expect(dried.state.finance.cashCents).toBeLessThan(before);
+    expect(dried.notes[0]?.code).toBe('AUTOMATION_GRAIN_DRIED');
+  });
+
+  test('a dryer controller idles instead of debt-financing when cash is short', () => {
+    const base = funded(80);
+    const withWet = {
+      ...base,
+      finance: { ...base.finance, cashCents: 5 },
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'WET-2',
+          productId: 'corn',
+          quantity: 1000,
+          unit: 'bu' as const,
+          valueCents: 100_000,
+          moisturePct: 20,
+        },
+      ],
+    };
+    const result = applyAutomationEffect(
+      withWet,
+      'grain_dryer_controller',
+      withWet.clock,
+    );
+    expect(result.notes[0]?.code).toBe('AUTOMATION_NO_CASH');
+    expect(
+      result.state.inventory.find((entry) => entry.id === 'WET-2')?.moisturePct,
+    ).toBe(20);
+    expect(result.state.finance.cashCents).toBe(5);
+  });
+
+  test('a security camera cuts a Night theft loss', () => {
+    const base = funded(80);
+    const clock = { ...base.clock, phase: 'night' as const, ticks: 10 };
+    const event = {
+      id: 'EVT-THEFT',
+      eventId: 'theft',
+      name: 'Theft',
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      startTick: clock.ticks,
+      expiresAtTick: clock.ticks + 1,
+      severity: 'high' as const,
+      affectedSystems: [],
+    };
+    const withEvent = { ...base, events: [...base.events, event] };
+    const ctx = { clock, seed: 'theft', inspectionProbability: 0 };
+    const exposed = theftNight(withEvent, ctx);
+    const bought = buyAutomationAsset(
+      base,
+      'security_camera',
+      undefined,
+      clock,
+    );
+    expect(bought.ok).toBe(true);
+    if (!bought.ok) throw new TypeError('purchase failed');
+    const guarded = theftNight(
+      {
+        ...bought.state,
+        events: [...bought.state.events, event],
+      },
+      ctx,
+    );
+    const exposedLoss = withEvent.finance.cashCents - exposed.finance.cashCents;
+    const guardedLoss =
+      bought.state.finance.cashCents - guarded.finance.cashCents;
+    expect(exposedLoss).toBe(25_000);
+    expect(guardedLoss).toBeLessThan(exposedLoss);
   });
 
   test('repetitive work adds an ergonomic strain hazard', () => {

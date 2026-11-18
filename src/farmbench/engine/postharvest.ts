@@ -194,8 +194,7 @@ export function processHarvestLot(
   }
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const dayKey = `${clock.yearIndex}:${clock.day}`;
-  const today =
-    (state.extendedSystems?.postharvest?.processedKg ?? {})[dayKey] ?? {};
+  const today = state.extendedSystems?.postharvest?.processedKg?.[dayKey] ?? {};
   const processed: Readonly<Record<string, number>> = Object.fromEntries(
     Object.entries(today).filter((entry) => typeof entry[1] === 'number'),
   );

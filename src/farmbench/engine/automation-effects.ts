@@ -8,7 +8,7 @@
 
 import type { AutomationAssetKind } from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
-import { postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Feed product ids an automatic feeder can draw, preferred first. */
@@ -298,6 +298,149 @@ function autoVentilation(
   };
 }
 
+/** Moisture ceiling a dryer controller works toward, in percent. */
+export const AUTO_DRYER_TARGET_MOISTURE_PCT = 15;
+
+/** Maximum moisture points removed from one lot per Night. */
+export const AUTO_DRYER_PCT_PER_NIGHT = 0.5;
+
+/** Energy cents charged per bushel-per-point of drying. */
+export const AUTO_DRYER_CENTS_PER_BU_POINT = 1;
+
+/** Uniformity points an irrigation controller restores per Night. */
+export const AUTO_IRRIGATION_UNIFORMITY_GAIN = 2;
+
+/** Keeps tracked pivots tuned, improving uniformity at irrigation settlement. */
+function autoIrrigationTuning(
+  state: FarmState,
+  linkedId?: string,
+): AutomationEffectResult {
+  const fields = state.fields.filter(
+    (field) =>
+      field.pivotUniformityPct !== undefined &&
+      (linkedId === undefined || field.id === linkedId),
+  );
+  if (fields.length === 0) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_PIVOT',
+          message: 'Irrigation controller has no tracked pivot to tune',
+        },
+      ],
+    };
+  }
+  const tuned = fields.filter(
+    (field) => (field.pivotUniformityPct ?? 100) < 100,
+  );
+  if (tuned.length === 0) return { state, notes: [] };
+  const ids = new Set(tuned.map((field) => field.id));
+  return {
+    state: {
+      ...state,
+      fields: state.fields.map((field) =>
+        ids.has(field.id)
+          ? {
+              ...field,
+              pivotUniformityPct: Math.min(
+                100,
+                (field.pivotUniformityPct ?? 0) +
+                  AUTO_IRRIGATION_UNIFORMITY_GAIN,
+              ),
+            }
+          : field,
+      ),
+    },
+    notes: [
+      {
+        code: 'AUTOMATION_IRRIGATION_TUNED',
+        message: `Irrigation controller improved uniformity on ${tuned.length} pivot(s)`,
+      },
+    ],
+  };
+}
+
+/** Dries stored wet grain toward safe moisture, charging energy. */
+function autoGrainDrying(
+  state: FarmState,
+  clock: SimClock,
+): AutomationEffectResult {
+  const wet = state.inventory.filter(
+    (lot) =>
+      lot.unit === 'bu' &&
+      lot.quantity > 0 &&
+      typeof lot.moisturePct === 'number' &&
+      lot.moisturePct > AUTO_DRYER_TARGET_MOISTURE_PCT,
+  );
+  if (wet.length === 0) return { state, notes: [] };
+  // Provisional energy budget from nameplate draw, matching the protected-
+  // structure convention of skipping (rather than debt-financing) Night
+  // energy the farm cannot cover.
+  const energyCents = wet.reduce(
+    (total, lot) =>
+      total +
+      Math.ceil(
+        lot.quantity *
+          Math.min(
+            AUTO_DRYER_PCT_PER_NIGHT,
+            (lot.moisturePct as number) - AUTO_DRYER_TARGET_MOISTURE_PCT,
+          ) *
+          AUTO_DRYER_CENTS_PER_BU_POINT,
+      ),
+    0,
+  );
+  if (state.finance.cashCents < energyCents) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_CASH',
+          message: `Dryer controller idled: ${energyCents}c energy unaffordable`,
+        },
+      ],
+    };
+  }
+  const inventory = state.inventory.map((lot) => {
+    if (!wet.some((candidate) => candidate.id === lot.id)) return lot;
+    const moisture = lot.moisturePct as number;
+    const removed = Math.min(
+      AUTO_DRYER_PCT_PER_NIGHT,
+      moisture - AUTO_DRYER_TARGET_MOISTURE_PCT,
+    );
+    return {
+      ...lot,
+      moisturePct: Math.round((moisture - removed) * 1000) / 1000,
+    };
+  });
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Automated grain drying',
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
+      { accountId: 'cash', direction: 'credit', amountCents: energyCents },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      inventory,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    notes: [
+      {
+        code: 'AUTOMATION_GRAIN_DRIED',
+        message: `Dryer controller moved ${wet.length} lot(s) toward ${AUTO_DRYER_TARGET_MOISTURE_PCT}% for ${energyCents}c`,
+      },
+    ],
+  };
+}
+
 /** Applies the Night effect for one installed asset kind. */
 export function applyAutomationEffect(
   state: FarmState,
@@ -316,6 +459,31 @@ export function applyAutomationEffect(
       return autoScraping(state, linkedId);
     case 'ventilation_controller':
       return autoVentilation(state, linkedId);
+    case 'irrigation_controller':
+      return autoIrrigationTuning(state, linkedId);
+    case 'grain_dryer_controller':
+      return autoGrainDrying(state, clock);
+    case 'security_camera':
+      return {
+        state,
+        notes: [
+          {
+            code: 'AUTOMATION_SECURITY_MONITORED',
+            message: 'Yard cameras monitored overnight; theft loss is deterred',
+          },
+        ],
+      };
+    case 'generator_auto_transfer':
+      return {
+        state,
+        notes: [
+          {
+            code: 'AUTOMATION_GENERATOR_READY',
+            message:
+              'Automatic transfer kept critical systems on standby power',
+          },
+        ],
+      };
     default:
       return { state, notes: [] };
   }
