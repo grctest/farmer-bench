@@ -91,6 +91,8 @@ function assertFieldSeams(state: FarmState): void {
       !optionalDate(field.lastTillageYearIndex, field.lastTillageDay) ||
       (field.establishmentBonusPct !== undefined &&
         !inRange(field.establishmentBonusPct, 0, 0.05)) ||
+      (field.transplantBonusPct !== undefined &&
+        !inRange(field.transplantBonusPct, 0, 0.05)) ||
       (field.soilCeiling !== undefined &&
         (!nonEmpty(field.soilCeiling.soilClass) ||
           (field.soilCeiling.ceilingMult !== undefined &&

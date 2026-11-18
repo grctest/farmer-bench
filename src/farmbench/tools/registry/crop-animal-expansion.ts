@@ -19,6 +19,12 @@ import {
   PROTECTED_STRUCTURES,
 } from '../../engine/protected-cultivation.ts';
 import { sensorIrrigationAdvice } from '../../engine/sensor-irrigation.ts';
+import {
+  isTransplantCrop,
+  raiseTransplants,
+  TRANSPLANT_CROPS,
+  useTransplantBatch,
+} from '../../engine/transplants.ts';
 import { setVariableIrrigation } from '../../engine/variable-irrigation.ts';
 import {
   asRecord,
@@ -28,6 +34,7 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+import { createPlantingWorkOrder } from '../registry-work-order-planting.ts';
 import {
   createFertilizerWorkOrder,
   createIrrigateWorkOrder,
@@ -414,6 +421,89 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 data: { revenueCents: result.revenueCents },
               }
             : { state, code: result.code, data: {} };
+        },
+      },
+    },
+    {
+      order: 153,
+      tool: {
+        name: 'raise_transplants',
+        domain: 'field_work',
+        action: 'raise_transplants',
+        phase: 'M/A/E',
+        description:
+          'Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.',
+        invoke: (state, args) => {
+          const input = asRecord(args);
+          const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
+          if (!isTransplantCrop(cropId)) {
+            return { state, code: 'UNKNOWN_CROP', data: { cropId } };
+          }
+          const result = raiseTransplants(
+            state,
+            stringArgAny(input, 'fieldId', 'field_id'),
+            cropId,
+            numberArg(input, 'cells', 0),
+            state.clock,
+          );
+          return result.ok
+            ? {
+                state: result.state,
+                code: 'OK',
+                data: {
+                  batchId: result.batch?.id,
+                  costCents: result.costCents,
+                },
+              }
+            : { state, code: result.code, data: { cropId } };
+        },
+      },
+    },
+    {
+      order: 154,
+      tool: {
+        name: 'plant_transplants',
+        domain: 'field_work',
+        action: 'plant_transplants',
+        phase: 'M/A/E',
+        description:
+          'Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.',
+        invoke: (state, args, context) => {
+          const input = asRecord(args);
+          const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+          const batchId = stringArgAny(input, 'batchId');
+          const batch = (
+            state.extendedSystems?.transplants?.batches ?? []
+          ).find((entry) => entry.id === batchId && entry.fieldId === fieldId);
+          if (batch === undefined) {
+            return { state, code: 'UNKNOWN_ID', data: { batchId } };
+          }
+          const created = createPlantingWorkOrder(
+            state,
+            {
+              fieldId,
+              cropId: batch.cropId,
+              ...(batch.cells > 0 ? { seedUnits: batch.cells } : {}),
+            },
+            context,
+          );
+          if (created.code !== 'OK') return created;
+          const used = useTransplantBatch(
+            created.state,
+            fieldId,
+            batchId,
+            state.clock,
+          );
+          if (!used.ok) return { state, code: used.code, data: { batchId } };
+          return {
+            state: used.state,
+            code: 'OK',
+            data: {
+              batchId,
+              cropId: batch.cropId,
+              profiles: TRANSPLANT_CROPS,
+            },
+          };
         },
       },
     },

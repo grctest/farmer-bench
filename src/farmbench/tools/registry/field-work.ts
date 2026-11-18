@@ -847,6 +847,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (action === 'assign') {
+          if (field.energyUse !== undefined) {
+            return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
+          }
           const acres = numberArg(input, 'acres', field.acres);
           if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
             return {

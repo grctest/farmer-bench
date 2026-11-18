@@ -456,7 +456,7 @@ function applyPlantCompletion(
   const establishmentBonus = establishmentBonusPct({
     mulchBeforeTill,
     rollInWindow: false,
-    priorBonusPct: 0,
+    priorBonusPct: field.transplantBonusPct ?? 0,
   });
   // skipping the plough on flagged ground costs stand health.
   const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;

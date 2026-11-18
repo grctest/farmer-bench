@@ -65,9 +65,9 @@ describe('labour compliance and power utilities', () => {
     expect(onTime.ok).toBe(true);
     if (!onTime.ok) throw new TypeError('filing failed');
     expect(onTime.penaltyCents).toBe(0);
-    const late = fileLabourFiling(base, 'child_labour_attestation', {
+    const late = fileLabourFiling(base, 'guest_worker_plan', {
       ...base.clock,
-      day: 100,
+      day: 200,
     });
     expect(late.ok).toBe(true);
     if (!late.ok) throw new TypeError('late filing failed');

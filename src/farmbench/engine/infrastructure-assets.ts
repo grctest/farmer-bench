@@ -263,6 +263,30 @@ export function repairInfrastructureAsset(
 }
 
 /** True when a failed asset blocks field work on the given field. */
+/** Number of failed assets of a kind; drives consumer-side penalties. */
+export function failedInfrastructureCount(
+  state: FarmState,
+  kind: InfrastructureAssetKind,
+): number {
+  return (state.extendedSystems?.infrastructure?.assets ?? []).filter(
+    (asset) => asset.failed === true && asset.kind === kind,
+  ).length;
+}
+
+/** Capacity lost per failed barn, in head. */
+export const FAILED_BARN_CAPACITY_LOSS_HEAD = 20;
+
+/** Spoilage multiplier added per failed grain bin or silo. */
+export const FAILED_BIN_SPOILAGE_STEP = 0.25;
+
+/** Extra spoilage from failed storage assets, capped at 2x. */
+export function failedStorageSpoilageFactor(state: FarmState): number {
+  const failed =
+    failedInfrastructureCount(state, 'grain_bin') +
+    failedInfrastructureCount(state, 'silo');
+  return Math.min(2, 1 + failed * FAILED_BIN_SPOILAGE_STEP);
+}
+
 /** Failed asset kinds that block work on a field. */
 export function failedInfrastructureKinds(
   state: FarmState,

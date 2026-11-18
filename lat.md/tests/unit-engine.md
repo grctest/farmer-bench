@@ -2831,3 +2831,9 @@ Covers [[tests/unit/engine/crop-animal-expansion.test.ts]] with 9 tests.
 Verifies that capital automation produces real Night effects (feed, eggs, milking clock, scraping, ventilation) with and without standing rules, scopes effects to a linked herd, robotic milkers satisfy the parlor gate, sensor probes tighten irrigation advice and schedule passes, and repetitive work adds an ergonomic strain hazard.
 
 Covers [[tests/unit/engine/effect-completeness.test.ts]] with 11 tests.
+
+## remaining gap items
+
+Verifies nursery transplant raising, maturation and establishment bonus, transplant tool gates, reduced housing capacity from a failed barn, and higher grain shrink from failed storage assets.
+
+Covers [[tests/unit/engine/remaining-gaps.test.ts]] with 5 tests.

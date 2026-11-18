@@ -756,6 +756,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
+        if (field.energyUse !== undefined) {
+          return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
+        }
         const acresValue = input['acres'];
         const acres = acresValue === undefined ? field.acres : acresValue;
         if (typeof acres !== 'number' || acres <= 0 || acres > field.acres) {

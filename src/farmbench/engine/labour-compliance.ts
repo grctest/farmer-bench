@@ -10,12 +10,13 @@ import { compliancePenaltyCents } from './compliance-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Recognised employment filings. */
-export const LABOUR_FILING_IDS = [
-  'minimum_wage_report',
-  'child_labour_attestation',
-  'guest_worker_plan',
-] as const;
+/**
+ * Recognised employment filings.
+ *
+ * Everyone on the farm is assumed to be of full working age, so there are no
+ * child-labour duties or age-gated work rules to model.
+ */
+export const LABOUR_FILING_IDS = ['minimum_wage_report', 'guest_worker_plan'] as const;
 
 /** One employment filing id. */
 export type LabourFilingId = (typeof LABOUR_FILING_IDS)[number];
@@ -38,13 +39,6 @@ export const LABOUR_FILING_REQUIREMENTS: readonly LabourFilingRequirement[] = [
     dueDay: 60,
     dailyPenaltyCents: 1500,
     penaltyCapCents: 45000,
-  },
-  {
-    id: 'child_labour_attestation',
-    name: 'Child-labour role attestation',
-    dueDay: 90,
-    dailyPenaltyCents: 2500,
-    penaltyCapCents: 60000,
   },
   {
     id: 'guest_worker_plan',

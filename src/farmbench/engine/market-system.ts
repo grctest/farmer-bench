@@ -12,6 +12,7 @@ import {
 import { openAirExposureLossBu } from './drying.ts';
 import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
 import { isEventActive } from './events.ts';
+import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
@@ -207,9 +208,9 @@ export function createMarketSystem(
           const structure = stored
             ? structuresById.get(lot.storageStructureId as string)
             : undefined;
-          const prepMultiplier = prepGated
-            ? binPrepSpoilageMultiplier(structure, clock)
-            : 1;
+          const prepMultiplier =
+            (prepGated ? binPrepSpoilageMultiplier(structure, clock) : 1) *
+            (stored ? failedStorageSpoilageFactor(state) : 1);
           // Staged outdoors: harvested grain with a recorded moisture that
           // sits unstored through the Night waits out a staging delay and
           // degrades via open-air exposure. Unstored lots without moisture

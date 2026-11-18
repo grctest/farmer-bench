@@ -20,6 +20,10 @@ import {
   isHousingKind,
   validateHousingState,
 } from '../../engine/housing.ts';
+import {
+  FAILED_BARN_CAPACITY_LOSS_HEAD,
+  failedInfrastructureCount,
+} from '../../engine/infrastructure-assets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -223,7 +227,21 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
     found.herd.housingId === housing.id
       ? Math.max(0, (occupancy.get(housing.id) ?? 0) - found.herd.head)
       : (occupancy.get(housing.id) ?? 0);
-  const gate = checkHousingCapacity(housing, currentAssigned, found.herd.head);
+  // Failed barns reduce usable capacity; the gate still reports HOUSING_FULL
+  // with the reduced figure so the agent can see why the move was refused.
+  const failedBarns = failedInfrastructureCount(state, 'barn');
+  const usableHousing: HousingState = {
+    ...housing,
+    capacityHead: Math.max(
+      0,
+      housing.capacityHead - failedBarns * FAILED_BARN_CAPACITY_LOSS_HEAD,
+    ),
+  };
+  const gate = checkHousingCapacity(
+    usableHousing,
+    currentAssigned,
+    found.herd.head,
+  );
   if (!gate.ok) {
     return {
       state,
@@ -232,7 +250,9 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
       data: {
         herdId,
         housingId,
-        capacityHead: housing.capacityHead,
+        capacityHead: usableHousing.capacityHead,
+        nominalCapacityHead: housing.capacityHead,
+        failedBarns,
         assignedHead: currentAssigned,
         requestedHead: found.herd.head,
       },

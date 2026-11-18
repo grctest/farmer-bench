@@ -46,4 +46,4 @@ Advice, information economy, certification, compliance, documents, events, commu
 
 Post-harvest lines, protected structures, variable-rate irrigation, fertigation, wool and aquaculture tools extend the field and animal surface.
 
-[[src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries]] registers wash/pack, cooling, grading, greenhouse, VRI, fertigation, shear, pond, harvest and sale tools in field_work, livestock and markets domains.
+[[src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries]] registers wash/pack, cooling, grading, greenhouse, VRI, fertigation, transplant raising/planting, shear, pond, harvest and sale tools in field_work, livestock and markets domains.

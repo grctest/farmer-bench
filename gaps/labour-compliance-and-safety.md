@@ -9,7 +9,7 @@ The crew is modelled as workers with skills, schedules, fatigue, pay, morale, tr
 
 Missing, and confirmed as good ideas by the user:
 
-1. **Employment-law compliance** — minimum wage, overtime, child labour, and seasonal guest-worker (H-2A-style) programs as real obligations with deadlines and penalties.
+1. **Employment-law compliance** — minimum wage, overtime and seasonal guest-worker (H-2A-style) programs as real obligations with deadlines and penalties. (Scope decision: everyone is of full working age, so there are no child-labour duties or age-gated work rules. Any proposal text below mentioning child labour is superseded.)
 2. **Practical safety equipment and exposure** — PPE purchasing/use, heat-stress exposure, and ergonomic injury — framed strictly as *farm-work safety*, not the farmer's life.
 
 ## Proposal
@@ -54,7 +54,7 @@ Reuse the compliance framework rather than building a new one:
 
 ### Build sequence
 
-1. Extend `COMPLIANCE_FILING_REQUIREMENTS`/`evaluateComplianceFiling` with employment obligations (minimum-wage report, overtime record, child-labour attestation, seasonal guest-worker filing) and penalties; add `file_labour_compliance` + `get_labour_compliance_status`.
+1. Extend `COMPLIANCE_FILING_REQUIREMENTS`/`evaluateComplianceFiling` with employment obligations (minimum-wage report, overtime record, seasonal guest-worker filing) and penalties; add `file_labour_compliance` + `get_labour_compliance_status`. (No child-labour items: see scope note above.)
 2. Add an ongoing wage-floor check in the payroll/settlement path (hiring already validates `wage_bands`), posting back-pay and a violation on breach.
 3. Add a seasonal guest-worker program (catalog window, lead time, wage, housing obligation) through the hiring path.
 4. Add PPE as input products + `issue_ppe`; feed PPE coverage into `evaluateWorkSafety`/`safetyHazardRate` per task type.
@@ -79,5 +79,5 @@ Reuse the compliance framework rather than building a new one:
 
 - **Neutral scoring:** compliance and PPE affect score only through wages, penalties, claims, injuries, and lost work. No "good citizen" bonus.
 - **Determinism:** heat/ergonomic injuries and inspections draw from dedicated `RNG_STREAMS` entries addressed by seed/day/worker.
-- **Invariants:** wage >= catalog floor for active workers, no prohibited child-labour assignment, PPE issue records reference real workers/stock, heat-risk within bounds, bounded compliance record caps.
+- **Invariants:** wage >= catalog floor for active workers, PPE issue records reference real workers/stock, heat-risk within bounds, bounded compliance record caps. (No child-labour assignment checks: all workers count as full working age.)
 - **Tests:** underpayment posts back-pay and penalty; overtime premium accrues; guest-worker window and lead time enforced; missing PPE raises incident probability; heat/ergonomic injuries reduce capacity; inspection detects violations; dual-basis NAV reconciles and exploit bots cannot profit from skipping compliance.

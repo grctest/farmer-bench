@@ -716,7 +716,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_labour_compliance',
       phase: 'M/A/E',
       description:
-        'File an employment record (minimum_wage_report, child_labour_attestation, guest_worker_plan). Late filings are priced immediately.',
+        'File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const filingId = stringArgAny(input, 'filingId', 'filing_id');

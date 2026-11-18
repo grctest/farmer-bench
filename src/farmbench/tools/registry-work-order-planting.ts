@@ -55,6 +55,8 @@ export function createPlantingWorkOrder(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
+  // Energy-site refusal lives in createOperationWorkOrder below, which is the
+  // single choke for all field work orders; no per-tool duplicate is needed.
   const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
   const crop = context?.catalog?.crops.crops.find(
     (candidate) => candidate.id === cropId,

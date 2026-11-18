@@ -32,6 +32,7 @@ import {
   isRoutineProcedure,
   MAX_PROCEDURES_PER_HERD,
 } from '../routine-husbandry.ts';
+import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
 import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
 import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import type { FarmState } from './types.ts';
@@ -81,6 +82,20 @@ export function assertExpansionState(state: FarmState): void {
     ) {
       throw new TypeError('postharvest line is invalid');
     }
+  }
+  const batches = extended?.transplants?.batches ?? [];
+  if (
+    batches.length > MAX_TRANSPLANT_BATCHES ||
+    batches.some(
+      (batch) =>
+        batch.cells < 1 ||
+        batch.cropId.length === 0 ||
+        batch.readyDay < 1 ||
+        batch.readyDay > 365 ||
+        batch.readyYearIndex < 0,
+    )
+  ) {
+    throw new TypeError('transplant batches are invalid');
   }
   const structures = extended?.protectedStructures ?? [];
   if (structures.length > MAX_PROTECTED_STRUCTURES) {

@@ -156,6 +156,8 @@ export interface FieldState {
     readonly installedYearIndex: number;
     readonly installedDay: number;
   };
+  /** Establishment benefit from nursery-raised transplants, consumed at planting. */
+  readonly transplantBonusPct?: number;
   /** Zone-scoped irrigation multipliers for variable-rate passes. */
   readonly variableIrrigation?: readonly {
     readonly zoneId: string;
