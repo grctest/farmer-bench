@@ -166,6 +166,98 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
 
 // @lat: [[invariants#Invariants#Livestock and community]]
 /** Checks livestock counts and condition values for consistency. */
+const PREDATOR_IDS = ['coyote', 'fox', 'raptor', 'feral_dog'] as const;
+const PREDATOR_CONTROL_IDS = [
+  'electric_fence',
+  'night_penning',
+  'guardian_dog',
+  'lighting',
+  'trap',
+] as const;
+
+/** Validates bounded predation, disposal and hygiene records. */
+export function assertPredationState(state: FarmState): void {
+  for (const herd of state.livestock) {
+    const seam = herd.predation;
+    if (seam === undefined) continue;
+    if (seam.events.length > 24 || seam.controls.length > 8) {
+      throw new TypeError('predation collections exceed their caps');
+    }
+    if (
+      seam.events.some(
+        (event) =>
+          !(PREDATOR_IDS as readonly string[]).includes(event.predatorId) ||
+          !['kill', 'injury', 'stress'].includes(event.kind) ||
+          event.head < 0 ||
+          event.day < 1 ||
+          event.day > 365,
+      )
+    ) {
+      throw new TypeError('predation event is invalid');
+    }
+    if (
+      seam.controls.some(
+        (control) =>
+          !(PREDATOR_CONTROL_IDS as readonly string[]).includes(
+            control.controlId,
+          ) ||
+          control.conditionPct < 0 ||
+          control.conditionPct > 100,
+      )
+    ) {
+      throw new TypeError('predator control is invalid');
+    }
+    if (
+      seam.disposalMethod !== undefined &&
+      !['render', 'compost', 'bury'].includes(seam.disposalMethod)
+    ) {
+      throw new TypeError('disposal method is unknown');
+    }
+    if (
+      (seam.beddingConditionPct ?? 100) < 0 ||
+      (seam.beddingConditionPct ?? 100) > 100 ||
+      (seam.pestCount ?? 0) < 0
+    ) {
+      throw new TypeError('barn hygiene is out of bounds');
+    }
+  }
+}
+
+/** Validates a bounded poultry lifecycle seam on each herd that carries one. */
+export function assertPoultryState(state: FarmState): void {
+  for (const herd of state.livestock) {
+    const cycle = herd.poultryCycle;
+    if (cycle === undefined) continue;
+    if (cycle.batches.length > 12 || cycle.incubatorCapacityEggs < 1) {
+      throw new TypeError('poultry cycle exceeds its bounds');
+    }
+    const ids = new Set(cycle.batches.map((batch) => batch.id));
+    if (ids.size !== cycle.batches.length) {
+      throw new TypeError('poultry batch ids must be unique');
+    }
+    if (
+      cycle.batches.some(
+        (batch) =>
+          !['incubating', 'rearing', 'laying', 'finish'].includes(
+            batch.phase,
+          ) ||
+          !['layers', 'broilers'].includes(batch.kind) ||
+          batch.eggsSet < 0 ||
+          batch.hatched < 0 ||
+          batch.birdCount < 0 ||
+          batch.hatched > batch.eggsSet ||
+          (batch.photoperiodHours !== undefined &&
+            (batch.photoperiodHours < 8 || batch.photoperiodHours > 18)),
+      )
+    ) {
+      throw new TypeError('poultry batch is invalid');
+    }
+    if (cycle.moltCount < 0) {
+      throw new TypeError('poultry molt count is negative');
+    }
+  }
+}
+
 export function assertLivestock(state: FarmState): void {
   assertHousingInvariants(state);
   for (const herd of state.livestock) {

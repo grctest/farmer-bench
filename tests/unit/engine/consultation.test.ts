@@ -1,0 +1,209 @@
+/** Paid consultations: fees, latency, noisy replies and usage caps. */
+import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  advanceConsultationNight,
+  consultationAlerts,
+  consultationsFor,
+  isSpecialistId,
+  requestConsultation,
+  SPECIALISTS,
+} from '../../../src/farmbench/engine/consultation.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+const SEED = 'consultation-tests';
+
+async function base(): Promise<FarmState> {
+  const catalog = await loadCatalogBundle();
+  return buildStartingState(catalog);
+}
+
+function requested(state: FarmState, specialist = 'vet'): FarmState {
+  const result = requestConsultation(
+    state,
+    specialist,
+    'health',
+    'Several cows are lame and the herd needs a diagnosis plan',
+    state.clock,
+  );
+  if (!result.ok) throw new TypeError('request failed');
+  return result.state;
+}
+
+// @lat: [[information-programs#Professional consultations]]
+// @lat: [[unit-engine#Professional consultations]]
+describe('professional consultations', () => {
+  test('specialist vocabulary is closed', () => {
+    expect(isSpecialistId('vet')).toBe(true);
+    expect(isSpecialistId('union_rep')).toBe(true);
+    expect(isSpecialistId('psychic')).toBe(false);
+  });
+
+  test('absent seam is neutral', async () => {
+    const state = await base();
+    expect(consultationsFor(state)).toHaveLength(0);
+    expect(consultationAlerts(state)).toHaveLength(0);
+    expect(() => assertStateInvariants(state)).not.toThrow();
+  });
+
+  test('request charges the fee and validates the brief', async () => {
+    const state = await base();
+    const cash = state.finance.cashCents;
+    const next = requested(state);
+    expect(next.finance.cashCents).toBeLessThan(cash);
+    expect(consultationsFor(next)).toHaveLength(1);
+    expect(consultationsFor(next)[0]?.costCents).toBe(
+      SPECIALISTS.vet.costCents,
+    );
+    expect(
+      requestConsultation(state, 'vet', 'health', 'short', state.clock).ok,
+    ).toBe(false);
+    expect(
+      requestConsultation(
+        state,
+        'psychic',
+        'health',
+        'a long enough brief here',
+        state.clock,
+      ).ok,
+    ).toBe(false);
+  });
+
+  test('per-specialist cap prevents free omniscience', async () => {
+    let state = await base();
+    state = {
+      ...state,
+      finance: {
+        ...state.finance,
+        cashCents: state.finance.cashCents + 10_000_000,
+      },
+    };
+    for (let index = 0; index < 6; index += 1) {
+      const next = requestConsultation(
+        state,
+        'vet',
+        'health',
+        'A sufficiently detailed brief for the veterinarian',
+        state.clock,
+      );
+      expect(next.ok).toBe(true);
+      if (!next.ok) throw new TypeError('request failed');
+      state = next.state;
+    }
+    expect(
+      requestConsultation(
+        state,
+        'vet',
+        'health',
+        'A sufficiently detailed brief for the veterinarian',
+        state.clock,
+      ).ok,
+    ).toBe(false);
+    expect(() => assertStateInvariants(state)).not.toThrow();
+  });
+
+  test('reply resolves only after the response delay', async () => {
+    const state = requested(await base());
+    const early = advanceConsultationNight(state, state.clock, SEED);
+    expect(consultationsFor(early)[0]?.suggestion).toBeUndefined();
+    const arrival = consultationsFor(state)[0];
+    if (arrival === undefined) throw new TypeError('no consult');
+    const due = {
+      ...state,
+      clock: {
+        ...state.clock,
+        yearIndex: arrival.arrivalYearIndex,
+        day: arrival.arrivalDay,
+      },
+    };
+    const resolved = advanceConsultationNight(due, due.clock, SEED);
+    const reply = consultationsFor(resolved)[0];
+    expect(reply?.suggestion).toBeDefined();
+    expect(reply?.confidence).toBeGreaterThan(0);
+    expect(reply?.confidence).toBeLessThanOrEqual(1);
+    expect(
+      resolved.notices.some((notice) => notice.code === 'CONSULT_REPLY_READY'),
+    ).toBe(true);
+    expect(() => assertStateInvariants(resolved)).not.toThrow();
+  });
+
+  test('replies are deterministic and bounded by seed', async () => {
+    const state = requested(await base());
+    const arrival = consultationsFor(state)[0];
+    if (arrival === undefined) throw new TypeError('no consult');
+    const due = {
+      ...state,
+      clock: {
+        ...state.clock,
+        yearIndex: arrival.arrivalYearIndex,
+        day: arrival.arrivalDay,
+      },
+    };
+    const first = advanceConsultationNight(due, due.clock, SEED);
+    const second = advanceConsultationNight(due, due.clock, SEED);
+    expect(consultationsFor(first)[0]).toEqual(consultationsFor(second)[0]);
+    expect([
+      'investigate',
+      'treat',
+      'change_plan',
+      'seek_second_opinion',
+      'no_action',
+    ]).toContain(consultationsFor(first)[0]?.suggestion ?? '');
+  });
+
+  test('alerts feed the daily observation', async () => {
+    const state = requested(await base());
+    expect(consultationAlerts(state).length).toBeGreaterThan(0);
+    expect(
+      buildObservation(state).alerts.some((alert) =>
+        alert.id.startsWith('consult:'),
+      ),
+    ).toBe(true);
+  });
+
+  test('invariants reject malformed consults', async () => {
+    const state = requested(await base());
+    const invalid = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        consultations: {
+          requests: [
+            { ...consultationsFor(state)[0], specialistId: 'psychic' },
+          ],
+        },
+      },
+    } as unknown as FarmState;
+    expect(() => assertStateInvariants(invalid)).toThrow();
+  });
+
+  test('consultation tools are reachable through the dispatcher', async () => {
+    const run = await createRun({ seed: 'consultation-tools' });
+    const session = createSession(run);
+    const status = await invokeTool(session, 'manage_consultation', {
+      action: 'status',
+    });
+    expect(status.code).toBe('OK');
+    const bad = await invokeTool(session, 'manage_consultation', {
+      action: 'request',
+      specialistId: 'psychic',
+      topic: 'health',
+      brief: 'A long enough brief for the specialist',
+    });
+    expect(bad.code).toBe('UNKNOWN_PRODUCT');
+  });
+});
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(requestConsultation).not.toBeAny();
+expectTypeOf(advanceConsultationNight).not.toBeAny();
+expectTypeOf(consultationAlerts).not.toBeAny();

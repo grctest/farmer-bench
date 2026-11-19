@@ -16,6 +16,7 @@ import {
   TASK_KIND_SPECS,
   upsertWorkerSeam,
 } from './task-assignments.ts';
+import { advanceStandingDuties, withinSpendAuthority } from './workforce.ts';
 
 /** Synthetic owner operator id used by the scheduler and labour night. */
 export const ORG_OWNER_ID = 'W-owner';
@@ -202,9 +203,13 @@ export function verifyTask(
 }
 
 /** Closes overdue lifecycle tasks; critical unreviewed work fails closed. */
-export function advanceDelegationNight(state: FarmState): FarmState {
-  const tasks = state.taskAssignments;
-  if (tasks === undefined) return state;
+export function advanceDelegationNight(
+  state: FarmState,
+  seed = 'farmbench',
+): FarmState {
+  const seeded = advanceStandingDuties(state, seed);
+  const tasks = seeded.taskAssignments;
+  if (tasks === undefined) return seeded;
   let changed = false;
   const advanced = tasks.map((task) => {
     if (
@@ -419,6 +424,9 @@ export function delegateWorkOrder(
   if (worker === undefined) return { ok: false, code: 'UNKNOWN_WORKER' };
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
+  }
+  if (!withinSpendAuthority(state, managerId, order.acres)) {
+    return { ok: false, code: 'APPROVAL_REQUIRED' };
   }
   if (
     isQualified !== undefined &&

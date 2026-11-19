@@ -1,0 +1,2 @@
+v6:aacd82c2ea3f11d5657ac232b00e7c1d8333fc40
+{"path":"src/farmbench/tools/registry/consultation.ts","symbols":[{"name":"consultationToolEntries","kind":"const","startLine":17,"endLine":90,"signature":"const consultationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.5243250000003172,"hashMs":0.016630999998596963,"cacheReadMs":2.073693000000276,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6210300000002462}}

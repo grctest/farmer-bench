@@ -24,7 +24,9 @@ Reputation adjusts prices and terms per counterparty and is earned through sale 
 
 ## Succession
 
-Retirement and illness are active, non-terminal owner states while death ends the run without inheritance; the ownership-transfer tool and transfer machinery were removed under Plan 29 Batch 6. [[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] files succession plans via `plan_succession` with estate liquidity, [[src/farmbench/engine/succession.ts#advanceSuccessionNight]] auto-files an illness plan after a prolonged owner injury, and [[src/farmbench/engine/owner-lifecycle.ts#retireOwner]], [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerIllness]] plus [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerDeath]] drive labor availability and run termination. Standard opening state has no owner-lifecycle seam.
+Retirement and illness are active, non-terminal owner states while death ends the run without inheritance; the ownership-transfer tool and transfer machinery were removed under Plan 29 Batch 6.
+
+[[src/farmbench/tools/registry/operations.ts#operationsToolEntries]] files succession plans via `plan_succession` with estate liquidity, [[src/farmbench/engine/succession.ts#advanceSuccessionNight]] auto-files an illness plan after a prolonged owner injury, and [[src/farmbench/engine/owner-lifecycle.ts#retireOwner]], [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerIllness]] plus [[src/farmbench/engine/owner-lifecycle.ts#recordOwnerDeath]] drive labor availability and run termination. Standard opening state has no owner-lifecycle seam.
 
 ## Animal care
 

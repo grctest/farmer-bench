@@ -1,0 +1,62 @@
+/** Agent tool for a consolidated daily work-window read. */
+// @lat: [[weather#Work windows]]
+
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  assessWorkWindow,
+  enableWorkWindows,
+  workWindowAlerts,
+} from '../../engine/work-windows.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Single entry point for the opt-in work-window domain. */
+export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 108.0,
+    tool: {
+      name: 'manage_work_windows',
+      domain: 'observe',
+      action: 'manage_work_windows',
+      phase: 'M/A/E',
+      description:
+        'Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.',
+      invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        switch (action) {
+          case 'enable':
+            return {
+              state: enableWorkWindows(state),
+              code: 'OK' as const,
+              data: { enabled: true },
+            };
+          case 'read': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const field =
+              fieldId.length === 0
+                ? undefined
+                : state.fields.find((item) => item.id === fieldId);
+            const windows = assessWorkWindow(state, field?.trafficable ?? true);
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                day: state.clock.day,
+                fieldId: field?.id ?? null,
+                windows,
+                alerts: workWindowAlerts(state).map((alert) => alert.id),
+              },
+            };
+          }
+          default:
+            return { state, code: 'VALIDATION_ERROR', data: { action } };
+        }
+      },
+    },
+  },
+];

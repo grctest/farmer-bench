@@ -252,7 +252,11 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'debit',
               amountCents: salePriceCents,
             },
-            { accountId: 'land', direction: 'credit', amountCents: salePriceCents },
+            {
+              accountId: 'land',
+              direction: 'credit',
+              amountCents: salePriceCents,
+            },
           ],
         );
         return {
@@ -268,9 +272,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 (parcel) => parcel.parcelId !== parcelId,
               ),
             },
-            fields: state.fields.filter(
-              (field) => field.parcelId !== parcelId,
-            ),
+            fields: state.fields.filter((field) => field.parcelId !== parcelId),
           },
           code: 'OK',
           data: {
@@ -333,8 +335,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           leaseId:
             stringArg(input, 'leaseId') ||
             `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`,
-          acres:
-            typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 0,
+          acres: typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 0,
           annualRentCentsPerAcre:
             typeof rawAcres === 'number' && rawAcres > 0
               ? Math.round(annualRentCents / rawAcres)

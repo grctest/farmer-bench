@@ -1,0 +1,2 @@
+v6:023acaf3835a6fff2d9410f4063edd631769e1d0
+{"path":"src/farmbench/tools/registry/herd-work.ts","symbols":[{"name":"herdWorkToolEntries","kind":"const","startLine":24,"endLine":120,"signature":"const herdWorkToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0588169999991806,"hashMs":0.03096200000072713,"cacheReadMs":2.005979000001389,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0078770000000077}}

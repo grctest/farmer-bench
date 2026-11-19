@@ -17,6 +17,7 @@ import { certificationToolEntries } from './registry/certification.ts';
 import { clockToolEntries } from './registry/clock.ts';
 import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
+import { consultationToolEntries } from './registry/consultation.ts';
 import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
 import { delegationToolEntries } from './registry/delegation.ts';
 import { disasterAidToolEntries } from './registry/disaster-aid.ts';
@@ -29,7 +30,10 @@ import { farmSecurityToolEntries } from './registry/farm-security.ts';
 import { fieldWorkToolEntries } from './registry/field-work.ts';
 import { financeToolEntries } from './registry/finance.ts';
 import { foundationToolEntries } from './registry/foundation.ts';
+import { greenhouseToolEntries } from './registry/greenhouse.ts';
+import { harvestLogisticsToolEntries } from './registry/harvest-logistics.ts';
 import { herdHealthToolEntries } from './registry/herd-health.ts';
+import { herdWorkToolEntries } from './registry/herd-work.ts';
 import { housingToolEntries } from './registry/housing.ts';
 import { imageryToolEntries } from './registry/imagery.ts';
 import { infoAdviceToolEntries } from './registry/info-advice.ts';
@@ -45,9 +49,12 @@ import { laborPerformanceToolEntries } from './registry/labor-performance.ts';
 import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { landEnterpriseToolEntries } from './registry/land-enterprises.ts';
 import { leasesToolEntries } from './registry/leases.ts';
+import { lettersToolEntries } from './registry/letters.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
+import { marketRhythmToolEntries } from './registry/market-rhythm.ts';
 import { manureToolEntries } from './registry/manure.ts';
+import { manureStorageToolEntries } from './registry/manure-storage.ts';
 import { marketChannelsToolEntries } from './registry/market-channels.ts';
 import { marketsToolEntries } from './registry/markets.ts';
 import { specialtyMarketToolEntries } from './registry/markets-specialty.ts';
@@ -56,20 +63,28 @@ import { observabilityToolEntries } from './registry/observability.ts';
 import { observeToolEntries } from './registry/observe.ts';
 import { operationsToolEntries } from './registry/operations.ts';
 import { perennialBlockToolEntries } from './registry/perennial-blocks.ts';
+import { poultryToolEntries } from './registry/poultry.ts';
+import { predationToolEntries } from './registry/predation.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { recordsToolEntries } from './registry/records.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
 import { soilAmendmentToolEntries } from './registry/soil-amendments.ts';
+import { shopToolEntries } from './registry/shop.ts';
 import { speciesHusbandryToolEntries } from './registry/species-husbandry.ts';
+import { sprayerHygieneToolEntries } from './registry/sprayer-hygiene.ts';
 import { storageToolEntries } from './registry/storage.ts';
 import { valueAddedToolEntries } from './registry/value-added-processing.ts';
+import { waterOpsToolEntries } from './registry/water-operations.ts';
 import { waterToolEntries } from './registry/water.ts';
 import { wildlifeToolEntries } from './registry/wildlife.ts';
+import { workWindowToolEntries } from './registry/work-windows.ts';
+import { workforceToolEntries } from './registry/workforce.ts';
 import type {
   OrderedToolDefinition,
   ToolDefinition,
 } from './registry-types.ts';
 import { isToolAvailableInPhase } from './registry-types.ts';
+import { forageToolEntries } from './registry-work-order-forage.ts';
 
 export type {
   ToolDefinition,
@@ -87,17 +102,27 @@ export { isToolAvailableInPhase } from './registry-types.ts';
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
   ...observabilityToolEntries,
+  ...workWindowToolEntries,
+  ...greenhouseToolEntries,
+  ...shopToolEntries,
+  ...marketRhythmToolEntries,
+  ...harvestLogisticsToolEntries,
+  ...herdWorkToolEntries,
   ...infoAdviceToolEntries,
   ...infoEconomyToolEntries,
   ...infoValueToolEntries,
   ...eventsToolEntries,
   ...memoryToolEntries,
+  ...lettersToolEntries,
+  ...consultationToolEntries,
   ...documentsToolEntries,
   ...recordsToolEntries,
   ...schedulerToolEntries,
   ...fieldWorkToolEntries,
   ...wildlifeToolEntries,
+  ...forageToolEntries,
   ...soilAmendmentToolEntries,
+  ...sprayerHygieneToolEntries,
   ...perennialBlockToolEntries,
   ...intercroppingToolEntries,
   ...imageryToolEntries,
@@ -105,6 +130,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...valueAddedToolEntries,
   ...housingToolEntries,
   ...manureToolEntries,
+  ...manureStorageToolEntries,
   ...logisticsToolEntries,
   ...financeToolEntries,
   ...marketsToolEntries,
@@ -123,11 +149,14 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...farmSecurityToolEntries,
   ...farmPlanToolEntries,
   ...speciesHusbandryToolEntries,
+  ...poultryToolEntries,
+  ...predationToolEntries,
   ...beesToolEntries,
   ...machineryToolEntries,
   ...laborToolEntries,
   ...laborPayrollToolEntries,
   ...laborPerformanceToolEntries,
+  ...workforceToolEntries,
   ...delegationToolEntries,
   ...diversificationToolEntries,
   ...cropAnimalExpansionToolEntries,
@@ -139,6 +168,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...communityToolEntries,
   ...apiaryToolEntries,
   ...waterToolEntries,
+  ...waterOpsToolEntries,
   ...landAuctionsToolEntries,
   ...advancedSystemsToolEntries,
   ...advancedReproductionToolEntries,

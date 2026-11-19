@@ -32,6 +32,9 @@ export const WORK_ORDER_OPERATIONS = [
   'custom_hire',
   'winterise_irrigation',
   'verify_field',
+  'mow_forage',
+  'rake_forage',
+  'bale_forage',
 ] as const;
 
 /** Named work order operation variant used across work orders. */
@@ -133,6 +136,8 @@ export type WorkOrderEffectData =
       readonly tankMixIds?: readonly string[];
       readonly waterVolumeLPerAc?: number;
       readonly expiredStockOverride?: boolean;
+      /** Sprayer hygiene: spraying across an unclean product changeover at risk. */
+      readonly uncleanOverride?: boolean;
       /** T10 spray ticket (all optional): map/buffer/stop-rule/rate-card/read-back. */
       readonly mapRef?: string;
       readonly bufferM?: number;
@@ -171,6 +176,12 @@ export type WorkOrderEffectData =
       readonly partsStatus?: string;
     }
   | { readonly kind: 'winterise_irrigation' }
+  | {
+      readonly kind: 'forage_field';
+      readonly operation: 'mow_forage' | 'rake_forage' | 'bale_forage';
+      readonly cropId: string;
+      readonly storageId?: string;
+    }
   | {
       readonly kind: 'verify_field';
       readonly checkKind: VerifyCheckKind;

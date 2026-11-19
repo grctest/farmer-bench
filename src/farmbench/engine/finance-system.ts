@@ -9,6 +9,7 @@
  */
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
+import { advanceConsultationNight } from './consultation.ts';
 import {
   inspectionLotteryNight,
   statusNoticesNight,
@@ -49,6 +50,8 @@ import {
   patronageNight,
   theftNight,
 } from './finance/transfers-night.ts';
+import { advanceManureStorageNight } from './manure-storage.ts';
+import { advanceMarketRhythmNight } from './market-rhythm.ts';
 import type { TickSystem } from './tick.ts';
 
 export { DEFAULT_INSPECTION_PROBABILITY } from './finance/night-context.ts';
@@ -111,6 +114,9 @@ export function createFinanceSystem(
       next = interestAccrualNight(next, ctx);
       next = settlementSweepsNight(next, ctx);
       next = covenantsNight(next, ctx);
+      next = advanceConsultationNight(next, ctx.clock, ctx.seed);
+      next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
+      next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
       return next;
     },
   };

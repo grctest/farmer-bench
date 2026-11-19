@@ -25,6 +25,7 @@ import {
   extractSprayTicketFields,
   sprayTicketEffectFields,
 } from '../engine/spray-ticket-terms.ts';
+import { changeoverReason } from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   appendInstructionAudit,
@@ -875,6 +876,20 @@ export function createSprayWorkOrder(
       data: { field: 'rate_l_ac', reason: 'rate must be finite and positive' },
     };
   }
+  // Sprayer hygiene: a registered machine carrying a different product class
+  // must be cleaned before this load. Absent registration is a no-op.
+  const sprayerMachineId =
+    stringArgAny(input, 'machineId', 'machine_id') ||
+    stringArgAny(input, 'implementId', 'implement_id');
+  const changeover = changeoverReason(state, sprayerMachineId, productId);
+  const uncleanOverride = input['uncleanOverride'] === true;
+  if (changeover !== undefined && !uncleanOverride) {
+    return {
+      state,
+      code: changeover,
+      data: { fieldId, productId, sprayerMachineId },
+    };
+  }
   // REALISM (work-order coverage): zoneId/zones[] scope spray to zone acres.
   const sprayZones = acresForZoneCreate(field, input);
   if (sprayZones.error !== undefined) {
@@ -1076,6 +1091,7 @@ export function createSprayWorkOrder(
       ...(tankMixIds === undefined ? {} : { tankMixIds }),
       ...(typeof waterVolumeLPerAc !== 'number' ? {} : { waterVolumeLPerAc }),
       ...(expiredStockOverride ? { expiredStockOverride: true } : {}),
+      ...(uncleanOverride ? { uncleanOverride: true } : {}),
       ...sprayTicketEffectFields(ticketParsed.ticket),
     },
   );

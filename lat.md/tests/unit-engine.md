@@ -1946,7 +1946,9 @@ Covers [[tests/unit/engine/calibrated-weather.test.ts]] with 7 tests.
 
 ## calibrated livestock and machinery (Plan 29 batch 5)
 
-Verifies the calibrated Plan 29 batch 5 species baselines, Wood's lactation curve and dry-off, component pricing and SCC gates, bloom calendar and apiary economics, reportable-disease responses and withdrawal clocks, and machinery, labor, bin and transport values.
+Verifies the calibrated Plan 29 batch 5 baselines across livestock, dairy, apiary, and machinery.
+
+Species lifecycle values, Wood's lactation curve and dry-off, component pricing and SCC gates, bloom calendar and apiary economics, reportable-disease responses and withdrawal clocks, and machinery, labor, bin and transport values.
 
 Covers [[tests/unit/engine/calibrated-livestock.test.ts]] with 6 tests.
 
@@ -2780,13 +2782,17 @@ Covers [[tests/unit/engine/zone-persistence.test.ts]] with 4 tests.
 
 ## owner work capacity and injury exposure
 
-Verifies owner work capacity: hazardous exposure raises the nightly injury hazard and names its cause, daily exposure is bounded and consumed, capacity falls to zero while immobile then recovers, a recovered owner is releaseable at Night, and vague night instructions are recorded as unguarded exposure.
+Verifies owner work capacity: hazardous exposure raises the nightly injury hazard and names its cause.
+
+Daily exposure is bounded and consumed, capacity falls to zero while immobile then recovers, a recovered owner is releaseable at Night, and vague night instructions are recorded as unguarded exposure.
 
 Covers [[tests/unit/engine/owner-work-capacity.test.ts]] with 5 tests.
 
 ## crop care expansion
 
-Verifies crop care expansion: tillage policy defaults to legacy conventional and changes residue on till, beneficial releases suppress pest damage within a bounded window, agent-authored crop plans produce transparent budgets, and crop tools are reachable through the dispatcher.
+Verifies crop care expansion: tillage policy defaults to legacy conventional and changes residue on till.
+
+Beneficial releases suppress pest damage within a bounded window, agent-authored crop plans produce transparent budgets, and crop tools are reachable through the dispatcher.
 
 Covers [[tests/unit/engine/crop-care-expansion.test.ts]] with 7 tests.
 
@@ -2798,7 +2804,9 @@ Covers [[tests/unit/engine/animal-care-expansion.test.ts]] with 3 tests.
 
 ## costed automation
 
-Verifies capital automation: scale-gated purchase posts capital, an installed asset enables a rule that otherwise records no_execution_seam, an outage stops automation until a generator carries the load, and automation tools are reachable through the dispatcher.
+Verifies capital automation: scale-gated purchase posts capital, and an installed asset enables a rule that otherwise records no_execution_seam.
+
+An outage stops automation until a generator carries the load, and automation tools are reachable through the dispatcher.
 
 Covers [[tests/unit/engine/costed-automation.test.ts]] with 5 tests.
 
@@ -2816,7 +2824,9 @@ Covers [[tests/unit/engine/diversified-enterprises.test.ts]] with 4 tests.
 
 ## deferred wiring
 
-Verifies the deferred seams: two-way task blockers/refusal/re-instruction, delegated work orders, foreman chore allowlists, owner capability blocking at the dispatcher, urgency hire pricing during injury, failed-infrastructure consumer gates, and live weather heat hazard.
+Verifies the deferred seams: two-way task blockers/refusal/re-instruction, delegated work orders, and foreman chore allowlists.
+
+Owner capability blocking at the dispatcher, urgency hire pricing during injury, failed-infrastructure consumer gates, and live weather heat hazard.
 
 Covers [[tests/unit/engine/deferred-wiring.test.ts]] with 8 tests.
 
@@ -2828,7 +2838,9 @@ Covers [[tests/unit/engine/crop-animal-expansion.test.ts]] with 9 tests.
 
 ## effect completeness
 
-Verifies that capital automation produces real Night effects (feed, eggs, milking clock, scraping, ventilation, pivot tuning, grain drying, theft deterrence) with and without standing rules, scopes effects to a linked herd, robotic milkers satisfy the parlor gate, sensor probes tighten irrigation advice and schedule passes, and repetitive work adds an ergonomic strain hazard.
+Verifies that capital automation produces real Night effects with and without standing rules, scoped to a linked herd.
+
+Effects cover feed, eggs, milking clock, scraping, ventilation, pivot tuning, grain drying, and theft deterrence; robotic milkers satisfy the parlor gate, sensor probes tighten irrigation advice and schedule passes, and repetitive work adds an ergonomic strain hazard.
 
 Covers [[tests/unit/engine/effect-completeness.test.ts]] with 15 tests.
 
@@ -2927,3 +2939,93 @@ Covers [[tests/unit/engine/advanced-reproduction.test.ts]] with 7 tests.
 Verifies paid enrollment and obligations, cropping restriction for easements, one-enrollment-per-field limits, early-exit clawback, invariant rejection and tool reachability.
 
 Covers [[tests/unit/engine/land-enterprises.test.ts]] with 8 tests.
+
+## Physical letters and light triage
+
+Verifies closed templates, seeded bounded arrivals, postal-day gating, flag/open/route triage, alert feed-through, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/letters.test.ts]] with 8 tests.
+
+## Sprayer hygiene and changeover
+
+Verifies closed product classes, neutral absent state, changeover gating with override, priced cleanout, rinsate detection, storage expiry, deterministic capped contamination, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/sprayer-hygiene.test.ts]] with 10 tests.
+
+## Worker skill, authority, and standing rosters
+
+Verifies closed specialties and skill floors, attributed duty rounds, deterministic Night attendance, spend-authority refusal, seeded certification outcomes, neutral skill factors, roster alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/workforce.test.ts]] with 9 tests.
+
+## Forage enterprise
+
+Verifies closed crop/storage vocabularies, neutral absent state, weather-seeded curing, rain marks, baling prerequisites and provenance lots, delayed lab results, feed-budget cover, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/forage.test.ts]] with 10 tests.
+
+## Poultry lifecycle and hatchery
+
+Verifies neutral absent state, species-gated registration, paid incubation, deterministic hatch and placement, larger housing caps, photoperiod effects, forced molt dip and recovery, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/poultry.test.ts]] with 10 tests.
+
+## Predation and barn hygiene
+
+Verifies neutral absent state, control pricing and permit gating, risk reduction, disposal pressure, paid hygiene rounds with deterministic pests, bounded night events, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/predation.test.ts]] with 10 tests.
+
+## Professional consultations
+
+Verifies closed specialist vocabulary, neutral absent state, paid requests with brief validation, per-specialist caps, delayed seeded replies with confidence, determinism, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/consultation.test.ts]] with 9 tests.
+
+## Manure storage and valorization
+
+Verifies neutral absent state, facility bounds, deterministic nightly fill, overflow fines, freight-priced haul and export, compost turning/curing/application through the existing amendment path, alerts, invariant rejection and tool reachability.
+
+Covers [[tests/unit/engine/manure-storage.test.ts]] with 10 tests.
+
+## Weather work windows
+
+Verifies seeded flags, neutral absent state, cached flag refresh, trafficability closure, alerts and tool reachability.
+
+Covers [[tests/unit/engine/work-windows.test.ts]] with 5 tests.
+
+## Greenhouse climate and IPM
+
+Verifies protected-structure prerequisite, setpoint validation, nightly humidity/energy drift, humidity disease factor, seeded scouting rate limits, beneficial releases and neutral absent state.
+
+Covers [[tests/unit/engine/greenhouse-climate.test.ts]] with 6 tests.
+
+## Water operations
+
+Verifies neutral absent state, frost arming and night resolution, seeded trough checks, pivot service and drainage outlet gating.
+
+Covers [[tests/unit/engine/water-operations.test.ts]] with 5 tests.
+
+## Shop, parts and preventive maintenance
+
+Verifies neutral absent state, parts cost and lead time, repair job gating, machine condition gain and maintenance alerts.
+
+Covers [[tests/unit/engine/shop.test.ts]] with 4 tests.
+
+## Market report rhythm
+
+Verifies seeded bounded report steps, one-time price application, noisy cash bids, weight-class advice, alerts and tool reachability.
+
+Covers [[tests/unit/engine/market-rhythm.test.ts]] with 5 tests.
+
+## Harvest logistics
+
+Verifies neutral absent state, cart starvation risk, priced non-overlapping crew bookings and per-field straw fate.
+
+Covers [[tests/unit/engine/harvest-logistics.test.ts]] with 4 tests.
+
+## Herd-work days
+
+Verifies neutral absent state, priced session booking, seeded weigh updates, drench resistance accumulation, fridge excursions and alerting.
+
+Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.

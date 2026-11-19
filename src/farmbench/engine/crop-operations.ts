@@ -27,6 +27,7 @@ import {
   fertilizerNutrientApplication,
   isNitrogenFertilizerProductId,
 } from './fertilizer.ts';
+import { applyForageWorkOrderCompletion } from './forage.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import {
@@ -47,6 +48,11 @@ import {
   SPRAY_OVER_RATE_TRIGGER,
   sprayDamageForDeposit,
 } from './spatial-nutrients-spray-health.ts';
+import {
+  contaminationFactor,
+  recordContamination,
+  recordSprayResidue,
+} from './sprayer-hygiene.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { tillagePolicyFor } from './tillage-policy.ts';
@@ -441,7 +447,7 @@ function consumeFertilizerInventory(
 }
 
 /** Consumes spray inventory when a spray order completes; efficacy is read from completed orders by agronomy. */
-export function applySprayWorkOrder(
+function applySprayWorkOrderCore(
   state: FarmState,
   order: WorkOrderState,
   effectData: Extract<
@@ -590,7 +596,7 @@ export function applySprayWorkOrder(
       });
     }
     const efficacyFactor = sprayCoverageEfficacy({
-      baseEfficacy: 1,
+      baseEfficacy: 1 - contaminationFactor(state, order.fieldId),
       setupFactor,
       driftFactor,
       scoutingFactor,
@@ -746,6 +752,46 @@ export function applySprayWorkOrder(
   return drifted;
 }
 
+/**
+ * Settles a spray order, then writes cross-load residue on a registered
+ * sprayer. Runs without the hygiene seam are unchanged.
+ */
+export function applySprayWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'spray_field' }
+  >,
+  completedClock: SimClock,
+  seed?: string,
+): FarmState {
+  const settled = applySprayWorkOrderCore(
+    state,
+    order,
+    effectData,
+    completedClock,
+    seed,
+  );
+  const contaminated =
+    effectData.uncleanOverride === true
+      ? recordContamination(
+          settled,
+          order.fieldId,
+          completedClock,
+          seed ?? 'farmbench',
+        )
+      : settled;
+  const machineId = order.machineId;
+  if (machineId === null) return contaminated;
+  return recordSprayResidue(
+    contaminated,
+    machineId,
+    effectData.productId,
+    completedClock,
+  );
+}
+
 /** Applies crop-specific consequences when a planting or harvest order completes. */
 
 /**
@@ -792,6 +838,7 @@ export function applyFieldOperationCompletion(
   state: FarmState,
   order: WorkOrderState,
   completedClock: SimClock,
+  seed = 'farmbench',
 ): FarmState {
   const effectData = order.effectData;
   if (effectData?.kind === 'haul_grain') {
@@ -805,6 +852,20 @@ export function applyFieldOperationCompletion(
       state,
       state.fields.findIndex((field) => field.id === order.fieldId),
       completedClock,
+    );
+  }
+  if (
+    order.effectData?.kind === 'forage_field' &&
+    (order.operation === 'mow_forage' ||
+      order.operation === 'rake_forage' ||
+      order.operation === 'bale_forage')
+  ) {
+    return applyForageWorkOrderCompletion(
+      state,
+      order,
+      order.effectData,
+      completedClock,
+      seed,
     );
   }
   if (

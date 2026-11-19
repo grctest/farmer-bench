@@ -69,6 +69,7 @@ import {
   feedQualityFromValue,
   waterFreezeFraction,
 } from './livestock-reserves.ts';
+import { predationIntroductionMultiplier } from './predation.ts';
 import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
 import type { DailyWeather } from './weather.ts';
@@ -410,6 +411,7 @@ export function advanceHerdForTick(
             phase: context.completedClock.phase,
             densityRatio,
             ranging,
+            introductionMultiplier: predationIntroductionMultiplier(herd),
           },
         )
       : { herd, newInfection: null };

@@ -1,0 +1,127 @@
+/** Agent tool for livestock predation, disposal choice and barn hygiene. */
+// @lat: [[livestock-systems#Predation and barn hygiene]]
+import {
+  checkBarnHygiene,
+  chooseDisposalMethod,
+  installPredatorControl,
+  predationAlerts,
+  predationFor,
+  registerPredation,
+} from '../../engine/predation.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Single entry point for the opt-in predation and hygiene domain. */
+export const predationToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 95.4,
+    tool: {
+      name: 'manage_predation',
+      domain: 'livestock',
+      action: 'manage_predation',
+      phase: 'M/A/E',
+      description:
+        'Livestock predation and barn hygiene: opt a herd in, install priced controls (lethal trapping needs a permit), choose dead-stock disposal, run a paid barn-hygiene round, or read status. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context?: { seed?: string },
+      ): ToolInvocationResult => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        switch (action) {
+          case 'register': {
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const result = registerPredation(state, herdId);
+            return result.ok
+              ? { state: result.state, code: 'OK' as const, data: { herdId } }
+              : { state: result.state, code: result.code, data: { herdId } };
+          }
+          case 'install': {
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const controlId = stringArgAny(input, 'controlId', 'control_id');
+            const permit = input['permit'] === true;
+            const result = installPredatorControl(
+              state,
+              herdId,
+              controlId,
+              state.clock,
+              permit,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id },
+                }
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { herdId, controlId },
+                };
+          }
+          case 'dispose': {
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const method = stringArgAny(input, 'method');
+            if (
+              method !== 'render' &&
+              method !== 'compost' &&
+              method !== 'bury'
+            ) {
+              return { state, code: 'VALIDATION_ERROR', data: { method } };
+            }
+            const result = chooseDisposalMethod(state, herdId, method);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { herdId, method },
+                }
+              : { state: result.state, code: result.code, data: { herdId } };
+          }
+          case 'hygiene': {
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const result = checkBarnHygiene(state, herdId, state.clock, seed);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id },
+                }
+              : { state: result.state, code: result.code, data: { herdId } };
+          }
+          case 'status': {
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                herds: (state.livestock ?? [])
+                  .filter((herd) => predationFor(herd) !== undefined)
+                  .map((herd) => ({
+                    herdId: herd.id,
+                    head: herd.head,
+                    events: predationFor(herd)?.events ?? [],
+                    controls: predationFor(herd)?.controls ?? [],
+                    disposalMethod: predationFor(herd)?.disposalMethod ?? null,
+                    beddingConditionPct:
+                      predationFor(herd)?.beddingConditionPct ?? null,
+                    pestCount: predationFor(herd)?.pestCount ?? null,
+                  })),
+                alerts: predationAlerts(state).map((alert) => alert.id),
+              },
+            };
+          }
+          default:
+            return { state, code: 'VALIDATION_ERROR', data: { action } };
+        }
+      },
+    },
+  },
+];

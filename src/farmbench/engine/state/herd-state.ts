@@ -221,4 +221,65 @@ export interface HerdState {
   readonly speciesDetail?: SpeciesDetailState;
   /** Optional advanced reproduction protocols and embryo transfers. */
   readonly advancedReproduction?: AdvancedReproductionState;
+  /** Optional poultry lifecycle: incubation, rearing, layer program and molt. */
+  readonly poultryCycle?: PoultryCycleState;
+  /** Optional predation pressure, controls, disposal choice and barn hygiene. */
+  readonly predation?: HerdPredationState;
+}
+
+/** One bounded predation or injury event. */
+export interface PredationEventState {
+  readonly id: string;
+  readonly predatorId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly kind: 'kill' | 'injury' | 'stress';
+  readonly head: number;
+}
+
+/** One bounded predator control at a herd. */
+export interface PredatorControlState {
+  readonly id: string;
+  readonly controlId: string;
+  readonly installedYearIndex: number;
+  readonly installedDay: number;
+  readonly permit: boolean;
+  readonly conditionPct: number;
+}
+
+/** Optional per-herd predation and hygiene state. */
+export interface HerdPredationState {
+  readonly events: readonly PredationEventState[];
+  readonly controls: readonly PredatorControlState[];
+  readonly disposalMethod?: 'render' | 'compost' | 'bury' | undefined;
+  readonly beddingConditionPct?: number | undefined;
+  readonly pestCount?: number | undefined;
+  readonly lastHygieneDay?: number | undefined;
+}
+
+/** One bounded poultry batch through its production phases. */
+export interface PoultryBatchState {
+  readonly id: string;
+  readonly kind: 'layers' | 'broilers';
+  readonly phase: 'incubating' | 'rearing' | 'laying' | 'finish';
+  readonly eggsSet: number;
+  readonly hatched: number;
+  readonly birdCount: number;
+  readonly setYearIndex?: number | undefined;
+  readonly setDay?: number | undefined;
+  readonly hatchYearIndex?: number | undefined;
+  readonly hatchDay?: number | undefined;
+  readonly placementYearIndex?: number | undefined;
+  readonly placementDay?: number | undefined;
+  readonly photoperiodHours?: number | undefined;
+  readonly moltYearIndex?: number | undefined;
+  readonly moltDay?: number | undefined;
+  readonly shellQualityPct?: number | undefined;
+}
+
+/** Optional per-herd poultry lifecycle state. */
+export interface PoultryCycleState {
+  readonly batches: readonly PoultryBatchState[];
+  readonly incubatorCapacityEggs: number;
+  readonly moltCount: number;
 }

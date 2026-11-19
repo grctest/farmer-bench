@@ -1,0 +1,165 @@
+/** Agent tool for sprayer hygiene, rinsate, pollinator notice and storage. */
+// @lat: [[compliance-trade#Sprayer hygiene and changeover]]
+import {
+  cleanSprayer,
+  disposeRinsate,
+  hygieneFor,
+  inventoryPesticide,
+  isSprayerMachineRegistered,
+  notifyPollinators,
+  registerSprayer,
+  storageEfficacyFactor,
+} from '../../engine/sprayer-hygiene.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Single entry point for the opt-in sprayer hygiene domain. */
+export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 93.1,
+    tool: {
+      name: 'manage_sprayer',
+      domain: 'field_work',
+      action: 'manage_sprayer',
+      phase: 'M/A/E',
+      description:
+        'Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.',
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context?: { seed?: string },
+      ): ToolInvocationResult => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        switch (action) {
+          case 'register': {
+            const machineId = stringArgAny(input, 'machineId', 'machine_id');
+            const result = registerSprayer(state, machineId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { machineId },
+                }
+              : { state, code: result.code, data: { machineId } };
+          }
+          case 'clean': {
+            const machineId = stringArgAny(input, 'machineId', 'machine_id');
+            const result = cleanSprayer(state, machineId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { machineId, costCents: result.data.costCents },
+                }
+              : { state, code: result.code, data: { machineId } };
+          }
+          case 'rinsate': {
+            const machineId = stringArgAny(input, 'machineId', 'machine_id');
+            const legal = input['legal'] !== false;
+            const result = disposeRinsate(
+              state,
+              machineId,
+              legal,
+              state.clock,
+              seed,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: {
+                    id: result.data.id,
+                    legal,
+                    costCents: result.data.costCents,
+                  },
+                }
+              : { state, code: result.code, data: { machineId } };
+          }
+          case 'notify': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const apiaryId = stringArgAny(
+              input,
+              'apiaryId',
+              'apiary_id',
+              'siteId',
+            );
+            const result = notifyPollinators(
+              state,
+              fieldId,
+              apiaryId,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id, fieldId, apiaryId },
+                }
+              : { state, code: result.code, data: { fieldId, apiaryId } };
+          }
+          case 'inventory': {
+            const productId = stringArgAny(input, 'productId', 'product_id');
+            const quantityL = numberArg(input, 'quantityL', 0);
+            const shelfLifeDays = numberArg(input, 'shelfLifeDays', 365);
+            const result = inventoryPesticide(
+              state,
+              productId,
+              quantityL,
+              shelfLifeDays,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { productId, quantityL },
+                }
+              : { state, code: result.code, data: { productId } };
+          }
+          case 'status': {
+            const machineId = stringArgAny(input, 'machineId', 'machine_id');
+            const hygiene = hygieneFor(state);
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                enabled: hygiene !== undefined,
+                registered:
+                  machineId.length === 0
+                    ? undefined
+                    : isSprayerMachineRegistered(state, machineId),
+                machines: (hygiene?.machines ?? []).map((machine) => ({
+                  machineId: machine.machineId,
+                  residueProductId: machine.residueProductId ?? null,
+                  lastCleanoutDay: machine.lastCleanoutDay ?? null,
+                })),
+                rinsateRecords: hygiene?.rinsate.length ?? 0,
+                pollinatorNotices: hygiene?.notices.length ?? 0,
+                storage: (hygiene?.storage ?? []).map((item) => ({
+                  productId: item.productId,
+                  expiryDay: item.expiryDay,
+                  efficacy: storageEfficacyFactor(
+                    state,
+                    item.productId,
+                    state.clock,
+                  ),
+                })),
+              },
+            };
+          }
+          default:
+            return { state, code: 'VALIDATION_ERROR', data: { action } };
+        }
+      },
+    },
+  },
+];

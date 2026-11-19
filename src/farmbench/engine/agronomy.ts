@@ -26,6 +26,7 @@ import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
+import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import {
   createWorkOrder,
   type WorkOrderState,
@@ -855,8 +856,15 @@ export function createAgronomySystem(
           field.cropStand.stage !== 'failed'
         ) {
           const hardiness = hardinessThresholdC(field.cropStand.cropId);
+          const guardedLastNight =
+            field.frostGuardOrdinal ===
+            context.completedClock.yearIndex * 365 +
+              context.completedClock.day -
+              1;
           const killFactor = frostKillFactor(
-            localWeather.tMinC + frostBufferC(field),
+            localWeather.tMinC +
+              frostBufferC(field) +
+              (guardedLastNight ? FROST_GUARD_BUFFER_C : 0),
             hardiness,
             field.cropStand.cropId === 'winter_wheat',
           );

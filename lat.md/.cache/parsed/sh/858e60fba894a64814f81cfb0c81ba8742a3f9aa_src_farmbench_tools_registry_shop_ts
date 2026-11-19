@@ -1,0 +1,2 @@
+v6:0b45b3e63b394bb34b95dc9a5a12dc528d149b6a
+{"path":"src/farmbench/tools/registry/shop.ts","symbols":[{"name":"shopToolEntries","kind":"const","startLine":22,"endLine":105,"signature":"const shopToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0800789999993867,"hashMs":0.020322000000305707,"cacheReadMs":2.0421060000007856,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6943099999989499}}

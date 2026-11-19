@@ -142,7 +142,12 @@ export type {
   AdvancedReproductionState,
   EmbryoTransferRecord,
   HealthTaskRecord,
+  HerdPredationState,
   HerdState,
+  PoultryBatchState,
+  PoultryCycleState,
+  PredationEventState,
+  PredatorControlState,
   SpeciesDetailState,
   SyncProtocolRecord,
 } from './herd-state.ts';

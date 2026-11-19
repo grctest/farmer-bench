@@ -1,0 +1,121 @@
+/** Agent tool for greenhouse climate control and under-cover IPM. */
+// @lat: [[crops#Greenhouse climate and IPM]]
+import {
+  enableGreenhouseClimate,
+  greenhouseAlerts,
+  greenhouseDiseaseFactor,
+  greenhouseFor,
+  releaseGreenhouseBeneficials,
+  scoutGreenhouse,
+  setGreenhouseClimate,
+} from '../../engine/greenhouse-climate.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Single entry point for the opt-in greenhouse domain. */
+export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 110.1,
+    tool: {
+      name: 'manage_greenhouse',
+      domain: 'field_work',
+      action: 'manage_greenhouse',
+      phase: 'M/A/E',
+      description:
+        'Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.',
+      invoke: (
+        state: FarmState,
+        args: unknown,
+        context?: { seed?: string },
+      ): ToolInvocationResult => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        switch (action) {
+          case 'enable': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = enableGreenhouseClimate(state, fieldId, state.clock);
+            return result.ok
+              ? { state: result.state, code: 'OK' as const, data: { fieldId } }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'climate': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const mode = stringArgAny(input, 'mode') as
+              | 'vent'
+              | 'heat'
+              | 'closed';
+            const setpointC = numberArg(input, 'setpointC', 18);
+            const result = setGreenhouseClimate(
+              state,
+              fieldId,
+              mode,
+              setpointC,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { fieldId, mode },
+                }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'scout': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = scoutGreenhouse(state, fieldId, state.clock, seed);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id },
+                }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'beneficials': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = releaseGreenhouseBeneficials(state, fieldId);
+            return result.ok
+              ? { state: result.state, code: 'OK' as const, data: { fieldId } }
+              : { state, code: result.code, data: { fieldId } };
+          }
+          case 'status': {
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                fields: state.fields
+                  .filter((field) => field.greenhouseClimate !== undefined)
+                  .map((field) => {
+                    const climate = greenhouseFor(state, field.id);
+                    return {
+                      fieldId: field.id,
+                      mode: climate?.mode ?? null,
+                      setpointC: climate?.setpointC ?? null,
+                      humidityPct: climate?.humidityPct ?? null,
+                      degreeHours: climate?.degreeHours ?? 0,
+                      stickyCount: climate?.stickyCount ?? 0,
+                      beneficialReleases: climate?.beneficialReleases ?? 0,
+                      diseaseFactor:
+                        climate === undefined
+                          ? 1
+                          : greenhouseDiseaseFactor(climate),
+                    };
+                  }),
+                alerts: greenhouseAlerts(state).map((alert) => alert.id),
+              },
+            };
+          }
+          default:
+            return { state, code: 'VALIDATION_ERROR', data: { action } };
+        }
+      },
+    },
+  },
+];

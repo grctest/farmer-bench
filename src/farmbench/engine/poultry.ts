@@ -1,0 +1,467 @@
+/**
+ * Poultry lifecycle: incubation, pullet rearing, layer photoperiod and molt.
+ *
+ * The seam is per-herd and optional. Herds without `poultryCycle` keep the
+ * existing head-count purchase and daily product-unit accrual unchanged.
+ */
+// @lat: [[livestock#Poultry lifecycle and hatchery]]
+import { bernoulli, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
+import type {
+  FarmState,
+  HerdState,
+  PoultryBatchState,
+  PoultryCycleState,
+} from './state/types.ts';
+
+/** Published lifecycle durations in days. */
+export const INCUBATION_DAYS = 21;
+export const PULLET_REARING_DAYS = 126;
+export const BROILER_GROWOUT_DAYS = 63;
+export const MOLT_RECOVERY_DAYS = 45;
+
+/** Provisional economics and capacity of one hatchery batch. */
+export const HATCHING_EGG_COST_CENTS = 120;
+export const HATCH_FERTILITY_RATE = 0.85;
+export const DEFAULT_INCUBATOR_CAPACITY_EGGS = 500;
+export const MAX_POULTRY_BATCHES = 12;
+export const LAY_LIGHT_HOURS_MIN = 8;
+export const LAY_LIGHT_HOURS_MAX = 18;
+export const STIMULATORY_LIGHT_HOURS = 14;
+export const MOLT_COST_CENTS = 2_500;
+
+/** Result of a poultry lifecycle action. */
+export type PoultryResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+
+/** Posts a balanced cost to livestock and cash. */
+function pay(
+  state: FarmState,
+  clock: SimClock,
+  costCents: number,
+  memo: string,
+): FarmState {
+  if (costCents <= 0) return state;
+  const ledger = postLedgerEntry(state.ledger, clock, memo, [
+    { accountId: 'livestock', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/** Finds one herd by id. */
+function herdById(state: FarmState, herdId: string): HerdState | undefined {
+  return state.livestock.find((herd) => herd.id === herdId);
+}
+
+/** Replaces one herd while keeping all others. */
+function withHerd(
+  state: FarmState,
+  herdId: string,
+  herd: HerdState,
+): FarmState {
+  return {
+    ...state,
+    livestock: state.livestock.map((item) =>
+      item.id === herdId ? herd : item,
+    ),
+  };
+}
+
+/** Replaces one herd's poultry cycle seam. */
+function withCycle(
+  state: FarmState,
+  herdId: string,
+  cycle: PoultryCycleState,
+): FarmState {
+  const herd = herdById(state, herdId);
+  if (herd === undefined) return state;
+  return withHerd(state, herdId, { ...herd, poultryCycle: cycle });
+}
+
+/** Opts a layer or broiler herd into the lifecycle domain. */
+export function registerPoultryCycle(
+  state: FarmState,
+  herdId: string,
+): PoultryResult {
+  const herd = herdById(state, herdId);
+  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') {
+    return { ok: false, state, code: 'WRONG_SPECIES' };
+  }
+  if (herd.poultryCycle !== undefined) {
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  return {
+    ok: true,
+    state: withCycle(state, herdId, {
+      batches: [],
+      incubatorCapacityEggs: DEFAULT_INCUBATOR_CAPACITY_EGGS,
+      moltCount: 0,
+    }),
+    data: { id: herdId, costCents: 0 },
+  };
+}
+
+/** Sets fertile eggs in the incubator, starting a dated batch. */
+export function setIncubatorEggs(
+  state: FarmState,
+  herdId: string,
+  eggs: number,
+  clock: SimClock,
+): PoultryResult {
+  const herd = herdById(state, herdId);
+  const cycle = herd?.poultryCycle;
+  if (herd === undefined || cycle === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') {
+    return { ok: false, state, code: 'WRONG_SPECIES' };
+  }
+  if (
+    !Number.isFinite(eggs) ||
+    eggs < 1 ||
+    Math.floor(eggs) > cycle.incubatorCapacityEggs
+  ) {
+    return { ok: false, state, code: 'CAPACITY_EXCEEDED' };
+  }
+  if (cycle.batches.length >= MAX_POULTRY_BATCHES) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const costCents = Math.floor(eggs) * HATCHING_EGG_COST_CENTS;
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const batch: PoultryBatchState = {
+    id: `BATCH-${herdId}-${clock.yearIndex}-${clock.day}-${cycle.batches.length}`,
+    kind: herd.speciesId === 'broiler' ? 'broilers' : 'layers',
+    phase: 'incubating',
+    eggsSet: Math.floor(eggs),
+    hatched: 0,
+    birdCount: 0,
+    setYearIndex: clock.yearIndex,
+    setDay: clock.day,
+  };
+  const paid = pay(state, clock, costCents, `Hatching eggs set: ${herdId}`);
+  return {
+    ok: true,
+    state: withCycle(paid, herdId, {
+      ...cycle,
+      batches: [...cycle.batches, batch],
+    }),
+    data: { id: batch.id, costCents },
+  };
+}
+
+/** Hatch roll: fertility x temperature stability x contamination. */
+export function advanceHatcheryNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  let next = state;
+  for (const herd of state.livestock) {
+    const cycle = herd.poultryCycle;
+    if (cycle === undefined) continue;
+    let changed = false;
+    const batches = cycle.batches.map((batch) => {
+      if (batch.phase !== 'incubating') return batch;
+      const setOrdinal = (batch.setYearIndex ?? 0) * 365 + (batch.setDay ?? 0);
+      if (clock.yearIndex * 365 + clock.day - setOrdinal < INCUBATION_DAYS) {
+        return batch;
+      }
+      changed = true;
+      const fertility = uniform(
+        seed,
+        'hatchery',
+        clock.day,
+        `fertility:${batch.id}`,
+        0,
+      );
+      const contamination = bernoulli(
+        0.08,
+        seed,
+        'hatchery',
+        clock.day,
+        `contamination:${batch.id}`,
+        0,
+      );
+      const rate =
+        HATCH_FERTILITY_RATE *
+        (0.85 + fertility * 0.3) *
+        (contamination ? 0.6 : 1);
+      const hatched = Math.floor(batch.eggsSet * Math.min(1, rate));
+      return {
+        ...batch,
+        phase: hatched > 0 ? ('rearing' as const) : ('finish' as const),
+        hatched,
+        hatchYearIndex: clock.yearIndex,
+        hatchDay: clock.day,
+      };
+    });
+    if (!changed) continue;
+    next = withCycle(next, herd.id, { ...cycle, batches });
+    const hatched = batches.filter((batch) => batch.phase === 'rearing');
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-HATCH-${herd.id}-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'HATCH_COMPLETE',
+          message: `${hatched.length} poultry batch(es) hatched on ${herd.id}`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/** Places hatched chicks into housing, raising the herd's live head count. */
+export function placeChicks(
+  state: FarmState,
+  herdId: string,
+  batchId: string,
+  clock: SimClock,
+): PoultryResult {
+  const herd = herdById(state, herdId);
+  const cycle = herd?.poultryCycle;
+  if (herd === undefined || cycle === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  const index = cycle.batches.findIndex((batch) => batch.id === batchId);
+  const batch = cycle.batches[index];
+  if (batch === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (batch.phase !== 'rearing' || batch.hatched < 1) {
+    return { ok: false, state, code: 'NOT_READY' };
+  }
+  if (batch.birdCount > 0)
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 0;
+  if (herd.head + batch.hatched > cap) {
+    return { ok: false, state, code: 'HOUSING_FULL' };
+  }
+  const batches = [...cycle.batches];
+  batches[index] = {
+    ...batch,
+    birdCount: batch.hatched,
+    placementYearIndex: clock.yearIndex,
+    placementDay: clock.day,
+    shellQualityPct: 96,
+  };
+  return {
+    ok: true,
+    state: withHerd(state, herdId, {
+      ...herd,
+      head: herd.head + batch.hatched,
+      poultryCycle: { ...cycle, batches },
+    }),
+    data: { id: batchId, costCents: 0 },
+  };
+}
+
+/** Sets the lighting program for a laying flock. */
+export function setLayerLightProgram(
+  state: FarmState,
+  herdId: string,
+  hours: number,
+  _clock: SimClock,
+): PoultryResult {
+  const herd = herdById(state, herdId);
+  const cycle = herd?.poultryCycle;
+  if (herd === undefined || cycle === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  if (
+    !Number.isFinite(hours) ||
+    hours < LAY_LIGHT_HOURS_MIN ||
+    hours > LAY_LIGHT_HOURS_MAX
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const index = cycle.batches.findIndex(
+    (batch) => batch.phase === 'laying' || batch.phase === 'rearing',
+  );
+  if (index < 0) return { ok: false, state, code: 'NOT_READY' };
+  const batches = [...cycle.batches];
+  const batch = batches[index];
+  if (batch === undefined) return { ok: false, state, code: 'NOT_READY' };
+  batches[index] = { ...batch, photoperiodHours: hours };
+  return {
+    ok: true,
+    state: withCycle(state, herdId, { ...cycle, batches }),
+    data: { id: batch.id, costCents: 0 },
+  };
+}
+
+/** Starts a paid forced molt on an active laying flock. */
+export function startForcedMolt(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+): PoultryResult {
+  const herd = herdById(state, herdId);
+  const cycle = herd?.poultryCycle;
+  if (herd === undefined || cycle === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  const index = cycle.batches.findIndex((batch) => batch.phase === 'laying');
+  if (index < 0) return { ok: false, state, code: 'NOT_READY' };
+  if (state.finance.cashCents < MOLT_COST_CENTS) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const batches = [...cycle.batches];
+  const batch = batches[index];
+  if (batch === undefined) return { ok: false, state, code: 'NOT_READY' };
+  batches[index] = {
+    ...batch,
+    moltYearIndex: clock.yearIndex,
+    moltDay: clock.day,
+    shellQualityPct: Math.max(60, (batch.shellQualityPct ?? 96) - 6),
+  };
+  const paid = pay(state, clock, MOLT_COST_CENTS, `Forced molt: ${herdId}`);
+  return {
+    ok: true,
+    state: withCycle(paid, herdId, {
+      ...cycle,
+      batches,
+      moltCount: cycle.moltCount + 1,
+    }),
+    data: { id: batch.id, costCents: MOLT_COST_CENTS },
+  };
+}
+
+/** Light-driven lay multiplier and molt/age effects on accrued egg units. */
+export function layerLayMultiplier(batch: PoultryBatchState): number {
+  if (batch.phase !== 'laying') return 0;
+  const light = batch.photoperiodHours ?? 12;
+  const lightFactor = Math.max(
+    0,
+    Math.min(1, (light - 10) / (STIMULATORY_LIGHT_HOURS - 10)),
+  );
+  const age = 1;
+  const shellFactor = (batch.shellQualityPct ?? 96) / 100;
+  return Math.round(lightFactor * shellFactor * age * 1000) / 1000;
+}
+
+/** Night pass: rearing transitions, photoperiod effects and molt recovery. */
+export function advanceLayerProgramNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const herd of state.livestock) {
+    const cycle = herd.poultryCycle;
+    if (cycle === undefined) continue;
+    let changed = false;
+    const batches = cycle.batches.map((batch) => {
+      if (batch.phase === 'finish') return batch;
+      const placement =
+        (batch.placementYearIndex ?? 0) * 365 + (batch.placementDay ?? 0);
+      const age = clock.yearIndex * 365 + clock.day - placement;
+      if (batch.phase === 'rearing') {
+        if (batch.placementDay === undefined) return batch;
+        const growDays =
+          batch.kind === 'layers' ? PULLET_REARING_DAYS : BROILER_GROWOUT_DAYS;
+        if (age >= growDays) {
+          changed = true;
+          return {
+            ...batch,
+            phase:
+              batch.kind === 'layers'
+                ? ('laying' as const)
+                : ('finish' as const),
+          };
+        }
+        return batch;
+      }
+      if (batch.phase !== 'laying') return batch;
+      const moltOrdinal =
+        batch.moltYearIndex === undefined || batch.moltDay === undefined
+          ? undefined
+          : batch.moltYearIndex * 365 + batch.moltDay;
+      if (
+        moltOrdinal !== undefined &&
+        clock.yearIndex * 365 + clock.day - moltOrdinal >= MOLT_RECOVERY_DAYS
+      ) {
+        changed = true;
+        return {
+          ...batch,
+          moltDay: undefined,
+          moltYearIndex: undefined,
+          shellQualityPct: Math.min(100, (batch.shellQualityPct ?? 96) + 4),
+        };
+      }
+      return batch;
+    });
+    const laying = batches.find((batch) => batch.phase === 'laying');
+    const multiplier =
+      laying === undefined
+        ? 1
+        : laying.moltDay !== undefined
+          ? 0.15
+          : layerLayMultiplier(laying);
+    const productUnits =
+      multiplier < 1
+        ? Math.floor((herd.productUnits ?? 0) * multiplier)
+        : herd.productUnits;
+    if (!changed && productUnits === herd.productUnits) continue;
+    next = withCycle(next, herd.id, { ...cycle, batches });
+    const updatedHerd = herdById(next, herd.id);
+    if (updatedHerd === undefined) continue;
+    next = withHerd(next, herd.id, {
+      ...updatedHerd,
+      ...(productUnits === undefined ? {} : { productUnits }),
+    });
+  }
+  return next;
+}
+
+/** Due work and hatch results for the agent. */
+export function poultryAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  for (const herd of state.livestock) {
+    for (const batch of herd.poultryCycle?.batches ?? []) {
+      if (
+        batch.phase === 'rearing' &&
+        batch.hatched > 0 &&
+        batch.birdCount === 0
+      ) {
+        alerts.push({
+          id: `poultry:place:${batch.id}`,
+          kind: 'event',
+          message: `Chicks from ${batch.id} need placement`,
+          severity: 'high',
+        });
+      }
+    }
+  }
+  return alerts;
+}

@@ -4,6 +4,9 @@ import { advanceReproductionNight } from './advanced-reproduction.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { advanceDelegationNight } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
+import { advanceForageNight } from './forage.ts';
+import { advanceGreenhouseNight } from './greenhouse-climate.ts';
+import { advanceHerdWorkNight } from './herd-work.ts';
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
@@ -34,6 +37,8 @@ import {
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
+import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
+import { advancePredationNight } from './predation.ts';
 import {
   ergonomicInjuryRate,
   heatInjuryFactor,
@@ -42,6 +47,7 @@ import {
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
+import { advanceWaterOpsNight } from './water-operations.ts';
 import { dailyWeather } from './weather.ts';
 import {
   advanceOwnerWellbeing,
@@ -54,6 +60,7 @@ import {
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
+import { advanceWorkWindowNight } from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 
 /** Rolling morale target anchor for a newly hired worker. */
@@ -537,6 +544,7 @@ export function createLaborSystem(): TickSystem {
         return advanceLabourComplianceNight(
           advanceDelegationNight(
             advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed),
+            seed,
           ),
         );
       }
@@ -861,11 +869,19 @@ export function createLaborSystem(): TickSystem {
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
-        next = advanceDelegationNight(next);
+        next = advanceDelegationNight(next, seed);
         next = advanceWorkerPerformanceNight(next);
         next = advanceIncidentsNight(next, clock);
         next = advanceReproductionNight(next, clock, seed);
         next = advanceProcessingNight(next, clock);
+        next = advanceForageNight(next, clock, seed);
+        next = advanceHatcheryNight(next, clock, seed);
+        next = advanceLayerProgramNight(next, clock);
+        next = advancePredationNight(next, seed);
+        next = advanceWorkWindowNight(next, clock, seed);
+        next = advanceGreenhouseNight(next, clock, seed);
+        next = advanceWaterOpsNight(next, clock, seed);
+        next = advanceHerdWorkNight(next, clock, seed);
         next = advanceLabourComplianceNight(next);
       }
       if (isNight && next.extendedSystems?.household !== undefined) {

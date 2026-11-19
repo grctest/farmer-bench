@@ -1,0 +1,2 @@
+v6:3bae6998b9e96b34c5f83e9a87387626208e0fc3
+{"path":"src/farmbench/tools/registry/harvest-logistics.ts","symbols":[{"name":"harvestLogisticsToolEntries","kind":"const","startLine":20,"endLine":113,"signature":"const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.757926000000225,"hashMs":0.019730999999410415,"cacheReadMs":2.0140100000007806,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.1752489999998943}}

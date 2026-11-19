@@ -68,22 +68,34 @@ export function cachedObservation(
 }
 
 import { advancedReproductionAlerts } from './advanced-reproduction.ts';
+import { consultationAlerts } from './consultation.ts';
 import { incidentAlerts } from './emergency-response.ts';
 import { securityAlerts } from './farm-security.ts';
 import { buildFinancialReport } from './financial-report.ts';
+import { forageAlerts } from './forage.ts';
+import { greenhouseAlerts } from './greenhouse-climate.ts';
+import { harvestLogisticsAlerts } from './harvest-logistics.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
+import { herdWorkAlerts } from './herd-work.ts';
 import { imageryAlerts } from './imagery.ts';
 import { intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
+import { lettersAlerts } from './letters.ts';
+import { manureAlerts } from './manure-storage.ts';
+import { marketRhythmAlerts } from './market-rhythm.ts';
 import { operationsLogAlerts } from './operations-log.ts';
 import { perennialBlockAlerts } from './perennial-blocks.ts';
+import { poultryAlerts } from './poultry.ts';
+import { predationAlerts } from './predation.ts';
 import {
   zoneBriefingAlerts,
   zoneWorkOrderSlice,
 } from './realism/zone-observation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { isBankrupt } from './scoring.ts';
+import { shopAlerts } from './shop.ts';
 import { speciesChoreAlerts } from './species-husbandry.ts';
+import { sprayerHygieneAlerts } from './sprayer-hygiene.ts';
 import { terminalNavCents } from './state/nav.ts';
 import type {
   EventState,
@@ -92,7 +104,10 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
+import { waterOpsAlerts } from './water-operations.ts';
 import { wildlifeAlerts } from './wildlife.ts';
+import { workWindowAlerts } from './work-windows.ts';
+import { standingDutyAlerts } from './workforce.ts';
 
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'complete',
@@ -446,6 +461,21 @@ export function buildObservation(
     ...imageryAlerts(state),
     ...advancedReproductionAlerts(state),
     ...landEnterpriseAlerts(state),
+    ...lettersAlerts(state),
+    ...sprayerHygieneAlerts(state),
+    ...standingDutyAlerts(state),
+    ...forageAlerts(state),
+    ...consultationAlerts(state),
+    ...manureAlerts(state),
+    ...poultryAlerts(state),
+    ...predationAlerts(state),
+    ...workWindowAlerts(state),
+    ...greenhouseAlerts(state),
+    ...waterOpsAlerts(state),
+    ...shopAlerts(state),
+    ...marketRhythmAlerts(state),
+    ...harvestLogisticsAlerts(state),
+    ...herdWorkAlerts(state),
   ].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),

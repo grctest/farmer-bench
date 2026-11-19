@@ -1,0 +1,2 @@
+v6:b6a4d96e8c4ea1876c5c79c2db8786094ab6149d
+{"path":"src/farmbench/tools/registry/market-rhythm.ts","symbols":[{"name":"marketRhythmToolEntries","kind":"const","startLine":20,"endLine":85,"signature":"const marketRhythmToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0532700000003388,"hashMs":0.02386099999966973,"cacheReadMs":2.1182090000002063,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5592379999998229}}

@@ -37,6 +37,19 @@ export interface FieldState {
   readonly soilTests?: readonly SoilTestRecord[];
   readonly cropStand?: CropStand;
   readonly drainage?: FieldDrainage;
+  /** Post-harvest straw/stover fate for this field. */
+  readonly strawFate?: 'bale' | 'chop' | 'graze';
+  /** Optional greenhouse climate and IPM state. */
+  readonly greenhouseClimate?: {
+    readonly mode: 'vent' | 'heat' | 'closed';
+    readonly setpointC: number;
+    readonly humidityPct: number;
+    readonly degreeHours: number;
+    readonly stickyCount: number;
+    readonly lastScoutYearIndex?: number | undefined;
+    readonly lastScoutDay: number;
+    readonly beneficialReleases: number;
+  };
   /** Surface residue carried after harvest (kg/ha); consumed by baling/mulch/till. Provisional. */
   readonly residueKgHa?: number;
   /** Compaction index 0..1 from wet-field work; decays nightly, eased by cover. Provisional. */
@@ -140,6 +153,8 @@ export interface FieldState {
   readonly winterisedYearIndex?: number;
   readonly winterisedDay?: number;
   readonly pivotUniformityPct?: number;
+  /** Crop-year ordinal (year*365+day) of the last armed frost-protection night. */
+  readonly frostGuardOrdinal?: number;
   /** Whole-field tillage strategy; absent means legacy conventional behaviour. */
   readonly tillageSystem?: TillageSystem;
   /** Bounded beneficial-insect releases active on this field. */

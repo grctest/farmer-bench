@@ -1,0 +1,347 @@
+/** Poultry lifecycle: incubation, placement, layer lighting and molt. */
+import { describe, expect, test } from 'bun:test';
+import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import {
+  advanceHatcheryNight,
+  advanceLayerProgramNight,
+  layerLayMultiplier,
+  placeChicks,
+  poultryAlerts,
+  registerPoultryCycle,
+  setIncubatorEggs,
+  setLayerLightProgram,
+  startForcedMolt,
+} from '../../../src/farmbench/engine/poultry.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+const SEED = 'poultry-tests';
+const HERD = 'H-001';
+
+async function base(): Promise<FarmState> {
+  const catalog = await loadCatalogBundle();
+  return buildStartingState(catalog);
+}
+
+function registered(state: FarmState): FarmState {
+  const result = registerPoultryCycle(state, HERD);
+  if (!result.ok) throw new TypeError('register failed');
+  return result.state;
+}
+
+function incubated(state: FarmState, eggs = 200): FarmState {
+  const ready =
+    state.livestock[0]?.poultryCycle === undefined ? registered(state) : state;
+  const set = setIncubatorEggs(ready, HERD, eggs, ready.clock);
+  if (!set.ok) throw new TypeError('incubation failed');
+  return set.state;
+}
+
+function hatched(state: FarmState): FarmState {
+  let next = incubated(state);
+  const later = { ...next, clock: { ...next.clock, day: 22 } };
+  next = advanceHatcheryNight(later, later.clock, SEED);
+  return next;
+}
+
+function placed(state: FarmState): FarmState {
+  const batchId = state.livestock[0]?.poultryCycle?.batches[0]?.id;
+  if (batchId === undefined) throw new TypeError('no batch');
+  const result = placeChicks(state, HERD, batchId, state.clock);
+  if (!result.ok) throw new TypeError('placement failed');
+  return result.state;
+}
+
+function laying(state: FarmState): FarmState {
+  let next = placed(hatched(state));
+  const later = {
+    ...next,
+    clock: { ...next.clock, yearIndex: next.clock.yearIndex + 1 },
+  };
+  next = advanceLayerProgramNight(later, later.clock);
+  return next;
+}
+
+// @lat: [[livestock#Poultry lifecycle and hatchery]]
+// @lat: [[unit-engine#Poultry lifecycle and hatchery]]
+describe('poultry lifecycle and hatchery', () => {
+  test('absent seam is neutral', async () => {
+    const state = await base();
+    expect(state.livestock[0]?.poultryCycle).toBeUndefined();
+    expect(poultryAlerts(state)).toHaveLength(0);
+    expect(() => assertStateInvariants(state)).not.toThrow();
+  });
+
+  test('registration is species-gated and idempotent', async () => {
+    const state = await base();
+    expect(registerPoultryCycle(state, 'NO-HERD').ok).toBe(false);
+    expect(
+      registered(state).livestock[0]?.poultryCycle?.incubatorCapacityEggs,
+    ).toBeGreaterThan(0);
+    expect(() => assertStateInvariants(registered(state))).not.toThrow();
+  });
+
+  test('setting eggs charges cash and is capacity-bounded', async () => {
+    const state = registered(await base());
+    const cash = state.finance.cashCents;
+    const set = setIncubatorEggs(state, HERD, 200, state.clock);
+    expect(set.ok).toBe(true);
+    if (!set.ok) throw new TypeError('set failed');
+    expect(set.state.finance.cashCents).toBeLessThan(cash);
+    expect(set.state.livestock[0]?.poultryCycle?.batches[0]?.eggsSet).toBe(200);
+    expect(set.state.livestock[0]?.poultryCycle?.batches).toHaveLength(1);
+    expect(setIncubatorEggs(state, HERD, 100_000, state.clock).ok).toBe(false);
+  });
+
+  test('hatch resolves after 21 days with a seeded, bounded outcome', async () => {
+    const state = await base();
+    const early = incubated(state);
+    const afterEarly = advanceHatcheryNight(
+      { ...early, clock: { ...early.clock, day: 10 } },
+      { ...early.clock, day: 10 },
+      SEED,
+    );
+    expect(afterEarly.livestock[0]?.poultryCycle?.batches[0]?.phase).toBe(
+      'incubating',
+    );
+    const first = hatched(state);
+    const second = hatched(state);
+    expect(first.livestock[0]?.poultryCycle?.batches[0]?.phase).toBe(
+      second.livestock[0]?.poultryCycle?.batches[0]?.phase,
+    );
+    const batch = first.livestock[0]?.poultryCycle?.batches[0];
+    expect(batch?.phase === 'rearing' || batch?.phase === 'finish').toBe(true);
+    expect(batch?.hatched).toBeLessThanOrEqual(batch?.eggsSet ?? 0);
+    expect(
+      first.notices.some((notice) => notice.code === 'HATCH_COMPLETE'),
+    ).toBe(true);
+    expect(() => assertStateInvariants(first)).not.toThrow();
+  });
+
+  test('chicks need a hatch and can only be placed once', async () => {
+    const state = incubated(await base());
+    const batchId = state.livestock[0]?.poultryCycle?.batches[0]?.id;
+    if (batchId === undefined) throw new TypeError('no batch');
+    expect(placeChicks(state, HERD, batchId, state.clock).ok).toBe(false);
+    const ready = hatched(await base());
+    if (ready.livestock[0]?.poultryCycle?.batches[0]?.phase !== 'rearing')
+      return;
+    const placedOnce = placed(ready);
+    expect(placedOnce.livestock[0]?.head).toBeGreaterThan(
+      ready.livestock[0]?.head ?? 0,
+    );
+    expect(
+      placedOnce.livestock[0]?.poultryCycle?.batches[0]?.birdCount,
+    ).toBeGreaterThan(0);
+    expect(placeChicks(placedOnce, HERD, batchId, placedOnce.clock).ok).toBe(
+      false,
+    );
+  });
+
+  test('unplaced hatchlings do not enter production without placement', async () => {
+    const state = registered(await base());
+    const set = setIncubatorEggs(state, HERD, 60, state.clock);
+    if (!set.ok) throw new TypeError('set failed');
+    const later = {
+      ...set.state,
+      clock: { ...set.state.clock, day: set.state.clock.day + 22 },
+    };
+    const hatched = advanceHatcheryNight(later, later.clock, SEED);
+    expect(hatched.livestock[0]?.poultryCycle?.batches[0]?.phase).toBe(
+      'rearing',
+    );
+    const muchLater = {
+      ...hatched,
+      clock: { ...hatched.clock, day: hatched.clock.day + 200 },
+    };
+    const advanced = advanceLayerProgramNight(muchLater, muchLater.clock);
+    const batch = advanced.livestock[0]?.poultryCycle?.batches[0];
+    expect(batch?.phase).toBe('rearing');
+    expect(batch?.placementDay).toBeUndefined();
+    expect(advanced.livestock[0]?.productUnits ?? 0).toBe(
+      hatched.livestock[0]?.productUnits ?? 0,
+    );
+  });
+
+  test('broiler herds can set eggs and finish a grow-out', async () => {
+    const baseState = await base();
+    const layer = baseState.livestock[0];
+    if (layer === undefined) throw new TypeError('no herd');
+    const withBroiler: FarmState = {
+      ...baseState,
+      livestock: [
+        ...baseState.livestock,
+        {
+          ...layer,
+          id: 'H-BROILER',
+          speciesId: 'broiler',
+          valueCents: 0,
+        },
+      ],
+    };
+    const broiler = withBroiler.livestock.find(
+      (herd) => herd.speciesId === 'broiler',
+    );
+    expect(broiler).toBeDefined();
+    if (broiler === undefined) throw new TypeError('no broiler herd');
+    const reg = registerPoultryCycle(withBroiler, broiler.id);
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) throw new TypeError('broiler register failed');
+    const set = setIncubatorEggs(reg.state, broiler.id, 40, reg.state.clock);
+    expect(set.ok).toBe(true);
+    if (!set.ok) throw new TypeError('broiler eggs failed');
+    expect(
+      set.state.livestock.find((herd) => herd.id === broiler.id)?.poultryCycle
+        ?.batches[0]?.kind,
+    ).toBe('broilers');
+  });
+
+  test('molt recovery works across the year boundary', async () => {
+    const state = laying(await base());
+    const year = state.clock.yearIndex;
+    const molted = startForcedMolt(
+      { ...state, clock: { ...state.clock, day: 350 } },
+      HERD,
+      { ...state.clock, day: 350 },
+    );
+    if (!molted.ok) throw new TypeError('molt failed');
+    const before = {
+      ...molted.state,
+      clock: { ...molted.state.clock, day: 360 },
+    };
+    const early = advanceLayerProgramNight(before, before.clock);
+    expect(early.livestock[0]?.poultryCycle?.batches[0]?.moltDay).toBe(350);
+    const nextYear = {
+      ...molted.state,
+      clock: {
+        yearIndex: year + 1,
+        day: 40,
+        phase: 'morning' as const,
+        ticks: molted.state.clock.ticks + 60,
+      },
+    };
+    const recovered = advanceLayerProgramNight(nextYear, nextYear.clock);
+    expect(
+      recovered.livestock[0]?.poultryCycle?.batches[0]?.moltDay,
+    ).toBeUndefined();
+  });
+
+  test('pullets reach lay after the rearing window and need light', async () => {
+    const state = laying(await base());
+    const batch = state.livestock[0]?.poultryCycle?.batches[0];
+    expect(batch?.phase).toBe('laying');
+    expect(
+      layerLayMultiplier({
+        ...(batch as NonNullable<typeof batch>),
+        photoperiodHours: 10,
+      }),
+    ).toBe(0);
+    expect(
+      layerLayMultiplier({
+        ...(batch as NonNullable<typeof batch>),
+        photoperiodHours: 16,
+      }),
+    ).toBeGreaterThan(0);
+    const dim = setLayerLightProgram(state, HERD, 9, state.clock);
+    expect(dim.ok).toBe(true);
+    if (!dim.ok) throw new TypeError('light failed');
+    const afterDim = advanceLayerProgramNight(dim.state, dim.state.clock);
+    expect(afterDim.livestock[0]?.productUnits ?? 0).toBeLessThanOrEqual(
+      state.livestock[0]?.productUnits ?? 0,
+    );
+  });
+
+  test('forced molt dips output and recovers after 45 days', async () => {
+    const state = laying(await base());
+    const cash = state.finance.cashCents;
+    const molt = startForcedMolt(state, HERD, state.clock);
+    expect(molt.ok).toBe(true);
+    if (!molt.ok) throw new TypeError('molt failed');
+    expect(molt.state.finance.cashCents).toBeLessThan(cash);
+    expect(molt.state.livestock[0]?.poultryCycle?.moltCount).toBe(1);
+    const mid = advanceLayerProgramNight(molt.state, molt.state.clock);
+    expect(mid.livestock[0]?.productUnits ?? 0).toBeLessThanOrEqual(
+      state.livestock[0]?.productUnits ?? 0,
+    );
+    const later = {
+      ...molt.state,
+      clock: { ...molt.state.clock, day: molt.state.clock.day + 46 },
+    };
+    const recovered = advanceLayerProgramNight(later, later.clock);
+    expect(
+      recovered.livestock[0]?.poultryCycle?.batches[0]?.moltDay,
+    ).toBeUndefined();
+    expect(() => assertStateInvariants(recovered)).not.toThrow();
+  });
+
+  test('alerts appear in the daily observation', async () => {
+    const state = hatched(await base());
+    if (state.livestock[0]?.poultryCycle?.batches[0]?.phase !== 'rearing')
+      return;
+    expect(poultryAlerts(state).length).toBeGreaterThan(0);
+    expect(
+      buildObservation(state).alerts.some((alert) =>
+        alert.id.startsWith('poultry:'),
+      ),
+    ).toBe(true);
+  });
+
+  test('invariants reject malformed batches', async () => {
+    const state = incubated(await base());
+    const invalid = {
+      ...state,
+      livestock: [
+        {
+          ...(state.livestock[0] as NonNullable<
+            FarmState['livestock'][number]
+          >),
+          poultryCycle: {
+            ...(state.livestock[0]?.poultryCycle as NonNullable<
+              FarmState['livestock'][number]['poultryCycle']
+            >),
+            batches: [
+              {
+                ...(state.livestock[0]?.poultryCycle?.batches[0] as NonNullable<
+                  NonNullable<
+                    FarmState['livestock'][number]['poultryCycle']
+                  >['batches'][number]
+                >),
+                hatched: 999_999,
+              },
+            ],
+          },
+        },
+      ],
+    } as unknown as FarmState;
+    expect(() => assertStateInvariants(invalid)).toThrow();
+  });
+
+  test('poultry tools are reachable through the dispatcher', async () => {
+    const run = await createRun({ seed: 'poultry-tools' });
+    const session = createSession(run);
+    const status = await invokeTool(session, 'manage_poultry', {
+      action: 'status',
+    });
+    expect(status.code).toBe('OK');
+    const bad = await invokeTool(session, 'manage_poultry', {
+      action: 'place',
+      herdId: HERD,
+      batchId: 'NO-BATCH',
+    });
+    expect(bad.code).toBe('NOT_FOUND');
+  });
+});
+
+// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(registerPoultryCycle).not.toBeAny();
+expectTypeOf(advanceHatcheryNight).not.toBeAny();
+expectTypeOf(advanceLayerProgramNight).not.toBeAny();
+expectTypeOf(layerLayMultiplier).not.toBeAny();

@@ -10,6 +10,7 @@ import {
   isBeneficialId,
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
+import { isCareTask } from '../care.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import {
@@ -39,6 +40,7 @@ import {
   PPE_PROFILES,
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
+import { isLetterTemplateId, MAX_LETTERS } from '../letters.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
   MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
@@ -58,6 +60,12 @@ import {
 } from '../routine-husbandry.ts';
 import { isAmendmentId, MAX_AMENDMENTS_PER_FIELD } from '../soil-amendments.ts';
 import { isSpeciesChoreId } from '../species-husbandry.ts';
+import {
+  MAX_RINSATE_RECORDS,
+  MAX_SPRAYER_MACHINES,
+  MAX_STORAGE_RECORDS,
+  productMode,
+} from '../sprayer-hygiene.ts';
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
 import {
   isProcessingLineId,
@@ -71,6 +79,11 @@ import {
   MAX_WILDLIFE_CONTROLS_PER_FIELD,
   MAX_WILDLIFE_OBSERVATIONS_PER_FIELD,
 } from '../wildlife.ts';
+import {
+  isWorkerSpecialtyId,
+  MAX_DUTY_COMPLETIONS,
+  MAX_STANDING_DUTIES,
+} from '../workforce.ts';
 import { FOUNDATION_BOUNDS } from './foundation-seams.ts';
 import type { FarmState } from './types.ts';
 
@@ -721,6 +734,421 @@ export function assertValueAddedState(state: FarmState): void {
 }
 
 /** Validates bounded security controls and alarm events. */
+const FORAGE_CROP_IDS = ['alfalfa', 'grass_hay', 'corn_silage'] as const;
+const FORAGE_STORAGE_IDS = ['barn', 'field', 'bag', 'bunker'] as const;
+const MAX_FORAGE_FIELDS_LOCAL = 24;
+const MAX_FORAGE_LOTS_LOCAL = 24;
+const MAX_FORAGE_TESTS_LOCAL = 24;
+
+const SPECIALIST_IDS = [
+  'vet',
+  'agronomist',
+  'nutritionist',
+  'accountant',
+  'lawyer',
+  'union_rep',
+] as const;
+const CONSULT_TOPIC_IDS = [
+  'health',
+  'nutrition',
+  'crop',
+  'finance',
+  'contract',
+  'labour',
+] as const;
+const CONSULT_SUGGESTION_IDS = [
+  'investigate',
+  'treat',
+  'change_plan',
+  'seek_second_opinion',
+  'no_action',
+] as const;
+
+/** Validates bounded herd-work sessions and fridge state. */
+export function assertHerdWorkState(state: FarmState): void {
+  const work = state.extendedSystems?.herdWork;
+  if (work === undefined) return;
+  if (work.sessions.length > 24) {
+    throw new TypeError('herd work sessions exceed their cap');
+  }
+  const ids = new Set(work.sessions.map((session) => session.id));
+  if (ids.size !== work.sessions.length) {
+    throw new TypeError('herd work session ids must be unique');
+  }
+  if (work.sessions.some((session) =>
+        !['hoof_trim', 'weigh', 'drench'].includes(session.kind) ||
+        session.costCents < 0 ||
+        session.scheduledDay < 1 || session.scheduledDay > 365)) {
+    throw new TypeError('herd work session is invalid');
+  }
+  if (work.fridgeTempC < 0 || work.fridgeTempC > 40 || work.fridgeExcursions < 0) {
+    throw new TypeError('vaccine fridge state is invalid');
+  }
+  if (Object.values(work.drenchResistance).some((value) => value < 0 || value > 1)) {
+    throw new TypeError('drench resistance is out of bounds');
+  }
+}
+
+/** Validates bounded harvest-logistics records. */
+export function assertHarvestLogisticsState(state: FarmState): void {
+  const value = state.extendedSystems?.harvestLogistics;
+  if (value === undefined) return;
+  if (value.carts.length > 12 || value.crews.length > 8) {
+    throw new TypeError('harvest logistics collections exceed their caps');
+  }
+  if (value.carts.some((cart) =>
+        cart.cartCapacityBu < 1 || cart.starvationRisk < 0 || cart.starvationRisk > 1)) {
+    throw new TypeError('cart assignment is invalid');
+  }
+  if (value.crews.some((crew) =>
+        crew.days < 1 || crew.costCents < 0 || crew.startDay < 1 || crew.startDay > 365)) {
+    throw new TypeError('custom crew booking is invalid');
+  }
+}
+
+/** Validates per-field greenhouse climate seams. */
+export function assertGreenhouseState(state: FarmState): void {
+  for (const field of state.fields) {
+    const climate = field.greenhouseClimate;
+    if (climate === undefined) continue;
+    if (
+      climate.mode !== 'vent' &&
+      climate.mode !== 'heat' &&
+      climate.mode !== 'closed'
+    ) {
+      throw new TypeError('greenhouse mode is unknown');
+    }
+    if (
+      !Number.isFinite(climate.setpointC) ||
+      climate.setpointC < 2 || climate.setpointC > 40 ||
+      climate.humidityPct < 0 || climate.humidityPct > 100 ||
+      climate.degreeHours < 0 ||
+      climate.stickyCount < 0 || climate.stickyCount > 40 ||
+      climate.beneficialReleases < 0
+    ) {
+      throw new TypeError('greenhouse climate is out of bounds');
+    }
+  }
+}
+
+/** Validates applied market report ids. */
+export function assertMarketRhythmState(state: FarmState): void {
+  const applied = state.extendedSystems?.marketRhythm?.appliedReports;
+  if (applied === undefined) return;
+  if (applied.length > 24) {
+    throw new TypeError('market report history exceeds its cap');
+  }
+  if (new Set(applied).size !== applied.length) {
+    throw new TypeError('market report ids must be unique');
+  }
+}
+
+/** Validates bounded shop parts and repair jobs. */
+export function assertShopState(state: FarmState): void {
+  const shop = state.extendedSystems?.shop;
+  if (shop === undefined) return;
+  if (shop.parts.length > 12 || shop.jobs.length > 12 || shop.bayHours < 0) {
+    throw new TypeError('shop collections exceed their caps');
+  }
+  const partIds = new Set(shop.parts.map((line) => line.partId));
+  if (partIds.size !== shop.parts.length) {
+    throw new TypeError('shop part lines must be unique');
+  }
+  if (shop.parts.some((line) => line.quantity < 0)) {
+    throw new TypeError('parts quantity is negative');
+  }
+  if (shop.jobs.some((job) =>
+        job.quoteCents < 0 || job.labourHours < 0 || job.readyDay < 0)) {
+    throw new TypeError('repair job is invalid');
+  }
+}
+
+/** Validates bounded water-operations records. */
+export function assertWaterOpsState(state: FarmState): void {
+  const ops = state.extendedSystems?.waterOps;
+  if (ops === undefined) return;
+  if (ops.frostArms.length > 24 || ops.troughChecks.length > 24 ||
+      ops.heatedTroughs.length > 16) {
+    throw new TypeError('water operations collections exceed their caps');
+  }
+  if (ops.frostArms.some((arm) => arm.armedDay < 1 || arm.armedDay > 365 ||
+      arm.targetDay < 1 || arm.targetDay > 365)) {
+    throw new TypeError('frost arm is out of range');
+  }
+  const ids = new Set(ops.frostArms.map((arm) => arm.id));
+  if (ids.size !== ops.frostArms.length) {
+    throw new TypeError('frost arm ids must be unique');
+  }
+  if (ops.troughChecks.some((check) =>
+        check.day < 1 || check.day > 365 ||
+        check.frozenFraction < 0 || check.frozenFraction > 1)) {
+    throw new TypeError('stock water check is invalid');
+  }
+}
+
+/** Validates bounded manure storage, compost windrows and hauls. */
+export function assertManureStorageState(state: FarmState): void {
+  const storage = state.extendedSystems?.manureStorage;
+  if (storage === undefined) return;
+  if (
+    storage.facilities.length > 12 ||
+    storage.windrows.length > 12 ||
+    storage.hauls.length > 24
+  ) {
+    throw new TypeError('manure storage collections exceed their caps');
+  }
+  const facilityIds = new Set(storage.facilities.map((item) => item.id));
+  if (facilityIds.size !== storage.facilities.length) {
+    throw new TypeError('manure facility ids must be unique');
+  }
+  if (
+    storage.facilities.some(
+      (item) =>
+        !['pit', 'lagoon', 'stockpile'].includes(item.kind) ||
+        item.capacityKg < 1 ||
+        item.levelKg < 0 ||
+        item.levelKg > item.capacityKg ||
+        item.conditionPct < 0 ||
+        item.conditionPct > 100,
+    )
+  ) {
+    throw new TypeError('manure facility is invalid');
+  }
+  if (
+    storage.windrows.some(
+      (item) =>
+        !facilityIds.has(item.facilityId) ||
+        item.feedstockKg < 1 ||
+        item.turnCount < 0 ||
+        item.temperatureC < 0 ||
+        item.temperatureC > 100,
+    )
+  ) {
+    throw new TypeError('compost windrow is invalid');
+  }
+  if (
+    storage.hauls.some(
+      (item) =>
+        item.kg < 1 ||
+        item.loads < 1 ||
+        item.costCents < 0 ||
+        item.revenueCents < 0,
+    )
+  ) {
+    throw new TypeError('manure haul is invalid');
+  }
+}
+
+/** Validates bounded paid consultations and their replies. */
+export function assertConsultationState(state: FarmState): void {
+  const requests = state.extendedSystems?.consultations?.requests;
+  if (requests === undefined) return;
+  if (requests.length > 24) {
+    throw new TypeError('consultation collection exceeds its cap');
+  }
+  const ids = new Set(requests.map((request) => request.id));
+  if (ids.size !== requests.length) {
+    throw new TypeError('consultation ids must be unique');
+  }
+  const perSpecialist = new Map<string, number>();
+  for (const request of requests) {
+    perSpecialist.set(
+      request.specialistId,
+      (perSpecialist.get(request.specialistId) ?? 0) + 1,
+    );
+    if (
+      !(SPECIALIST_IDS as readonly string[]).includes(request.specialistId) ||
+      !(CONSULT_TOPIC_IDS as readonly string[]).includes(request.topic) ||
+      request.brief.length === 0 ||
+      request.costCents < 0 ||
+      request.requestedDay < 1 ||
+      request.requestedDay > 365 ||
+      request.arrivalDay < 1 ||
+      request.arrivalDay > 365 ||
+      (request.confidence !== undefined &&
+        (request.confidence < 0 || request.confidence > 1)) ||
+      (request.suggestion !== undefined &&
+        !(CONSULT_SUGGESTION_IDS as readonly string[]).includes(
+          request.suggestion,
+        ))
+    ) {
+      throw new TypeError('consultation record is invalid');
+    }
+  }
+  if ([...perSpecialist.values()].some((count) => count > 6)) {
+    throw new TypeError('per-specialist consultation cap exceeded');
+  }
+}
+
+/** Validates bounded forage windrows, lots, tests and budget. */
+export function assertForageState(state: FarmState): void {
+  const forage = state.extendedSystems?.forage;
+  if (forage === undefined) return;
+  if (
+    forage.fields.length > MAX_FORAGE_FIELDS_LOCAL ||
+    forage.lots.length > MAX_FORAGE_LOTS_LOCAL ||
+    forage.tests.length > MAX_FORAGE_TESTS_LOCAL
+  ) {
+    throw new TypeError('forage collections exceed their caps');
+  }
+  const fieldIds = new Set(forage.fields.map((item) => item.fieldId));
+  if (fieldIds.size !== forage.fields.length) {
+    throw new TypeError('forage field ids must be unique');
+  }
+  if (
+    forage.fields.some(
+      (item) =>
+        !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
+        item.moisturePct < 0 ||
+        item.moisturePct > 100 ||
+        item.qualityPct < 0 ||
+        item.qualityPct > 100 ||
+        item.cutDay < 1 ||
+        item.cutDay > 365,
+    )
+  ) {
+    throw new TypeError('forage windrow is invalid');
+  }
+  if (
+    forage.lots.some(
+      (item) =>
+        !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
+        !(FORAGE_STORAGE_IDS as readonly string[]).includes(item.storageId) ||
+        item.quantityKg <= 0 ||
+        item.valueCentsPerKg < 0 ||
+        item.moisturePct < 0 ||
+        item.moisturePct > 100,
+    )
+  ) {
+    throw new TypeError('forage lot is invalid');
+  }
+  const lotIds = new Set(forage.lots.map((item) => item.id));
+  if (lotIds.size !== forage.lots.length) {
+    throw new TypeError('forage lot ids must be unique');
+  }
+  if (
+    forage.tests.some((item) => item.lotId.length === 0 || item.resultDay < 0)
+  ) {
+    throw new TypeError('forage test is invalid');
+  }
+  if (forage.budget !== undefined && forage.budget.targetHeadDays < 0) {
+    throw new TypeError('forage budget is negative');
+  }
+}
+
+/** Validates bounded standing rosters, worker specialties and authority. */
+export function assertStandingDutiesState(state: FarmState): void {
+  const roster = state.extendedSystems?.standingDuties;
+  if (roster !== undefined) {
+    if (
+      roster.duties.length > MAX_STANDING_DUTIES ||
+      roster.completions.length > MAX_DUTY_COMPLETIONS
+    ) {
+      throw new TypeError('standing duty collections exceed their caps');
+    }
+    const ids = new Set(roster.duties.map((duty) => duty.id));
+    if (ids.size !== roster.duties.length) {
+      throw new TypeError('standing duty ids must be unique');
+    }
+    if (
+      roster.duties.some(
+        (duty) =>
+          !isCareTask(duty.task) ||
+          duty.assignees.length === 0 ||
+          duty.intervalDays < 1 ||
+          duty.intervalDays > 30 ||
+          duty.lastDoneDay < 1 ||
+          duty.lastDoneDay > 365,
+      )
+    ) {
+      throw new TypeError('standing duty is invalid');
+    }
+  }
+  for (const seam of state.workerSeams ?? []) {
+    if (seam.specialty !== undefined && !isWorkerSpecialtyId(seam.specialty)) {
+      throw new TypeError('worker specialty is unknown');
+    }
+    if ((seam.spendLimitCents ?? 0) < 0 || (seam.certAttempts ?? 0) < 0) {
+      throw new TypeError('worker authority counters are negative');
+    }
+  }
+}
+
+/** Validates bounded sprayer hygiene records and product classes. */
+export function assertSprayerHygieneState(state: FarmState): void {
+  const hygiene = state.extendedSystems?.sprayerHygiene;
+  if (hygiene === undefined) return;
+  if (
+    hygiene.machines.length > MAX_SPRAYER_MACHINES ||
+    hygiene.rinsate.length > MAX_RINSATE_RECORDS ||
+    hygiene.storage.length > MAX_STORAGE_RECORDS
+  ) {
+    throw new TypeError('sprayer hygiene collections exceed their caps');
+  }
+  const ids = new Set(hygiene.machines.map((machine) => machine.machineId));
+  if (ids.size !== hygiene.machines.length) {
+    throw new TypeError('sprayer machine ids must be unique');
+  }
+  if (
+    hygiene.machines.some(
+      (machine) =>
+        machine.machineId.length === 0 ||
+        (machine.residueProductId !== undefined &&
+          productMode(machine.residueProductId) === undefined),
+    )
+  ) {
+    throw new TypeError('sprayer residue product is unknown');
+  }
+  if (
+    hygiene.storage.some(
+      (item) =>
+        item.productId.length === 0 ||
+        item.quantityL <= 0 ||
+        item.expiryDay < 1 ||
+        item.expiryDay > 365,
+    )
+  ) {
+    throw new TypeError('stored pesticide record is invalid');
+  }
+  if (
+    Object.values(hygiene.contaminationByField).some(
+      (value) => value < 0 || value > 0.2,
+    )
+  ) {
+    throw new TypeError('contamination factor is out of bounds');
+  }
+}
+
+/** Validates bounded physical mail records and triage state. */
+export function assertLettersState(state: FarmState): void {
+  const letters = state.extendedSystems?.letters?.letters;
+  if (letters === undefined) return;
+  if (letters.length > MAX_LETTERS) {
+    throw new TypeError('letters collection exceeds its cap');
+  }
+  const ids = new Set(letters.map((letter) => letter.id));
+  if (ids.size !== letters.length) {
+    throw new TypeError('letter ids must be unique');
+  }
+  if (
+    letters.some(
+      (letter) =>
+        !isLetterTemplateId(letter.templateId) ||
+        letter.id.length === 0 ||
+        letter.arrivalDay < 1 ||
+        letter.arrivalDay > 365 ||
+        letter.dueDay < letter.arrivalDay ||
+        letter.dueDay > 365 ||
+        letter.subject.length === 0 ||
+        typeof letter.opened !== 'boolean' ||
+        typeof letter.flagged !== 'boolean' ||
+        (letter.routedTo !== undefined && letter.routedTo.length === 0),
+    )
+  ) {
+    throw new TypeError('letter record is invalid');
+  }
+}
+
 export function assertSecurityState(state: FarmState): void {
   const security = state.extendedSystems?.security;
   if (security === undefined) return;

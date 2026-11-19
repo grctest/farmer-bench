@@ -105,6 +105,21 @@ export function isCareTask(value: string): value is CareTask {
   return (CARE_TASKS as readonly string[]).includes(value);
 }
 
+/** Ledger expense account for one published care task. */
+export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
+  feed: 'feed',
+  water: 'utilities',
+  bedding: 'bedding',
+  clean: 'repairs',
+  vaccinate: 'veterinary',
+  deworm: 'veterinary',
+  foot_trim: 'veterinary',
+  shear: 'professional_fees',
+  inspect: 'professional_fees',
+  vet: 'veterinary',
+  dispose: 'losses',
+};
+
 /** Converts a clock to a monotonically increasing day ordinal. */
 export function clockOrdinal(clock: SimClock): number {
   return clock.yearIndex * 365 + clock.day;

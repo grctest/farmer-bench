@@ -20,6 +20,10 @@ export interface FieldDrainage {
   readonly tileBlowout?: boolean;
   /** Outlet is blocked or submerged, throttling the whole system. */
   readonly outletBlocked?: boolean;
+  /** Outlet height control: free drainage or water-table retention. */
+  readonly outletControl?: 'free' | 'controlled';
+  /** Day the outlet setting was last changed. */
+  readonly outletSetDay?: number;
   /** Grassed waterway condition 0..1; omitted means fully functional. */
   readonly waterwayCondition?: number;
   /** Crop-year day of the last tile inspection or repair. */
@@ -254,6 +258,10 @@ export function tileBlowoutProbability(input: {
   readonly slopePct: number;
   readonly tileCondition?: number;
   readonly outletBlocked?: boolean;
+  /** Outlet height control: free drainage or water-table retention. */
+  readonly outletControl?: 'free' | 'controlled';
+  /** Day the outlet setting was last changed. */
+  readonly outletSetDay?: number;
   readonly yearsSinceInstall?: number;
 }): number {
   for (const [label, value] of [
@@ -297,6 +305,10 @@ export function stormTileBlowoutProbability(input: {
   readonly slopePct: number;
   readonly tileCondition?: number;
   readonly outletBlocked?: boolean;
+  /** Outlet height control: free drainage or water-table retention. */
+  readonly outletControl?: 'free' | 'controlled';
+  /** Day the outlet setting was last changed. */
+  readonly outletSetDay?: number;
   readonly yearsSinceInstall?: number;
 }): number {
   if (!Number.isFinite(input.windMs) || input.windMs < 0) {

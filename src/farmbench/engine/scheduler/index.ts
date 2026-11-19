@@ -987,6 +987,7 @@ export function createSchedulerSystem(
             next,
             progressed.order,
             completedClock,
+            typeof context.seed === 'string' ? context.seed : 'farmbench',
           );
         }
         // REALISM (D): zoned D/E ops (plant/fertilize/spray/harvest/irrigate/

@@ -5,12 +5,12 @@ import {
   calculateManureNutrients,
   isManureApplicationMethod,
   isWithinProvisionalWinterManureBan,
-  type ManureNutrientCalculation,
   MANURE_PROFILES,
+  type ManureNutrientCalculation,
+  type ManureWaterClass,
   manureIncorporationTiming,
   manureSetbackCheck,
   manureWinterSpreadAssessment,
-  type ManureWaterClass,
   validateManureApplicationRecordUnits,
   validateManureProfile,
 } from '../../engine/manure-application.ts';
@@ -234,8 +234,16 @@ function applyManure(
       : (requestedWaterClass as ManureWaterClass);
   for (const [field, keyA, keyB] of [
     ['ground_frozen', 'groundFrozen', 'ground_frozen'],
-    ['incorporated_within_24h_same_date', 'incorporatedWithin24hSameDate', 'incorporated_within_24h_same_date'],
-    ['emergency_dnr_variance', 'emergencyDnrVariance', 'emergency_dnr_variance'],
+    [
+      'incorporated_within_24h_same_date',
+      'incorporatedWithin24hSameDate',
+      'incorporated_within_24h_same_date',
+    ],
+    [
+      'emergency_dnr_variance',
+      'emergencyDnrVariance',
+      'emergency_dnr_variance',
+    ],
   ] as const) {
     const raw = input[keyA] ?? input[keyB];
     if (raw !== undefined && typeof raw !== 'boolean') {
@@ -296,9 +304,8 @@ function applyManure(
     'emergencyDnrVariance',
     'emergency_dnr_variance',
   );
-  let winterAssessment: ReturnType<
-    typeof manureWinterSpreadAssessment
-  > | null = null;
+  let winterAssessment: ReturnType<typeof manureWinterSpreadAssessment> | null =
+    null;
   if (useCalibratedWinter) {
     const snowCoverCm = numericArg('snowCoverCm', 'snow_cover_cm');
     const groundFrozen = booleanArg('groundFrozen', 'ground_frozen');
@@ -506,7 +513,9 @@ function applyManure(
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
       frozenGroundAndSnowCoverChecks: 'modeled',
-      ...(winterAssessment === null ? {} : { winterRuleAssessment: winterAssessment }),
+      ...(winterAssessment === null
+        ? {}
+        : { winterRuleAssessment: winterAssessment }),
       evidenceStatus: 'provisional',
     },
   };

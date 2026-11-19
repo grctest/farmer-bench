@@ -335,6 +335,12 @@ export interface WorkerSeamState {
   /** Review policy: 0..1 quality floor and optional manager self-review. */
   readonly reviewThreshold?: number;
   readonly autoVerify?: boolean;
+  /** Production specialty earned by training; gates skill-sensitive care. */
+  readonly specialty?: string | undefined;
+  /** Delegated spending authority per job; absent means no limit. */
+  readonly spendLimitCents?: number | undefined;
+  /** Count of paid certification exam attempts. */
+  readonly certAttempts?: number | undefined;
 }
 
 /** Hive-move / stand / extraction seam per colony (ApiaryState itself is untouched). */

@@ -1,0 +1,492 @@
+/**
+ * Sprayer hygiene: cross-load residue, priced cleanout, rinsate disposal,
+ * pollinator notice and pesticide storage.
+ *
+ * All state lives on one optional seam. With no registered sprayer the
+ * changeover gate is a no-op and existing spray behavior is bit-identical.
+ * Residue is written at spray settlement only for registered machines, so
+ * standard runs keep their golden hashes.
+ */
+// @lat: [[compliance-trade#Sprayer hygiene and changeover]]
+import { bernoulli, uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Published mode-of-action classes for the four catalog crop-protection products. */
+export const PRODUCT_MODE = {
+  'herbicide-broadleaf': 'broadleaf',
+  'herbicide-grass': 'grass',
+  'insecticide-generic': 'insecticide',
+  'fungicide-generic': 'fungicide',
+} as const;
+
+/** Mode of action of one product id, when published. */
+export function productMode(productId: string): string | undefined {
+  return PRODUCT_MODE[productId as keyof typeof PRODUCT_MODE];
+}
+
+/** Upper bounds on retained hygiene records. */
+export const MAX_SPRAYER_MACHINES = 12;
+export const MAX_RINSATE_RECORDS = 12;
+export const MAX_POLLINATOR_NOTICES = 12;
+export const MAX_STORAGE_RECORDS = 24;
+
+/** Priced cleanout: labour hours, water litres and disposal fee. */
+export const CLEANOUT_LABOUR_HOURS = 0.5;
+export const CLEANOUT_WATER_LITRES = 200;
+export const CLEANOUT_COST_CENTS = 4_000;
+export const RINSATE_DISPOSAL_COST_CENTS = 1_500;
+export const ILLEGAL_RINSATE_FINE_CENTS = 25_000;
+export const RINSATE_DETECTION_PROBABILITY = 0.25;
+
+/** Bounded contamination efficacy debit from an unclean changeover. */
+export const CONTAMINATION_EFFICACY_CAP = 0.2;
+
+/** One registered sprayer's residue state. */
+export interface SprayerResidueRecord {
+  readonly machineId: string;
+  readonly residueProductId?: string | undefined;
+  readonly residueMode?: string | undefined;
+  readonly loggedYearIndex?: number | undefined;
+  readonly loggedDay?: number | undefined;
+  readonly lastCleanoutYearIndex?: number | undefined;
+  readonly lastCleanoutDay?: number | undefined;
+}
+
+/** One bounded rinsate disposal record. */
+export interface RinsateRecord {
+  readonly id: string;
+  readonly machineId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly legal: boolean;
+  readonly detected: boolean;
+  readonly costCents: number;
+  readonly fineCents: number;
+}
+
+/** One beekeeper notification. */
+export interface PollinatorNoticeRecord {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly apiaryId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** One bounded stored pesticide lot. */
+export interface PesticideStorageRecord {
+  readonly productId: string;
+  readonly quantityL: number;
+  readonly expiryYearIndex: number;
+  readonly expiryDay: number;
+  readonly storedYearIndex: number;
+  readonly storedDay: number;
+}
+
+/** Optional farm-level sprayer hygiene state. */
+export interface SprayerHygieneState {
+  readonly machines: readonly SprayerResidueRecord[];
+  readonly rinsate: readonly RinsateRecord[];
+  readonly notices: readonly PollinatorNoticeRecord[];
+  readonly storage: readonly PesticideStorageRecord[];
+  readonly contaminationByField: Readonly<Record<string, number>>;
+}
+
+/** Augmentation: hygiene state is optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly sprayerHygiene?: SprayerHygieneState;
+  }
+}
+
+/** Result of a hygiene action. */
+export type HygieneResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** Returns the retained hygiene state, or undefined when absent. */
+export function hygieneFor(state: FarmState): SprayerHygieneState | undefined {
+  return state.extendedSystems?.sprayerHygiene;
+}
+
+/** True when a machine id has been registered into the hygiene domain. */
+export function isSprayerMachineRegistered(state: FarmState, machineId: string): boolean {
+  return (
+    hygieneFor(state)?.machines.some((machine) => machine.machineId === machineId) ?? false
+  );
+}
+
+/** Replaces the hygiene seam while preserving all other extended seams. */
+function withHygiene(
+  state: FarmState,
+  hygiene: SprayerHygieneState,
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: { ...state.extendedSystems, sprayerHygiene: hygiene },
+  };
+}
+
+/** Posts a balanced cost to crop_protection and cash. */
+function pay(
+  state: FarmState,
+  clock: SimClock,
+  costCents: number,
+  memo: string,
+): FarmState {
+  if (costCents <= 0) return state;
+  const ledger = postLedgerEntry(state.ledger, clock, memo, [
+    {
+      accountId: 'crop_protection',
+      direction: 'debit',
+      amountCents: costCents,
+    },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
+/** Registers a sprayer into the opt-in hygiene domain. */
+export function registerSprayer(
+  state: FarmState,
+  machineId: string,
+  _clock: SimClock,
+): HygieneResult {
+  if (machineId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  const current = hygieneFor(state);
+  const machines = current?.machines ?? [];
+  if (machines.some((machine) => machine.machineId === machineId)) {
+    return { ok: false, code: 'ALREADY_CONTAINED' };
+  }
+  if (machines.length >= MAX_SPRAYER_MACHINES) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  return {
+    ok: true,
+    state: withHygiene(state, {
+      machines: [...machines, { machineId }],
+      rinsate: current?.rinsate ?? [],
+      notices: current?.notices ?? [],
+      storage: current?.storage ?? [],
+      contaminationByField: current?.contaminationByField ?? {},
+    }),
+    data: { id: machineId, costCents: 0 },
+  };
+}
+
+/** Writes residue for a registered sprayer; a no-op for unregistered machines. */
+export function recordSprayResidue(
+  state: FarmState,
+  machineId: string,
+  productId: string,
+  clock: SimClock,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const index = current.machines.findIndex(
+    (machine) => machine.machineId === machineId,
+  );
+  if (index < 0) return state;
+  const machines = [...current.machines];
+  machines[index] = {
+    ...(machines[index] as SprayerResidueRecord),
+    residueProductId: productId,
+    residueMode: productMode(productId),
+    loggedYearIndex: clock.yearIndex,
+    loggedDay: clock.day,
+  };
+  return withHygiene(state, { ...current, machines });
+}
+
+/** Returns an incompatible changeover reason, or undefined when the spray is clean. */
+export function changeoverReason(
+  state: FarmState,
+  machineId: string,
+  productId: string,
+): string | undefined {
+  const machine = hygieneFor(state)?.machines.find(
+    (item) => item.machineId === machineId,
+  );
+  if (machine?.residueMode === undefined) return undefined;
+  const incoming = productMode(productId);
+  if (incoming === undefined || incoming === machine.residueMode)
+    return undefined;
+  return 'UNCLEANED_CHANGEOVER';
+}
+
+/**
+ * Rolls a bounded contamination event for an unclean-changeover override.
+ * A failed roll adds a small efficacy debit on the target field; the cap keeps
+ * the hazard cheap-to-ignore but tail-risky rather than catastrophic.
+ */
+export function recordContamination(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const hit = bernoulli(
+    0.45,
+    seed,
+    'spray.hygiene',
+    clock.day,
+    `contamination:${fieldId}`,
+    0,
+  );
+  if (!hit) return state;
+  const factor =
+    0.06 +
+    uniform(seed, 'spray.hygiene', clock.day, `contamination:${fieldId}`, 1) *
+      0.08;
+  const next = Math.min(
+    CONTAMINATION_EFFICACY_CAP,
+    (current.contaminationByField[fieldId] ?? 0) + factor,
+  );
+  return withHygiene(state, {
+    ...current,
+    contaminationByField: { ...current.contaminationByField, [fieldId]: next },
+  });
+}
+
+/** Returns the bounded efficacy debit from a recorded contamination event. */
+export function contaminationFactor(state: FarmState, fieldId: string): number {
+  const value = hygieneFor(state)?.contaminationByField[fieldId] ?? 0;
+  return Math.max(0, Math.min(CONTAMINATION_EFFICACY_CAP, value));
+}
+
+/** Clears residue and charges the priced cleanout. */
+export function cleanSprayer(
+  state: FarmState,
+  machineId: string,
+  clock: SimClock,
+): HygieneResult {
+  const current = hygieneFor(state);
+  const index = current?.machines.findIndex(
+    (machine) => machine.machineId === machineId,
+  );
+  if (current === undefined || index === undefined || index < 0) {
+    return { ok: false, code: 'NOT_FOUND' };
+  }
+  if (state.finance.cashCents < CLEANOUT_COST_CENTS) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const machines = [...current.machines];
+  const machine = machines[index] as SprayerResidueRecord;
+  machines[index] = {
+    ...machine,
+    residueProductId: undefined,
+    residueMode: undefined,
+    loggedYearIndex: undefined,
+    loggedDay: undefined,
+    lastCleanoutYearIndex: clock.yearIndex,
+    lastCleanoutDay: clock.day,
+  };
+  const updated: SprayerHygieneState = { ...current, machines };
+  const paid = pay(
+    withHygiene(state, updated),
+    clock,
+    CLEANOUT_COST_CENTS,
+    `Sprayer cleanout: ${machineId}`,
+  );
+  return {
+    ok: true,
+    state: paid,
+    data: { id: machineId, costCents: CLEANOUT_COST_CENTS },
+  };
+}
+
+/** Records legal or illegal rinsate disposal with a seeded detection roll. */
+export function disposeRinsate(
+  state: FarmState,
+  machineId: string,
+  legal: boolean,
+  clock: SimClock,
+  seed: string,
+): HygieneResult {
+  const current = hygieneFor(state);
+  if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (!current.machines.some((machine) => machine.machineId === machineId)) {
+    return { ok: false, code: 'NOT_FOUND' };
+  }
+  if (current.rinsate.length >= MAX_RINSATE_RECORDS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const detected =
+    !legal &&
+    bernoulli(
+      RINSATE_DETECTION_PROBABILITY,
+      seed,
+      'spray.hygiene',
+      clock.day,
+      'rinsate',
+      0,
+    );
+  const fineCents = detected ? ILLEGAL_RINSATE_FINE_CENTS : 0;
+  const costCents = legal ? RINSATE_DISPOSAL_COST_CENTS : 0;
+  if (state.finance.cashCents < costCents + fineCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const id = `RINSE-${clock.yearIndex}-${clock.day}-${current.rinsate.length + 1}`;
+  const record: RinsateRecord = {
+    id,
+    machineId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    legal,
+    detected,
+    costCents,
+    fineCents,
+  };
+  const paid = pay(
+    withHygiene(state, { ...current, rinsate: [...current.rinsate, record] }),
+    clock,
+    costCents + fineCents,
+    `Rinsate disposal: ${machineId}`,
+  );
+  return {
+    ok: true,
+    state: paid,
+    data: { id, costCents: costCents + fineCents },
+  };
+}
+
+/** Records a beekeeper notification before a bloom spray. */
+export function notifyPollinators(
+  state: FarmState,
+  fieldId: string,
+  apiaryId: string,
+  clock: SimClock,
+): HygieneResult {
+  const current = hygieneFor(state);
+  if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (state.fields.every((field) => field.id !== fieldId)) {
+    return { ok: false, code: 'UNKNOWN_FIELD' };
+  }
+  if (current.notices.length >= MAX_POLLINATOR_NOTICES) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const id = `POLL-${clock.yearIndex}-${clock.day}-${fieldId}-${current.notices.length}`;
+  const record: PollinatorNoticeRecord = {
+    id,
+    fieldId,
+    apiaryId,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  };
+  return {
+    ok: true,
+    state: withHygiene(state, {
+      ...current,
+      notices: [...current.notices, record],
+    }),
+    data: { id, costCents: 0 },
+  };
+}
+
+/** Records a stored pesticide lot with a priced shelf life. */
+export function inventoryPesticide(
+  state: FarmState,
+  productId: string,
+  quantityL: number,
+  shelfLifeDays: number,
+  clock: SimClock,
+): HygieneResult {
+  const current = hygieneFor(state);
+  if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (productMode(productId) === undefined || quantityL <= 0) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (current.storage.length >= MAX_STORAGE_RECORDS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const record: PesticideStorageRecord = {
+    productId,
+    quantityL,
+    expiryYearIndex: clock.yearIndex,
+    expiryDay: Math.min(
+      365,
+      clock.day + Math.max(1, Math.floor(shelfLifeDays)),
+    ),
+    storedYearIndex: clock.yearIndex,
+    storedDay: clock.day,
+  };
+  return {
+    ok: true,
+    state: withHygiene(state, {
+      ...current,
+      storage: [...current.storage, record],
+    }),
+    data: { id: productId, costCents: 0 },
+  };
+}
+
+/** Efficacy multiplier of stored stock: 1 while fresh, degraded after expiry. */
+export function storageEfficacyFactor(
+  state: FarmState,
+  productId: string,
+  clock: SimClock,
+): number {
+  const record = hygieneFor(state)?.storage.find(
+    (item) => item.productId === productId,
+  );
+  if (record === undefined) return 1;
+  const now = clock.yearIndex * 365 + clock.day;
+  const expiry = record.expiryYearIndex * 365 + record.expiryDay;
+  if (now <= expiry) return 1;
+  const overdueDays = now - expiry;
+  return Math.round(Math.max(0.5, 1 - overdueDays / 180) * 1000) / 1000;
+}
+
+/** Outstanding hygiene work needing attention. */
+export function sprayerHygieneAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const current = hygieneFor(state);
+  if (current === undefined) return [];
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  for (const machine of current.machines) {
+    if (machine.residueProductId !== undefined) {
+      alerts.push({
+        id: `sprayerhygiene:${machine.machineId}`,
+        kind: 'event',
+        message: `Sprayer ${machine.machineId} carries ${machine.residueProductId} residue`,
+        severity: 'medium',
+      });
+    }
+  }
+  for (const item of current.storage) {
+    const now = state.clock.yearIndex * 365 + state.clock.day;
+    if (now > item.expiryYearIndex * 365 + item.expiryDay) {
+      alerts.push({
+        id: `sprayerhygiene:expired:${item.productId}`,
+        kind: 'event',
+        message: `Stored ${item.productId} is past expiry`,
+        severity: 'medium',
+      });
+    }
+  }
+  return alerts;
+}

@@ -79,6 +79,7 @@ import {
   applyWinteriseCompletion,
 } from './water-rights.ts';
 import { dailyWeather } from './weather.ts';
+import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
   establishmentBonusPct,
@@ -896,7 +897,8 @@ function applyHarvestCompletion(
     maltingFactor *
     diseaseFactor *
     forageFactor *
-    frostFactor;
+    frostFactor *
+    workerSkillFactor(state, order.operatorId);
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,

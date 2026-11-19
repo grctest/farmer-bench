@@ -27,3 +27,9 @@ Fields see local variation: hail swaths, drift exposure, and per-cell weather in
 Multi-year climate regimes shift baseline weather and are catalog-backed for realism.
 
 [[src/farmbench/engine/weather.ts#climateRegimeForYear]] selects a regime and [[src/farmbench/engine/weather.ts#advanceClimateState]] advances it. [[src/farmbench/engine/weather.ts#createClimateSystem]] runs the climate tick, [[src/farmbench/engine/weather.ts#applyClimateRegime]] and [[src/farmbench/engine/weather.ts#climateRegimeSequence]] apply regime shifts, [[src/farmbench/engine/weather.ts#weatherYear]] maps run days to climate years, and [[src/farmbench/engine/weather.ts#COMPOUND_DISASTER_CAMPAIGNS]] with [[src/farmbench/engine/weather.ts#compoundDisasterSchedule]] and [[src/farmbench/engine/weather.ts#activeCompoundDisasters]] schedule multi-hazard campaigns, [[src/farmbench/engine/automation.ts#runNightAutomations]] executes standing Night rules (irrigation timer proposes a work order when moisture is below the rule threshold), while [[src/farmbench/catalog/climate.ts#loadClimateCatalog]] loads regimes. Agents read the active regime, bounded history, and catalog definition through `get_climate` in [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]].
+
+## Work windows
+
+Seeded smoke and lightning day flags are cached in an optional seam and exposed as a consolidated work-window read.
+
+[[src/farmbench/engine/work-windows.ts#workWindowForDay]] derives flags on the isolated `weather.ops` stream; [[src/farmbench/engine/work-windows.ts#advanceWorkWindowNight]] caches them, and [[src/farmbench/engine/work-windows.ts#assessWorkWindow]] combines smoke, lightning and field trafficability into spray/harvest/outdoor statuses. [[src/farmbench/engine/work-windows.ts#workWindowAlerts]] feeds [[src/farmbench/engine/observe.ts#buildObservation]] and the `manage_work_windows` tool is in [[src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries]].

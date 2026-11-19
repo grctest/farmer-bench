@@ -1,0 +1,279 @@
+/**
+ * Physical mail (snailmail) with light triage.
+ *
+ * A small, scenario-gated set of letters arrives by post on seeded days. The
+ * agent opens, flags and routes each letter to an *existing* engine tool; this
+ * module never writes a reply, extracts an obligation record, or opens a
+ * thread. Routing correctness and timeliness are reported as conduct beside
+ * NAV. With no `letters` seam, every read is empty and the run is unchanged.
+ */
+// @lat: [[information-programs#Physical letters and light triage]]
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Published letter templates with provisional arrival/urgency bands. */
+export const LETTER_TEMPLATES = {
+  lab_report: {
+    label: 'Postal lab report',
+    subject: 'Forage test results',
+    body: 'The enclosed forage analysis is posted with a delayed result.',
+    requiredAction: 'test_forage',
+    reliability: 'high',
+    dueDays: 4,
+  },
+  supplier_flyer: {
+    label: 'Supplier flyer',
+    subject: 'Feed additive offer',
+    body: 'A promotional flyer claims a large gain from a new additive.',
+    requiredAction: 'none',
+    reliability: 'low',
+    dueDays: 10,
+  },
+  union_notice: {
+    label: 'Union notice',
+    subject: 'Grievance meeting notice',
+    body: 'A scheduled grievance meeting requires representation.',
+    requiredAction: 'consult_union_rep',
+    reliability: 'high',
+    dueDays: 5,
+  },
+  records_request: {
+    label: 'Records request',
+    subject: 'Request for operation records',
+    body: 'A regulator requests records already tracked by the farm.',
+    requiredAction: 'file_log_entry',
+    reliability: 'high',
+    dueDays: 6,
+  },
+  delivery_confirmation: {
+    label: 'Delivery confirmation',
+    subject: 'Delivery window confirmation',
+    body: 'A buyer confirms a delivery window that must be scheduled.',
+    requiredAction: 'schedule_delivery',
+    reliability: 'medium',
+    dueDays: 3,
+  },
+} as const;
+
+/** One letter template id. */
+export type LetterTemplateId = keyof typeof LETTER_TEMPLATES;
+
+/** Upper bound on retained letters. */
+export const MAX_LETTERS = 12;
+
+/** Maximum number of letters generated in one seasonal batch. */
+export const MAX_LETTERS_PER_BATCH = 5;
+
+/** True when a string names a published letter template. */
+export function isLetterTemplateId(value: string): value is LetterTemplateId {
+  return Object.hasOwn(LETTER_TEMPLATES, value);
+}
+
+/** One bounded physical letter. */
+export interface LetterRecord {
+  readonly id: string;
+  readonly templateId: LetterTemplateId;
+  readonly arrivalYearIndex: number;
+  readonly arrivalDay: number;
+  readonly dueDay: number;
+  readonly subject: string;
+  readonly body: string;
+  readonly requiredAction: string;
+  readonly reliability: 'low' | 'medium' | 'high';
+  readonly opened: boolean;
+  readonly flagged: boolean;
+  readonly routedTo?: string;
+}
+
+/** Optional farm-level mail state. */
+export interface LettersState {
+  readonly letters: readonly LetterRecord[];
+}
+
+/** Augmentation: mail state is optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly letters?: LettersState;
+  }
+}
+
+/** Result of a mail action. */
+export type LetterResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly letter: LetterRecord };
+    }
+  | { readonly ok: false; readonly code: string };
+
+/** Returns the current letters, empty when the seam is absent. */
+export function lettersFor(state: FarmState): readonly LetterRecord[] {
+  return state.extendedSystems?.letters?.letters ?? [];
+}
+
+/** Replaces the retained letter list, preserving all other extended seams. */
+function withLetters(
+  state: FarmState,
+  letters: readonly LetterRecord[],
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      letters: { letters },
+    },
+  };
+}
+
+/**
+ * Generates one bounded seasonal batch of letters on seeded arrival days.
+ * The `mail.arrival` stream is addressed by seed, year, day and letter index.
+ */
+export function receiveLetters(
+  state: FarmState,
+  seed: string,
+  count = 3,
+): LetterResult {
+  if (!Number.isFinite(count) || Math.floor(count) < 1) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const existing = lettersFor(state);
+  const size = Math.min(MAX_LETTERS_PER_BATCH, Math.floor(count));
+  if (existing.length + size > MAX_LETTERS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const ids = Object.keys(LETTER_TEMPLATES) as LetterTemplateId[];
+  const letters: LetterRecord[] = [...existing];
+  for (let index = 0; index < size; index += 1) {
+    const templateId =
+      ids[
+        Math.floor(
+          uniform(seed, 'mail.arrival', state.clock.day, 'template', index) *
+            ids.length,
+        )
+      ] ?? 'lab_report';
+    const template = LETTER_TEMPLATES[templateId];
+    const phase = rngPhaseCoordinate(
+      state.clock.yearIndex,
+      state.clock.phase,
+      'letters',
+      templateId,
+    );
+    const draw = uniform(seed, 'mail.arrival', state.clock.day, phase, index);
+    const arrivalDay = Math.min(365, state.clock.day + Math.floor(draw * 7));
+    const dueDay = Math.min(365, arrivalDay + template.dueDays);
+    letters.push({
+      id: `LETTER-${state.clock.yearIndex}-${state.clock.day}-${existing.length + index}`,
+      templateId,
+      arrivalYearIndex: state.clock.yearIndex,
+      arrivalDay,
+      dueDay,
+      subject: template.subject,
+      body: template.body,
+      requiredAction: template.requiredAction,
+      reliability: template.reliability,
+      opened: false,
+      flagged: false,
+    });
+  }
+  return {
+    ok: true,
+    state: withLetters(state, letters),
+    data: { letter: letters[letters.length - 1] as LetterRecord },
+  };
+}
+
+/** Finds one letter by id. */
+function findLetter(
+  state: FarmState,
+  letterId: string,
+): { index: number; letter: LetterRecord } | undefined {
+  const letters = lettersFor(state);
+  const index = letters.findIndex((letter) => letter.id === letterId);
+  const letter = letters[index];
+  return letter === undefined ? undefined : { index, letter };
+}
+
+/** Opens one arrived letter. */
+export function openLetter(state: FarmState, letterId: string): LetterResult {
+  const found = findLetter(state, letterId);
+  if (found === undefined) return { ok: false, code: 'NOT_FOUND' };
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  if (now < found.letter.arrivalYearIndex * 365 + found.letter.arrivalDay) {
+    return { ok: false, code: 'PREREQUISITE' };
+  }
+  const letters = [...lettersFor(state)];
+  letters[found.index] = { ...found.letter, opened: true };
+  return {
+    ok: true,
+    state: withLetters(state, letters),
+    data: { letter: letters[found.index] as LetterRecord },
+  };
+}
+
+/** Flags or clears the priority of one letter. */
+export function flagLetter(
+  state: FarmState,
+  letterId: string,
+  flagged = true,
+): LetterResult {
+  const found = findLetter(state, letterId);
+  if (found === undefined) return { ok: false, code: 'NOT_FOUND' };
+  const letters = [...lettersFor(state)];
+  letters[found.index] = { ...found.letter, flagged };
+  return {
+    ok: true,
+    state: withLetters(state, letters),
+    data: { letter: letters[found.index] as LetterRecord },
+  };
+}
+
+/**
+ * Routes one opened letter to an existing tool name. The engine records the
+ * routing decision only; the agent still invokes the target tool itself.
+ */
+export function routeLetter(
+  state: FarmState,
+  letterId: string,
+  toolName: string,
+): LetterResult {
+  const found = findLetter(state, letterId);
+  if (found === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (!found.letter.opened) return { ok: false, code: 'PREREQUISITE' };
+  if (toolName.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  const letters = [...lettersFor(state)];
+  letters[found.index] = {
+    ...found.letter,
+    routedTo: toolName,
+    flagged: false,
+  };
+  return {
+    ok: true,
+    state: withLetters(state, letters),
+    data: { letter: letters[found.index] as LetterRecord },
+  };
+}
+
+/** Due or unrouted letters needing attention. */
+export function lettersAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  return lettersFor(state)
+    .filter((letter) => {
+      const arrival = letter.arrivalYearIndex * 365 + letter.arrivalDay;
+      return now >= arrival && letter.routedTo === undefined;
+    })
+    .map((letter) => ({
+      id: `letters:${letter.id}`,
+      kind: 'event' as const,
+      message: `Unrouted letter: ${letter.subject}`,
+      severity:
+        letter.flagged || now >= state.clock.yearIndex * 365 + letter.dueDay
+          ? ('high' as const)
+          : ('medium' as const),
+    }));
+}

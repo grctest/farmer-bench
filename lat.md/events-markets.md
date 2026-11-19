@@ -33,3 +33,9 @@ Supply shocks ration inputs and competitors occupy the same market beside the ag
 Event severity maps to bounded magnitude, stock-out impact, and loss estimates.
 
 [[src/farmbench/engine/events-breadth.ts#eventMagnitude]] scales severity and [[src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDE_CEILING]] caps it. [[src/farmbench/engine/events-breadth.ts#stockOutImpact]] and [[src/farmbench/engine/events-breadth.ts#eventLossCents]] quantify damage, while [[src/farmbench/engine/events-breadth.ts#summarizeEventBreadth]] reports breadth.
+
+## Market report rhythm
+
+Scheduled report days add timed information risk to the existing continuous price path.
+
+[[src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS]] publishes report days, affected products and volatility bands; [[src/farmbench/engine/market-rhythm.ts#reportStepBps]] draws a bounded step on the isolated `markets.report` stream, and [[src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight]] applies each due report once to the existing market prices. [[src/farmbench/engine/market-rhythm.ts#cashBidCents]] gives a noisy daily bid and [[src/farmbench/engine/market-rhythm.ts#weightClassAdvice]] covers live-animal weight classes. Tools are [[src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries]] (`manage_markets`).

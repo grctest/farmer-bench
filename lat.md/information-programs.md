@@ -41,3 +41,15 @@ Liquidation priority, debt discharge, and FSA support define end-of-run failure 
 Information artifacts carry their own date arithmetic so staleness is explicit.
 
 [[src/farmbench/engine/info-state.ts#infoDate]] builds a date and [[src/farmbench/engine/info-state.ts#addInfoDays]] advances it. [[src/farmbench/engine/info-state.ts#compareInfoDates]] orders artifacts, and [[src/farmbench/engine/info-state.ts#infoNotExpired]] decides freshness.
+
+## Physical letters and light triage
+
+Physical mail is an opt-in, bounded set of letters that arrive on seeded postal days and are opened, flagged and routed without an inbox.
+
+[[src/farmbench/engine/letters.ts#LETTER_TEMPLATES]] publishes the closed letter templates with a required action and reliability band; [[src/farmbench/engine/letters.ts#receiveLetters]] draws arrival days on the `mail.arrival` stream. [[src/farmbench/engine/letters.ts#openLetter]], [[src/farmbench/engine/letters.ts#flagLetter]] and [[src/farmbench/engine/letters.ts#routeLetter]] record triage only — routing invokes an existing tool rather than writing a reply or extracting an obligation. [[src/farmbench/engine/letters.ts#lettersAlerts]] feeds [[src/farmbench/engine/observe.ts#buildObservation]], and [[src/farmbench/engine/state/invariants-extra.ts#assertLettersState]] validates the seam. The `manage_mail` tool dispatches receive, list, open, flag and route actions.
+
+## Professional consultations
+
+Paid specialist opinions are opt-in, bounded requests with realistic reply latency and noisy, confidence-scored answers.
+
+[[src/farmbench/engine/consultation.ts#SPECIALISTS]] publishes fees, lags, accuracy and bias for vet, agronomist, nutritionist, accountant, lawyer and union rep; [[src/farmbench/engine/consultation.ts#requestConsultation]] charges the fee, grades the brief and sets a reply day with `info-state.ts#addInfoDays`. [[src/farmbench/engine/consultation.ts#advanceConsultationNight]] resolves replies on the isolated `consult.reliability` stream, returning a bounded suggestion and confidence rather than hidden truth. Per-specialist caps prevent free omniscience; [[src/farmbench/engine/consultation.ts#consultationAlerts]] feeds [[src/farmbench/engine/observe.ts#buildObservation]]. Tools are [[src/farmbench/tools/registry/consultation.ts#consultationToolEntries]] (`manage_consultation`) and [[src/farmbench/engine/state/invariants-extra.ts#assertConsultationState]] validates the seam.

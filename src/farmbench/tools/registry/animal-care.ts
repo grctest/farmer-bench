@@ -1,6 +1,7 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
 import { compareCodeUnits } from '../../core/canonical.ts';
 import {
+  CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
   careStatus,
   isCareTask,
@@ -45,19 +46,8 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> = {
-  feed: 'feed',
-  water: 'utilities',
-  bedding: 'bedding',
-  clean: 'repairs',
-  vaccinate: 'veterinary',
-  deworm: 'veterinary',
-  foot_trim: 'veterinary',
-  shear: 'professional_fees',
-  inspect: 'professional_fees',
-  vet: 'veterinary',
-  dispose: 'losses',
-};
+const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> =
+  CARE_EXPENSE_ACCOUNTS;
 
 /** Approximate calendar month (1-12) for a day-of-year. */
 function seasonalMonth(day: number): number {

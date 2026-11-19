@@ -30,6 +30,8 @@ export function advanceHerdDisease(
     readonly phase: string;
     readonly densityRatio: number;
     readonly ranging: boolean;
+    /** Optional hygiene/carcass multiplier from the predation seam. */
+    readonly introductionMultiplier?: number;
   },
 ): { readonly herd: HerdState; readonly newInfection: HerdPathogen | null } {
   const current = herd.disease;
@@ -56,7 +58,11 @@ export function advanceHerdDisease(
   const density = Math.max(0, Math.min(2, input.densityRatio));
   const housingRisk = input.ranging ? 0.4 : 1;
   const annualRisk =
-    0.02 * housingRisk * (0.5 + density) * (1 - vaccinationCoverage);
+    0.02 *
+    housingRisk *
+    (0.5 + density) *
+    (1 - vaccinationCoverage) *
+    Math.max(1, input.introductionMultiplier ?? 1);
   const dailyRisk = 1 - (1 - annualRisk) ** (1 / 365);
   const draw = uniform(
     input.seed,

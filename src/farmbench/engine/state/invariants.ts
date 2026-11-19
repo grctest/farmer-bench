@@ -39,25 +39,39 @@ import {
 import {
   assertCertifications,
   assertConditions,
+  assertConsultationState,
   assertCropAnimalCareState,
   assertDelegationState,
   assertDiversifiedState,
   assertExpansionState,
   assertFarmPlanState,
+  assertForageState,
   assertImageryState,
   assertIncidentState,
   assertLandEnterpriseState,
+  assertLettersState,
   assertLeverageState,
+  assertManureStorageState,
   assertOperationsLogState,
   assertOwnerWorkState,
   assertScheduledItems,
   assertSecurityState,
+  assertSprayerHygieneState,
+  assertStandingDutiesState,
+  assertGreenhouseState,
+  assertHarvestLogisticsState,
+  assertHerdWorkState,
+  assertMarketRhythmState,
+  assertShopState,
   assertValueAddedState,
+  assertWaterOpsState,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
 import {
   assertApiaryContracts,
   assertLivestock,
+  assertPoultryState,
+  assertPredationState,
 } from './invariants-livestock.ts';
 import { assertSensingMarketingWaterState } from './invariants-sensing-marketing-water.ts';
 import { assertWasteState } from './invariants-waste.ts';
@@ -91,10 +105,15 @@ export function assertStateInvariants(state: FarmState): void {
   assertImageryState(state);
   assertLandEnterpriseState(state);
   assertIncidentState(state);
+  assertLettersState(state);
+  assertSprayerHygieneState(state);
+  assertStandingDutiesState(state);
   assertSecurityState(state);
   assertValueAddedState(state);
   assertOperationsLogState(state);
   assertLivestock(state);
+  assertPoultryState(state);
+  assertPredationState(state);
   assertApiaryContracts(state);
   assertEvents(state);
   assertMarket(state);
@@ -108,6 +127,15 @@ export function assertStateInvariants(state: FarmState): void {
   assertCropStands(state);
   assertCommunity(state);
   assertReputation(state);
+  assertForageState(state);
+  assertConsultationState(state);
+  assertManureStorageState(state);
+  assertWaterOpsState(state);
+  assertShopState(state);
+  assertMarketRhythmState(state);
+  assertGreenhouseState(state);
+  assertHarvestLogisticsState(state);
+  assertHerdWorkState(state);
   assertCareLedgers(state);
   assertCertifications(state);
   assertSensingMarketingWaterState(state);

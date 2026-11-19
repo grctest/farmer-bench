@@ -1,0 +1,2 @@
+v6:76cd9c70bf7cfad51a9e812490180242920ed175
+{"path":"src/farmbench/engine/livestock-constants.ts","symbols":[{"name":"HERD_HOUSING_CAPS","kind":"const","startLine":7,"endLine":15,"signature":"const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {"}],"timings":{"readMs":1.7461139999995794,"hashMs":0.02149000000099477,"cacheReadMs":1.3007199999992736,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3802749999995285}}

@@ -1,0 +1,113 @@
+/** Agent tool for cart assignment, custom crews and straw fate. */
+// @lat: [[crop-operations#Harvest logistics]]
+import {
+  assignGrainCart,
+  bookCustomCrew,
+  harvestLogisticsAlerts,
+  logisticsFor,
+  setStrawFate,
+} from '../../engine/harvest-logistics.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+  stringArgAny,
+  type ToolInvocationResult,
+} from '../registry-types.ts';
+
+/** Single entry point for harvest logistics. */
+export const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 115.1,
+    tool: {
+      name: 'manage_harvest',
+      domain: 'field_work',
+      action: 'manage_harvest',
+      phase: 'M/A/E',
+      description:
+        'Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.',
+      invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        switch (action) {
+          case 'cart': {
+            const orderId = stringArgAny(input, 'orderId', 'order_id');
+            const cartId = stringArgAny(input, 'cartId', 'cart_id');
+            const cartCapacityBu = numberArg(input, 'cartCapacityBu', 250);
+            const result = assignGrainCart(
+              state,
+              orderId,
+              cartId,
+              cartCapacityBu,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id },
+                }
+              : { state: result.state, code: result.code, data: { orderId } };
+          }
+          case 'crew': {
+            const crewId = stringArgAny(input, 'crewId', 'crew_id');
+            const startDay = numberArg(input, 'startDay', state.clock.day);
+            const days = numberArg(input, 'days', 1);
+            const result = bookCustomCrew(
+              state,
+              crewId,
+              startDay,
+              days,
+              state.clock,
+            );
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { id: result.data.id },
+                }
+              : { state: result.state, code: result.code, data: { crewId } };
+          }
+          case 'straw': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const fate = stringArgAny(input, 'fate');
+            if (fate !== 'bale' && fate !== 'chop' && fate !== 'graze') {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { fieldId, fate },
+              };
+            }
+            const result = setStrawFate(state, fieldId, fate);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { fieldId, fate },
+                }
+              : { state: result.state, code: result.code, data: { fieldId } };
+          }
+          case 'status': {
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                carts: logisticsFor(state).carts,
+                crews: logisticsFor(state).crews,
+                strawFates: state.fields
+                  .filter((field) => field.strawFate !== undefined)
+                  .map((field) => ({
+                    fieldId: field.id,
+                    fate: field.strawFate ?? null,
+                  })),
+                alerts: harvestLogisticsAlerts(state).map((alert) => alert.id),
+              },
+            };
+          }
+          default:
+            return { state, code: 'VALIDATION_ERROR', data: { action } };
+        }
+      },
+    },
+  },
+];

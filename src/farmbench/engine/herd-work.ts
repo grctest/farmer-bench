@@ -1,0 +1,340 @@
+/**
+ * Herd-work days: mustered trimming/weighing/drench sessions and a vaccine
+ * fridge cold chain. All state is optional; absent seams are inert.
+ */
+// @lat: [[livestock-systems#Herd-work days]]
+import { uniform } from '../core/rng.ts';
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { recordTreatment } from './livestock-health.ts';
+import { drenchEfficacy } from './livestock-husbandry.ts';
+import { powerAvailable } from './power-system.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Published herd-work session kinds. */
+export const HERD_WORK_KINDS = {
+  hoof_trim: { label: 'Hoof trimming', costCents: 3_000, hours: 4 },
+  weigh: { label: 'Weigh and draft', costCents: 1_500, hours: 2 },
+  drench: { label: 'FEC-directed drench', costCents: 2_000, hours: 3 },
+} as const;
+
+/** One work-kind id. */
+export type HerdWorkKind = keyof typeof HERD_WORK_KINDS;
+
+export const MAX_HERD_SESSIONS = 24;
+export const VACCINE_FRIDGE_TARGET_C = 4;
+export const VACCINE_FRIDGE_EXCURSION_C = 9;
+
+/** One booked herd-work session. */
+export interface HerdWorkSession {
+  readonly id: string;
+  readonly herdId: string;
+  readonly kind: HerdWorkKind;
+  readonly scheduledYearIndex: number;
+  readonly scheduledDay: number;
+  readonly costCents: number;
+  readonly complete: boolean;
+}
+
+/** Optional herd-work seam. */
+export interface HerdWorkState {
+  readonly sessions: readonly HerdWorkSession[];
+  readonly drenchResistance: Readonly<Record<string, number>>;
+  readonly fridgeTempC: number;
+  readonly fridgeExcursions: number;
+}
+
+/** Augmentation: herd-work state is optional and canonically omitted. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly herdWork?: HerdWorkState;
+  }
+}
+
+/** Result of a herd-work action. */
+export type HerdWorkResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: { readonly id: string; readonly costCents: number };
+    }
+  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+
+/** Returns the seam, or an empty shape for reads. */
+export function herdWorkFor(state: FarmState): HerdWorkState {
+  return (
+    state.extendedSystems?.herdWork ?? {
+      sessions: [],
+      drenchResistance: {},
+      fridgeTempC: VACCINE_FRIDGE_TARGET_C,
+      fridgeExcursions: 0,
+    }
+  );
+}
+
+function withWork(state: FarmState, value: HerdWorkState): FarmState {
+  return {
+    ...state,
+    extendedSystems: { ...state.extendedSystems, herdWork: value },
+  };
+}
+
+/** Books a priced, mustered herd-work session. */
+export function scheduleHerdWorkDay(
+  state: FarmState,
+  herdId: string,
+  kind: HerdWorkKind,
+  scheduledDay: number,
+  clock: SimClock,
+): HerdWorkResult {
+  if (!Object.hasOwn(HERD_WORK_KINDS, kind)) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const herd = state.livestock.find((item) => item.id === herdId);
+  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  const current = herdWorkFor(state);
+  if (current.sessions.length >= MAX_HERD_SESSIONS) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const profile = HERD_WORK_KINDS[kind];
+  if (state.finance.cashCents < profile.costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  if (
+    !Number.isFinite(scheduledDay) ||
+    scheduledDay < 1 ||
+    scheduledDay > 365
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const session: HerdWorkSession = {
+    id: `HERDWORK-${clock.yearIndex}-${herd.id}-${kind}-${current.sessions.length}`,
+    herdId,
+    kind,
+    scheduledYearIndex: clock.yearIndex,
+    scheduledDay: Math.floor(scheduledDay),
+    costCents: profile.costCents,
+    complete: false,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Herd work: ${kind} on ${herdId}`,
+    [
+      {
+        accountId: 'labor',
+        direction: 'debit',
+        amountCents: profile.costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: profile.costCents,
+      },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...withWork(state, {
+        ...current,
+        sessions: [...current.sessions, session],
+      }),
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: { id: session.id, costCents: profile.costCents },
+  };
+}
+
+/** Weigh session: updates the herd's average weight with a seeded reading. */
+export function runWeighSession(
+  state: FarmState,
+  sessionId: string,
+  seed: string,
+): HerdWorkResult {
+  const current = herdWorkFor(state);
+  const index = current.sessions.findIndex((item) => item.id === sessionId);
+  const session = current.sessions[index];
+  if (session === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (session.kind !== 'weigh')
+    return { ok: false, state, code: 'WRONG_SPECIES' };
+  if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const noise = uniform(
+    seed,
+    'livestock.condition',
+    state.clock.day,
+    `weigh:${sessionId}`,
+    0,
+  );
+  const sessions = [...current.sessions];
+  sessions[index] = { ...session, complete: true };
+  return {
+    ok: true,
+    state: {
+      ...withWork(state, { ...current, sessions }),
+      livestock: state.livestock.map((herd) =>
+        herd.id === session.herdId
+          ? {
+              ...herd,
+              avgWeightKg: Math.round(
+                (herd.avgWeightKg ?? 500) * (0.97 + noise * 0.06),
+              ),
+            }
+          : herd,
+      ),
+    },
+    data: { id: sessionId, costCents: 0 },
+  };
+}
+
+/** FEC-directed drench with a compounding resistance accumulator. */
+export function runDrenchDecision(
+  state: FarmState,
+  sessionId: string,
+  product: string,
+  fecEpg: number,
+  daysSinceFec: number,
+  clock: SimClock,
+  seed: string,
+): HerdWorkResult {
+  const current = herdWorkFor(state);
+  const index = current.sessions.findIndex((item) => item.id === sessionId);
+  const session = current.sessions[index];
+  if (session === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (session.kind !== 'drench')
+    return { ok: false, state, code: 'WRONG_SPECIES' };
+  if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const resistance = current.drenchResistance[session.herdId] ?? 0;
+  const outcome = drenchEfficacy({
+    daysSinceFec,
+    fecEpg,
+    product,
+    lastDrenchProduct: product,
+    refugiaShare: 0.1,
+  });
+  const roll = uniform(
+    seed,
+    'health.treatment',
+    clock.day,
+    `drench:${sessionId}`,
+    0,
+  );
+  const nextResistance = Math.min(
+    1,
+    resistance +
+      (outcome.resistanceRisk || outcome.efficacy < 0.8 ? 0.05 : 0) +
+      (roll < 0.1 ? 0.02 : 0),
+  );
+  const sessions = [...current.sessions];
+  sessions[index] = { ...session, complete: true };
+  const herd = state.livestock.find((item) => item.id === session.herdId);
+  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  const treatment = recordTreatment(
+    herd.id,
+    product,
+    clock.ticks,
+    Math.round(14 * 4),
+  );
+  return {
+    ok: true,
+    state: {
+      ...withWork(state, {
+        ...current,
+        sessions,
+        drenchResistance: {
+          ...current.drenchResistance,
+          [session.herdId]: nextResistance,
+        },
+      }),
+      livestock: state.livestock.map((item) =>
+        item.id === herd.id
+          ? { ...item, treatments: [...(item.treatments ?? []), treatment] }
+          : item,
+      ),
+    },
+    data: { id: sessionId, costCents: 0 },
+  };
+}
+
+/** Vaccine fridge: power failures raise temperature and reduce efficacy. */
+function checkVaccineFridge(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): HerdWorkResult {
+  const current = herdWorkFor(state);
+  const powered = powerAvailable(state);
+  const noise = uniform(seed, 'weather', clock.day, 'fridge', 0);
+  const temp = powered
+    ? VACCINE_FRIDGE_TARGET_C + Math.round(noise * 2)
+    : Math.min(20, current.fridgeTempC + 4);
+  const excursion = temp >= VACCINE_FRIDGE_EXCURSION_C;
+  return {
+    ok: true,
+    state: withWork(state, {
+      ...current,
+      fridgeTempC: temp,
+      fridgeExcursions: current.fridgeExcursions + (excursion ? 1 : 0),
+    }),
+    data: { id: 'vaccine-fridge', costCents: 0 },
+  };
+}
+
+/** Night pass: fridge warms only when the farm has no power. */
+export function advanceHerdWorkNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (state.extendedSystems?.herdWork === undefined) return state;
+  const result = checkVaccineFridge(state, clock, seed);
+  return result.ok ? result.state : state;
+}
+
+/** Efficacy of stored vaccine after fridge excursions. */
+export function vaccineEfficacy(state: FarmState): number {
+  const work = herdWorkFor(state);
+  return Math.max(0.5, 1 - work.fridgeExcursions * 0.1);
+}
+
+/** Alerts for due sessions and fridge excursions. */
+export function herdWorkAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const current = state.extendedSystems?.herdWork;
+  if (current === undefined) return [];
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = current.sessions
+    .filter(
+      (session) =>
+        !session.complete &&
+        session.scheduledYearIndex * 365 + session.scheduledDay <= now,
+    )
+    .map((session) => ({
+      id: `herdwork:${session.id}`,
+      kind: 'event' as const,
+      message: `${session.kind} session due on ${session.herdId}`,
+      severity: 'medium' as const,
+    }));
+  if (current.fridgeTempC >= VACCINE_FRIDGE_EXCURSION_C) {
+    alerts.push({
+      id: 'herdwork:fridge',
+      kind: 'event',
+      message: 'Vaccine fridge temperature excursion',
+      severity: 'high',
+    });
+  }
+  return alerts;
+}

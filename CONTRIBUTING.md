@@ -19,6 +19,7 @@ Use the same commands locally and in CI (see `.github/workflows/ci.yml`).
 2. Add or update production code under `src/farmbench/`.
 3. Add acceptance tests under `tests/` that directly assert the task Acceptance.
 4. Run:
+
    ```sh
    bun run lint
    bun run types
@@ -29,6 +30,26 @@ Use the same commands locally and in CI (see `.github/workflows/ci.yml`).
 5. If you change `tests/golden/**`, include the trailer `Golden-Update: true`
    in your commit message and add an `Unreleased` `CHANGELOG.md` bullet with a
    `Comparability:` note.
+
+## Documentation comments
+
+No comment is ever deleted to "clean up" — coverage stays at ~100%. When a
+comment merely restates its symbol's name, enrich it in place instead:
+
+- **Purpose:** what the symbol is for (who reads it, what decision it carries).
+- **Owner:** which module/domain owns the definition and its invariants.
+- **Sync:** what must stay consistent (filenames, ordering, units, authority,
+  valid ranges) when the symbol or its neighbours change.
+
+Example (enrich, do not delete):
+
+```ts
+/**
+ * Canonical crop key.
+ * Purpose: joins catalog JSON, CROP_IDS order, and tool args.
+ * Sync: must match filenames in catalog/data/crops/ and CROP_IDS order.
+ */
+```
 
 ## Architecture boundaries
 
