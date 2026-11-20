@@ -28,7 +28,8 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'inputs',
       action: 'order_input',
       phase: 'M/A/E',
-      description: 'Order a catalog-priced input for next-morning delivery.',
+      description:
+        'Order a catalog-priced input for next-morning delivery. The result reports dueDay/dueYearIndex and etaTick; inventory arrives on the morning delivery tick, so do not plant before that day.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const productId = stringArgAny(input, 'product', 'item');

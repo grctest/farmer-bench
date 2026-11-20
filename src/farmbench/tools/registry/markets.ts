@@ -822,6 +822,33 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'crop',
           'product_id',
         );
+        // Redirect harvested crops to the crop-sale tools instead of
+        // returning an opaque NOT_FOUND from the livestock-only settlement
+        // path. Crops are not catalog products, so match crop catalog ids
+        // and non-product inventory lots; everything else keeps its existing
+        // behavior byte-for-byte.
+        const catalogProduct = context?.catalog?.products.products.find(
+          (candidate) => candidate.id === product,
+        );
+        const cropIds: ReadonlySet<string> = new Set(
+          (context?.catalog?.crops.crops ?? []).map(
+            (candidate) => candidate.id,
+          ),
+        );
+        const hasHarvestLot =
+          catalogProduct === undefined &&
+          state.inventory.some((lot) => lot.productId === product);
+        if (cropIds.has(product) || hasHarvestLot) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              product,
+              reason: 'crop products are sold through the crop-sale tools',
+              redirect: ['sell_spot', 'settle_elevator'],
+            },
+          };
+        }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
           product,
@@ -833,7 +860,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, reason: lien.reason },
           };
         }
-        const sold = sellLivestockProduct(state, args, context);
+        // sellLivestockProduct reads `product` only; normalize the aliases
+        // accepted by this tool before handing arguments to the handler.
+        const sold = sellLivestockProduct(
+          state,
+          { ...input, product },
+          context,
+        );
         if (sold.code !== 'OK') return sold;
         const data = asRecord(sold.data);
         const revenueCents =

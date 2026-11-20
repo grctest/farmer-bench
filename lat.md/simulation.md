@@ -8,7 +8,7 @@ Every caller shares one canonical system order, one seeded RNG design, and one i
 
 Four phases per day drive interaction budgets and the nightly settlement close.
 
-[[src/farmbench/engine/clock.ts#PHASE_WINDOWS]] defines morning, afternoon, and evening as interactive with per-phase round limits, while night is non-interactive with zero rounds. The [[src/farmbench/engine/clock.ts#Phase]] type threads through the dispatcher, observation builder, and provider loop so phase-gated tools and prompts stay consistent. [[src/farmbench/runner/dispatcher.ts#invokeToolCore]] enforces this at the tool boundary too: a resumed or forced night session rejects mutations with `PHASE_NOT_ALLOWED` while read-only reads and phase-advance tools remain callable.
+[[src/farmbench/engine/clock.ts#PHASE_WINDOWS]] defines morning, afternoon, and evening as interactive with per-phase round limits, while night is non-interactive with zero rounds. The [[src/farmbench/engine/clock.ts#Phase]] type threads through the dispatcher, observation builder, and provider loop so phase-gated tools and prompts stay consistent. [[src/farmbench/runner/dispatcher.ts#invokeToolCore]] enforces this at the tool boundary too: a resumed or forced night session rejects mutations with `PHASE_NOT_ALLOWED` while read-only reads, `dry_run` previews (which run on cloned state), and phase-advance tools remain callable.
 
 ## Tick ordering
 

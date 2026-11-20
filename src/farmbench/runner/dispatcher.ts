@@ -815,9 +815,13 @@ export function invokeToolCore(
   }
 
   const clockPhase = session.run.state.clock.phase;
+  // Dry-run previews execute against cloned state without mutating the farm,
+  // so they stay available at night; only real mutations are phase-gated.
+  const isDryRunPreview = asRecord(args)['dry_run'] === true;
   if (
     phase !== 'reflection' &&
     !isInteractivePhase(clockPhase) &&
+    !isDryRunPreview &&
     tool.readOnly !== true &&
     !name.startsWith('get_') &&
     name !== 'end_phase' &&

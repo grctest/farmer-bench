@@ -140,7 +140,7 @@ export function runNightAutomations(
         ruleId: rule.id,
         kind: rule.kind,
         applied: true,
-        reason: 'irrigate_proposed',
+        reason: `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator`,
       });
       continue;
     }

@@ -75,7 +75,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit; machine_id and operator may activate it immediately.',
+        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createPlantingWorkOrder(state, args, context),
     },
@@ -88,7 +88,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy.',
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createSprayWorkOrder(state, args, context),
     },
@@ -101,7 +101,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'irrigate',
       phase: 'M/A/E',
       description:
-        'Create an irrigation work order applying mm of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense.',
+        'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) => {
         const created = createIrrigateWorkOrder(state, args);
         if (created.code !== 'OK') return created;
@@ -297,7 +297,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'terminate',
       phase: 'M/A/E',
       description:
-        'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted.',
+        'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args) => createTerminateWorkOrder(state, args),
     },
   },
@@ -309,7 +309,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'fertilize',
       phase: 'M/A/E',
       description:
-        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O).',
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createFertilizerWorkOrder(state, args, context),
     },
@@ -335,7 +335,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage.',
+        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createHarvestWorkOrder(state, args, context),
     },

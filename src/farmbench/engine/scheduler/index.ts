@@ -2,6 +2,7 @@
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
+import { errorMessage } from '../../core/errors.ts';
 import { runNightAutomations } from '../automation.ts';
 import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
@@ -64,6 +65,40 @@ import {
   releaseStaleMachine,
 } from './carry-over.ts';
 import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
+
+/** Converts a crop-settlement fault into a failed order and an agent-visible notice. */
+function failCropSettlement(
+  state: FarmState,
+  order: WorkOrderState,
+  clock: SimClock,
+  reason: string,
+): FarmState {
+  return {
+    ...state,
+    workOrders: state.workOrders.map((candidate) =>
+      candidate.id === order.id
+        ? {
+            ...candidate,
+            status: 'failed' as const,
+            machineId: null,
+            operatorId: null,
+            pausedReason: reason,
+          }
+        : candidate,
+    ),
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-CROP-SETTLEMENT-${clock.yearIndex}-${clock.day}-${order.id}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'CROP_SETTLEMENT_FAILED',
+        message: `Work order ${order.id} could not settle: ${reason}`,
+      },
+    ],
+  };
+}
 
 /** Structured scheduler result exchanged between index callers. */
 export interface SchedulerResult {
@@ -1039,18 +1074,31 @@ export function createSchedulerSystem(
           !(deGated && deZoned)
         ) {
           if (options.crops === undefined) {
-            throw new TypeError(
-              `crop catalog is required to complete ${progressed.order.operation} work`,
+            next = failCropSettlement(
+              next,
+              progressed.order,
+              completedClock,
+              'crop catalog is required to settle this work order',
             );
+          } else {
+            try {
+              next = applyCropWorkOrderCompletion(
+                next,
+                progressed.order,
+                options.crops,
+                completedClock,
+                options.grainHandling,
+                typeof context.seed === 'string' ? context.seed : undefined,
+              );
+            } catch (error) {
+              next = failCropSettlement(
+                next,
+                progressed.order,
+                completedClock,
+                errorMessage(error),
+              );
+            }
           }
-          next = applyCropWorkOrderCompletion(
-            next,
-            progressed.order,
-            options.crops,
-            completedClock,
-            options.grainHandling,
-            typeof context.seed === 'string' ? context.seed : undefined,
-          );
         }
       }
       return next;

@@ -18,6 +18,8 @@ Sessions carry mutable run context across rounds with idempotent, budgeted invoc
 
 ## Observations
 
-Compact agent views expose farm truth without leaking internal or operator-only state.
+Compact agent views expose farm truth without leaking internal or operator-only state, including a `readiness` view for delegation and `pendingInputs` for undelivered orders.
+
+A compact `readiness` view reports each employed hand's role, skill, fatigue and certifications alongside per-herd care-due reasons, so delegation and daily chores do not need hidden-state lookups; `pendingInputs` lists paid-but-undelivered input orders with their due day so agents do not plant before seed arrives.
 
 [[src/farmbench/engine/observe.ts#buildObservation]] projects fields, herds, owner work capability when an injury is active, a 14-day payable/cash-runway view, work orders, alerts, deadlines, notices, postings, and the previous-day result into one [[src/farmbench/engine/observe.ts#Observation]]. Notice volume is capped, terminal work orders are filtered, proposed orders surface as `work_order` alerts naming `activate_work_order` with its machine and operator, and NAV follows the terminal-basis rule. The provider loop rebuilds this view per round and trims it to the discovered context window. A bounded `opportunities` list of prerequisite tool names comes from [[src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities]], the same catalog the `get_profit_levers` tool publishes. Phase-lock rejections report `lockedUntilPhase` so an agent knows a 3-strike call lock clears at the next phase.

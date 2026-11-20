@@ -1,14 +1,14 @@
 [
   {
     "name": "husbandry_task",
-    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.",
+    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "husbandry",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "husbandry_taskInput",
-      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.",
+      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -131,14 +131,14 @@
   },
   {
     "name": "get_welfare_report",
-    "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.",
+    "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "get_welfare",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_welfare_reportInput",
-      "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.",
+      "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -254,14 +254,14 @@
   },
   {
     "name": "track_condition",
-    "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend.",
+    "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "track_condition",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "track_conditionInput",
-      "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend.",
+      "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -378,14 +378,14 @@
   },
   {
     "name": "cull_livestock",
-    "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.",
+    "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "cull",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "cull_livestockInput",
-      "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming.",
+      "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -523,14 +523,14 @@
   },
   {
     "name": "euthanize_livestock",
-    "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill.",
+    "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "euthanize",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "euthanize_livestockInput",
-      "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill.",
+      "description": "Welfare euthanasia signed by a vet: pays the vet fee and disposal cost, removes the animals and records the disposal duty. Never a free kill. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -656,14 +656,14 @@
   },
   {
     "name": "rehome_livestock",
-    "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.",
+    "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
     "action": "rehome",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "rehome_livestockInput",
-      "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.",
+      "description": "Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1183,6 +1183,114 @@
       "additionalProperties": false,
       "properties": {
         "action": {
+          "type": "string"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         }
       }

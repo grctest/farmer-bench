@@ -177,7 +177,7 @@ function recordHerdMovementInState(
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared animal care tool entries constant used across animal care calculations. */
-export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
+const animalCareEntries: readonly OrderedToolDefinition[] = [
   {
     order: 90,
     tool: {
@@ -947,3 +947,17 @@ export const animalCareToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
+
+/** Shared prerequisite note so native tool callers see animal care gates. */
+const PREREQUISITE_NOTE =
+  ' Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.';
+
+/** Shared animal care tool entries constant used across animal care calculations. */
+export const animalCareToolEntries: readonly OrderedToolDefinition[] =
+  animalCareEntries.map((entry) => ({
+    ...entry,
+    tool: {
+      ...entry.tool,
+      description: `${entry.tool.description}${PREREQUISITE_NOTE}`,
+    },
+  }));

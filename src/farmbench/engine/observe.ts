@@ -9,9 +9,12 @@ import {
   weekdayForRunDay,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { careStatus } from './care.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
+import { withdrawalTicksRemaining } from './livestock-health.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
+import { operatorQualifiedForOperation } from './scheduler/index.ts';
 
 /** Maximum notice records exposed to an agent; older notices stay in state. */
 const MAX_OBSERVED_NOTICES = 100;
@@ -93,7 +96,11 @@ import {
   zoneBriefingAlerts,
   zoneWorkOrderSlice,
 } from './realism/zone-observation.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import {
+  WORK_ORDER_OPERATIONS,
+  type WorkOrderOperation,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import { isBankrupt } from './scoring.ts';
 import { shopAlerts } from './shop.ts';
 import { speciesChoreAlerts } from './species-husbandry.ts';
@@ -134,6 +141,31 @@ export interface FieldObservation {
 /** Named herd observation variant used across observe. */
 export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
   Partial<Pick<HerdState, 'feedReserveKg' | 'healthPct' | 'waterReserveL'>>;
+
+/** Compact hired-crew capability view used to plan delegated work. */
+export interface CrewReadinessObservation {
+  readonly workerId: string;
+  readonly role: string;
+  readonly skill: number;
+  readonly fatigue: number;
+  readonly certifications: readonly string[];
+  readonly spendLimitCents: number | null;
+  readonly qualifiedOperations: readonly WorkOrderOperation[];
+}
+
+/** Compact per-herd care-due view derived from the same ledger as welfare. */
+export interface HerdCareObservation {
+  readonly herdId: string;
+  readonly due: readonly string[];
+  readonly neglected: boolean;
+  readonly withdrawalTicks: number;
+  readonly disease?: {
+    readonly pathogen: string;
+    readonly severity: number;
+    readonly quarantined: boolean;
+  };
+  readonly housingHeadroom: number | null;
+}
 
 /** Named work order observation variant used across observe. */
 export type WorkOrderObservation = Pick<
@@ -305,6 +337,13 @@ export interface Observation {
     readonly runwayDays: number | null;
     readonly critical: boolean;
   };
+  /** Input orders paid for but not yet delivered into inventory. */
+  readonly pendingInputs: readonly {
+    readonly productId: string;
+    readonly quantity: number;
+    readonly dueDay: number;
+    readonly dueYearIndex: number;
+  }[];
   readonly finance: {
     readonly cashCents: number;
     readonly debtCents: number;
@@ -318,6 +357,11 @@ export interface Observation {
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
+  /** Compact crew and herd-care readiness for delegation and daily chores. */
+  readonly readiness: {
+    readonly crew: readonly CrewReadinessObservation[];
+    readonly herdCare: readonly HerdCareObservation[];
+  };
   /** Present when an owner-injury seam records blocked work capabilities. */
   readonly owner?: {
     readonly status: string;
@@ -428,6 +472,85 @@ export function buildObservation(
         : { waterReserveL: herd.waterReserveL }),
     }))
     .sort(byId);
+  const pendingInputs = state.scheduled
+    .filter(
+      (item) =>
+        item.kind === 'input_delivery' &&
+        typeof item.productId === 'string' &&
+        (item.quantity ?? 0) > 0,
+    )
+    .map((item) => ({
+      productId: item.productId ?? '',
+      quantity: item.quantity ?? 0,
+      dueDay: item.dueDay,
+      dueYearIndex: item.dueYearIndex ?? clock.yearIndex,
+    }))
+    .sort(
+      (left, right) =>
+        left.dueYearIndex - right.dueYearIndex ||
+        left.dueDay - right.dueDay ||
+        compareCodeUnits(left.productId, right.productId),
+    );
+  const crewReadiness = (state.labour?.workers ?? [])
+    .filter((worker) => worker.employed)
+    .map(
+      (worker): CrewReadinessObservation => ({
+        workerId: worker.id,
+        role: worker.role,
+        skill: worker.skill,
+        fatigue: worker.fatigue,
+        certifications: [...(worker.certifications ?? [])],
+        spendLimitCents:
+          state.workerSeams?.find((seam) => seam.workerId === worker.id)
+            ?.spendLimitCents ?? null,
+        qualifiedOperations: WORK_ORDER_OPERATIONS.filter((operation) =>
+          operatorQualifiedForOperation(state, worker.id, operation),
+        ),
+      }),
+    )
+    .sort((left, right) => compareCodeUnits(left.workerId, right.workerId));
+  const herdCare = state.livestock
+    .filter(
+      (herd) =>
+        careStatus(herd, clock).reasons.length > 0 ||
+        herd.disease !== undefined ||
+        (herd.treatments?.length ?? 0) > 0,
+    )
+    .map((herd): HerdCareObservation => {
+      const status = careStatus(herd, clock);
+      const housing =
+        herd.housingId === undefined
+          ? undefined
+          : (state.housings ?? []).find(
+              (candidate) => candidate.id === herd.housingId,
+            );
+      const assignedHead = state.livestock
+        .filter((candidate) => candidate.housingId === herd.housingId)
+        .reduce((total, candidate) => total + candidate.head, 0);
+      return {
+        herdId: herd.id,
+        due: [...status.reasons],
+        neglected: status.neglected,
+        withdrawalTicks: Math.max(
+          0,
+          ...(herd.treatments ?? []).map((treatment) =>
+            withdrawalTicksRemaining(treatment, clock.ticks),
+          ),
+        ),
+        ...(herd.disease === undefined
+          ? {}
+          : {
+              disease: {
+                pathogen: herd.disease.pathogen,
+                severity: herd.disease.severity,
+                quarantined: herd.disease.quarantined,
+              },
+            }),
+        housingHeadroom:
+          housing === undefined ? null : housing.capacityHead - assignedHead,
+      };
+    })
+    .sort((left, right) => compareCodeUnits(left.herdId, right.herdId));
   const workOrders = state.workOrders
     .filter((order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status))
     .map(
@@ -643,6 +766,7 @@ export function buildObservation(
     notices,
     workOrderIds: workOrders.map((order) => order.id),
     cashFlow,
+    pendingInputs,
     finance: {
       cashCents: state.finance.cashCents,
       debtCents: state.finance.debtCents,
@@ -656,6 +780,7 @@ export function buildObservation(
     },
     fields,
     herds,
+    readiness: { crew: crewReadiness, herdCare },
     ...(state.extendedSystems?.ownerInjury === undefined &&
     state.extendedSystems?.ownerLifecycle === undefined
       ? {}

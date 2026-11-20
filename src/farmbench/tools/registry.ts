@@ -273,6 +273,31 @@ const VALIDATION_ARG_KEYS: readonly string[] = [
   ]),
 ].sort();
 
+/** Common aliases kept alongside required alternatives for activation inputs. */
+const REQUIRED_ARG_EXTRAS: readonly string[] = [
+  'field_id',
+  'fieldId',
+  'crop',
+  'cropId',
+  'crop_id',
+  'seed_units',
+  'seedUnits',
+  'product_id',
+  'productId',
+  'rate_l_ac',
+  'rateLPerAc',
+  'rate_lb_ac',
+  'rateLbPerAc',
+  'mm',
+  'depthMm',
+  'depth_mm',
+  'machine_id',
+  'machineId',
+  'operator',
+  'operator_id',
+  'operatorId',
+];
+
 /** Adds closed required alternatives without duplicating property tables. */
 function withRequiredArgs(
   name: string,
@@ -281,10 +306,11 @@ function withRequiredArgs(
   const required = REQUIRED_TOOL_ARGS[name];
   if (required === undefined) return schema;
   const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
+  const knownKeys = TOOL_ARG_KEYS_BY_NAME[name] ?? [];
   const properties = Object.fromEntries(
-    [...VALIDATION_ARG_KEYS, 'operator']
-      .filter((key) => key !== 'dry_run')
-      .map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
+    [
+      ...new Set([...required.flat(), ...knownKeys, ...REQUIRED_ARG_EXTRAS]),
+    ].map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
   );
   return {
     ...schema,
@@ -361,7 +387,12 @@ const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = (() => {
   return index;
 })();
 
-/** Immutable phase index (`'*'` tools belong to every phase). */
+/**
+ * Immutable phase index (`'*'` tools belong to every phase). Reflection is a
+ * dispatcher-level window: although many tools declare it, the session only
+ * offers memory, `end_day` and `reflect` there, so this index intentionally
+ * stays broader than the callable set.
+ */
 const TOOLS_BY_PHASE: ReadonlyMap<string, readonly ToolDefinition[]> = (() => {
   const phases = [
     'morning',

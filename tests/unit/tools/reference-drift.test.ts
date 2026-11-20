@@ -96,6 +96,15 @@ describe('tool reference drift', () => {
     expectKeys('report_crop_loss', ['policyId', 'lossDay', 'reportedDay']);
     expectKeys('give_colostrum', ['herdId', 'calves']);
     expectKeys('get_herd_status', ['herdId', 'detail', 'limit']);
+    expectKeys('apply_soil_amendment', ['fieldId', 'amendmentId']);
+    expectKeys('claim_disaster_aid', ['acres', 'eventId', 'filedDocuments']);
+    expectKeys('file_log_entry', ['actor', 'actionId', 'targetId']);
+    expectKeys('install_security_control', ['siteId', 'controlId']);
+    expectKeys('open_incident', ['kind', 'incidentKind']);
+    expectKeys('plant_intercrop', ['fieldId', 'companionId']);
+    expectKeys('repair_infrastructure_asset', ['assetId']);
+    expectKeys('transfer_embryo', ['donorHerdId', 'recipientHerdId']);
+    expectKeys('get_elevator_slots', ['day', 'dayIndex']);
   });
 });
 

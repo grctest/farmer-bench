@@ -420,7 +420,11 @@ function collectLivestock(
       return {
         state,
         code: 'PREREQUISITE',
-        data: { prerequisite: 'milking_parlor', herdId },
+        data: {
+          prerequisite: 'milking_parlor',
+          herdId,
+          enablingTool: 'buy_machine',
+        },
       };
     }
   }
@@ -655,7 +659,10 @@ function waterLivestock(
     return {
       state,
       code: 'PREREQUISITE',
-      data: { prerequisite: 'water_system' },
+      data: {
+        prerequisite: 'water_system',
+        enablingTool: 'repair_infrastructure_asset',
+      },
     };
   }
   if (waterAction === 'test') {

@@ -43,6 +43,19 @@ if (
     if (recorded['outcome'] !== attempt.outcome) {
       problems.push(`outcome drift for seed ${attempt.seed}`);
     }
+    const numericFields: readonly (readonly [string, number])[] = [
+      ['openingNavCents', attempt.openingNavCents],
+      ['terminalNavCents', attempt.terminalNavCents],
+      ['profitCents', attempt.profitCents],
+      ['harvestedCropLots', attempt.harvestedCropLots],
+    ];
+    for (const [field, expectedValue] of numericFields) {
+      if (recorded[field] !== expectedValue) {
+        problems.push(
+          `${field} drift for seed ${attempt.seed}: ${String(recorded[field])} != ${expectedValue}`,
+        );
+      }
+    }
   }
 }
 

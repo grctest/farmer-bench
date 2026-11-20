@@ -249,7 +249,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
+        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const orderId = stringArgAny(input, 'workOrderId', 'work_order_id');
@@ -270,7 +270,21 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: { orderId, workerId, managerId },
             }
-          : { state, code: result.code, data: { orderId, workerId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                orderId,
+                workerId,
+                managerId,
+                reason: result.code,
+                ...(result.code === 'UNKNOWN_WORK_ORDER'
+                  ? { enablingTool: 'get_work_orders' }
+                  : result.code === 'WORK_ORDER_NOT_QUEUED'
+                    ? { enablingTool: 'activate_work_order' }
+                    : {}),
+              },
+            };
       },
     },
   },

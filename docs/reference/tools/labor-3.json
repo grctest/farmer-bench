@@ -313,14 +313,14 @@
   },
   {
     "name": "delegate_work_order",
-    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
     "domain": "labor",
     "action": "delegate_work_order",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "delegate_work_orderInput",
-      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

@@ -1,14 +1,14 @@
 [
   {
     "name": "manage_livestock",
-    "description": "Livestock enterprise management; requires livestock ownership.",
+    "description": "Livestock enterprise management; requires livestock ownership. Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Rejections name the enabling tool.",
     "domain": "livestock",
     "action": "manage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_livestockInput",
-      "description": "Livestock enterprise management; requires livestock ownership.",
+      "description": "Livestock enterprise management; requires livestock ownership. Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Rejections name the enabling tool.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

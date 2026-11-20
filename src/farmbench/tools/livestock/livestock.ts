@@ -14,7 +14,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Livestock enterprise management; requires livestock ownership.',
+        'Livestock enterprise management; requires livestock ownership. Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Rejections name the enabling tool.',
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       invoke: (state, args, context) => manageLivestock(state, args, context),

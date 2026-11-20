@@ -24,13 +24,23 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'coach_worker',
       phase: 'M/A/E',
       description:
-        'Record one coaching session for a hand who has completed reviewed work. Bounded per worker and raises the rolling quality score; no free cash benefit.',
+        'Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.',
       invoke: (state, args) => {
         const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
         const result = coachWorker(state, workerId);
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { workerId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                workerId,
+                reason: result.code,
+                ...(result.code === 'VALIDATION_ERROR'
+                  ? { enablingTool: 'assign_task' }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -60,7 +70,7 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'set_autonomy_policy',
       phase: 'M/A/E',
       description:
-        'Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Owner supervision is never assignable.',
+        'Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
@@ -74,7 +84,17 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
         );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { workerId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                workerId,
+                reason: result.code,
+                ...(result.code === 'FOREMAN_NOT_AUTHORISED'
+                  ? { enablingTool: 'hire_worker' }
+                  : {}),
+              },
+            };
       },
     },
   },

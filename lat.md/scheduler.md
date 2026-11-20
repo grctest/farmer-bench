@@ -46,7 +46,7 @@ Optional Evening rules can propose work on the non-interactive Night tick withou
 
 Night has no agent rounds, so the Evening prompt names the tools that resolve at Night (`manage_water_ops`, `set_automation`, and standing drying/manure rules) for the agent to commit before `end_phase`.
 
-[[src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS]] lists the rule kinds held in [[src/farmbench/engine/state/advanced-systems-state.ts#AutomationRuleState]]. [[src/farmbench/engine/automation.ts#runNightAutomations]] applies enabled rules after the scheduler pass: `irrigation_timer` proposes an `irrigate` work order, while other kinds record a `no_execution_seam` notice rather than inventing new physics. The `set_automation` tool adds or cancels bounded rules, and [[src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState]] validates the rule list.
+[[src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS]] lists the rule kinds held in [[src/farmbench/engine/state/advanced-systems-state.ts#AutomationRuleState]]. [[src/farmbench/engine/automation.ts#runNightAutomations]] applies enabled rules after the scheduler pass: `irrigation_timer` proposes an `irrigate` work order and emits a `needs_activation` notice naming the order id and `activate_work_order`, while other kinds record a `no_execution_seam` notice rather than inventing new physics. The `set_automation` tool adds or cancels bounded rules, and [[src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState]] validates the rule list.
 
 ## Supervisor hierarchy
 

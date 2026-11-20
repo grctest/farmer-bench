@@ -1,55 +1,50 @@
-# Agent readiness — FarmBench operational loop
+# Agent readiness review — FarmBench
 
-This folder is a **readiness audit**: it maps what an AI agent must actually do to run a 365-day farm for profit, compares the documented intent to the shipped code, and records what works, what is broken or missing, and how to fix it.
+This folder audits whether an AI agent can actually run a profitable 365-day season **through the public tool surface**, comparing the intent in the project's `lat.md/` knowledge graph and `README.md` against the shipped code.
 
-Scope: agentic farming operations only (world/clock, tools, acquisition, crew/delegation, crops, animals, storage, sales, profit). Owner home life, injury recovery, succession, and estate transfer are out of scope; see `lat.md/community-welfare.md#Succession` and `lat.md/community-welfare.md#Owner wellbeing` for those.
+Scope: agentic farming operations — world/rulesets, phase clock, work orders, the public tool surface, and the full operational loop (acquire → hire/delegate → plant/tend/care → harvest/store/sell → profit). **Out of scope:** the farmer's home life and post-death succession planning.
 
-## Method and sources
+## Method
 
-1. Read every non-test `lat.md/*.md` doc and the root `README.md` first, to establish intended behavior. The test specs under `lat.md/tests/` and the `plans/` and `deferred/` folders were deliberately not read.
-2. Traced the same loop through `src/farmbench/**`, `scripts/**`, `catalog/data/**`, `docs/reference/**`, and the tool inventory test `tests/unit/tools/registry-inventory.test.ts`.
-3. Re-verified every "Broken / missing" claim against the cited source for this pass — see "Verification status" in `07-cross-cutting-gaps-and-fix-plan.md` for exactly what was read. Registry counts that required execution (Bun is not installed in this shell) are labeled as audit figures.
+1. Read every non-test `lat.md/*.md` doc plus the root `README.md` (test specs under `lat.md/tests/`, `plans/`, and `deferred/` were excluded).
+2. Adopted the perspective of an agent with 365 days, 4 phases/day and tight per-phase round budgets, working only through tool calls.
+3. Verified reality by executing the dispatcher directly (fresh `createRun` + `createSession` + `invokeTool` probes) and reading the corresponding source, including the known-working `scripted_farm_year` driver.
 
-## Headline verdict
+Every claim below cites a `lat.md/` doc and/or a `src/...:line` source location. Citations to `lat.md/` use the form `lat.md/<file>#<Section>`.
 
-The farming machinery is **real and end-to-end wired**, but the benchmark is **not yet reliably playable for profit by an agent**, for three distinct reasons:
+## Bottom line
 
-- **Discoverability defects.** The agronomic loop only executes if the agent passes `machine_id` **and** `operator`, but the prompt's core-tool cheat sheet omits both (`src/farmbench/providers/prompt.ts:94-108`). Following the prompt produces a `proposed` work order that the scheduler never runs (`src/farmbench/engine/scheduler/index.ts:252-259`).
-- **Tool-schema defects.** ~22% of tools expose only `{"action": ...}` to native tool-callers (`src/farmbench/tools/registry.ts:221-225`), two finance tools advertise a `dry_run` flag the dispatcher rejects, and `irrigate_field` rejects its own documented aliases (`src/farmbench/tools/registry.ts:256`).
-- **Uncalibrated economics.** The published 365-day scripted baseline is profitable on 1 of 3 fixed seeds (`docs/reference/scripted-year-baseline.json:14-44`), and the README explicitly calls the result "evidence, not a profitability claim" (`README.md:3-7`). Yield, quality, and cost factors are provisional throughout the engine and catalogs.
+The core loop is **wired and executable**: a 40-acre field plus a 60-head layer flock can be planted, tended, harvested, stored/sold, and financed through the dispatcher for a full year, and inputs/equipment/labor/livestock purchases all mutate real state. The `scripted_farm_year` driver demonstrates this (`lat.md/runner-scripts.md`, `src/farmbench/runner/scripted.ts:188-639`).
 
-There are **no missing core capabilities**: all 359 registered tools have reachable handlers, there are no duplicate names, no live `NOT_IMPLEMENTED` placeholders, and no chicken-and-egg gates (enablers `hire_worker` and `buy_livestock` exist and are ungated). The failures are in **exposure, ergonomics, activation, and calibration**, not in the absence of tools.
+It is **not agent-ready as a reliable profitable benchmark**, for five reasons:
 
-## Documents
-
-| Doc | Stage / topic |
-|---|---|
-| `01-world-clock-and-tools.md` | World model, `standard` vs `realism_v1`, phase clock, tool registry/dispatcher, observation and memory |
-| `02-acquisition.md` | Seeds/inputs, equipment, land, animals — acquiring the means of production |
-| `03-hiring-and-delegation.md` | Hiring crew, assigning tasks, supervising and delegating work orders |
-| `04-crop-lifecycle.md` | Work orders → planting → tending → growth → harvest |
-| `05-livestock.md` | Herds, daily care, products, and sales |
-| `06-storage-sales-profit.md` | Storage, drying, hauling, sales channels, finance and whether profit is achievable |
-| `07-cross-cutting-gaps-and-fix-plan.md` | Consolidated gap list with severity, exact file:line targets, and a prioritized fix plan |
-
-## Severity summary
-
-| Severity | Issue | Primary citation |
+| # | Finding | Severity |
 |---|---|---|
-| High | Core-tool cheat sheet omits machine/operator needed to activate work orders | `src/farmbench/providers/prompt.ts:94-108`, `src/farmbench/tools/registry-work-orders.ts:1322-1361` |
-| High | Proposals that are never activated are invisible to the scheduler | `src/farmbench/engine/scheduler/index.ts:252-259`, `src/farmbench/engine/scheduler/work-orders.ts:380` |
-| High — 24 fixed, 54 remain | Provider schemas exposed only `action` for 78 tools | `src/farmbench/tools/registry.ts:221-225`, `src/farmbench/tools/input-schema-fallbacks.json` |
-| High | Reference driver profitable on 1 of 3 seeds; economics provisional | `docs/reference/scripted-year-baseline.json:14-44`, `README.md:3-7` |
-| Medium — fixed | `dry_run` advertised but rejected on two finance tools | `src/farmbench/tools/registry/finance.ts:734-747,784-797` |
-| Medium — fixed | `sell_spot` graded one lot and consumed another | `src/farmbench/tools/registry/markets.ts:242-254,384-402` |
-| Medium | Night automation irrigation only proposes an order; it never self-executes | `src/farmbench/engine/automation.ts:128-144`, `src/farmbench/engine/scheduler/index.ts:252-259` |
-| Low | Dead `NOT_IMPLEMENTED` branches and stale comments | `src/farmbench/tools/registry/foundation.ts:445-453`, `src/farmbench/tools/registry.ts:98-103` |
-| Low | `lat check` currently fails with no diagnostic; Bun not available in this shell | `lat check` → "Check failed"; `bun: command not found` |
+| F1 | A common animal-health action (`manage_livestock` `pregnancy_check`, and fee-charging `call_vet`/`assist_birth`) leaves `finance.cashCents` stale vs the ledger; the next `end_phase` throws an uncaught invariant error and the run dies. Reproduced. | **Critical** |
+| F2 | The published scripted reference is profitable on **1 of 3** fixed seeds (+$44.5k / −$56.0k / −$56.5k); crop quality/yield are explicitly "partial and uncalibrated." Profitability is a weather lottery, not a learnable strategy. | **High** |
+| F3 | The agent's text prompt is an argument-name-only cheat sheet; the crucial semantics (activation binding, frost override, planting windows, reflection exit) live only in native schemas that most providers never see, or not at all. Reads also consume the scarce round budget. | **High** |
+| F4 | Work orders stall on machine breakdown and **require** manual repair + `activate_work_order`; no auto-resume exists. An agent that misses this loses the crop (order auto-cancels at 21 days). | **High (design, but agent-hostile)** |
+| F5 | Dead/misleading surface: placeholder gating is vestigial, `renderToolSignatures` is dead code, the tool README names the wrong files, `get_pesticide_storage` has a schema but no tool, and disaster grants advertise a lever that pays $0. | **Medium** |
 
-## Implementation status
+There are **no missing enabling tools** and **no live `NOT_IMPLEMENTED` handlers** — the registry has 359 unique, wired tools. The problems are in correctness, discoverability, calibration, and control-flow traps, not in absent wiring.
 
-P0 fixes are implemented: the prompt cheat sheet carries `machine_id`/`operator` and the evening-only note, crop-work results carry `workOrderStatus`/`enablingTool` and preserve failed proposals, and the dispatcher blocks night mutations. This pass adds the P1 tool-surface batch: `dry_run` declared on both finance schemas, `irrigate_field` aliases accepted, `sell_spot` settling the graded lot, fallback-map entries for 24 high-impact tools with re-synced reference docs and a regression test, proposed-order alerts in the observation, and corrected comments (placeholder fallbacks deliberately kept as future-unwired scaffolding). Open: 54 remaining action-only tools, herd/crew briefing consolidation, calibration, oracle driver. `07-cross-cutting-gaps-and-fix-plan.md` carries per-item status.
+## Document map
 
-## Reading convention
+| Document | Covers |
+|---|---|
+| [world-model.md](world-model.md) | Intended world, `standard` vs `realism_v1`, phase clock, work orders, tool surface — intent vs code |
+| [stage-1-orientation.md](stage-1-orientation.md) | Stage 1: sensing the farm, market, capacity, obligations, profit levers |
+| [stage-2-acquisition.md](stage-2-acquisition.md) | Stage 2: seeds/inputs, equipment, land, hiring |
+| [stage-3-work-orders-and-labor.md](stage-3-work-orders-and-labor.md) | Stage 3: work orders, activation, scheduling/breakdown, delegation |
+| [stage-4-crops-and-harvest.md](stage-4-crops-and-harvest.md) | Stage 4: planting windows, frost, tending, harvest, drying |
+| [stage-5-animals.md](stage-5-animals.md) | Stage 5: buying, feeding/watering/collecting, health, selling — includes F1 |
+| [stage-6-storage-and-sales.md](stage-6-storage-and-sales.md) | Stage 6: storage, haul/elevator/direct/livestock sale paths, scoring |
+| [stage-7-agent-loop-and-profit.md](stage-7-agent-loop-and-profit.md) | Provider loop, phase/reflection control flow, observability, profitability (F2/F3) |
+| [findings-and-fixes.md](findings-and-fixes.md) | Consolidated prioritized findings with concrete fixes |
 
-Every claim below cites `path:line` for source and `lat.md/file.md#Section` for design intent. "Works" means the code path exists and mutates state as described; it does **not** mean the published benchmark demonstrates a profit. "Broken" means verified by reading code, not inferred from documentation.
+## Severity legend
+
+- **Critical** — crashes a run or makes a documented core action unusable.
+- **High** — blocks or misleads a competent agent trying to farm profitably.
+- **Medium** — dead code, stale docs, or a suboptimal but survivable path.
+- **Design** — intentional mechanic that nonetheless requires specific agent handling.

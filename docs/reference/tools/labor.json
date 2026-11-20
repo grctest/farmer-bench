@@ -714,14 +714,14 @@
   },
   {
     "name": "coach_worker",
-    "description": "Record one coaching session for a hand who has completed reviewed work. Bounded per worker and raises the rolling quality score; no free cash benefit.",
+    "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
     "domain": "labor",
     "action": "coach_worker",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "coach_workerInput",
-      "description": "Record one coaching session for a hand who has completed reviewed work. Bounded per worker and raises the rolling quality score; no free cash benefit.",
+      "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -968,14 +968,14 @@
   },
   {
     "name": "set_autonomy_policy",
-    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Owner supervision is never assignable.",
+    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
     "domain": "labor",
     "action": "set_autonomy_policy",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "set_autonomy_policyInput",
-      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Owner supervision is never assignable.",
+      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

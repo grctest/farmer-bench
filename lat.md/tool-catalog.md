@@ -26,7 +26,7 @@ Finance, credit, filings, insurance, programs, leases, and land auctions cover c
 
 Markets, specialty channels, market channels, storage, logistics, and inputs move product and supply.
 
-[[src/farmbench/tools/registry/markets.ts#marketsToolEntries]], [[src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries]], and [[src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries]] sell crops. [[src/farmbench/tools/registry/storage.ts#storageToolEntries]] and [[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]] move and store, including `store_root_crop` with catalog curing/storability data, and [[src/farmbench/tools/registry/inputs.ts#inputsToolEntries]] buys inputs.
+[[src/farmbench/tools/registry/markets.ts#marketsToolEntries]], [[src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries]], and [[src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries]] sell crops. `sell_product` is livestock-only: a crop product now returns a validation rejection with `redirect: ['sell_spot', 'settle_elevator']` instead of an opaque `NOT_FOUND`, and all of its accepted product aliases are normalized before settlement. [[src/farmbench/tools/registry/storage.ts#storageToolEntries]] and [[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]] move and store, including `store_root_crop` with catalog curing/storability data, and [[src/farmbench/tools/registry/inputs.ts#inputsToolEntries]] buys inputs.
 
 ## Machinery and labor
 
