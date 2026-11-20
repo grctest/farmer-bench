@@ -9,7 +9,8 @@
 /possible_actions
 /possible_actions
 /realism
-/docs
+/docs/*
+!/docs/reference/
 /code_audit
 .lat-build
 .opencode

@@ -385,7 +385,7 @@ export function describeLienLock(): {
     mode: LIEN_LOCK_MODE,
     enforced: false,
     rationale:
-      'no pledge writer exists (nothing pledges collateral today), so a hard lock would encumber unpledged grain; sales are guarded by lienSaleGuard and defaults memo the lien instead.',
+      'Sales are guarded by lienSaleGuard; defaults memo the lien instead of a hard lock so unpledged grain is not encumbered.',
   };
 }
 

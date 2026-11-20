@@ -82,9 +82,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         let state = initialState;
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
-        // Lien lock: pledged collateral without a recorded release cannot
-        // settle (nothing pledges collateral today, so this is a no-op
-        // until a pledge writer exists).
+        // Lien lock: pledged collateral without a recorded release cannot settle.
         {
           const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
           const lien = lienSaleGuard(

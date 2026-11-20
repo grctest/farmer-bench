@@ -1,0 +1,45 @@
+{
+  "kind": "reference-year-baseline",
+  "schemaVersion": 1,
+  "driver": "scripted_farm_year",
+  "ruleset": "standard",
+  "days": 365,
+  "allFields": true,
+  "seeds": [
+    "1",
+    "2",
+    "3"
+  ],
+  "attempts": [
+    {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 34656000,
+      "terminalNavCents": 39105722,
+      "profitCents": 4449722,
+      "profitable": true,
+      "harvestedCropLots": 1,
+      "finalHash": "841279d4d08a139680d70ccd7806fb762e780d58ff705e8bdabcda6c09b85435"
+    },
+    {
+      "seed": "2",
+      "outcome": "completed",
+      "openingNavCents": 34656000,
+      "terminalNavCents": 29056695,
+      "profitCents": -5599305,
+      "profitable": false,
+      "harvestedCropLots": 1,
+      "finalHash": "ede7d66398835c2c1d4becd0b03e71b44af5f6c5b11a1a0ab6134ca2d507a8a8"
+    },
+    {
+      "seed": "3",
+      "outcome": "completed",
+      "openingNavCents": 34656000,
+      "terminalNavCents": 29003711,
+      "profitCents": -5652289,
+      "profitable": false,
+      "harvestedCropLots": 1,
+      "finalHash": "17c7eae77a3c53bb537e0100f50733f89a90ad8252c673d7f0f53ccd14ad6336"
+    }
+  ]
+}

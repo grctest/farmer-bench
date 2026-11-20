@@ -1,0 +1,901 @@
+[
+  {
+    "name": "manage_livestock",
+    "description": "Livestock enterprise management; requires livestock ownership.",
+    "domain": "livestock",
+    "action": "manage",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_livestockInput",
+      "description": "Livestock enterprise management; requires livestock ownership.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "buy_livestock",
+    "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).",
+    "domain": "livestock",
+    "action": "buy",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "buy_livestockInput",
+      "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "buy_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_water",
+    "description": "Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.",
+    "domain": "livestock",
+    "action": "water",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_waterInput",
+      "description": "Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "mode": {}
+      }
+    },
+    "outputSchema": {
+      "title": "manage_waterOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "create_housing",
+    "description": "Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.",
+    "domain": "livestock",
+    "action": "create",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "create_housingInput",
+      "description": "Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "create_housingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "move_herd",
+    "description": "Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.",
+    "domain": "livestock",
+    "action": "move",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "move_herdInput",
+      "description": "Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "move_herdOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "milk_test",
+    "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
+    "domain": "livestock",
+    "action": "milk_test",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "milk_testInput",
+      "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "offset": {},
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "milk_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "fence_check",
+    "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
+    "domain": "livestock",
+    "action": "fence_check",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "fence_checkInput",
+      "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "fence_checkOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "rotate_pasture",
+    "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.",
+    "domain": "livestock",
+    "action": "rotate",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "rotate_pastureInput",
+      "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "rotate_pastureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

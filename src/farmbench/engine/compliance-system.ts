@@ -1,5 +1,5 @@
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
-// @intentional-unwired: public compliance helper surface used by reports and tests.
+// @intentional-unwired: compliance helpers are public API for reports/tests only; no per-tick consumer by design.
 /** Applies recurring compliance checks and penalties to the simulation state. */
 /** Calculates the financial penalty for unresolved compliance failures. */
 export function compliancePenaltyCents(

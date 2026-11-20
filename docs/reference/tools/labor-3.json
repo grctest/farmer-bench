@@ -1,0 +1,378 @@
+[
+  {
+    "name": "get_org_chart",
+    "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports.",
+    "domain": "labor",
+    "action": "get_org_chart",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_org_chartInput",
+      "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_org_chartOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_task_queue",
+    "description": "Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted.",
+    "domain": "labor",
+    "action": "get_task_queue",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_task_queueInput",
+      "description": "Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "status": {},
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_task_queueOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "report_task_blocker",
+    "description": "Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.",
+    "domain": "labor",
+    "action": "report_task_blocker",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "report_task_blockerInput",
+      "description": "Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "note": {},
+        "taskId": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "report_task_blockerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "request_task_clarification",
+    "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
+    "domain": "labor",
+    "action": "request_task_clarification",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "request_task_clarificationInput",
+      "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "question": {},
+        "taskId": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "request_task_clarificationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "refuse_task",
+    "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+    "domain": "labor",
+    "action": "refuse_task",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "refuse_taskInput",
+      "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "reason": {},
+        "taskId": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "refuse_taskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "reinstruct_task",
+    "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+    "domain": "labor",
+    "action": "reinstruct_task",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "reinstruct_taskInput",
+      "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "instruction": {},
+        "instructionText": {},
+        "managerId": {
+          "type": "string"
+        },
+        "manager_id": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "reinstruct_taskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "delegate_work_order",
+    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+    "domain": "labor",
+    "action": "delegate_work_order",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "delegate_work_orderInput",
+      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "managerId": {
+          "type": "string"
+        },
+        "manager_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "workOrderId": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "delegate_work_orderOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

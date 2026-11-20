@@ -58,6 +58,28 @@ describe('scripted whole-farm run', () => {
     expect(direct.score.outcome).toBe(dispatched.score.outcome);
   }, 360_000);
 
+  test('the optional all-fields mode rotates across starting fields', async () => {
+    const first = await runScriptedFarmYears(
+      'runner-all-fields-seed',
+      2,
+      'dispatcher',
+      undefined,
+      { allFields: true },
+    );
+    const second = await runScriptedFarmYears(
+      'runner-all-fields-seed',
+      2,
+      'dispatcher',
+      undefined,
+      { allFields: true },
+    );
+    expect(first.completedYears).toBe(2);
+    expect(first.score.outcome).toBe('completed');
+    expect(first.harvestedCropLots).toBe(2);
+    expect(second.finalHash).toBe(first.finalHash);
+    expect(second.navCents).toBe(first.navCents);
+  }, 360_000);
+
   test('continues the farm through a second year with recurring rent and flock care', async () => {
     const result = await runScriptedFarmYears('runner-two-year-seed', 2);
     expect(result.ticks).toBe(2920);

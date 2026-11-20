@@ -8,7 +8,7 @@ Evidence is collected and pinned, not asserted in prose: a publish decision cite
 
 Operator and heuristic baselines establish that the benchmark is beatable but not trivial.
 
-[[src/farmbench/validity/baselines.ts#runOperatorBaselines]] runs baseline operators and [[src/farmbench/validity/baselines.ts#heuristicBeatsBaseline]] checks beatability. [[src/farmbench/validity/baselines.ts#compareBaselines]] compares runs, and [[src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate]] blocks release on regression. Supplied evidence is parsed by [[src/farmbench/validity/baselines.ts#parseBaselineGateInput]] and independently recomputed by [[src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate]] before it can pass.
+[[src/farmbench/validity/baselines.ts#runOperatorBaselines]] runs baseline operators and [[src/farmbench/validity/baselines.ts#heuristicBeatsBaseline]] checks beatability. [[src/farmbench/validity/baselines.ts#compareBaselines]] compares runs, and [[src/farmbench/validity/baselines.ts#evaluateBaselineReleaseGate]] blocks release on regression. Supplied evidence is parsed by [[src/farmbench/validity/baselines.ts#parseBaselineGateInput]] and independently recomputed by [[src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate]] before it can pass. `docs/reference/scripted-year-baseline.json` records the deterministic 365-day scripted result for three fixed seeds; it is reproducibility evidence, not a profitability guarantee (the shipped script is profitable on one of the three seeds).
 
 ## Capabilities and disclosure
 

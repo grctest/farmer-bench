@@ -1,0 +1,44 @@
+[
+  {
+    "name": "get_climate",
+    "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.",
+    "domain": "climate",
+    "action": "get_regime",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_climateInput",
+      "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_climateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

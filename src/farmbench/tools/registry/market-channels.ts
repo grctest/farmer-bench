@@ -211,9 +211,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
         const crop = stringArgAny(input, 'crop', 'cropId');
-        // Lien lock: pledged collateral without a recorded release cannot
-        // settle (nothing pledges collateral today, so this is a no-op
-        // until a pledge writer exists).
+        // Lien lock: pledged collateral without a recorded release cannot settle.
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
           crop,

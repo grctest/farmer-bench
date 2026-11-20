@@ -28,6 +28,7 @@
     "bench:tick": "bun scripts/bench/tick-bench.ts",
     "docs": "typedoc --out docs/api src/farmbench/index.ts",
     "docs:tools": "bun run scripts/docs_tools.ts",
+    "reference:year": "bun run scripts/reference-year.ts",
     "catalog": "bun run farmbench catalog check",
     "catalog:lint": "bun run scripts/catalog_lint.ts",
     "realities:matrix": "bun run scripts/realities_matrix.ts",

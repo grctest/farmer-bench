@@ -1,0 +1,44 @@
+[
+  {
+    "name": "get_human_baselines",
+    "description": "Report non-scoring human-baseline participation records and catalog cohorts. Human rows are reported separately from model rows.",
+    "domain": "human_baseline",
+    "action": "get_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_human_baselinesInput",
+      "description": "Report non-scoring human-baseline participation records and catalog cohorts. Human rows are reported separately from model rows.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_human_baselinesOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

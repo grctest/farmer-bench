@@ -831,6 +831,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               return {
                 testId: test.id,
                 status: resultAvailable ? 'complete' : 'pending',
+                modelCode: 'PARTIAL_MODEL',
                 modelVersion: test.modelVersion,
                 decisionValidity: invalidatedAnalytes.includes('all')
                   ? 'invalid'

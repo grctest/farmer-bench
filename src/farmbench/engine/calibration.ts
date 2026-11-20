@@ -1,5 +1,5 @@
 // @lat: [[engine-support#Engine support utilities#Rules and calibration]]
-// @intentional-unwired: public helper surface for calibration reports and tests.
+// @intentional-unwired: calibration helpers are used by report/test consumers only, never a live tick.
 /**
  * Computes adjustments to machinery costs and performance from calibration.
  */

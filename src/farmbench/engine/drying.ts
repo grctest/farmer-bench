@@ -1,6 +1,12 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
 import type { InventoryLotState } from './state/types.ts';
-import { storageDecayBu as logisticsStorageDecayBu } from './storage-logistics.ts';
+import {
+  BIN_PREP_MULTIPLIER_BAITED,
+  BIN_PREP_MULTIPLIER_PREPPED,
+  storageDecayBu as logisticsStorageDecayBu,
+} from './storage-logistics.ts';
+
+export { BIN_PREP_MULTIPLIER_BAITED, BIN_PREP_MULTIPLIER_PREPPED };
 /** Structured dryer state exchanged between drying callers. */
 export interface DryerState {
   readonly capacityBuPerHour: number;
@@ -108,9 +114,6 @@ export function estimateDrying(
  * baiting cuts vermin pressure further. Covered ground piles track the old
  * baseline; uncovered piles and vermin-cut piles rot faster.
  */
-export const BIN_PREP_MULTIPLIER_PREPPED = 0.6;
-/** Shared bin prep multiplier baited constant used across drying calculations. */
-export const BIN_PREP_MULTIPLIER_BAITED = 0.45;
 /** Shared open air uncovered multiplier constant used across drying calculations. */
 export const OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5;
 /** Shared open air vermin multiplier constant used across drying calculations. */

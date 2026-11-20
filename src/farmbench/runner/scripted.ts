@@ -32,6 +32,8 @@ export interface ScriptedRunOptions {
   readonly rulesetId?: import('../engine/state/types.ts').RulesetId;
   readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
+  /** Rotate across all starting fields, one field per crop year. */
+  readonly allFields?: boolean;
   readonly transformState?: (state: FarmState) => FarmState;
   /** Information fidelity carried by the scripted session (not engine physics). */
   readonly observability?: ObservabilityLevel;
@@ -112,7 +114,6 @@ export async function runScriptedFarmYears(
   if (prelude !== undefined) {
     await prelude((name, args) => Promise.resolve(invoke(name, args)));
   }
-  const field = run.state.fields[0];
   const machine = run.state.machinery.machines[0];
   const cropRotation = SCRIPTED_CROP_ROTATION.map((cropId) => {
     const crop = run.catalog.crops.crops.find(
@@ -130,13 +131,12 @@ export async function runScriptedFarmYears(
     (candidate) => candidate.id === 'layer',
   );
   if (
-    field === undefined ||
     machine === undefined ||
     layerHerd === undefined ||
     layerAnimal === undefined
   ) {
     throw new TypeError(
-      'scripted farm year is missing its field, machine, or layer flock',
+      'scripted farm year is missing its machine or layer flock',
     );
   }
   let feedOrdersPlaced = 0;
@@ -149,6 +149,13 @@ export async function runScriptedFarmYears(
   let completedYears = 0;
 
   for (let year = 0; year < years; year += 1) {
+    const field =
+      options.allFields === true
+        ? run.state.fields[year % run.state.fields.length]
+        : run.state.fields[0];
+    if (field === undefined) {
+      throw new TypeError('scripted farm year is missing its field');
+    }
     const crop = cropRotation[year % cropRotation.length];
     if (crop === undefined) {
       throw new TypeError('scripted crop rotation produced no crop');
@@ -691,7 +698,13 @@ export async function runScriptedFarmYears(
   const harvestedCropQuantity = cropLots.reduce(
     (quantity, lot) =>
       quantity +
-      Math.round((lot.harvestReport?.harvestedYieldPerAcre ?? 0) * field.acres),
+      Math.round(
+        (lot.harvestReport?.harvestedYieldPerAcre ?? 0) *
+          (options.allFields === true
+            ? run.state.fields.reduce((sum, item) => sum + item.acres, 0) /
+              Math.max(1, run.state.fields.length)
+            : (run.state.fields[0]?.acres ?? 0)),
+      ),
     0,
   );
   const soldCropLots = cropLots.filter(

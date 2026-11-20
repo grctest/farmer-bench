@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/errors.ts';
 
 import {
   ancillaryDominanceGuard,
+  ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
   customWorkStandingHit,
 } from '../../engine/ancillary-income.ts';
@@ -1457,7 +1458,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const grossCents = Math.round(rateCents * units);
+        const grossCents = ancillaryIncomeCents(
+          units,
+          rateCents,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        );
         const phase = (
           state.clock.phase === 'night' ? 'evening' : state.clock.phase
         ) as 'morning' | 'afternoon' | 'evening';

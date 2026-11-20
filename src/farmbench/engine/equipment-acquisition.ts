@@ -1,4 +1,4 @@
-// @intentional-unwired: public acquisition helpers used by the machinery tools/tests.
+// @intentional-unwired: acquisition helpers are consumed by machinery tools/tests, not by the tick loop.
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
 import type { FarmState, MachineState } from './state/types.ts';
 

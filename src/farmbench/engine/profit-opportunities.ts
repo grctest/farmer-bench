@@ -105,7 +105,7 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
 ];
 
 /** True when a lever's prerequisite domain is active in this farm. */
-export function opportunityAvailable(
+function opportunityAvailable(
   opportunity: ProfitOpportunity,
   state: FarmState,
 ): boolean {

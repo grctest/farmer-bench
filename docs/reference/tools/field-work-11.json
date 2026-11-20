@@ -1,0 +1,590 @@
+[
+  {
+    "name": "schedule_fertigation",
+    "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
+    "domain": "field_work",
+    "action": "schedule_fertigation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "schedule_fertigationInput",
+      "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "mm": {
+          "type": "number"
+        },
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "rateLbPerAcre": {}
+      }
+    },
+    "outputSchema": {
+      "title": "schedule_fertigationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "prune_perennial_block",
+    "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
+    "domain": "field_work",
+    "action": "prune_perennial_block",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "prune_perennial_blockInput",
+      "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "prune_perennial_blockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "thin_perennial_fruit",
+    "description": "Set a fruit-thinning crop-load percentage on a perennial block within its thinning window. Overloading the block lowers fruit quality.",
+    "domain": "field_work",
+    "action": "thin_perennial_fruit",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "thin_perennial_fruitInput",
+      "description": "Set a fruit-thinning crop-load percentage on a perennial block within its thinning window. Overloading the block lowers fruit quality.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "thin_perennial_fruitOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_perennial_status",
+    "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
+    "domain": "field_work",
+    "action": "get_perennial_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_perennial_statusInput",
+      "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_perennial_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "plant_intercrop",
+    "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
+    "domain": "field_work",
+    "action": "plant_intercrop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "plant_intercropInput",
+      "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "plant_intercropOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "graze_cover_crop",
+    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+    "domain": "field_work",
+    "action": "graze_cover_crop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "graze_cover_cropInput",
+      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "graze_cover_cropOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "terminate_intercrop",
+    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
+    "domain": "field_work",
+    "action": "terminate_intercrop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "terminate_intercropInput",
+      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "terminate_intercropOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "raise_transplants",
+    "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
+    "domain": "field_work",
+    "action": "raise_transplants",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "raise_transplantsInput",
+      "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "cells": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "raise_transplantsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_intercrop_status",
+    "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
+    "domain": "field_work",
+    "action": "get_intercrop_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_intercrop_statusInput",
+      "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_intercrop_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "plant_transplants",
+    "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
+    "domain": "field_work",
+    "action": "plant_transplants",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "plant_transplantsInput",
+      "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "cropId": {
+          "type": "string"
+        },
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "plant_transplantsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "order_imagery",
+    "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
+    "domain": "field_work",
+    "action": "order_imagery",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "order_imageryInput",
+      "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "order_imageryOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "apply_imagery_prescription",
+    "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+    "domain": "field_work",
+    "action": "apply_imagery_prescription",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "apply_imagery_prescriptionInput",
+      "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "apply_imagery_prescriptionOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_imagery_status",
+    "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+    "domain": "field_work",
+    "action": "get_imagery_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_imagery_statusInput",
+      "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_imagery_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

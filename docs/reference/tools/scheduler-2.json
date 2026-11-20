@@ -1,0 +1,722 @@
+[
+  {
+    "name": "pause_work_order",
+    "description": "Pause an active work order.",
+    "domain": "scheduler",
+    "action": "pause",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "pause_work_orderInput",
+      "description": "Pause an active work order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "workOrderId"
+          ],
+          "properties": {
+            "workOrderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "work_order_id"
+          ],
+          "properties": {
+            "work_order_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "orderId"
+          ],
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "pause_work_orderOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "cancel_work_order",
+    "description": "Cancel a work order.",
+    "domain": "scheduler",
+    "action": "cancel",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "cancel_work_orderInput",
+      "description": "Cancel a work order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "workOrderId"
+          ],
+          "properties": {
+            "workOrderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "work_order_id"
+          ],
+          "properties": {
+            "work_order_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "orderId"
+          ],
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "cancel_work_orderOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "reorder_work_order",
+    "description": "Set a work order priority. Paused orders resume by priority, then age, then id.",
+    "domain": "scheduler",
+    "action": "reorder",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "reorder_work_orderInput",
+      "description": "Set a work order priority. Paused orders resume by priority, then age, then id.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "priority": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "priority"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "workOrderId"
+          ],
+          "properties": {
+            "workOrderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "work_order_id"
+          ],
+          "properties": {
+            "work_order_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "orderId"
+          ],
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "reorder_work_orderOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "verify_field",
+    "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.",
+    "domain": "scheduler",
+    "action": "verify",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "verify_fieldInput",
+      "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits read rationComponentsFed/Expected; bin probes read grainMoisturePct.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "boomHeight": {},
+        "boomHeightM": {},
+        "boom_height_m": {},
+        "calibrationDaysAgo": {},
+        "calibration_days_ago": {},
+        "cellM": {},
+        "cell_m": {},
+        "checkKind": {},
+        "colony_id": {
+          "type": "string"
+        },
+        "contained": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "cylinderConcave": {},
+        "cylinderConcaveMm": {
+          "type": "number"
+        },
+        "cylinder_concave_mm": {
+          "type": "number"
+        },
+        "depthIn": {},
+        "depthMm": {
+          "type": "number"
+        },
+        "depth_in": {},
+        "depth_mm": {
+          "type": "number"
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "distanceToSensitiveM": {},
+        "distance_km": {
+          "type": "number"
+        },
+        "distance_to_sensitive_m": {},
+        "downForce": {},
+        "downForcePsi": {},
+        "down_force_psi": {},
+        "expired": {},
+        "expiredOverride": {},
+        "expiredStock": {},
+        "expiredStockOverride": {},
+        "expired_override": {},
+        "expired_stock": {},
+        "expired_stock_override": {},
+        "expiryDay": {
+          "type": "number"
+        },
+        "expiry_day": {
+          "type": "number"
+        },
+        "fanRpm": {},
+        "fanSpeed": {
+          "type": "number"
+        },
+        "fan_rpm": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "finalPlantingOverride": {},
+        "final_planting_override": {},
+        "forecastMinC": {},
+        "forecast_min_c": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "frostOverride": {},
+        "frost_override": {},
+        "grainMoisturePct": {
+          "type": "number"
+        },
+        "grain_moisture_pct": {
+          "type": "number"
+        },
+        "groundSpeed": {
+          "type": "number"
+        },
+        "groundSpeedKph": {},
+        "ground_speed_kph": {},
+        "growthStage": {},
+        "growthStageAtApplication": {},
+        "growth_stage": {},
+        "harvestDay": {
+          "type": "number"
+        },
+        "harvest_day": {
+          "type": "number"
+        },
+        "headerId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hoursSinceApplication": {},
+        "hours_since_application": {},
+        "id": {
+          "type": "string"
+        },
+        "implementWeightKg": {
+          "type": "number"
+        },
+        "implementWidthM": {},
+        "implement_id": {
+          "type": "string"
+        },
+        "implement_weight_kg": {
+          "type": "number"
+        },
+        "incorporationPlanned": {},
+        "incorporation_planned": {},
+        "instruction": {},
+        "instructionText": {},
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "maturityAtCut": {},
+        "maturity_at_cut": {},
+        "meterSetting": {},
+        "mixingPadContained": {},
+        "mm": {
+          "type": "number"
+        },
+        "nearWellhead": {},
+        "near_wellhead": {},
+        "nozzleId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "plantBackElapsedDays": {
+          "type": "number"
+        },
+        "plant_back_elapsed_days": {
+          "type": "number"
+        },
+        "planterDepth": {
+          "type": "number"
+        },
+        "planterDepthIn": {},
+        "policy_id": {
+          "type": "string"
+        },
+        "populationFactor": {},
+        "population_factor": {},
+        "premises_id": {
+          "type": "string"
+        },
+        "pressure": {
+          "type": "number"
+        },
+        "pressurePsi": {},
+        "pressure_psi": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "rate": {
+          "type": "number"
+        },
+        "rateLPerAcre": {},
+        "rateLbPerAcre": {},
+        "rateTonsPerAcre": {},
+        "rate_l_ac": {},
+        "rate_lb_ac": {},
+        "rate_t_ac": {},
+        "rationComponentsExpected": {},
+        "rationComponentsFed": {},
+        "ration_components_expected": {},
+        "ration_components_fed": {},
+        "reiAcknowledgedBy": {},
+        "reiOverride": {},
+        "replant": {},
+        "rotorSpeed": {
+          "type": "number"
+        },
+        "rotorSpeedRpm": {},
+        "rotor_speed_rpm": {},
+        "rowSpacingM": {},
+        "row_spacing_m": {},
+        "savedTraitSeed": {},
+        "seedLotId": {
+          "type": "string"
+        },
+        "seedPlateId": {
+          "type": "string"
+        },
+        "seedSkuId": {
+          "type": "string"
+        },
+        "seedUnits": {
+          "type": "number"
+        },
+        "seed_units": {
+          "type": "number"
+        },
+        "sieveOpeningMm": {
+          "type": "number"
+        },
+        "sieve_opening_mm": {
+          "type": "number"
+        },
+        "speedKmh": {},
+        "spillKg": {
+          "type": "number"
+        },
+        "spill_kg": {
+          "type": "number"
+        },
+        "spreaderId": {
+          "type": "string"
+        },
+        "spreaderLimeCapable": {},
+        "spreader_lime_capable": {},
+        "supervisorOverride": {},
+        "supplier_id": {
+          "type": "string"
+        },
+        "tankMix": {},
+        "tankMixIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tank_mix": {},
+        "tank_mix_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targetPopulation": {
+          "type": "number"
+        },
+        "targetPopulationPerAcre": {},
+        "target_population": {
+          "type": "number"
+        },
+        "tenderCleanoutVerified": {},
+        "tender_cleanout_verified": {},
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "tonsPerAcre": {},
+        "tons_per_acre": {},
+        "tool": {},
+        "trafficLaneId": {
+          "type": "string"
+        },
+        "tyrePressure": {
+          "type": "number"
+        },
+        "tyrePressureKpa": {},
+        "tyre_pressure_kpa": {},
+        "uniformityPct": {
+          "type": "number"
+        },
+        "uniformity_pct": {
+          "type": "number"
+        },
+        "usedSavedTraitSeed": {},
+        "variety": {},
+        "waterVolume": {},
+        "waterVolumeLPerAc": {},
+        "water_volume": {},
+        "water_volume_l_ac": {},
+        "weightKg": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "wornSpreader": {},
+        "worn_spreader": {},
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zoneAcres": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zoneIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "zone_acres": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "zone_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "zones": {}
+      }
+    },
+    "outputSchema": {
+      "title": "verify_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

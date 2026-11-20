@@ -9,6 +9,7 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { buildObservation, type Observation } from '../engine/observe.ts';
+import { scoreTaskInstruction } from '../engine/task-assignments.ts';
 import type {
   DelegationRecordState,
   FarmState,
@@ -81,8 +82,6 @@ export interface DelegationManager {
 }
 
 const DEFAULT_MAX_CALLS_PER_TASK = 6;
-
-import { scoreTaskInstruction } from '../engine/task-assignments.ts';
 
 // @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
 /** Scores instruction specificity through the shared engine scorer. */

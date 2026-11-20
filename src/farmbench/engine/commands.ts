@@ -1,4 +1,4 @@
-// @intentional-unwired: public CLI/command helper surface.
+// @intentional-unwired: command helpers are a public CLI surface, not engine tick systems.
 /** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { applyEffects, type Effect, hashEffects } from './effects.ts';

@@ -877,7 +877,7 @@ export function createSprayWorkOrder(
     };
   }
   // Sprayer hygiene: a registered machine carrying a different product class
-  // must be cleaned before this load. Absent registration is a no-op.
+  // must be cleaned before this load; unregistered machines skip the check.
   const sprayerMachineId =
     stringArgAny(input, 'machineId', 'machine_id') ||
     stringArgAny(input, 'implementId', 'implement_id');

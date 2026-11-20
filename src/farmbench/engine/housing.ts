@@ -388,7 +388,7 @@ export function extendPaddockRest(
   };
 }
 
-/** Backward-compatible alias; prefer the intent-named paddock extension. */
+/** Housing-shaped rest helper; grazing's `restPaddock` is the rotation-oriented one. */
 export const restPaddock = extendPaddockRest;
 
 /**

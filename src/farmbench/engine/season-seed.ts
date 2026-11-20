@@ -1,4 +1,4 @@
-// @intentional-unwired: public season-seed helper surface used by orchestration and tests.
+// @intentional-unwired: season-seed helpers are consumed by season orchestration/tests, not by engine ticks.
 /** Handles operator-only season seeds and their public commitments. */
 import { sha256HexUtf8 } from '../core/canonical.ts';
 

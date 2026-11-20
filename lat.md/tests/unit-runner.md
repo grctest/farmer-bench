@@ -380,9 +380,9 @@ Covers [[tests/unit/runner/results.test.ts]] with 6 tests.
 
 ## scripted whole-farm run
 
-Verifies scripted whole-farm run: completes a full farm year deterministically; different seeds produce different hashes.
+Verifies scripted whole-farm runs: deterministic one- and two-year lifecycle completion, direct/dispatcher equivalence, and optional rotation across all starting fields.
 
-Covers [[tests/unit/runner/scripted.test.ts]] with 4 tests.
+Covers [[tests/unit/runner/scripted.test.ts]] with 5 tests.
 
 ## ProviderSemaphore
 

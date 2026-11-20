@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed (integration audit final remainder)
+
+- **Scripts and evidence:** scripted years can rotate across all starting fields (`allFields`); published a deterministic fixed-seed 365-day reference result at `docs/reference/scripted-year-baseline.json` via `bun run reference:year`, and made README/reference docs explicit that the shipped script is not reliably profitable.
+- **Cleanup:** consolidated bin-prep constants to one owner, wired ancillary gross math through the engine helper, added `PARTIAL_MODEL` marking to soil-test reads, removed stale no-op comments, narrowed intentional-unwired markers, and shrank the unused-export baseline from 264 to 260.
+
 ### Fixed (integration audit P1 remainder)
 
 - **Delegation:** removed the never-written `offered`/`in_progress` task statuses; `delegationQuality` now reads recorded `workQuality` for `done` tasks. All instruction consumers (work-order, delegation, chore) share `scoreTaskInstruction`.

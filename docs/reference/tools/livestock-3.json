@@ -1,0 +1,697 @@
+[
+  {
+    "name": "perform_species_chore",
+    "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
+    "domain": "livestock",
+    "action": "perform_species_chore",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "perform_species_choreInput",
+      "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "perform_species_choreOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_species_status",
+    "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
+    "domain": "livestock",
+    "action": "get_species_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_species_statusInput",
+      "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_species_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "schedule_sync_protocol",
+    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+    "domain": "livestock",
+    "action": "schedule_sync_protocol",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "schedule_sync_protocolInput",
+      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "schedule_sync_protocolOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "transfer_embryo",
+    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+    "domain": "livestock",
+    "action": "transfer_embryo",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "transfer_embryoInput",
+      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "transfer_embryoOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_advanced_reproduction_status",
+    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
+    "domain": "livestock",
+    "action": "get_advanced_reproduction_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_advanced_reproduction_statusInput",
+      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_advanced_reproduction_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_poultry",
+    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+    "domain": "livestock",
+    "action": "manage_poultry",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_poultryInput",
+      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "eggs": {},
+        "batchId": {
+          "type": "string"
+        },
+        "batch_id": {
+          "type": "string"
+        },
+        "hours": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_poultryOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_predation",
+    "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls (lethal trapping needs a permit), choose dead-stock disposal, run a paid barn-hygiene round, or read status. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+    "domain": "livestock",
+    "action": "manage_predation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_predationInput",
+      "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls (lethal trapping needs a permit), choose dead-stock disposal, run a paid barn-hygiene round, or read status. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "controlId": {
+          "type": "string"
+        },
+        "control_id": {
+          "type": "string"
+        },
+        "permit": {},
+        "method": {}
+      }
+    },
+    "outputSchema": {
+      "title": "manage_predationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_herd_work",
+    "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a weigh or drench decision with resistance tracking, or read sessions, resistance and vaccine efficacy.",
+    "domain": "livestock",
+    "action": "manage_herd_work",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_herd_workInput",
+      "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a weigh or drench decision with resistance tracking, or read sessions, resistance and vaccine efficacy.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "kind": {},
+        "day": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "product": {},
+        "fecEpg": {},
+        "daysSinceFec": {}
+      }
+    },
+    "outputSchema": {
+      "title": "manage_herd_workOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_herd_status",
+    "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
+    "domain": "livestock",
+    "action": "get_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_herd_statusInput",
+      "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_herd_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_livestock_movements",
+    "description": "Return premises-ID movement records, certificates and standstill orders.",
+    "domain": "livestock",
+    "action": "get_movements",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_livestock_movementsInput",
+      "description": "Return premises-ID movement records, certificates and standstill orders.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_livestock_movementsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "give_colostrum",
+    "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
+    "domain": "livestock",
+    "action": "colostrum",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "give_colostrumInput",
+      "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "give_colostrumOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "shear_wool",
+    "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
+    "domain": "livestock",
+    "action": "shear_wool",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "shear_woolInput",
+      "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "shear_woolOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "build_fish_pond",
+    "description": "Build a fish pond as a capital structure.",
+    "domain": "livestock",
+    "action": "build_fish_pond",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "build_fish_pondInput",
+      "description": "Build a fish pond as a capital structure.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "acres": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "build_fish_pondOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "stock_fish_pond",
+    "description": "Stock a pond with fingerlings and feed.",
+    "domain": "livestock",
+    "action": "stock_fish_pond",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "stock_fish_pondInput",
+      "description": "Stock a pond with fingerlings and feed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "fingerlings": {},
+        "pondId": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "stock_fish_pondOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "harvest_fish_pond",
+    "description": "Harvest a mature pond into a saleable fish lot.",
+    "domain": "livestock",
+    "action": "harvest_fish_pond",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "harvest_fish_pondInput",
+      "description": "Harvest a mature pond into a saleable fish lot.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "pondId": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "harvest_fish_pondOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

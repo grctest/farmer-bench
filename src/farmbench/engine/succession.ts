@@ -28,7 +28,7 @@ export const SUCCESSION_AUTO_TRIGGER_NIGHTS = 30;
 export const DEFAULT_ESTATE_COST_CENTS = 250_000;
 
 /** Validates a succession plan kind. */
-export function isSuccessionKind(
+function isSuccessionKind(
   value: string,
 ): value is SuccessionPlanState['planKind'] {
   return value === 'retirement' || value === 'illness' || value === 'death';

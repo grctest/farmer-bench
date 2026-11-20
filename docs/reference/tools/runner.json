@@ -1,0 +1,44 @@
+[
+  {
+    "name": "get_run_config",
+    "description": "Report explicit difficulty, observabilityLevel, perturbationProfile and other run-config provenance; defaults preserve the canonical standard run.",
+    "domain": "runner",
+    "action": "get_config",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_run_configInput",
+      "description": "Report explicit difficulty, observabilityLevel, perturbationProfile and other run-config provenance; defaults preserve the canonical standard run.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_run_configOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

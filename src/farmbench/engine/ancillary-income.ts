@@ -1,4 +1,4 @@
-// @intentional-unwired: public helper surface; the tool path records ancillary income directly.
+// @intentional-unwired: gross math is shared with record_ancillary_income; other helpers in this module are public API only.
 /**
  * Ancillary and off-farm income as time and liability trade-offs.
  *
