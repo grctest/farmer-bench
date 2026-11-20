@@ -368,18 +368,13 @@ export interface TaskAssignmentState {
   readonly stopRule?: string;
   readonly instructionAuditId?: string;
   /** Lifecycle state; one-day legacy tickets leave it absent. */
-  readonly status?:
-    | 'offered'
-    | 'accepted'
-    | 'in_progress'
-    | 'done'
-    | 'verified'
-    | 'failed'
-    | 'refused';
+  readonly status?: 'accepted' | 'done' | 'verified' | 'failed' | 'refused';
   readonly assignedBy?: 'owner' | 'foreman' | 'external';
   readonly managerId?: string;
   readonly requiredHours?: number;
   readonly progressHours?: number;
+  readonly wastedHours?: number;
+  readonly workQuality?: 'good' | 'fair' | 'poor';
   readonly reviewState?: 'unreviewed' | 'reviewed_ok' | 'reviewed_bad';
   readonly blockers?: readonly string[];
   readonly clarification?: string;

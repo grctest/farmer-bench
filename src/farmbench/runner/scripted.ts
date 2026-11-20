@@ -449,7 +449,7 @@ export async function runScriptedFarmYears(
           await invoke('activate_work_order', {
             id: termination.id,
             machineId: machine.machineId,
-            operator: 'W-owner',
+            operatorId: 'W-owner',
           });
         }
         planted = false;
@@ -494,7 +494,7 @@ export async function runScriptedFarmYears(
             crop: crop.id,
             seed_units: seedRate.quantity * field.acres,
             machine_id: machine.machineId,
-            operator: 'W-owner',
+            operatorId: 'W-owner',
           });
           if (!result.ok) {
             throw new Error(`scripted planting failed: ${result.code}`);
@@ -513,7 +513,7 @@ export async function runScriptedFarmYears(
         const result = await invoke('harvest_field', {
           field_id: field.id,
           machine_id: machine.machineId,
-          operator: 'W-owner',
+          operatorId: 'W-owner',
         });
         if (!result.ok) {
           throw new Error(`scripted harvest failed: ${result.code}`);

@@ -26,6 +26,7 @@ import {
   issueTermLoan,
   repayOperatingLine,
 } from '../../engine/finance.ts';
+import { buildCashFlowReport } from '../../engine/financial-report.ts';
 import { fsaPaymentCents } from '../../engine/fsa.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -759,6 +760,60 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: upcomingObligationItems(state, requested),
+        };
+      },
+    },
+  },
+  {
+    order: 26.6,
+    tool: {
+      name: 'project_cash_flow',
+      domain: 'finance',
+      action: 'project_cash_flow',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          horizonDays: { type: 'integer', minimum: 1, maximum: 365 },
+          horizon_days: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requested =
+          typeof input['horizonDays'] === 'number'
+            ? input['horizonDays']
+            : typeof input['horizon_days'] === 'number'
+              ? input['horizon_days']
+              : 30;
+        if (!Number.isInteger(requested) || requested < 1 || requested > 365) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'horizonDays',
+              reason: 'horizon must be an integer from 1 to 365 days',
+            },
+          };
+        }
+        const obligations = upcomingObligationItems(state, requested);
+        const projectedBalanceCents =
+          state.finance.cashCents - obligations.totalCents;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            obligations,
+            cashOnHandCents: state.finance.cashCents,
+            projectedBalanceCents,
+            shortfallCents: Math.max(0, -projectedBalanceCents),
+            critical: projectedBalanceCents < 0,
+            ledgerCashFlow: buildCashFlowReport(state.ledger),
+          },
         };
       },
     },

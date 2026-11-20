@@ -82,16 +82,18 @@ export interface DelegationManager {
 
 const DEFAULT_MAX_CALLS_PER_TASK = 6;
 
+import { scoreTaskInstruction } from '../engine/task-assignments.ts';
+
 // @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
-/** Scores instruction specificity without pretending to understand intent. */
+/** Scores instruction specificity through the shared engine scorer. */
 export function scoreDelegationInstruction(
   instruction: string,
 ): 'specific' | 'vague' {
-  const words = instruction.trim().split(/\s+/).filter(Boolean);
-  const mentionsId = /\b(?:F|WO|L|M|W|H|HERD)-[A-Za-z0-9_]+\b/.test(
-    instruction,
-  );
-  return words.length >= 4 || mentionsId ? 'specific' : 'vague';
+  return scoreTaskInstruction({
+    instructionText: instruction,
+    targetId: 'delegated-work',
+    kind: 'water_round',
+  }).quality;
 }
 
 /** Allowed tool set. */

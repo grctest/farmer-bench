@@ -8,7 +8,7 @@ Commands validate inputs, load settings, and delegate; no benchmark logic lives 
 
 One dispatcher routes catalog, run, season, play, replay, report, archive, and verification commands.
 
-[[src/farmbench/cli.ts#runCli]] parses argv and routes commands, with shared flag parsing from [[src/farmbench/cli/args.ts#parseCliOptions]]. Runs go through [[src/farmbench/cli/commands/run.ts#runRunCommand]], seasons through [[src/farmbench/season/cli.ts#runSeasonCli]], and archives through the export, import, and verify commands.
+[[src/farmbench/cli.ts#runCli]] parses argv and routes commands, with shared flag parsing from [[src/farmbench/cli/args.ts#parseCliOptions]]. Runs go through [[src/farmbench/cli/commands/run.ts#runRunCommand]], seasons through [[src/farmbench/season/cli.ts#runSeasonCli]], and archives through the export, import, and verify commands. `farmbench run --driver ai --provider <id> --model <key>` delegates a one-attempt season to the season CLI; the default `noop_loop` and `scripted_farm_year` drivers remain deterministic and provider-free.
 
 ## Settings and logging
 

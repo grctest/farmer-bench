@@ -12,6 +12,7 @@ import {
   createWorkOrder,
   queueWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
@@ -276,6 +277,136 @@ describe('deferred wiring', () => {
     );
     expect(dispatched?.operatorId).toBe('W-DELEGATED');
     expect(dispatched?.status).not.toBe('queued');
+  });
+
+  test('delegating a proposed order queues it so the scheduler can dispatch it', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const proposed = createWorkOrder({
+      id: 'WO-PROPOSED-DELEGATE',
+      operation: 'till',
+      fieldId: field.id,
+      acres: field.acres,
+      plan,
+      priority: 1,
+      createdTick: 0,
+    });
+    expect(proposed.status).toBe('proposed');
+    const hired = {
+      id: 'W-PROPOSED',
+      role: 'operator',
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    };
+    const seeded = {
+      ...base,
+      labour: { workers: [hired], wagesPayableCents: 0 },
+      workOrders: [proposed],
+    };
+    const delegated = delegateWorkOrder(
+      seeded,
+      'WO-PROPOSED-DELEGATE',
+      'W-PROPOSED',
+    );
+    expect(delegated.ok).toBe(true);
+    if (!delegated.ok) throw new TypeError('delegate failed');
+    const order = delegated.state.workOrders[0];
+    expect(order?.status).toBe('queued');
+    expect(order?.operatorId).toBe('W-PROPOSED');
+    const result = runScheduler(delegated.state, 24, delegated.state.clock, {
+      crew: 1,
+      machines: 1,
+      trucks: 0,
+    });
+    const dispatched = result.state.workOrders.find(
+      (candidate) => candidate.id === 'WO-PROPOSED-DELEGATE',
+    );
+    expect(dispatched?.operatorId).toBe('W-PROPOSED');
+    expect(dispatched?.status).not.toBe('queued');
+  });
+
+  test('scheduler emits a reassignment notice when a delegated hand is unavailable', () => {
+    const base = buildStartingState(catalog);
+    const firstField = base.fields[0];
+    const secondField = base.fields[1] ?? base.fields[0];
+    if (firstField === undefined || secondField === undefined) {
+      throw new TypeError('missing fields');
+    }
+    const planFor = (field: (typeof base.fields)[number]) =>
+      planOperation(
+        {
+          acres: field.acres,
+          widthM: field.widthM,
+          lengthM: field.lengthM,
+        },
+        { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+      );
+    const worker = (id: string) => ({
+      id,
+      role: 'operator' as const,
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    });
+    const orderA = queueWorkOrder(
+      createWorkOrder({
+        id: 'WO-REASSIGN-A',
+        operation: 'till',
+        fieldId: firstField.id,
+        acres: firstField.acres,
+        plan: planFor(firstField),
+        priority: 1,
+        createdTick: 0,
+      }),
+      'test reassignment',
+    );
+    const orderB = queueWorkOrder(
+      createWorkOrder({
+        id: 'WO-REASSIGN-B',
+        operation: 'till',
+        fieldId: secondField.id,
+        acres: secondField.acres,
+        plan: planFor(secondField),
+        priority: 2,
+        createdTick: 0,
+      }),
+      'test reassignment',
+    );
+    let seeded: FarmState = {
+      ...base,
+      labour: {
+        workers: [worker('W-REASSIGN-1'), worker('W-REASSIGN-2')],
+        wagesPayableCents: 0,
+      },
+      workOrders: [orderA, orderB],
+    };
+    const first = delegateWorkOrder(seeded, 'WO-REASSIGN-A', 'W-REASSIGN-1');
+    if (!first.ok) throw new TypeError('first delegation failed');
+    seeded = first.state;
+    const second = delegateWorkOrder(seeded, 'WO-REASSIGN-B', 'W-REASSIGN-1');
+    if (!second.ok) throw new TypeError('second delegation failed');
+    const result = runScheduler(second.state, 24, second.state.clock, {
+      crew: 2,
+      machines: 2,
+      trucks: 0,
+    });
+    const notice = result.state.notices.find(
+      (candidate) => candidate.code === 'WORK_ORDER_REASSIGNED',
+    );
+    expect(notice).toBeDefined();
+    expect(notice?.message).toContain('W-REASSIGN-1');
   });
 
   test('a foreman can delegate routine orders but not spray or harvest', () => {

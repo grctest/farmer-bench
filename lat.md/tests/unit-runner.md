@@ -94,7 +94,7 @@ Covers [[tests/unit/runner/dispatcher-tool-matrix.test.ts]] with 7 tests.
 
 Verifies tool dispatcher: invokes get_observation and advances phase on end_phase; does not record waste collection when none occurred.
 
-Covers [[tests/unit/runner/dispatcher.test.ts]] with 22 tests.
+Covers [[tests/unit/runner/dispatcher.test.ts]] with 23 tests.
 
 ## G difficulty, drivers, scenarios and competitors
 
@@ -194,9 +194,9 @@ Covers [[tests/unit/runner/m6-batch-bait.test.ts]] with 1 test.
 
 ## failure lockout
 
-Verifies failure lockout: third identical failing call is locked for the phase.
+Verifies failure lockout: the third identical failing call is locked for the phase with a `lockedUntilPhase` hint, and a reused call id with different arguments is not treated as a duplicate.
 
-Covers [[tests/unit/runner/m6-hardening.test.ts]] with 1 test.
+Covers [[tests/unit/runner/m6-hardening.test.ts]] with 2 tests.
 
 ## reflection and day end
 

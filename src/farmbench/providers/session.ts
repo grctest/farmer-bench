@@ -510,6 +510,7 @@ export async function runProviderDay(
           ...(options.maxTokens === undefined
             ? {}
             : { outputTokenReserve: options.maxTokens }),
+          includeToolSignatures: true,
         },
       );
       const fingerprint = canonicalHash({ prompt });

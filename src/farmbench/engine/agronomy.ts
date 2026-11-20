@@ -18,6 +18,7 @@ import {
   potatoBlightQuality,
   refinedRotationQualityFactor,
 } from './crop-quality.ts';
+import { advanceAllZones } from './crop-zones.ts';
 import { isEventActive } from './events.ts';
 import { intercropFactor } from './intercropping.ts';
 import { postLedgerEntry } from './ledger.ts';
@@ -26,7 +27,6 @@ import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
 import { planOperation } from './physics.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
-import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import {
   createWorkOrder,
   type WorkOrderState,
@@ -59,6 +59,7 @@ import {
 } from './tile-drainage.ts';
 import { tillagePolicyFor } from './tillage-policy.ts';
 import { frostKillFactor } from './timing-curves.ts';
+import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import {
   BURST_PIPE_REPAIR_COST_CENTS,
   burstPipeOutcome,
@@ -973,6 +974,32 @@ export function createAgronomySystem(
           soilNutrientUptakeKgHa: cropNutrients.soilUptakeKgHa,
         });
       });
+      const advancedFields = fields.map((field) => {
+        if (
+          field.zones === undefined ||
+          field.energyUse !== undefined ||
+          field.enterpriseUse !== undefined
+        ) {
+          return field;
+        }
+        const localWeather = fieldWeather(
+          weather,
+          seed,
+          field.id,
+          context.completedClock.day,
+        );
+        return {
+          ...field,
+          zones: advanceAllZones(field.zones, {
+            day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
+            phase: context.completedClock.phase,
+            tMinC: localWeather.tMinC,
+            tMaxC: localWeather.tMaxC,
+            gddScale: frost ? 0 : 0.25,
+          }),
+        };
+      });
       const inventory =
         context.completedClock.phase === 'night'
           ? advanceStoredCropQuality(state.inventory, context.completedClock)
@@ -1002,7 +1029,7 @@ export function createAgronomySystem(
             );
       const wired: FarmState = {
         ...state,
-        fields,
+        fields: advancedFields,
         ledger,
         finance:
           burstRepairs.length === 0

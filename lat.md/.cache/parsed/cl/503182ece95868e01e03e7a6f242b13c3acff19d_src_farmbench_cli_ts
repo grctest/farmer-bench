@@ -1,2 +1,2 @@
-v6:c6d15076b8a070fcea3fa4103c2f00d8a0bdfe87
-{"path":"src/farmbench/cli.ts","symbols":[{"name":"HELP","kind":"const","startLine":18,"endLine":62,"signature":"const HELP = `FarmBench ${VERSION}"},{"name":"runCli","kind":"function","startLine":66,"endLine":215,"signature":"async function runCli("}],"timings":{"readMs":1.5838290000001507,"hashMs":0.032353000000057364,"cacheReadMs":2.0005190000001676,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0530140000000756}}
+v6:1ec7aff4f8374b61fc8c6da7d494bcfcc2e5bd0c
+{"path":"src/farmbench/cli.ts","symbols":[{"name":"HELP","kind":"const","startLine":18,"endLine":63,"signature":"const HELP = `FarmBench ${VERSION}"},{"name":"runCli","kind":"function","startLine":67,"endLine":216,"signature":"async function runCli("}],"timings":{"readMs":1.5179230000003372,"hashMs":0.03212900000016816,"cacheReadMs":2.3366430000000946,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3678270000000339}}

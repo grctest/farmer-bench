@@ -1,4 +1,4 @@
-/** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
+/** Runs deterministic farm years, or delegates `--driver ai` to a model season. */
 
 import { createLogger } from '../../logging.ts';
 import {
@@ -19,8 +19,20 @@ const RUN_SPECS = [
   enumFlag(
     '--driver',
     'driver',
-    ['noop_loop', 'scripted_farm_year'],
-    '--driver must be either "noop_loop" or "scripted_farm_year".',
+    ['noop_loop', 'scripted_farm_year', 'ai'],
+    '--driver must be "noop_loop", "scripted_farm_year" or "ai".',
+  ),
+  stringFlag(
+    '--provider',
+    'provider',
+    64,
+    '--provider requires a value of at most 64 characters.',
+  ),
+  stringFlag(
+    '--model',
+    'model',
+    128,
+    '--model requires a value of at most 128 characters.',
   ),
   intFlag('--years', 'years', 1, 100),
   enumFlag(
@@ -62,7 +74,7 @@ const RUN_SPECS = [
 ];
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
-/** Runs deterministic no-op or scripted farm years (not an AI evaluation). */
+/** Runs deterministic farm years, or a one-attempt model season for `ai`. */
 export async function runRunCommand(
   args: readonly string[],
   writeOutput: (text: string) => void,
@@ -77,8 +89,17 @@ export async function runRunCommand(
     return 2;
   }
   const driver =
-    (parsed['driver'] as 'noop_loop' | 'scripted_farm_year' | undefined) ??
-    'noop_loop';
+    (parsed['driver'] as
+      | 'noop_loop'
+      | 'scripted_farm_year'
+      | 'ai'
+      | undefined) ?? 'noop_loop';
+  const provider = parsed['provider'] as string | undefined;
+  const model = parsed['model'] as string | undefined;
+  if (driver === 'ai' && (provider === undefined || model === undefined)) {
+    writeError('--driver ai requires --provider and --model.');
+    return 2;
+  }
   const years = (parsed['years'] as number | undefined) ?? 1;
   const executionPath =
     (parsed['executionPath'] as 'direct' | 'dispatcher' | undefined) ??
@@ -93,6 +114,36 @@ export async function runRunCommand(
   const cellM = parsed['cellM'] as string | undefined;
   const livestockDetail = parsed['livestockDetail'] as string | undefined;
   try {
+    if (driver === 'ai' && provider !== undefined && model !== undefined) {
+      const seed =
+        (parsed['seed'] as string | undefined) ??
+        resolveSeed(loadSettings(environment), '1');
+      const seasonArgs = [
+        '--provider',
+        provider,
+        '--model',
+        model,
+        '--seed',
+        seed,
+        '--days',
+        String(Math.min(years * 365, 3650)),
+        ...(observability === undefined
+          ? []
+          : ['--observability', observability]),
+        ...(perturbation === undefined ? [] : ['--perturbation', perturbation]),
+        ...(ruleset === undefined ? [] : ['--ruleset', ruleset]),
+        ...(cellM === undefined ? [] : ['--cellM', cellM]),
+        ...(livestockDetail === undefined
+          ? []
+          : ['--livestock-detail', livestockDetail]),
+      ];
+      return await (await import('../../season/cli.ts')).runSeasonCli(
+        seasonArgs,
+        environment,
+        writeOutput,
+        writeError,
+      );
+    }
     const settings = loadSettings(environment);
     const logger = createLogger({
       level: settings.logLevel,

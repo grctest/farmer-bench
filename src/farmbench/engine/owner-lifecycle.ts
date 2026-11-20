@@ -6,6 +6,7 @@
  * solvency path. All bands come from the calibrated build and are keyed by
  * named tests.
  */
+import { bernoulli, uniform } from '../core/rng.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -55,11 +56,7 @@ export function retireOwner(input: {
   readonly day: number;
   readonly current: OwnerLifecycleState;
 }): OwnerLifecycleState {
-  if (
-    !Number.isSafeInteger(input.day) ||
-    input.day < 1 ||
-    input.day > 365
-  ) {
+  if (!Number.isSafeInteger(input.day) || input.day < 1 || input.day > 365) {
     throw new RangeError('retirement day must be an integer from 1 to 365');
   }
   if (input.current.status === 'deceased') {
@@ -167,6 +164,78 @@ export function requiredHiredCoverageShare(
 }
 
 /** True once an owner death has ended the run. */
-export function isRunOverByOwnerDeath(lifecycle: OwnerLifecycleState | undefined): boolean {
+export function isRunOverByOwnerDeath(
+  lifecycle: OwnerLifecycleState | undefined,
+): boolean {
   return lifecycle?.status === 'deceased';
+}
+
+/** Advances a present owner-illness seam at Night; absent seams stay absent. */
+export function advanceOwnerIllnessNight(
+  state: FarmState,
+  clock: FarmState['clock'],
+  seed: string,
+): FarmState {
+  const current = state.extendedSystems?.ownerLifecycle;
+  if (current === undefined) return state;
+  let lifecycle = current;
+  let notices = state.notices;
+  if (lifecycle.status === 'ill') {
+    lifecycle = advanceOwnerIllnessDay(lifecycle);
+    if (lifecycle.status !== 'ill') {
+      notices = [
+        ...notices,
+        {
+          id: `NOTICE-OWNER-RECOVERED-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OWNER_ILLNESS_RECOVERED',
+          message: 'Owner recovered and returned to field labor',
+        },
+      ];
+    }
+  } else if (
+    lifecycle.status !== 'deceased' &&
+    bernoulli(0.002, seed, 'owner.illness', clock.day, clock.phase, 0)
+  ) {
+    const severity =
+      OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
+      Math.floor(
+        uniform(seed, 'owner.illness', clock.day, clock.phase, 1) *
+          (OWNER_LIFECYCLE_BANDS.illnessSeverityPct.max -
+            OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
+            1),
+      );
+    const days =
+      OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
+      Math.floor(
+        uniform(seed, 'owner.illness', clock.day, clock.phase, 2) *
+          (OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.max -
+            OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
+            1),
+      );
+    lifecycle = recordOwnerIllness({
+      severityPct: severity,
+      days,
+      current: lifecycle,
+    });
+    notices = [
+      ...notices,
+      {
+        id: `NOTICE-OWNER-ILLNESS-${clock.yearIndex}-${clock.day}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'OWNER_ILLNESS_ONSET',
+        message: `Owner illness: ${severity}% severity for ${days} days`,
+      },
+    ];
+  }
+  if (lifecycle === current) return state;
+  return {
+    ...state,
+    notices,
+    extendedSystems: { ...state.extendedSystems, ownerLifecycle: lifecycle },
+  };
 }

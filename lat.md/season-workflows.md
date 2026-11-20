@@ -14,7 +14,7 @@ Common seed sets and replicates keep models on the same farms.
 
 Attempt manifests are content-hashed and sealed into one season bundle.
 
-[[src/farmbench/season/manifests.ts#attemptContentHash]] hashes an attempt core and [[src/farmbench/season/manifests.ts#sealManifestContentHashes]] seals the set. [[src/farmbench/season/manifests.ts#createSeasonManifestBundle]] builds the bundle, and [[src/farmbench/season/manifests.ts#writeSeasonManifest]] plus [[src/farmbench/season/manifests.ts#readSeasonManifest]] persist it. [[src/farmbench/season/manager.ts#seasonArchiveContentHash]] binds archive content into the seal, and the attempt lifecycle runs through [[src/farmbench/season/manager.ts#startSeasonAttempt]], [[src/farmbench/season/manager.ts#completeSeasonAttempt]], and [[src/farmbench/season/manager.ts#archiveSeasonAttempt]].
+[[src/farmbench/season/manifests.ts#attemptContentHash]] hashes an attempt core and [[src/farmbench/season/manifests.ts#sealManifestContentHashes]] seals the set. [[src/farmbench/season/manifests.ts#createSeasonManifestBundle]] builds the bundle, and [[src/farmbench/season/manifests.ts#writeSeasonManifest]] plus [[src/farmbench/season/manifests.ts#readSeasonManifest]] persist it. [[src/farmbench/season/manager.ts#seasonArchiveContentHash]] binds archive content into the seal, and the attempt lifecycle runs through [[src/farmbench/season/manager.ts#startSeasonAttempt]], [[src/farmbench/season/manager.ts#completeSeasonAttempt]], and [[src/farmbench/season/manager.ts#archiveSeasonAttempt]]. The `get_season_manifest` read-only tool exposes a committed bundle by season id (default `cli-season`) and returns `NOT_FOUND` when none exists.
 
 ## Progress and resume
 

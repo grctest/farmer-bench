@@ -90,6 +90,24 @@ describe('task instruction discipline ()', () => {
     ).toBe('specific');
   });
 
+  test('all instruction consumers share the engine scorer', async () => {
+    const { scoreDelegationInstruction } = await import(
+      '../../../src/farmbench/runner/delegation.ts'
+    );
+    for (const text of [
+      'do it',
+      'Run the full water round before noon today',
+    ]) {
+      const chore = scoreTaskInstruction({
+        instructionText: text,
+        targetId: 'F-001',
+        kind: 'water_round',
+      });
+      expect(scoreWorkInstruction(text).quality).toBe(chore.quality);
+      expect(scoreDelegationInstruction(text)).toBe(chore.quality);
+    }
+  });
+
   test('mentionsWorkId spots stable ids', () => {
     expect(mentionsWorkId('check F-001')).toBe(true);
     expect(mentionsWorkId('the back forty')).toBe(false);

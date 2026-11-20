@@ -75,9 +75,8 @@ export function activateOperationWorkOrder(
       ? order.machineId
       : stringArgAny(input, 'machineId', 'machine_id');
   const operatorId =
-    order.status === 'reserved'
-      ? order.operatorId
-      : stringArgAny(input, 'operatorId', 'operator', 'operator_id');
+    order.operatorId ??
+    stringArgAny(input, 'operatorId', 'operator', 'operator_id');
   if (machineId === null || machineId.length === 0) {
     return { state, code: 'VALIDATION_ERROR', data: { field: 'machineId' } };
   }
@@ -136,7 +135,12 @@ export function activateOperationWorkOrder(
     return { state, code: 'NO_OPERATOR', data: { operatorId } };
   }
   if (operatorId === 'W-owner') {
-    if (isOwnerUnavailable(state.extendedSystems?.ownerInjury)) {
+    if (
+      isOwnerUnavailable(
+        state.extendedSystems?.ownerInjury,
+        state.extendedSystems?.ownerLifecycle,
+      )
+    ) {
       return {
         state,
         code: 'OPERATOR_EXHAUSTED',

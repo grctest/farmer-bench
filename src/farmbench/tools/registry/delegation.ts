@@ -2,6 +2,7 @@
 import {
   assignReport,
   delegateWorkOrder,
+  delegationView,
   ORG_OWNER_ID,
   orgChart,
   refuseTask,
@@ -28,6 +29,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'assign_report',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control.',
       invoke: (state, args) => {
@@ -56,6 +59,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'verify_task',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Review a delegated lifecycle task as ok or bad. Only the owner or the task foreman may review; critical unreviewed work fails closed at Night.',
       invoke: (state, args) => {
@@ -113,7 +118,11 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
               (status === undefined || task.status === status),
           )
           .slice(-50);
-        return { state, code: 'OK', data: { tasks } };
+        return {
+          state,
+          code: 'OK',
+          data: { tasks, supervisors: delegationView(state).supervisors },
+        };
       },
     },
   },
@@ -124,6 +133,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'report_task_blocker',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.',
       invoke: (state, args) => {
@@ -149,6 +160,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'request_task_clarification',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.',
       invoke: (state, args) => {
@@ -178,6 +191,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'refuse_task',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.',
       invoke: (state, args) => {
@@ -203,6 +218,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'reinstruct_task',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.',
       invoke: (state, args) => {
@@ -229,8 +246,10 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'delegate_work_order',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Hand a queued work order to a qualified hired hand under the owner or a foreman; the scheduler still owns progress, fuel and wear.',
+        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const orderId = stringArgAny(input, 'workOrderId', 'work_order_id');

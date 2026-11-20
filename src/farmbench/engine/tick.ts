@@ -12,7 +12,9 @@ import type { FarmState } from './state/types.ts';
 
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
-/** Shared canonical system order constant used across tick calculations. */
+/** Shared canonical system order constant used across tick calculations.
+ * `clock` is advanced directly by `runTick`; `scoring` and `observation` are
+ * reporting passes with no registered tick-system factory. */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
   'climate',

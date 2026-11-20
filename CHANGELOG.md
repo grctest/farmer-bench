@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed (integration audit P1 remainder)
+
+- **Delegation:** removed the never-written `offered`/`in_progress` task statuses; `delegationQuality` now reads recorded `workQuality` for `done` tasks. All instruction consumers (work-order, delegation, chore) share `scoreTaskInstruction`.
+- **Dispatcher:** `LIMIT_REACHED` reveals `lockedUntilPhase`; a reused call id with different arguments no longer returns a stale envelope.
+- **Profit discovery:** added the shared `profit-opportunities` catalog; `Observation.opportunities` lists the first three visible prerequisite tool names, matching `get_profit_levers`.
+- **Prompt:** documents that Night is non-interactive and actions must be pre-committed in the evening, within the 12k context budget.
+- **Docs:** clarified the elevator settlement uses the rate-based grade discount; marked reserved tick-order slots.
+
+### Fixed (integration audit P0 remainder + selected P1)
+
+- **Delegation:** delegating a `proposed` work order now queues it for dispatch; the scheduler emits a `WORK_ORDER_REASSIGNED` notice when the chosen hand is unavailable.
+- **CLI:** `farmbench run --driver ai --provider <id> --model <key>` delegates to the season CLI; help text and smoke coverage updated.
+- **Tool contract:** generated dispatch schemas validate known argument types; core mutation tools keep closed schemas (with the `operator` alias recognized), and exported schemas no longer advertise `dry_run` on tools that do not support it; added `project_cash_flow`, implemented `get_season_manifest`, and surfaced crew/illness/care hints in observations and read tools.
+- **Owner lifecycle:** a present owner-illness seam now rolls onset on the isolated `owner.illness` stream at Night and recovers deterministically; illness counts as lost owner labor for cover premiums and scheduling.
+- **Zones:** planted zone stands are advanced by the agronomy tick; added a regression test proving per-zone GDD accrual in-tick.
+- (comparability: standard Golden hashes unchanged — all new behavior is gated on data presence or opt-in seams.)
+
 ### Changed (tool surface consolidation — prompt budget)
 
 - New domains now expose one `manage_*` action-dispatch tool each (`manage_mail`, `manage_consultation`, `manage_sprayer`, `manage_forage`, `manage_poultry`, `manage_predation`, `manage_workforce`, `manage_work_windows`, `manage_greenhouse`, `manage_water`, `manage_shop`, `manage_markets`, `manage_harvest`, `manage_herd_work`, `manage_manure`) instead of ~70 single-verb tools, keeping provider prompts within the smoke-test context budget. Same verbs, same seams; `get_*`/`list` reads folded in as `status` actions.

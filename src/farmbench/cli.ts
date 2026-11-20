@@ -21,7 +21,8 @@ Usage:
  farmbench --help
  farmbench --version
  farmbench smoke [--seed <value>]
- farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year>] [--years <count>]
+ farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year|ai>] [--years <count>]
+  [--provider <mock|scripted|openrouter|ollama>] [--model <key>]
  [--observability <full|noisy|delayed|missing>]
  [--perturbation <baseline|reworded|renamed|reordered|units>]
  [--execution-path <direct|dispatcher>]
@@ -44,7 +45,7 @@ Usage:
 
 Commands:
  smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
- run Run deterministic no-op or scripted farm years (not an AI evaluation)
+ run Run deterministic no-op, scripted, or AI-driven farm years (--driver ai requires --provider and --model; use 'season' for committed multi-run evaluations)
  play Open the human play loop or replay a command script
  models List configured provider models and preflight state without running a season
  season Run a committed model season, then write its manifest and report

@@ -53,8 +53,13 @@ export function delegationQuality(state: FarmState): number {
     if (task.reviewState === 'reviewed_ok') points += 1;
     else if (task.reviewState === 'reviewed_bad') points += 0.1;
     else if (task.status === 'verified') points += 0.6;
-    else if (task.status === 'done' || task.status === 'in_progress') {
-      points += 0.5;
+    else if (task.status === 'done') {
+      points +=
+        task.workQuality === 'good'
+          ? 1
+          : task.workQuality === 'poor'
+            ? 0.4
+            : 0.7;
     }
   }
   return Math.round((points / tasks.length) * 100) / 100;
@@ -195,6 +200,7 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
     if (task.status === undefined || task.workerId === undefined) continue;
     if (
       task.status !== 'verified' &&
+      task.status !== 'done' &&
       task.status !== 'failed' &&
       task.status !== 'refused'
     ) {
@@ -216,7 +222,15 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
           ? 0.3
           : task.status === 'failed'
             ? 0
-            : 0.2;
+            : task.status === 'refused'
+              ? 0.2
+              : task.workQuality === 'good'
+                ? 1
+                : task.workQuality === 'fair'
+                  ? 0.7
+                  : task.workQuality === 'poor'
+                    ? 0.4
+                    : 0.7;
     const score =
       Math.round(
         (performanceScore(seam) * (1 - PERFORMANCE_EWMA_WEIGHT) +

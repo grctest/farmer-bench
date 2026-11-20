@@ -8,7 +8,7 @@ Zones and grids exist only behind data presence and the realism ruleset. Standar
 
 A field can split into up to six zones with their own soil, crop, and yield potential.
 
-[[src/farmbench/engine/field-zones.ts#FIELD_ZONES_MAX]] caps zone count and [[src/farmbench/engine/field-zones.ts#assertFieldZones]] validates acreage and shape. [[src/farmbench/engine/field-zones.ts#buildFieldZonesFromSamples]] and [[src/farmbench/engine/field-zones.ts#rollupZoneScalars]] build and aggregate zones, while [[src/farmbench/engine/crop-zones.ts#plantZone]], [[src/farmbench/engine/crop-zones.ts#advanceAllZones]], and [[src/farmbench/engine/crop-zones.ts#harvestZone]] run the zone crop lifecycle.
+[[src/farmbench/engine/field-zones.ts#FIELD_ZONES_MAX]] caps zone count and [[src/farmbench/engine/field-zones.ts#assertFieldZones]] validates acreage and shape. [[src/farmbench/engine/field-zones.ts#buildFieldZonesFromSamples]] and [[src/farmbench/engine/field-zones.ts#rollupZoneScalars]] build and aggregate zones, while [[src/farmbench/engine/crop-zones.ts#plantZone]], [[src/farmbench/engine/crop-zones.ts#advanceAllZones]], and [[src/farmbench/engine/crop-zones.ts#harvestZone]] run the zone crop lifecycle. The agronomy tick calls `advanceAllZones` for fields carrying zone stands using local weather at the same per-phase GDD cadence as field stands, so realism-zone crops develop between planting and harvest.
 
 ## Grid truth
 

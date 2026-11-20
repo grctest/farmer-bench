@@ -17,6 +17,10 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { applyCropNutrientUptake } from '../../../src/farmbench/engine/crop-nutrients.ts';
+import {
+  buildStripField,
+  plantZone,
+} from '../../../src/farmbench/engine/crop-zones.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
   cropNutrientYieldScale,
@@ -654,6 +658,50 @@ describe('§B slot order: after scheduler, before livestock', () => {
     );
     expect(morning?.cells).toBe(4096);
     expect(next.fields[0]?.cropStand?.stage).toBeDefined();
+  });
+
+  test('planted zone stands accrue GDD through the agronomy tick', () => {
+    const { zones } = buildStripField({
+      fieldId: 'F-ZADV',
+      fieldAcres: 2,
+      strips: [
+        { cropId: 'corn', acres: 1 },
+        { cropId: 'soybean', acres: 1 },
+      ],
+    });
+    let planted = plantZone(zones, {
+      fieldId: 'F-ZADV',
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 1,
+      yearIndex: 0,
+      zoneAcres: 1,
+      soilTempC: 12,
+      catalogMaxYield: 220,
+    });
+    planted = plantZone(planted, {
+      fieldId: 'F-ZADV',
+      zoneId: 'Z-02',
+      cropId: 'soybean',
+      day: 1,
+      yearIndex: 0,
+      zoneAcres: 1,
+      soilTempC: 12,
+      catalogMaxYield: 70,
+    });
+    const base = scenarioState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const state: FarmState = {
+      ...base,
+      fields: [{ ...field, zones: planted }],
+    };
+    expect(planted[0]?.cropStand?.qualityAccumulator ?? null).toBeNull();
+    const next = runTick(state, tickSystems(), { seed: SEED });
+    const after = next.fields[0]?.zones ?? [];
+    expect(after.length).toBe(2);
+    expect(after[0]?.cropStand?.qualityAccumulator).not.toBeNull();
+    expect(after[1]?.cropStand?.qualityAccumulator).not.toBeNull();
   });
 
   test('zone strips split a 2-zone field into acres-proportional bands', () => {

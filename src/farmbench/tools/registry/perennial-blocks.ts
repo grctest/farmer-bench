@@ -4,6 +4,7 @@ import {
   establishBlock,
   isPerennialCropId,
   isTrainingSystem,
+  PERENNIAL_PROFILES,
   perennialBlockAlerts,
   pruneBlock,
   thinFruit,
@@ -99,16 +100,49 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report perennial blocks, their training systems, crop load and overdue care. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          blocks: state.fields
-            .filter((field) => field.perennialBlock !== undefined)
-            .map((field) => ({ fieldId: field.id, ...field.perennialBlock })),
-          alerts: perennialBlockAlerts(state).length,
-        },
-      }),
+      invoke: (state) => {
+        const blocks = state.fields
+          .filter((field) => field.perennialBlock !== undefined)
+          .map((field) => {
+            const block = field.perennialBlock;
+            if (block === undefined) return null;
+            const profile = Object.hasOwn(PERENNIAL_PROFILES, block.cropId)
+              ? PERENNIAL_PROFILES[
+                  block.cropId as keyof typeof PERENNIAL_PROFILES
+                ]
+              : undefined;
+            const ageYears =
+              state.clock.yearIndex - block.establishedYearIndex + 1;
+            const yearsToBearing =
+              profile === undefined
+                ? null
+                : Math.max(0, profile.bearingAgeYears - ageYears);
+            const beyondHorizon = yearsToBearing !== null && yearsToBearing > 0;
+            return {
+              fieldId: field.id,
+              ...block,
+              yearsToBearing,
+              paybackBeyondHorizon: beyondHorizon,
+              ...(beyondHorizon
+                ? {
+                    warning: `Not bearing for ${String(yearsToBearing)} more year(s); a new block cannot repay within the 365-day scored year.`,
+                  }
+                : {}),
+            };
+          })
+          .filter((block) => block !== null);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            blocks,
+            alerts: perennialBlockAlerts(state).length,
+            horizonWarning: blocks.some((block) => block?.paybackBeyondHorizon)
+              ? 'Perennial establishment may not pay back within the 365-day horizon.'
+              : null,
+          },
+        };
+      },
     },
   },
 ];

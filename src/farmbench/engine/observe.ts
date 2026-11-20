@@ -10,6 +10,8 @@ import {
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { clockAtTick, type Phase } from './clock.ts';
+import { upcomingObligationItems } from './finance/obligations-night.ts';
+import { visibleProfitOpportunities } from './profit-opportunities.ts';
 
 /** Maximum notice records exposed to an agent; older notices stay in state. */
 const MAX_OBSERVED_NOTICES = 100;
@@ -147,7 +149,7 @@ export type WorkOrderObservation = Pick<
 /** Structured alert observation exchanged between observe callers. */
 export interface AlertObservation {
   readonly id: string;
-  readonly kind: 'event' | 'work_order';
+  readonly kind: 'event' | 'work_order' | 'finance';
   readonly message: string;
   readonly severity?: EventState['severity'];
   readonly status?: WorkOrderState['status'];
@@ -286,11 +288,23 @@ export interface Observation {
   readonly tick: number;
   readonly date: DateObservation;
   readonly cashCents: number;
+  /** Publicly visible revenue/cost-saving levers with their prerequisite tools. */
+  readonly opportunities?: readonly string[];
+  readonly crewHired?: number;
+  readonly crewHint?: string;
   readonly fieldCount: number;
   readonly workOrderCount: number;
   readonly noticeCount: number;
   readonly notices: readonly NoticeObservation[];
   readonly workOrderIds: readonly string[];
+  /** Near-term payable wall computed from the same items as `get_upcoming_obligations`. */
+  readonly cashFlow?: {
+    readonly horizonDays: number;
+    readonly payableCents: number;
+    readonly overdueCents: number;
+    readonly runwayDays: number | null;
+    readonly critical: boolean;
+  };
   readonly finance: {
     readonly cashCents: number;
     readonly debtCents: number;
@@ -304,6 +318,13 @@ export interface Observation {
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
+  /** Present when an owner-injury seam records blocked work capabilities. */
+  readonly owner?: {
+    readonly unavailable: boolean;
+    readonly recoveryDaysRemaining: number;
+    readonly blockedCapabilities: readonly string[];
+    readonly alternatives: readonly string[];
+  };
   readonly workOrders: readonly WorkOrderObservation[];
   readonly alerts: readonly AlertObservation[];
   readonly deadlines: readonly DeadlineObservation[];
@@ -556,6 +577,45 @@ export function buildObservation(
           )
           .map((entry) => ({ ...entry, toolCalls: [...entry.toolCalls] }));
 
+  const obligations = upcomingObligationItems(state, 14);
+  let cumulativePayables = 0;
+  let runwayDays: number | null = null;
+  const orderedItems = [...obligations.items].sort(
+    (left, right) =>
+      left.dueYearIndex * 365 +
+      left.dueDay -
+      (right.dueYearIndex * 365 + right.dueDay),
+  );
+  for (const item of orderedItems) {
+    cumulativePayables += item.amountCents;
+    if (cumulativePayables > state.finance.cashCents) {
+      runwayDays = Math.max(
+        0,
+        (item.dueYearIndex - clock.yearIndex) * 365 + item.dueDay - clock.day,
+      );
+      break;
+    }
+  }
+  const cashFlow = {
+    horizonDays: 14,
+    payableCents: obligations.totalCents,
+    overdueCents: obligations.overdueCents,
+    runwayDays: state.finance.cashCents < 0 ? 0 : runwayDays,
+    critical: obligations.totalCents > state.finance.cashCents,
+  };
+  const cashFlowAlerts: AlertObservation[] = cashFlow.critical
+    ? [
+        {
+          id: 'cash_flow:payable_wall',
+          kind: 'finance' as const,
+          severity: 'high' as const,
+          message: `Projected cash shortfall: ${obligations.totalCents - state.finance.cashCents} cents of payables due within 14 days exceed cash on hand; call project_cash_flow to plan cover`,
+        },
+      ]
+    : [];
+
+  const crewHired =
+    state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -563,11 +623,19 @@ export function buildObservation(
     tick: clock.ticks,
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
+    opportunities: visibleProfitOpportunities(state)
+      .slice(0, 3)
+      .map((item) => item.tool),
+    crewHired,
+    ...(crewHired === 0
+      ? { crewHint: 'crew: 0 hired — call hire_worker before delegating work' }
+      : {}),
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
     noticeCount: state.notices.length,
     notices,
     workOrderIds: workOrders.map((order) => order.id),
+    cashFlow,
     finance: {
       cashCents: state.finance.cashCents,
       debtCents: state.finance.debtCents,
@@ -581,8 +649,25 @@ export function buildObservation(
     },
     fields,
     herds,
+    ...(state.extendedSystems?.ownerInjury === undefined
+      ? {}
+      : (() => {
+          const injury = state.extendedSystems.ownerInjury;
+          const blocked = injury.blockedCapabilities ?? [];
+          return {
+            owner: {
+              unavailable: injury.unavailable === true,
+              recoveryDaysRemaining: injury.recoveryDaysRemaining ?? 0,
+              blockedCapabilities: [...blocked],
+              alternatives:
+                blocked.length > 0
+                  ? ['assign_task', 'delegate_work_order', 'hire_worker']
+                  : [],
+            },
+          };
+        })()),
     workOrders,
-    alerts: allAlerts,
+    alerts: [...allAlerts, ...cashFlowAlerts],
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
     activity: {

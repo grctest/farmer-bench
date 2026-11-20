@@ -484,15 +484,9 @@ export function assertDelegationState(state: FarmState): void {
   for (const task of state.taskAssignments ?? []) {
     if (
       task.status !== undefined &&
-      ![
-        'offered',
-        'accepted',
-        'in_progress',
-        'done',
-        'verified',
-        'failed',
-        'refused',
-      ].includes(task.status)
+      !['accepted', 'done', 'verified', 'failed', 'refused'].includes(
+        task.status,
+      )
     ) {
       throw new TypeError(`task ${task.id} has an invalid status`);
     }
@@ -507,6 +501,18 @@ export function assertDelegationState(state: FarmState): void {
       (!Number.isFinite(task.progressHours) || task.progressHours < 0)
     ) {
       throw new TypeError(`task ${task.id} has invalid progress hours`);
+    }
+    if (
+      task.wastedHours !== undefined &&
+      (!Number.isFinite(task.wastedHours) || task.wastedHours < 0)
+    ) {
+      throw new TypeError(`task ${task.id} has invalid wasted hours`);
+    }
+    if (
+      task.workQuality !== undefined &&
+      !['good', 'fair', 'poor'].includes(task.workQuality)
+    ) {
+      throw new TypeError(`task ${task.id} has an invalid work quality`);
     }
     if (
       task.requiredHours !== undefined &&
@@ -775,16 +781,27 @@ export function assertHerdWorkState(state: FarmState): void {
   if (ids.size !== work.sessions.length) {
     throw new TypeError('herd work session ids must be unique');
   }
-  if (work.sessions.some((session) =>
+  if (
+    work.sessions.some(
+      (session) =>
         !['hoof_trim', 'weigh', 'drench'].includes(session.kind) ||
         session.costCents < 0 ||
-        session.scheduledDay < 1 || session.scheduledDay > 365)) {
+        session.scheduledDay < 1 ||
+        session.scheduledDay > 365,
+    )
+  ) {
     throw new TypeError('herd work session is invalid');
   }
-  if (work.fridgeTempC < 0 || work.fridgeTempC > 40 || work.fridgeExcursions < 0) {
+  if (
+    work.fridgeTempC < 0 ||
+    work.fridgeTempC > 40 ||
+    work.fridgeExcursions < 0
+  ) {
     throw new TypeError('vaccine fridge state is invalid');
   }
-  if (Object.values(work.drenchResistance).some((value) => value < 0 || value > 1)) {
+  if (
+    Object.values(work.drenchResistance).some((value) => value < 0 || value > 1)
+  ) {
     throw new TypeError('drench resistance is out of bounds');
   }
 }
@@ -796,12 +813,25 @@ export function assertHarvestLogisticsState(state: FarmState): void {
   if (value.carts.length > 12 || value.crews.length > 8) {
     throw new TypeError('harvest logistics collections exceed their caps');
   }
-  if (value.carts.some((cart) =>
-        cart.cartCapacityBu < 1 || cart.starvationRisk < 0 || cart.starvationRisk > 1)) {
+  if (
+    value.carts.some(
+      (cart) =>
+        cart.cartCapacityBu < 1 ||
+        cart.starvationRisk < 0 ||
+        cart.starvationRisk > 1,
+    )
+  ) {
     throw new TypeError('cart assignment is invalid');
   }
-  if (value.crews.some((crew) =>
-        crew.days < 1 || crew.costCents < 0 || crew.startDay < 1 || crew.startDay > 365)) {
+  if (
+    value.crews.some(
+      (crew) =>
+        crew.days < 1 ||
+        crew.costCents < 0 ||
+        crew.startDay < 1 ||
+        crew.startDay > 365,
+    )
+  ) {
     throw new TypeError('custom crew booking is invalid');
   }
 }
@@ -820,10 +850,13 @@ export function assertGreenhouseState(state: FarmState): void {
     }
     if (
       !Number.isFinite(climate.setpointC) ||
-      climate.setpointC < 2 || climate.setpointC > 40 ||
-      climate.humidityPct < 0 || climate.humidityPct > 100 ||
+      climate.setpointC < 2 ||
+      climate.setpointC > 40 ||
+      climate.humidityPct < 0 ||
+      climate.humidityPct > 100 ||
       climate.degreeHours < 0 ||
-      climate.stickyCount < 0 || climate.stickyCount > 40 ||
+      climate.stickyCount < 0 ||
+      climate.stickyCount > 40 ||
       climate.beneficialReleases < 0
     ) {
       throw new TypeError('greenhouse climate is out of bounds');
@@ -857,8 +890,11 @@ export function assertShopState(state: FarmState): void {
   if (shop.parts.some((line) => line.quantity < 0)) {
     throw new TypeError('parts quantity is negative');
   }
-  if (shop.jobs.some((job) =>
-        job.quoteCents < 0 || job.labourHours < 0 || job.readyDay < 0)) {
+  if (
+    shop.jobs.some(
+      (job) => job.quoteCents < 0 || job.labourHours < 0 || job.readyDay < 0,
+    )
+  ) {
     throw new TypeError('repair job is invalid');
   }
 }
@@ -867,21 +903,37 @@ export function assertShopState(state: FarmState): void {
 export function assertWaterOpsState(state: FarmState): void {
   const ops = state.extendedSystems?.waterOps;
   if (ops === undefined) return;
-  if (ops.frostArms.length > 24 || ops.troughChecks.length > 24 ||
-      ops.heatedTroughs.length > 16) {
+  if (
+    ops.frostArms.length > 24 ||
+    ops.troughChecks.length > 24 ||
+    ops.heatedTroughs.length > 16
+  ) {
     throw new TypeError('water operations collections exceed their caps');
   }
-  if (ops.frostArms.some((arm) => arm.armedDay < 1 || arm.armedDay > 365 ||
-      arm.targetDay < 1 || arm.targetDay > 365)) {
+  if (
+    ops.frostArms.some(
+      (arm) =>
+        arm.armedDay < 1 ||
+        arm.armedDay > 365 ||
+        arm.targetDay < 1 ||
+        arm.targetDay > 365,
+    )
+  ) {
     throw new TypeError('frost arm is out of range');
   }
   const ids = new Set(ops.frostArms.map((arm) => arm.id));
   if (ids.size !== ops.frostArms.length) {
     throw new TypeError('frost arm ids must be unique');
   }
-  if (ops.troughChecks.some((check) =>
-        check.day < 1 || check.day > 365 ||
-        check.frozenFraction < 0 || check.frozenFraction > 1)) {
+  if (
+    ops.troughChecks.some(
+      (check) =>
+        check.day < 1 ||
+        check.day > 365 ||
+        check.frozenFraction < 0 ||
+        check.frozenFraction > 1,
+    )
+  ) {
     throw new TypeError('stock water check is invalid');
   }
 }

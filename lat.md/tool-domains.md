@@ -32,7 +32,7 @@ Work-order tools expose create, activate, pause, resume, cancel, and terminate a
 
 During typed-schema migration, tools without hand-written schemas use closed fallback schemas.
 
-[[src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS]] lists known argument keys and [[src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME]] narrows them per tool. [[src/farmbench/tools/registry-types.ts#isToolAvailableInPhase]] applies phase gating to every entry.
+[[src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS]] lists known argument keys and [[src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME]] narrows them per tool; [[src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema]] gives generated properties best-effort types. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] enforces the dispatch schema for every generated tool, including the required-argument alternatives; the broad migration key set validates known keys while tolerating aliases that the fallback inventory has not enumerated yet. [[src/farmbench/tools/registry-types.ts#isToolAvailableInPhase]] applies phase gating to every entry.
 
 ## Argument normalization
 

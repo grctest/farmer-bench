@@ -46,7 +46,7 @@ Covers [[tests/unit/tools/boundary.test.ts]] with 2 tests.
 
 Verifies one-off task dispatch (): vague instructions cost 1.5x precise ones for the same chore; unwritten orders fail; unsupervised night stock work fails closed.
 
-Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 3 tests.
+Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 16 tests.
 
 ## pay, retention and reliability levers ()
 
@@ -293,3 +293,21 @@ Covers [[tests/unit/tools/work-order-label-zones.test.ts]] with 1 test.
 Verifies delegation: the run starts with only the owner, hiring a foreman builds a tree, non-foremen cannot supervise, foreman span is bounded, task verification records review, and critical unreviewed lifecycle work fails closed at Night.
 
 Covers [[tests/unit/tools/delegation-hierarchy.test.ts]] with 5 tests.
+
+## season manifest tool
+
+Verifies that `get_season_manifest` reads a committed season bundle and reports `NOT_FOUND` for an unknown season id.
+
+Covers [[tests/unit/tools/season-manifest.test.ts]] with 1 test.
+
+## crew availability hint
+
+Verifies that a fresh farm's observation points at `hire_worker` and that a delegation rejection names the enabling tool.
+
+Covers [[tests/unit/tools/crew-hint.test.ts]] with 2 tests.
+
+## profit opportunity observation
+
+Verifies that `Observation.opportunities` and `get_profit_levers` expose the same currently visible levers with their prerequisite tools.
+
+Covers [[tests/unit/tools/crew-hint.test.ts]] with 1 test.

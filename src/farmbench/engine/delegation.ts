@@ -8,6 +8,7 @@
  */
 
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type { TaskAssignmentState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import {
   appendInstructionAudit,
@@ -104,6 +105,21 @@ export function orgChart(state: FarmState): readonly OrgChartNode[] {
   return nodes;
 }
 
+/** Agent-visible delegation summary shared by every status/read tool. */
+export function delegationView(state: FarmState): {
+  readonly supervisors: readonly string[];
+  readonly tasks: readonly TaskAssignmentState[];
+} {
+  return {
+    supervisors: orgChart(state)
+      .filter((node) => node.role === 'owner' || node.directReports.length > 0)
+      .map((node) => node.workerId),
+    tasks: (state.taskAssignments ?? [])
+      .filter((task) => task.status !== undefined)
+      .slice(-50),
+  };
+}
+
 /** Rejects unknown managers, cycles, non-foreman supervisors and over-span. */
 export function assertOrgHierarchy(state: FarmState): void {
   const nodes = orgChart(state);
@@ -178,6 +194,14 @@ export function verifyTask(
   if (task === undefined || task.status === undefined) {
     return { ok: false, code: 'UNKNOWN_TASK' };
   }
+  if (
+    task.status === 'done' ||
+    task.status === 'verified' ||
+    task.status === 'failed' ||
+    task.status === 'refused'
+  ) {
+    return { ok: false, code: 'TASK_NOT_REVIEWABLE' };
+  }
   if (!canSupervise(state, reviewerId)) {
     return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
   }
@@ -244,7 +268,7 @@ export function advanceDelegationNight(
       ...(autoVerified ? { reviewState: 'reviewed_ok' as const } : {}),
     };
   });
-  return changed ? { ...state, taskAssignments: advanced } : state;
+  return changed ? { ...seeded, taskAssignments: advanced } : seeded;
 }
 
 /** Chore kinds a foreman may assign without owner sign-off. */
@@ -362,6 +386,13 @@ export function reinstructTask(
     return { ok: false, code: 'UNKNOWN_TASK' };
   }
   if (
+    task.status === 'done' ||
+    task.status === 'verified' ||
+    task.status === 'failed'
+  ) {
+    return { ok: false, code: 'TASK_NOT_REINSTRUCTABLE' };
+  }
+  if (
     task.managerId !== undefined &&
     task.managerId !== managerId &&
     managerId !== ORG_OWNER_ID
@@ -435,7 +466,11 @@ export function delegateWorkOrder(
     return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
   }
   const workOrders = [...state.workOrders];
-  workOrders[index] = { ...order, operatorId: workerId };
+  workOrders[index] = {
+    ...order,
+    ...(order.status === 'proposed' ? { status: 'queued' as const } : {}),
+    operatorId: workerId,
+  };
   return {
     ok: true,
     state: {

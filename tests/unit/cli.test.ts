@@ -22,7 +22,7 @@ describe('CLI', () => {
     expect(await runCli(['--help'], (text) => output.push(text))).toBe(0);
     expect(output[0]).toContain('Usage:');
     expect(output[0]).toContain(
-      'Run deterministic no-op or scripted farm years (not an AI evaluation)',
+      'Run deterministic no-op, scripted, or AI-driven farm years',
     );
     expect(await runCli(['--version'], (text) => output.push(text))).toBe(0);
     expect(output[1]).toBe('0.1.0');
@@ -75,7 +75,7 @@ describe('CLI', () => {
       ),
     ).toBe(2);
     expect(errors[0]).toContain(
-      'must be either "noop_loop" or "scripted_farm_year"',
+      'must be "noop_loop", "scripted_farm_year" or "ai"',
     );
 
     expect(
@@ -111,6 +111,44 @@ describe('CLI', () => {
       score: { outcome: 'completed' },
     });
   }, 90_000);
+
+  test('runs the AI driver through the season CLI', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-ai-driver-'));
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['run', '--driver', 'ai'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain('--driver ai requires --provider and --model');
+
+    const output: string[] = [];
+    const aiExit = await runCli(
+      [
+        'run',
+        '--driver',
+        'ai',
+        '--provider',
+        'scripted',
+        '--model',
+        'scripted-model',
+        '--seed',
+        'cli-ai-driver',
+      ],
+      (text) => output.push(text),
+      (text) => errors.push(text),
+      { FARMBENCH_DATA_DIR: dataDir },
+    );
+    expect([0, 1]).toContain(aiExit);
+    const report = JSON.parse(output[0] ?? '{}');
+    expect(report.kind).toBe('season_run');
+    expect(report.provider).toBe('scripted');
+    expect(report.models).toEqual(['scripted-model']);
+    expect(report.attempts).toHaveLength(1);
+    rmSync(dataDir, { recursive: true, force: true });
+  }, 120_000);
 
   test('loads and hashes all catalogs', async () => {
     const output: string[] = [];

@@ -79,6 +79,42 @@ describe('one-off task dispatch ()', () => {
     expect(tasks[1]?.instructionAuditId).toBe(audits[1]?.id);
   });
 
+  test('terminal tasks cannot be re-reviewed or reinstructed', async () => {
+    const { session, workerId } = await sessionWithWorker(
+      'delegation-terminal',
+    );
+    const assigned = await invokeTool(session, 'assign_task', {
+      kind: 'water_round',
+      workerId,
+      hours: 1,
+      targetId: 'F-001',
+      stopRule: 'stop if flooded',
+      instructionText: 'Water F-001 before noon and stop if flooded',
+    });
+    expect(assigned.code).toBe('OK');
+    const taskId = (assigned.data as { taskId: string }).taskId;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        taskAssignments: (session.run.state.taskAssignments ?? []).map(
+          (task) =>
+            task.id === taskId ? { ...task, status: 'done' as const } : task,
+        ),
+      },
+    };
+    const reviewed = await invokeTool(session, 'verify_task', {
+      taskId,
+      outcome: 'ok',
+    });
+    expect(reviewed.code).toBe('TASK_NOT_REVIEWABLE');
+    const reinstructed = await invokeTool(session, 'reinstruct_task', {
+      taskId,
+      instructionText: 'Water F-001 again and stop if flooded',
+    });
+    expect(reinstructed.code).toBe('TASK_NOT_REINSTRUCTABLE');
+  });
+
   test('unwritten orders fail; unsupervised night stock work fails closed', async () => {
     const { session, workerId } = await sessionWithWorker('delegation-f-6');
     const unwritten = await invokeTool(session, 'assign_task', {

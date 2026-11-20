@@ -1,2 +1,2 @@
-v6:6c237079f41887bdc590c1ff65fc1587b6952837
-{"path":"src/farmbench/cli/commands/run.ts","symbols":[{"name":"RUN_SPECS","kind":"const","startLine":12,"endLine":62,"signature":"const RUN_SPECS = ["},{"name":"runRunCommand","kind":"function","startLine":66,"endLine":192,"signature":"async function runRunCommand("}],"timings":{"readMs":1.9179890000000341,"hashMs":0.020191000000068016,"cacheReadMs":2.453739999999925,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.12753500000008}}
+v6:db2287d5a994148e5ba384d07639c6dd90f44cde
+{"path":"src/farmbench/cli/commands/run.ts","symbols":[{"name":"RUN_SPECS","kind":"const","startLine":12,"endLine":74,"signature":"const RUN_SPECS = ["},{"name":"runRunCommand","kind":"function","startLine":78,"endLine":243,"signature":"async function runRunCommand("}],"timings":{"readMs":2.2821930000000066,"hashMs":0.027089000000160013,"cacheReadMs":2.010500999999749,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.560331000000133}}

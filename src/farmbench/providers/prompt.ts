@@ -85,9 +85,29 @@ export const PROMPT_TEMPLATE_VERSION = 'farmbench-agent-v1';
 
 const PROMPT_TEMPLATE_LINES = [
   'FarmBench agent protocol {version} ({hash}).',
-  'Reply with a JSON fenced block {"calls": [{"name": string, "args": object}]} or {"calls": []}.',
-  'Use only the listed tools; older observations remain available through memory and retrieval tools.',
+  'Reply with fenced JSON {"calls":[{"name":...,"args":{}}]}.',
+  'Night: non-interactive; pre-commit at evening.',
 ] as const;
+
+/** Compact argument cheat-sheet for the core farming mutations. */
+const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
+  plant_field: ['field_id', 'crop', 'seed_units'],
+  spray_field: ['field_id', 'product_id', 'rate_l_ac'],
+  fertilise_field: ['field_id', 'product_id', 'rate_lb_ac'],
+  harvest_field: ['field_id'],
+  irrigate_field: ['field_id', 'mm'],
+  terminate_crop: ['field_id'],
+  start_work_order: ['operation', 'field_id'],
+  activate_work_order: ['id'],
+  sell_spot: ['crop', 'qty'],
+  order_input: ['product', 'qty'],
+  manage_livestock: ['action', 'herd_id'],
+  assign_task: ['kind', 'worker_id', 'hours', 'instructionText'],
+  delegate_work_order: ['work_order_id', 'worker_id'],
+  hire_worker: ['role'],
+  borrow_operating_line: ['amountCents'],
+  get_upcoming_obligations: ['horizonDays'],
+};
 
 /** Serialized observation bodies keyed by state identity + view version. */
 const OBSERVATION_BODY_CACHE = new WeakMap<object, Map<string, string>>();
@@ -170,15 +190,19 @@ export function buildDayPrompt(
         .replace('{version}', PROMPT_TEMPLATE_VERSION)
         .replace('{hash}', PROMPT_TEMPLATE_HASH),
       `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
+      ...(session.reflectionPhase === true
+        ? [
+            'Reflection pending: call `reflect` or `end_day`; farming tools unlock after reflection.',
+          ]
+        : []),
       `Available tools: ${availableTools(session)
         .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
         .join(', ')}.`,
       ...(options.includeToolSignatures === true
-        ? [
-            `Tool signatures: ${renderToolSignatures(
-              providerToolsForSession(session, perturbation),
-            )}`,
-          ]
+        ? (() => {
+            const core = renderCoreToolSignatures(availableTools(session));
+            return core.length === 0 ? [] : [`Core tool args: ${core}`];
+          })()
         : []),
       PROMPT_TEMPLATE_LINES[1],
       PROMPT_TEMPLATE_LINES[2],
@@ -300,6 +324,15 @@ export function buildDayPrompt(
       perturbation,
     },
   };
+}
+
+/** Renders the core mutation argument cheat-sheet for currently available tools. */
+function renderCoreToolSignatures(available: readonly string[]): string {
+  const present = new Set(available);
+  return Object.entries(CORE_TOOL_ARGUMENTS)
+    .filter(([name]) => present.has(name))
+    .map(([name, args]) => `${name}(${args.join(',')})`)
+    .join('; ');
 }
 
 /** Renders compact, budgeted text signatures for native tool schemas. */

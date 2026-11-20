@@ -4,6 +4,7 @@ import { withDryRunEntries } from './dry-run.ts';
 import {
   ALL_TOOL_ARG_KEYS,
   TOOL_ARG_KEYS_BY_NAME,
+  toolArgSchema,
 } from './input-schema-fallbacks.ts';
 import {
   apiaryToolEntries,
@@ -52,10 +53,10 @@ import { leasesToolEntries } from './registry/leases.ts';
 import { lettersToolEntries } from './registry/letters.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
-import { marketRhythmToolEntries } from './registry/market-rhythm.ts';
 import { manureToolEntries } from './registry/manure.ts';
 import { manureStorageToolEntries } from './registry/manure-storage.ts';
 import { marketChannelsToolEntries } from './registry/market-channels.ts';
+import { marketRhythmToolEntries } from './registry/market-rhythm.ts';
 import { marketsToolEntries } from './registry/markets.ts';
 import { specialtyMarketToolEntries } from './registry/markets-specialty.ts';
 import { memoryToolEntries } from './registry/memory.ts';
@@ -65,17 +66,18 @@ import { operationsToolEntries } from './registry/operations.ts';
 import { perennialBlockToolEntries } from './registry/perennial-blocks.ts';
 import { poultryToolEntries } from './registry/poultry.ts';
 import { predationToolEntries } from './registry/predation.ts';
+import { profitLeversToolEntries } from './registry/profit-levers.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { recordsToolEntries } from './registry/records.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
-import { soilAmendmentToolEntries } from './registry/soil-amendments.ts';
 import { shopToolEntries } from './registry/shop.ts';
+import { soilAmendmentToolEntries } from './registry/soil-amendments.ts';
 import { speciesHusbandryToolEntries } from './registry/species-husbandry.ts';
 import { sprayerHygieneToolEntries } from './registry/sprayer-hygiene.ts';
 import { storageToolEntries } from './registry/storage.ts';
 import { valueAddedToolEntries } from './registry/value-added-processing.ts';
-import { waterOpsToolEntries } from './registry/water-operations.ts';
 import { waterToolEntries } from './registry/water.ts';
+import { waterOpsToolEntries } from './registry/water-operations.ts';
 import { wildlifeToolEntries } from './registry/wildlife.ts';
 import { workWindowToolEntries } from './registry/work-windows.ts';
 import { workforceToolEntries } from './registry/workforce.ts';
@@ -171,6 +173,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...waterOpsToolEntries,
   ...landAuctionsToolEntries,
   ...advancedSystemsToolEntries,
+  ...profitLeversToolEntries,
   ...advancedReproductionToolEntries,
   ...foundationToolEntries,
 ];
@@ -195,18 +198,22 @@ export function toolAcceptsDryRun(toolName: string): boolean {
 const VALIDATION_SCHEMAS = new Map<string, Record<string, unknown>>();
 
 /** Returns the dispatch-only closed schema for a generated tool. */
-function validationSchemaFor(domain: string): Record<string, unknown> {
-  const cached = VALIDATION_SCHEMAS.get(domain);
+function validationSchemaFor(
+  domain: string,
+  closed = false,
+): Record<string, unknown> {
+  const cacheKey = `${domain}:${closed}`;
+  const cached = VALIDATION_SCHEMAS.get(cacheKey);
   if (cached !== undefined) return cached;
   const schema = {
     type: 'object',
-    additionalProperties: false,
+    ...(closed ? { additionalProperties: false } : {}),
     properties: {
-      ...Object.fromEntries(ALL_TOOL_ARG_KEYS.map((key) => [key, {}])),
+      ...Object.fromEntries(VALIDATION_ARG_KEYS.map((key) => [key, {}])),
       ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
     },
   };
-  VALIDATION_SCHEMAS.set(domain, schema);
+  VALIDATION_SCHEMAS.set(cacheKey, schema);
   return schema;
 }
 
@@ -215,15 +222,12 @@ function fallbackInputSchema(
   name: string,
   domain: string,
 ): Record<string, unknown> {
-  // The generated key set is the compact closed surface for this tool. The
-  // dispatcher still skips generated schemas during migration (see
-  // tool-validation.ts), so helper-owned keys cannot be rejected silently.
   const keys = TOOL_ARG_KEYS_BY_NAME[name] ?? ['action'];
   return {
     type: 'object',
     additionalProperties: false,
     properties: {
-      ...Object.fromEntries(keys.map((key) => [key, {}])),
+      ...Object.fromEntries(keys.map((key) => [key, toolArgSchema(key)])),
       ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
     },
   };
@@ -253,6 +257,17 @@ const REQUIRED_TOOL_ARGS: Readonly<
   terminate_crop: [['field_id', 'fieldId']],
 };
 
+/** Broad closed validation keys, including aliases the static sets omit. */
+const VALIDATION_ARG_KEYS: readonly string[] = [
+  ...new Set([
+    ...ALL_TOOL_ARG_KEYS,
+    ...Object.values(TOOL_ARG_KEYS_BY_NAME).flatMap((keys) => keys),
+    ...Object.values(REQUIRED_TOOL_ARGS).flatMap((groups) => groups.flat()),
+    'dry_run',
+    'operator',
+  ]),
+].sort();
+
 /** Adds closed required alternatives without duplicating property tables. */
 function withRequiredArgs(
   name: string,
@@ -262,7 +277,9 @@ function withRequiredArgs(
   if (required === undefined) return schema;
   const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
   const properties = Object.fromEntries(
-    [...ALL_TOOL_ARG_KEYS, 'operator'].map((key) => [key, perTool[key] ?? {}]),
+    [...VALIDATION_ARG_KEYS, 'operator']
+      .filter((key) => key !== 'dry_run')
+      .map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
   );
   return {
     ...schema,
@@ -314,6 +331,15 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       : {
           ...wrapped,
           inputSchema,
+          validationInputSchema: {
+            ...validationSchemaFor(wrapped.domain, true),
+            ...((inputSchema as Record<string, unknown>)['allOf'] === undefined
+              ? {}
+              : {
+                  allOf: (inputSchema as Record<string, unknown>)['allOf'],
+                }),
+          },
+          inputSchemaGenerated: true,
         };
   });
 })();

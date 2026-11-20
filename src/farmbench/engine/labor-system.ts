@@ -37,6 +37,7 @@ import {
   type OwnerExposureKind,
   ownerExposureHazard,
 } from './owner-exposure.ts';
+import { advanceOwnerIllnessNight } from './owner-lifecycle.ts';
 import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
 import { advancePredationNight } from './predation.ts';
 import {
@@ -172,7 +173,13 @@ function ownerDistress(state: FarmState, clock: FarmState['clock']): number {
   // The compounding late penalty actually posted (finance stamps the total).
   if ((state.labour?.payrollPenaltyAssessedCents ?? 0) > 0) distress += 10;
   // The owner's own injury is distress, not just hired-hand injuries.
-  if (isOwnerUnavailable(state.extendedSystems?.ownerInjury)) distress += 20;
+  if (
+    isOwnerUnavailable(
+      state.extendedSystems?.ownerInjury,
+      state.extendedSystems?.ownerLifecycle,
+    )
+  )
+    distress += 20;
   for (const notice of state.notices) {
     if (notice.day !== clock.day) continue;
     if (notice.code === 'WORKER_INJURY') distress += 20;
@@ -259,7 +266,10 @@ function advanceOwnerWellbeingTick(
     };
   }
   const injurySeam = state.extendedSystems?.ownerInjury;
-  let unavailable = isOwnerUnavailable(injurySeam);
+  let unavailable = isOwnerUnavailable(
+    injurySeam,
+    state.extendedSystems?.ownerLifecycle,
+  );
   const wasUnavailable = unavailable;
   const accumulated = unavailable ? 0 : (wellbeing.workedHoursToday ?? 0);
   const exposure = ownerExposureHazard(
@@ -464,6 +474,7 @@ function applyHouseholdNight(
   );
   const ownerAvailable = !isOwnerUnavailable(
     state.extendedSystems?.ownerInjury,
+    state.extendedSystems?.ownerLifecycle,
   );
   const offFarmIncomeCents = ownerOffFarmIncomeCents(
     prevSeam?.offFarmIncomeCents ?? 0,
@@ -543,7 +554,12 @@ export function createLaborSystem(): TickSystem {
         }
         return advanceLabourComplianceNight(
           advanceDelegationNight(
-            advanceOwnerWellbeingTick(alone, clock, hoursByOperator, seed),
+            advanceOwnerWellbeingTick(
+              isNight ? advanceOwnerIllnessNight(alone, clock, seed) : alone,
+              clock,
+              hoursByOperator,
+              seed,
+            ),
             seed,
           ),
         );
@@ -869,6 +885,7 @@ export function createLaborSystem(): TickSystem {
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
+        next = advanceOwnerIllnessNight(next, clock, seed);
         next = advanceDelegationNight(next, seed);
         next = advanceWorkerPerformanceNight(next);
         next = advanceIncidentsNight(next, clock);

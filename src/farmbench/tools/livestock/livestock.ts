@@ -15,6 +15,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Livestock enterprise management; requires livestock ownership.',
+      available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       invoke: (state, args, context) => manageLivestock(state, args, context),
     },

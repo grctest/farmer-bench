@@ -144,6 +144,17 @@ describe('work orders', () => {
     ]);
   });
 
+  test('queueing a delegated proposal preserves its operator', () => {
+    const proposed = {
+      ...newOrder('WO-DELEG', 5, 1),
+      status: 'proposed' as const,
+      operatorId: 'W-002',
+    };
+    const queued = queueWorkOrder(proposed, 'capacity');
+    expect(queued.status).toBe('queued');
+    expect(queued.operatorId).toBe('W-002');
+  });
+
   test('queueing an active order releases its machine and operator', () => {
     const active = activateWorkOrder(
       reserveWorkOrder(newOrder(), 'M-001', 'W-001'),

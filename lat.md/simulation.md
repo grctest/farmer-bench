@@ -14,7 +14,7 @@ Four phases per day drive interaction budgets and the nightly settlement close.
 
 One choke point runs every phase tick in canonical order and rejects divergent system sets.
 
-[[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]] fixes the order from clock through climate, scheduler, agronomy, livestock, markets, finance, and the reporting passes. [[src/farmbench/engine/tick.ts#runTick]] advances the clock, runs each [[src/farmbench/engine/tick.ts#TickSystem]] in order, then checks invariants. Callers assemble systems via [[src/farmbench/engine/systems.ts#createStandardSystems]] and assert completeness with [[src/farmbench/engine/systems.ts#standardSystemNames]].
+[[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]] fixes the order from clock through climate, scheduler, agronomy, livestock, markets, finance, and the reporting passes. [[src/farmbench/engine/tick.ts#runTick]] advances the clock, runs each [[src/farmbench/engine/tick.ts#TickSystem]] in order, then checks invariants. Callers assemble systems via [[src/farmbench/engine/systems.ts#createStandardSystems]] and assert completeness with [[src/farmbench/engine/systems.ts#standardSystemNames]]. The `clock`, `scoring` and `observation` slots are reserved: the clock is advanced by `runTick` and the latter two are reporting passes with no tick-system factory.
 
 ## Determinism
 

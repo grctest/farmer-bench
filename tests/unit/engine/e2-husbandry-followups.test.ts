@@ -16,6 +16,7 @@ import {
   FORAGE_OPTIMAL_MAX_TEMP_C,
   forageIndex,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
+import { recordCareTask } from '../../../src/farmbench/engine/care.ts';
 import {
   EVENT_MAGNITUDE_CEILING,
   eventMagnitude,
@@ -178,6 +179,43 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
       ],
     });
     assertStateInvariants(tested.state);
+  });
+
+  test('get_herd_status surfaces per-herd care ages and neglect', () => {
+    const initial = buildStartingState(catalog);
+    const bought = buyLivestock(
+      initial,
+      { speciesId: 'dairy_cow', head: 1 },
+      { catalog },
+    );
+    expect(bought.code).toBe('OK');
+    const status = tool('get_herd_status').invoke(
+      bought.state,
+      { herdId: 'H-001' },
+      { catalog },
+    );
+    expect(status.code).toBe('OK');
+    const herd = (status.data as { herds: readonly { care?: unknown }[] })
+      .herds[0];
+    expect(herd?.care).toMatchObject({
+      herdId: 'H-001',
+      hasLedger: false,
+      neglected: false,
+    });
+    const fed = recordCareTask(bought.state, 'H-001', 'feed');
+    const after = tool('get_herd_status').invoke(
+      fed,
+      { herdId: 'H-001' },
+      { catalog },
+    );
+    const afterHerd = (after.data as { herds: readonly { care?: unknown }[] })
+      .herds[0];
+    expect(afterHerd?.care).toMatchObject({
+      herdId: 'H-001',
+      hasLedger: true,
+      lastFedDays: 0,
+      neglected: false,
+    });
   });
 
   test('movement paperwork issues a certificate and the report exposes it', () => {

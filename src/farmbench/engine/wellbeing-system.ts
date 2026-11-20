@@ -411,9 +411,13 @@ export function createOwnerInjurySeam(
   };
 }
 
-/** True when the owner-injury seam blocks W-owner bookings. */
-export function isOwnerUnavailable(seam: OwnerInjurySeam | undefined): boolean {
-  return seam?.unavailable === true;
+/** True when owner injury or illness blocks W-owner bookings. */
+export function isOwnerUnavailable(
+  seam: OwnerInjurySeam | undefined,
+  lifecycle?: { readonly status?: string },
+): boolean {
+  if (seam?.unavailable === true) return true;
+  return lifecycle?.status === 'ill';
 }
 
 /**

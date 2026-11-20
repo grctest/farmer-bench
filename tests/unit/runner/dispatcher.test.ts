@@ -307,16 +307,29 @@ describe('tool dispatcher', () => {
           roundLimit: 5,
         },
       });
-      await expect(
-        invokeBatch(session, [
-          { name: 'end_phase' },
-          { name: 'get_observation' },
-        ]),
-      ).rejects.toThrow(/final call in a batch/);
+      const misplaced = await invokeBatch(session, [
+        { name: 'end_phase' },
+        { name: 'get_observation' },
+      ]);
+      expect(misplaced).toHaveLength(1);
+      expect(misplaced[0]?.code).toBe('PHASE_ADVANCEMENT_NOT_FINAL');
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('oversized batches are rejected without ending the day', async () => {
+    const run = await createRun({ seed: 'dispatcher-oversized-batch' });
+    const session = createSession(run);
+    const calls = Array.from({ length: 13 }, () => ({
+      name: 'get_observation',
+    }));
+    const results = await invokeBatch(session, calls);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.code).toBe('BATCH_TOO_LARGE');
+    expect(results[0]?.ok).toBe(false);
+    expect(session.run.state.clock.day).toBe(run.state.clock.day);
   });
 
   test('persists round-budget diagnostics with exhausted phase metrics', async () => {

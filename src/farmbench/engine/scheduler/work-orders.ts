@@ -483,11 +483,12 @@ export function queueWorkOrder(
   reason: string,
 ): WorkOrderState {
   assertTransition(order, 'queued');
+  const releasing = order.status === 'active' || order.status === 'reserved';
   return {
     ...order,
     status: 'queued',
     machineId: null,
-    operatorId: null,
+    operatorId: releasing ? null : order.operatorId,
     pausedReason: reason,
   };
 }

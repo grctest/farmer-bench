@@ -18,6 +18,12 @@ Verifies native provider tool calls are preferred over text: native get_observat
 
 Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 1 test.
 
+## core tool argument cheat-sheet
+
+Verifies the provider prompt names the core mutation arguments for text-protocol models without overflowing the default window.
+
+Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 1 test.
+
 ## round_budget is a distinct failure class
 
 Verifies round_budget is a distinct failure class: season mapping preserves round_budget instead of no_action_response.
@@ -38,7 +44,7 @@ Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 2 tests.
 
 ## provider observer events match batch outcomes
 
-Verifies provider observer events match batch outcomes: batch throw emits failed, never a premature completed.
+Verifies provider observer events match outcomes: a misplaced phase call is rejected as a structured envelope without ending the day or emitting an agent failure.
 
 Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 1 test.
 
@@ -50,9 +56,9 @@ Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 2 tests.
 
 ## prompt windows are honest about truncation
 
-Verifies prompt windows are honest about truncation: buildDayPrompt carries no always-false truncated flag; overflow is explicit on the window without implying truncation.
+Verifies prompt windows are honest about truncation and reflection: buildDayPrompt carries no always-false truncated flag; overflow is explicit; reflection phases are named in the next prompt.
 
-Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 2 tests.
+Covers [[tests/unit/providers/protocol-fidelity.test.ts]] with 3 tests.
 
 ## prompt parity ignores channel-neutral fields
 

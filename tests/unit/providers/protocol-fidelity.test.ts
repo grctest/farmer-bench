@@ -72,6 +72,21 @@ describe('native provider tool calls are preferred over text', () => {
   }, 120_000);
 });
 
+/** Core mutation argument names reach text-protocol models. */
+// @lat: [[unit-providers#Provider unit tests#core tool argument cheat-sheet]]
+describe('core tool argument cheat-sheet', () => {
+  test('text prompts name the core mutation arguments', async () => {
+    const run = await createRun({ seed: 'proto-core-args' });
+    const built = buildDayPrompt(createSession(run), 0, 12_000, undefined, [], {
+      includeToolSignatures: true,
+    });
+    expect(built.prompt).toContain('plant_field(field_id,crop,seed_units)');
+    expect(built.prompt).toContain('harvest_field(field_id)');
+    expect(built.prompt).toContain('Night: non-interactive');
+    expect(built.window.overflow).toBe(false);
+  });
+});
+
 /** Round-budget exhaustion classifies as round_budget everywhere. */
 // @lat: [[unit-providers#Provider unit tests#round_budget is a distinct failure class]]
 describe('round_budget is a distinct failure class', () => {
@@ -151,7 +166,7 @@ describe('abort and timeout propagate to provider requests', () => {
 /** Observer events bracket real outcomes: no premature completed. */
 // @lat: [[unit-providers#Provider unit tests#provider observer events match batch outcomes]]
 describe('provider observer events match batch outcomes', () => {
-  test('batch throw emits failed, never a premature completed', async () => {
+  test('a misplaced phase call is rejected without ending the day', async () => {
     const run = await createRun({ seed: 'proto-observer' });
     const session = createSession(run);
     const events: {
@@ -179,17 +194,11 @@ describe('provider observer events match batch outcomes', () => {
         },
       },
     );
-    expect(result.outcome).toBe('agent_failure');
-    const failed = events.filter((event) => event.status === 'failed');
-    expect(failed).toHaveLength(1);
-    expect(failed[0]?.failureClass).toBe('agent_failure');
-    const requestId = failed[0]?.requestId;
-    expect(
-      events.filter(
-        (event) =>
-          event.requestId === requestId && event.status === 'completed',
-      ),
-    ).toHaveLength(0);
+    expect(result.outcome).toBe('completed');
+    expect(events.some((event) => event.status === 'failed')).toBe(false);
+    expect(events.some((event) => event.failureClass === 'agent_failure')).toBe(
+      false,
+    );
   }, 120_000);
 });
 
@@ -229,6 +238,14 @@ describe('prompt windows are honest about truncation', () => {
     const window = buildDayPrompt(createSession(run), 0, 12_000).window;
     expect('truncated' in window).toBe(false);
     expect(window.overflow).toBe(false);
+  });
+
+  test('reflection phases are named in the next prompt', async () => {
+    const run = await createRun({ seed: 'proto-reflection-prompt' });
+    const session = createSession(run);
+    session.reflectionPhase = true;
+    const { prompt } = buildDayPrompt(session, 0, 12_000);
+    expect(prompt).toContain('Reflection pending');
   });
 
   test('overflow is explicit on the window without implying truncation', async () => {

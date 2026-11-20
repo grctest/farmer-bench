@@ -1,2 +1,2 @@
-v6:29faa180d53205028ae31e5fa88afa8346781d5c
-{"path":"src/farmbench/tools/registry/perennial-blocks.ts","symbols":[{"name":"perennialBlockToolEntries","kind":"const","startLine":19,"endLine":114,"signature":"const perennialBlockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.390959999996994,"hashMs":0.0272720000029949,"cacheReadMs":1.3501299999988987,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6583239999999932}}
+v6:84c015635dfe8976ee9d3a12a779f63c7e29af64
+{"path":"src/farmbench/tools/registry/perennial-blocks.ts","symbols":[{"name":"perennialBlockToolEntries","kind":"const","startLine":20,"endLine":148,"signature":"const perennialBlockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.0467529999987164,"hashMs":0.012030000001686858,"cacheReadMs":1.9273790000006557,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8276709999990999}}

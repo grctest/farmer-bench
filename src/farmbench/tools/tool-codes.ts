@@ -75,6 +75,8 @@ export const BOUNDARY_RESULT_CODES = [
   'HARNESS_ERROR',
   'NOT_FOUND',
   'OK',
+  'BATCH_TOO_LARGE',
+  'PHASE_ADVANCEMENT_NOT_FINAL',
 ] as const satisfies readonly string[];
 
 /** Boundary-emitted result code variant. */
@@ -360,6 +362,8 @@ export const TOOL_RESULT_CODES = [
   'RESISTANCE_RISK',
   'ROUTE_MISMATCH',
   'SPECIES_CROSS_USE',
+  'TASK_NOT_REINSTRUCTABLE',
+  'TASK_NOT_REVIEWABLE',
   'TREATMENT_OK',
   'UNDERDOSE_RISK',
   'UNKNOWN_IMPLEMENT',

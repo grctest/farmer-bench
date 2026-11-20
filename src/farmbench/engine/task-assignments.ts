@@ -333,20 +333,18 @@ export function scoreTaskInstruction(input: {
 }
 
 /**
- * Scores work-order instruction quality. Orders always carry a field id, so
- * only the wording itself is scored: short or missing text is vague.
+ * Scores work-order instruction quality through the shared chore scorer; a
+ * synthetic target stands in for the work order's field id and a non-critical
+ * kind keeps the check wording-only.
  */
 export function scoreWorkInstruction(
   instructionText: string,
 ): InstructionScore {
-  const text = instructionText.trim();
-  const vague =
-    text.length < MIN_INSTRUCTION_CHARS ||
-    instructionWordCount(text) < MIN_INSTRUCTION_WORDS;
-  return {
-    quality: vague ? 'vague' : 'specific',
-    reasons: vague ? [TOO_SHORT_REASON] : [],
-  };
+  return scoreTaskInstruction({
+    instructionText,
+    targetId: 'work-order',
+    kind: 'water_round',
+  });
 }
 
 /** Reliability score for a worker: recorded seam or the provisional default. */

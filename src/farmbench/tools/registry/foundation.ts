@@ -1,9 +1,11 @@
 /** Foundation tool entries for post-A-H seams; E2 owns the livestock/apiary/chains entries. */
+import { readFileSync } from 'node:fs';
 import {
   buyerStanding,
   extractionLabour,
   honeyGrade,
 } from '../../engine/apiary-quality.ts';
+import { careStatus } from '../../engine/care.ts';
 import { chainAuditReport } from '../../engine/chain-audit.ts';
 import {
   competitorArenaSummary,
@@ -34,6 +36,8 @@ import {
 } from '../../engine/livestock-reserves.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
+import { seasonManifestPath } from '../../season/manifests.ts';
+import { loadSettings } from '../../settings.ts';
 import { manageLivestock } from '../livestock/registry-livestock.ts';
 import { manageBees } from '../livestock/registry-livestock-bees.ts';
 import {
@@ -121,7 +125,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'season',
     action: 'get_manifest',
     description:
-      'Placeholder for the persisted season attempt manifest and report bundle.',
+      'Return the persisted season attempt manifest bundle for a season id (default cli-season), or NOT_FOUND when none has been committed.',
   },
 ];
 
@@ -170,6 +174,7 @@ function herdStatus(
         colostrum: colostrumStatus(herd, state.clock),
         minerals: mineralStatus(herd, state.clock),
         standstill: standstillStatus(herd),
+        care: careStatus(herd, state.clock),
       };
       if (resolvedDetail === 'herd') return base;
       const cohorts = ensureCohorts(herd);
@@ -293,6 +298,17 @@ function invokeE2(
   context?: Parameters<typeof manageLivestock>[2],
 ) {
   const input = asRecord(args);
+  if (name === 'get_season_manifest') {
+    const seasonId = stringArg(input, 'seasonId') || 'cli-season';
+    const path = seasonManifestPath(loadSettings().dataDir, seasonId);
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+      return { state, code: 'NOT_FOUND', data: { seasonId } };
+    }
+    return { state, code: 'OK', data: { seasonId, manifest } };
+  }
   if (name === 'get_herd_status') {
     const herdId = stringArg(input, 'herdId');
     const rawDetail =
@@ -401,6 +417,7 @@ const WIRED_E2_TOOL_NAMES: ReadonlySet<string> = new Set([
   'get_apiary_quality',
   'get_chain_audit',
   'get_run_config',
+  'get_season_manifest',
   'get_shared_market',
   'get_elevator_slots',
 ]);

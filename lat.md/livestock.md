@@ -8,7 +8,7 @@ Livestock is optional per run and scales from herd aggregates to cohorts and ind
 
 Herd-level state covers head count, feed, health, and production per species.
 
-[[src/farmbench/engine/state/herd-state.ts#HerdState]] is the core shape, and [[src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS]] bounds capacity. [[src/farmbench/engine/livestock.ts#updateLivestock]] and [[src/farmbench/engine/livestock.ts#mortalityCheck]] run the daily update through [[src/farmbench/engine/livestock.ts#createLivestockSystem]], while [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] advances a herd within a tick.
+[[src/farmbench/engine/state/herd-state.ts#HerdState]] is the core shape, and [[src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS]] bounds capacity. [[src/farmbench/engine/livestock.ts#updateLivestock]] and [[src/farmbench/engine/livestock.ts#mortalityCheck]] run the daily update through [[src/farmbench/engine/livestock.ts#createLivestockSystem]], while [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] advances a herd within a tick. `get_herd_status` publishes each herd's ledger-derived care ages, neglect flag and reasons from [[src/farmbench/engine/care.ts#careStatus]], so an agent can see due feed, water, bedding, vet and inspection work without hidden truth.
 
 ## Detail levels
 

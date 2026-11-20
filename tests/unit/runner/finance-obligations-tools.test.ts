@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -88,6 +89,73 @@ describe('get_upcoming_obligations', () => {
       requireTool('get_upcoming_obligations').invoke(base, { horizonDays: 0 })
         .code,
     ).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('project_cash_flow', () => {
+  test('projects the payable wall against cash on hand', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      scheduled: [
+        {
+          id: 'C-PROJECT',
+          dueDay: base.clock.day + 2,
+          dueYearIndex: base.clock.yearIndex,
+          kind: 'contractor_booking',
+          amountCents: base.finance.cashCents + 500,
+          productId: 'custom_hire',
+          quantity: 1,
+          unit: 'crew-days',
+        },
+      ],
+    };
+    const result = requireTool('project_cash_flow').invoke(state, {
+      horizonDays: 30,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      readonly critical: boolean;
+      readonly shortfallCents: number;
+      readonly projectedBalanceCents: number;
+      readonly obligations: { readonly totalCents: number };
+      readonly ledgerCashFlow: { readonly postingCount: number };
+    };
+    expect(data.critical).toBe(true);
+    expect(data.projectedBalanceCents).toBe(
+      base.finance.cashCents - data.obligations.totalCents,
+    );
+    expect(data.shortfallCents).toBe(
+      data.obligations.totalCents - base.finance.cashCents,
+    );
+    expect(data.ledgerCashFlow.postingCount).toBeGreaterThanOrEqual(0);
+  });
+
+  test('emits a high-severity cash-flow alert when payables exceed cash', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      scheduled: [
+        {
+          id: 'C-ALERT',
+          dueDay: base.clock.day + 1,
+          dueYearIndex: base.clock.yearIndex,
+          kind: 'contractor_booking',
+          amountCents: base.finance.cashCents + 100,
+          productId: 'custom_hire',
+          quantity: 1,
+          unit: 'crew-days',
+        },
+      ],
+    };
+    const observation = buildObservation(state);
+    expect(observation.cashFlow?.critical).toBe(true);
+    expect(
+      observation.alerts.some(
+        (alert) =>
+          alert.kind === 'finance' && alert.id === 'cash_flow:payable_wall',
+      ),
+    ).toBe(true);
   });
 });
 

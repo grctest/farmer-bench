@@ -509,17 +509,16 @@ export function advanceZoneTick(
     readonly phase: 'morning' | 'afternoon' | 'evening' | 'night';
     readonly tMinC: number;
     readonly tMaxC: number;
+    /** Fraction of the day's GDD to apply for one tick (default 1 = one day). */
+    readonly gddScale?: number;
     readonly quality?: Partial<Omit<DailyQualityInputs, 'sensitivities'>>;
   },
 ): ZoneWithCrop {
   const stand = zone.cropStand;
   if (stand === undefined || stand.stage === 'failed') return zone;
-  const gdd = gddForDay(
-    stand.baseTempC,
-    input.tMinC,
-    input.tMaxC,
-    stand.upperTempC,
-  );
+  const gdd =
+    gddForDay(stand.baseTempC, input.tMinC, input.tMaxC, stand.upperTempC) *
+    (input.gddScale ?? 1);
   const quality: DailyQualityInputs = {
     waterQuality: input.quality?.waterQuality ?? 1,
     nutrientQuality: input.quality?.nutrientQuality ?? 1,

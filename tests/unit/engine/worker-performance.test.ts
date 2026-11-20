@@ -166,6 +166,65 @@ describe('worker performance feedback', () => {
     expect(after.taskAssignments?.[0]?.reviewState).toBe('reviewed_ok');
   });
 
+  test('done tasks with recorded work quality move the rolling score', () => {
+    const base = staffed();
+    const state = {
+      ...base,
+      taskAssignments: [
+        {
+          id: 'T-QUAL',
+          kind: 'water_round' as const,
+          workerId: 'W-1',
+          yearIndex: 0,
+          day: 1,
+          status: 'done' as const,
+          workQuality: 'good' as const,
+        },
+      ],
+    };
+    const next = advanceWorkerPerformanceNight(state);
+    const seam = next.workerSeams?.find((item) => item.workerId === 'W-1');
+    expect(seam?.performanceScore).toBeGreaterThan(DEFAULT_PERFORMANCE_SCORE);
+  });
+
+  test('standing-duty results survive a night with overdue tasks', () => {
+    const base = staffed();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day: 5 },
+      extendedSystems: {
+        ...base.extendedSystems,
+        standingDuties: {
+          duties: [
+            {
+              id: 'DUTY-1',
+              task: 'water',
+              assignees: ['W-1'],
+              intervalDays: 1,
+              lastDoneYearIndex: 0,
+              lastDoneDay: 1,
+              phase: 'morning',
+            },
+          ],
+          completions: [],
+        },
+      },
+      taskAssignments: [
+        {
+          id: 'T-DUTY',
+          kind: 'water_round',
+          workerId: 'W-1',
+          yearIndex: 0,
+          day: 1,
+          status: 'accepted',
+        },
+      ],
+    };
+    const next = advanceDelegationNight(state, 'standing-duty-regression');
+    expect(next.extendedSystems?.standingDuties?.completions).toHaveLength(1);
+    expect(next.taskAssignments?.[0]?.status).toBe('done');
+  });
+
   test('delegation quality is neutral with no tasks and rises with good reviews', () => {
     expect(delegationQuality(staffed())).toBe(0.5);
     const reviewed = staffed([task('T-005', 'W-1', 'verified', 'reviewed_ok')]);
@@ -173,6 +232,16 @@ describe('worker performance feedback', () => {
     const report = workerPerformanceReport(reviewed, 'W-1');
     expect(report?.tier).toBe('strong');
     expect(workerPerformanceReport(reviewed, 'W-9')).toBeNull();
+  });
+
+  test('delegation quality uses recorded work quality for done tasks', () => {
+    const good = task('T-GOOD', 'W-1', 'done');
+    const poor = task('T-POOR', 'W-1', 'done');
+    const goodState = staffed([{ ...good, workQuality: 'good' }]);
+    const poorState = staffed([{ ...poor, workQuality: 'poor' }]);
+    expect(delegationQuality(goodState)).toBeGreaterThan(
+      delegationQuality(poorState),
+    );
   });
 
   test('feedback tools are reachable through the dispatcher', async () => {

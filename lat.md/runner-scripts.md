@@ -14,7 +14,7 @@ A deterministic crop-and-layer script drives the public tools for regression ins
 
 Lifecycle drivers define canonical strategic behavior with calibrated score bands.
 
-[[src/farmbench/runner/lifecycle-drivers.ts#LifecycleDriverId]] names drivers and [[src/farmbench/runner/lifecycle-drivers.ts#LIFECYCLE_DRIVERS]] lists them. [[src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS]] pins expected scores, and [[src/farmbench/runner/lifecycle-drivers.ts#driverWithinBand]] checks outcomes.
+[[src/farmbench/runner/lifecycle-drivers.ts#LifecycleDriverId]] names drivers and [[src/farmbench/runner/lifecycle-drivers.ts#LIFECYCLE_DRIVERS]] lists them. [[src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS]] pins expected scores, and [[src/farmbench/runner/lifecycle-drivers.ts#driverWithinBand]] checks outcomes. `oracle_partial` is an explicitly non-scoring experimental control: it currently reuses the survivalist script, and no advantage gate is asserted over it because no forecast-access hook ships yet.
 
 ## Personas and scenarios
 

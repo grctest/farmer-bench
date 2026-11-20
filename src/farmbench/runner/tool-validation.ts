@@ -41,10 +41,7 @@ export function validateToolArgs(
   args: unknown,
 ): ToolArgValidation {
   const schema = tool.validationInputSchema ?? tool.inputSchema;
-  // Generated schemas advertise closedness to clients; the handler surface is
-  // still being migrated, so dispatch-time validation stays on hand-written
-  // schemas until helper-owned keys are fully represented per tool.
-  if (schema === undefined || tool.inputSchemaGenerated === true) {
+  if (schema === undefined) {
     return { ok: true };
   }
   let validate = TOOL_ARG_VALIDATORS.get(schema);

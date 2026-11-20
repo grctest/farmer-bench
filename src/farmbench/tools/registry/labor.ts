@@ -210,6 +210,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // expensive; it is zero for the normal path.
         const urgencyPremiumCents = isOwnerUnavailable(
           state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
         )
           ? URGENCY_HIRE_PREMIUM_CENTS
           : 0;
@@ -466,6 +467,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'assign',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
         'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.',
       invoke: (state, args, context) => {
@@ -614,12 +617,27 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 assignedBy,
                 managerId,
               }),
-          ...(typeof plan.effectiveHours === 'number'
-            ? { progressHours: plan.effectiveHours }
-            : {}),
+          ...(typeof plan.effectiveHours === 'number' &&
+          typeof plan.requestedHours === 'number'
+            ? {
+                progressHours: Math.min(
+                  plan.effectiveHours,
+                  plan.requestedHours,
+                ),
+                wastedHours: Math.max(
+                  0,
+                  plan.effectiveHours - plan.requestedHours,
+                ),
+              }
+            : typeof plan.effectiveHours === 'number'
+              ? { progressHours: plan.effectiveHours }
+              : {}),
           ...(typeof plan.requestedHours === 'number'
             ? { requiredHours: plan.requestedHours }
             : {}),
+          ...(plan.workQuality === undefined
+            ? {}
+            : { workQuality: plan.workQuality }),
           ...(typeof plan.requestedHours === 'number' &&
           plan.attendance !== 'no_show'
             ? { hours: Math.min(24, plan.effectiveHours) }

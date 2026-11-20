@@ -143,7 +143,10 @@ export function operatorQualifiedForOperation(
   // An injured owner cannot be booked, dispatched or resumed — mirrors the
   // OPERATOR_EXHAUSTED-style activation block.
   if (operatorId === 'W-owner') {
-    return !isOwnerUnavailable(state.extendedSystems?.ownerInjury);
+    return !isOwnerUnavailable(
+      state.extendedSystems?.ownerInjury,
+      state.extendedSystems?.ownerLifecycle,
+    );
   }
   const worker = state.labour?.workers.find(
     (candidate) => candidate.id === operatorId,
@@ -537,6 +540,18 @@ export function runScheduler(
         operatorId === undefined
       ) {
         continue;
+      }
+      if (
+        preferredOperator === undefined &&
+        order.operatorId !== null &&
+        order.operatorId !== undefined &&
+        operatorId !== order.operatorId
+      ) {
+        effects.push({
+          type: 'emit',
+          code: 'WORK_ORDER_REASSIGNED',
+          message: `${order.id}: delegated operator ${order.operatorId} unavailable, assigned ${operatorId}`,
+        });
       }
       const reserved = reserveWorkOrder(order, machineId, operatorId);
       const activated = activateWorkOrder(reserved, completedClock.ticks);

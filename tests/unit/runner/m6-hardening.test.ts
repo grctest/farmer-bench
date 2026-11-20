@@ -19,7 +19,23 @@ describe('failure lockout', () => {
     expect(first.code).toBe('UNKNOWN_TOOL');
     expect(second.code).toBe('UNKNOWN_TOOL');
     expect(third.code).toBe('LIMIT_REACHED');
+    expect(third.data).toMatchObject({ lockedUntilPhase: 'next phase' });
     expect(session.roundsUsed).toBe(3);
+  });
+
+  test('a reused call id with different arguments is not a stale envelope', async () => {
+    const run = await createRun({ seed: 'idempotency-key-test' });
+    const session = createSession(run);
+    const first = await invokeTool(session, 'get_observation', {}, 'shared-id');
+    const second = await invokeTool(
+      session,
+      'get_upcoming_obligations',
+      { horizonDays: 7 },
+      'shared-id',
+    );
+    expect(first.code).toBe('OK');
+    expect(second.code).toBe('OK');
+    expect(second.data).not.toHaveProperty('tool');
   });
 });
 
@@ -206,9 +222,9 @@ describe('reflection and day end', () => {
       name: 'get_observation',
     }));
 
-    await expect(invokeBatch(session, calls)).rejects.toThrow(
-      /at most 12 tool calls/,
-    );
+    const rejected = await invokeBatch(session, calls);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.code).toBe('BATCH_TOO_LARGE');
     expect(session.roundsUsed).toBe(1);
   });
 

@@ -2554,9 +2554,9 @@ Covers [[tests/unit/engine/supply-shock-lifecycle-expiry.test.ts]] with 4 tests.
 
 ## task instruction discipline ()
 
-Verifies task instruction discipline (): precise wording passes; short, targetless or stop-rule-less wording is vague; work-order wording is scored on its own text.
+Verifies task instruction discipline: precise wording passes; short, targetless or stop-rule-less wording is vague; all instruction consumers share the engine scorer.
 
-Covers [[tests/unit/engine/task-assignments.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/task-assignments.test.ts]] with 5 tests.
 
 ## planChore bindings ()
 
@@ -2748,7 +2748,7 @@ Covers [[tests/unit/engine/work-orders-zones.test.ts]] with 5 tests.
 
 Verifies work orders: follows the proposed → reserved → active → complete lifecycle; weather pause keeps the machine but releases the operator.
 
-Covers [[tests/unit/engine/work-orders.test.ts]] with 7 tests.
+Covers [[tests/unit/engine/work-orders.test.ts]] with 8 tests.
 
 ## golden yield curves (M5-07)
 
@@ -2860,7 +2860,7 @@ Covers [[tests/unit/engine/wildlife.test.ts]] with 9 tests.
 
 Verifies rolling task quality, idempotent night scoring, bounded coaching and warnings, foreman-only autonomy policy, self-review of critical work, and delegation-quality reporting.
 
-Covers [[tests/unit/engine/worker-performance.test.ts]] with 9 tests.
+Covers [[tests/unit/engine/worker-performance.test.ts]] with 12 tests.
 
 ## Records and logbooks
 
@@ -3029,3 +3029,9 @@ Covers [[tests/unit/engine/harvest-logistics.test.ts]] with 4 tests.
 Verifies neutral absent state, priced session booking, seeded weigh updates, drench resistance accumulation, fridge excursions and alerting.
 
 Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.
+
+## owner illness lifecycle
+
+Verifies that owner illness is opt-in, reduces labor, blocks owner bookings, resolves deterministically at Night, and is ticked by the labor system.
+
+Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 4 tests.

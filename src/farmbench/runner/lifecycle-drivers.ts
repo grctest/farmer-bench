@@ -112,7 +112,7 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     title: 'Oracle partial',
     granularity: 'year',
     description:
-      'Survivalist schedule with the setup hook reserved for future forecast access.',
+      'Experimental non-scoring control that currently reuses the survivalist script; retained for future forecast-access work.',
   },
   {
     id: 'cash_out',
@@ -249,8 +249,6 @@ export const DRIVER_CALIBRATION_BANDS = {
   stress: {
     greedyLeveragedBankruptcyMinRate: 0.6,
   },
-  oracleAdvantageMin: 0.1,
-  oracleAdvantageMax: 0.3,
   basis: 'provisional-interim',
 } as const;
 
@@ -369,25 +367,6 @@ export function evaluateDriverBands(
         'noop/null is strictly below survivalist on every paired seed',
       pass: pairsHold,
       evidence: `${survivalist.length} paired survivalist seeds`,
-    });
-  }
-  const oracle = byDriver.get('oracle_partial');
-  if (survivalist !== undefined && oracle !== undefined) {
-    const oracleMedian = median(oracle.map((result) => result.navCents));
-    const survivalistMedian = median(
-      survivalist.map((result) => result.navCents),
-    );
-    const advantage =
-      survivalistMedian === 0
-        ? 0
-        : (oracleMedian - survivalistMedian) / Math.abs(survivalistMedian);
-    checks.push({
-      id: 'oracle-bounded-advantage',
-      description: 'oracle_partial beats survivalist by 10-30% at the median',
-      pass:
-        advantage >= DRIVER_CALIBRATION_BANDS.oracleAdvantageMin &&
-        advantage <= DRIVER_CALIBRATION_BANDS.oracleAdvantageMax,
-      evidence: `advantage=${(advantage * 100).toFixed(1)}%`,
     });
   }
   const cropsOnly = byDriver.get('crops_only');
