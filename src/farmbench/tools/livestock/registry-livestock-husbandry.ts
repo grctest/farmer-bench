@@ -574,7 +574,7 @@ function pregnancyCheckLivestock(
       ledger,
       finance: {
         ...state.finance,
-        cashCents: accountBalanceCents(state.ledger, 'cash'),
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
     code: 'OK',
@@ -735,7 +735,7 @@ function assistBirthLivestock(
       ledger,
       finance: {
         ...state.finance,
-        cashCents: accountBalanceCents(state.ledger, 'cash'),
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
       livestock,
     },
@@ -798,7 +798,7 @@ function callVetLivestock(
       ledger,
       finance: {
         ...state.finance,
-        cashCents: accountBalanceCents(state.ledger, 'cash'),
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
       livestock,
     },

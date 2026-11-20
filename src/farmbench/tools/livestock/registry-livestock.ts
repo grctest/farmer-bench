@@ -662,6 +662,7 @@ function waterLivestock(
       data: {
         prerequisite: 'water_system',
         enablingTool: 'repair_infrastructure_asset',
+        hint: 'manage_livestock with waterAction: "repair" can also restore the water system',
       },
     };
   }

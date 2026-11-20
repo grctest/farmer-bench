@@ -21,10 +21,10 @@ Conventions (enforced by tests where noted):
   agents sending either spelling behave identically; `dry_run` is the public
   preview flag and is never renamed. Tool code reads `stringArg`, not
   `stringArgAny`, for aliased ids.
-- One placeholder system: `registry/foundation.ts` is the truth for
-  `assign_task` / `configure_machine` / `pay_bonus`; no schema-only
-  duplicates. One dry-run wrapper: `withDryRunEntries` over the
-  `DRY_RUN_DOMAINS` set in `registry.ts`.
+- One registration site per tool: `assign_task` and `pay_bonus` live in
+  `registry/labor.ts`, `configure_machine` in `registry/machinery-configure.ts`.
+  `registry/foundation.ts` only holds the graduated read tools. One dry-run
+  wrapper: `withDryRunEntries` over the `DRY_RUN_DOMAINS` set in `registry.ts`.
 - The exact tool-name union is pinned by
   `tests/unit/tools/registry-inventory.test.ts`: adding or removing a tool
   requires updating that list in the same change.

@@ -590,7 +590,12 @@ export function buildObservation(
         message:
           order.status === 'proposed'
             ? `${order.operation} order ${order.id} is proposed, not scheduled — call activate_work_order with machine_id and operator to run it`
-            : (order.pausedReason ?? order.status),
+            : order.status === 'paused_operator' &&
+                order.pausedReason === 'machine breakdown'
+              ? `${order.operation} order ${order.id} is paused by a machine breakdown — call repair_machine, then activate_work_order with machine_id and operator to resume`
+              : order.status === 'paused_weather'
+                ? `${order.operation} order ${order.id} is paused by weather — check conditions and call activate_work_order to resume`
+                : (order.pausedReason ?? order.status),
         status: order.status,
       })),
   ].sort(

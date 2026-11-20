@@ -367,9 +367,13 @@ export function manageBeesWater(
     };
   }
   const newWater = Math.min(300, (colony.colony.waterL ?? 0) + quantityL);
-  colony.colony.waterL = newWater;
+  const apiary = [...state.apiary];
+  apiary[colonyIndex] = {
+    ...colony,
+    colony: { ...colony.colony, waterL: newWater },
+  };
   return {
-    state,
+    state: { ...state, apiary },
     code: 'OK',
     data: { colonyId, newWaterL: newWater },
   };

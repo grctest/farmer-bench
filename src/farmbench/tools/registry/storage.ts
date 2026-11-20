@@ -613,6 +613,21 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const allowedActions = [
+          'estimate',
+          'prep_bin',
+          'enter_bin',
+          'dry',
+          'dry_batch',
+          'move',
+        ] as const;
+        if (!allowedActions.some((candidate) => candidate === action)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { action, allowed: [...allowedActions] },
+          };
+        }
         const bushels = numberArg(input, 'bushels', 0);
         const moisture = numberArg(input, 'moisturePct', 0);
         const cropId = stringArg(input, 'cropId');

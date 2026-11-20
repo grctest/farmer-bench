@@ -1548,6 +1548,34 @@ Verifies chore delegation through assign_task: lambing-watch and night checks bi
 
 Covers [[tests/unit/engine/livestock-husbandry-reproduction.test.ts]] with 2 tests.
 
+## Work order recovery alerts
+
+Verifies that the observation turns a stalled work order into an actionable alert instead of a bare status string.
+
+### Machine breakdown names its recovery tools
+
+Verifies that a machine-breakdown pause tells the agent to repair the machine and then activate the work order.
+
+### Proposed orders name activation
+
+Verifies that an unbound proposed order keeps pointing the agent at activation with a machine and operator.
+
+## Livestock fee postings keep cash consistent with the ledger
+
+Verifies that paid husbandry actions settle cash against the freshly posted ledger so the next phase advance stays valid.
+
+### Pregnancy check
+
+Verifies that a pregnancy check debits the veterinary account, credits cash, and leaves state invariants intact through the following phase advance.
+
+### Vet visit
+
+Verifies that a paid vet visit on a diseased herd settles cash against the newly posted ledger rather than the stale one.
+
+### Assisted birth
+
+Verifies that an attended delivery posts its fee and leaves finance cash equal to ledger cash.
+
 ## complete rations price the forgotten input
 
 Verifies complete rations price the forgotten input: swine fed grain alone stall while the full ration grows; broiler phase missed stalls growth while the right phase grows.

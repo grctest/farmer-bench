@@ -40,7 +40,8 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     id: 'programs',
     label: 'Apply for a government program',
     tool: 'apply_grant',
-    requires: 'filed documents',
+    requires:
+      'filed documents; rates are uncalibrated and pay nothing this season',
   },
   {
     id: 'plan',

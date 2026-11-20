@@ -18,13 +18,15 @@ The core loop is **wired and executable**: a 40-acre field plus a 60-head layer 
 
 It is **not agent-ready as a reliable profitable benchmark**, for five reasons:
 
-| # | Finding | Severity |
-|---|---|---|
-| F1 | A common animal-health action (`manage_livestock` `pregnancy_check`, and fee-charging `call_vet`/`assist_birth`) leaves `finance.cashCents` stale vs the ledger; the next `end_phase` throws an uncaught invariant error and the run dies. Reproduced. | **Critical** |
-| F2 | The published scripted reference is profitable on **1 of 3** fixed seeds (+$44.5k / −$56.0k / −$56.5k); crop quality/yield are explicitly "partial and uncalibrated." Profitability is a weather lottery, not a learnable strategy. | **High** |
-| F3 | The agent's text prompt is an argument-name-only cheat sheet; the crucial semantics (activation binding, frost override, planting windows, reflection exit) live only in native schemas that most providers never see, or not at all. Reads also consume the scarce round budget. | **High** |
-| F4 | Work orders stall on machine breakdown and **require** manual repair + `activate_work_order`; no auto-resume exists. An agent that misses this loses the crop (order auto-cancels at 21 days). | **High (design, but agent-hostile)** |
-| F5 | Dead/misleading surface: placeholder gating is vestigial, `renderToolSignatures` is dead code, the tool README names the wrong files, `get_pesticide_storage` has a schema but no tool, and disaster grants advertise a lever that pays $0. | **Medium** |
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| F1 | A common animal-health action (`manage_livestock` `pregnancy_check`, and fee-charging `call_vet`/`assist_birth`) leaves `finance.cashCents` stale vs the ledger; the next `end_phase` throws an uncaught invariant error and the run dies. Reproduced. | **Critical** | **Fixed** + 3 regression tests |
+| F2 | The published scripted reference is profitable on **1 of 3** fixed seeds (+$44.5k / −$56.0k / −$56.5k); crop quality/yield are explicitly "partial and uncalibrated." Profitability is a weather lottery, not a learnable strategy. | **High** | **Partially addressed** (sale path fixed; economics calibration remains — see [implementation status](implementation-status.md)) |
+| F3 | The agent's text prompt is an argument-name-only cheat sheet; the crucial semantics (activation binding, frost override, planting windows, reflection exit) live only in native schemas that most providers never see, or not at all. Reads also consume the scarce round budget. | **High** | **Fixed** (rules added to prompt, tool args expanded, transcript bounded) |
+| F4 | Work orders stall on machine breakdown and **require** manual repair + `activate_work_order`; no auto-resume exists. An agent that misses this loses the crop (order auto-cancels at 21 days). | **High (design, but agent-hostile)** | **Mitigated** (observation now emits an actionable recovery alert) |
+| F5 | Dead/misleading surface: placeholder gating is vestigial, `renderToolSignatures` is dead code, the tool README names the wrong files, `get_pesticide_storage` has a schema but no tool, and disaster grants advertise a lever that pays $0. | **Medium** | **Fixed** |
+
+See [implementation-status.md](implementation-status.md) for the exact changes, tests, and the remaining F2 diagnosis.
 
 There are **no missing enabling tools** and **no live `NOT_IMPLEMENTED` handlers** — the registry has 359 unique, wired tools. The problems are in correctness, discoverability, calibration, and control-flow traps, not in absent wiring.
 

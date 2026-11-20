@@ -88,6 +88,11 @@ const PROMPT_TEMPLATE_LINES = [
   'Reply with fenced JSON {"calls":[{"name":...,"args":{}}]}.',
   'Night: non-interactive; pre-commit at evening.',
   'Evening-only tools: sell_spot, schedule_maintenance.',
+  'Field orders bind machine_id and operator; without both they stay proposed and never run.',
+  'A paused "machine breakdown" order needs repair_machine then activate_work_order.',
+  'Plant inside the crop window; a freeze forecast needs frostOverride on planting.',
+  'Reflection blocks end_phase; call end_day or reflect to resume farming.',
+  'Batch reads in one calls array; every round is charged (morning allows 5).',
 ] as const;
 
 /** Compact argument cheat-sheet for the core farming mutations. */
@@ -111,9 +116,12 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   irrigate_field: ['field_id', 'mm', 'machine_id', 'operator'],
   terminate_crop: ['field_id', 'machine_id', 'operator'],
   start_work_order: ['operation', 'field_id'],
-  activate_work_order: ['id'],
+  activate_work_order: ['id', 'machineId', 'operatorId'],
   sell_spot: ['crop', 'qty'],
   order_input: ['product', 'qty'],
+  store_grain: ['lotId', 'structureId'],
+  haul_load: ['lotId', 'quantity'],
+  schedule_delivery: ['lotId', 'quantity'],
   manage_livestock: ['action', 'herd_id'],
   assign_task: ['kind', 'worker_id', 'hours', 'instructionText'],
   delegate_work_order: ['work_order_id', 'worker_id'],
@@ -170,12 +178,12 @@ export function buildDayPrompt(
     .filter(
       (entry) => entry.yearIndex === clock.yearIndex && entry.day === clock.day,
     )
+    .slice(-10)
     .map((entry) => ({
       phase: entry.phase,
       round: entry.round,
       toolCalls: entry.toolCalls,
       errorCode: entry.errorCode,
-      promptFingerprint: entry.promptFingerprint,
     }));
   const observationCacheKey = [
     observability,
@@ -222,8 +230,7 @@ export function buildDayPrompt(
             return core.length === 0 ? [] : [`Core tool args: ${core}`];
           })()
         : []),
-      PROMPT_TEMPLATE_LINES[1],
-      PROMPT_TEMPLATE_LINES[2],
+      ...PROMPT_TEMPLATE_LINES.slice(1),
       ...(stanceLine === null ? [] : [stanceLine]),
       `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
       `Today transcript: ${JSON.stringify(todayTranscript)}`,
@@ -351,48 +358,6 @@ function renderCoreToolSignatures(available: readonly string[]): string {
     .filter(([name]) => present.has(name))
     .map(([name, args]) => `${name}(${args.join(',')})`)
     .join('; ');
-}
-
-/** Renders compact, budgeted text signatures for native tool schemas. */
-export function renderToolSignatures(
-  tools: readonly ProviderTool[],
-  maxChars = 24_000,
-): string {
-  const lines: string[] = [];
-  let used = 0;
-  for (const tool of tools) {
-    const properties = asRecordRecord(tool.inputSchema['properties']);
-    const required = new Set(
-      Array.isArray(tool.inputSchema['required'])
-        ? tool.inputSchema['required'].filter(
-            (value): value is string => typeof value === 'string',
-          )
-        : [],
-    );
-    const args = Object.entries(properties)
-      .map(([name, schema]) => {
-        const type =
-          schema !== null &&
-          typeof schema === 'object' &&
-          typeof (schema as { type?: unknown }).type === 'string'
-            ? (schema as { type: string }).type
-            : 'any';
-        return `${name}${required.has(name) ? '!' : ''}:${type}`;
-      })
-      .join(',');
-    const line = `${tool.name}(${args})`;
-    if (used + line.length + 2 > maxChars) break;
-    lines.push(line);
-    used += line.length + 2;
-  }
-  return lines.join('; ');
-}
-
-/** Narrows an unknown schema property map. */
-function asRecordRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 /** Parses the provider tool-call contract from free text. */

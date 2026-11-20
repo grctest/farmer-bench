@@ -18,7 +18,12 @@ describe('season manifest tool', () => {
     mkdirSync(seasonDir, { recursive: true });
     writeFileSync(
       join(seasonDir, 'manifest.json'),
-      JSON.stringify({ seasonId: 'test-season', attempts: [] }),
+      JSON.stringify({
+        schemaVersion: 1,
+        seasonId: 'test-season',
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        attempts: [],
+      }),
     );
     const previous = process.env['FARMBENCH_DATA_DIR'];
     process.env['FARMBENCH_DATA_DIR'] = dataDir;

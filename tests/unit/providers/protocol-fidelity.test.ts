@@ -80,9 +80,18 @@ describe('core tool argument cheat-sheet', () => {
     const built = buildDayPrompt(createSession(run), 0, 12_000, undefined, [], {
       includeToolSignatures: true,
     });
-    expect(built.prompt).toContain('plant_field(field_id,crop,seed_units)');
-    expect(built.prompt).toContain('harvest_field(field_id)');
+    expect(built.prompt).toContain(
+      'plant_field(field_id,crop,seed_units,machine_id,operator)',
+    );
+    expect(built.prompt).toContain(
+      'harvest_field(field_id,machine_id,operator)',
+    );
+    expect(built.prompt).toContain('store_grain(lotId,structureId)');
     expect(built.prompt).toContain('Night: non-interactive');
+    expect(built.prompt).toContain('Evening-only tools: sell_spot');
+    expect(built.prompt).toContain('without both they stay proposed');
+    expect(built.prompt).toContain('freeze forecast needs frostOverride');
+    expect(built.prompt).toContain('Reflection blocks end_phase');
     expect(built.window.overflow).toBe(false);
   });
 });

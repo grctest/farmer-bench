@@ -43,49 +43,6 @@ import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 
-interface AdvancedSystemsPlaceholder {
-  readonly order: number;
-  readonly name: string;
-  readonly domain: string;
-  readonly action: string;
-  readonly description: string;
-}
-
-const PLACEHOLDER_TOOLS: readonly AdvancedSystemsPlaceholder[] = [
-  {
-    order: 112,
-    name: 'get_competitors',
-    domain: 'competitors',
-    action: 'get_status',
-    description:
-      'Placeholder for scripted NPC competitor farms and relative-NAV arena state.',
-  },
-  {
-    order: 113,
-    name: 'get_human_baselines',
-    domain: 'human_baseline',
-    action: 'get_status',
-    description:
-      'Placeholder for non-scoring human-baseline cohort records reported separately.',
-  },
-  {
-    order: 114,
-    name: 'get_climate',
-    domain: 'climate',
-    action: 'get_regime',
-    description:
-      'Placeholder for active and historical multi-year climate regimes.',
-  },
-  {
-    order: 116,
-    name: 'get_genetics',
-    domain: 'genetics',
-    action: 'get_status',
-    description:
-      'Placeholder for genetics records, EPDs, inbreeding and age-structured herds.',
-  },
-];
-
 /** Redacts hidden reservation prices before any session reaches the agent. */
 function publicNegotiationSessions(state: FarmState, sessionId?: string) {
   return (state.negotiation?.sessions ?? [])
@@ -1212,30 +1169,4 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   verifyEcosystemTool,
   settleEcosystemTool,
   supplyShocksTool,
-  // Placeholder entries whose names graduated to real wired tools above stay
-  // excluded so they never duplicate; any remaining entry registers here as a
-  // hidden NOT_IMPLEMENTED placeholder until its handler ships.
-  ...PLACEHOLDER_TOOLS.filter(
-    (entry) =>
-      entry.name !== 'get_genetics' &&
-      entry.name !== 'get_competitors' &&
-      entry.name !== 'get_management_zones' &&
-      entry.name !== 'get_climate' &&
-      entry.name !== 'get_human_baselines',
-  ).map((entry) => ({
-    order: entry.order,
-    tool: {
-      name: entry.name,
-      domain: entry.domain,
-      action: entry.action,
-      phase: '*',
-      description: entry.description,
-      placeholder: true,
-      invoke: (state: FarmState) => ({
-        state,
-        code: 'NOT_IMPLEMENTED',
-        data: { placeholder: entry.domain },
-      }),
-    },
-  })),
 ];
