@@ -320,8 +320,11 @@ export interface Observation {
   readonly herds: readonly HerdObservation[];
   /** Present when an owner-injury seam records blocked work capabilities. */
   readonly owner?: {
+    readonly status: string;
     readonly unavailable: boolean;
     readonly recoveryDaysRemaining: number;
+    readonly laborFactor: number;
+    readonly coverageHint?: string;
     readonly blockedCapabilities: readonly string[];
     readonly alternatives: readonly string[];
   };
@@ -455,12 +458,16 @@ export function buildObservation(
       .filter(
         (order) =>
           order.status === 'paused_weather' ||
-          order.status === 'paused_operator',
+          order.status === 'paused_operator' ||
+          order.status === 'proposed',
       )
       .map((order) => ({
         id: `work_order:${order.id}`,
         kind: 'work_order' as const,
-        message: order.pausedReason ?? order.status,
+        message:
+          order.status === 'proposed'
+            ? `${order.operation} order ${order.id} is proposed, not scheduled — call activate_work_order with machine_id and operator to run it`
+            : (order.pausedReason ?? order.status),
         status: order.status,
       })),
   ].sort(
@@ -649,15 +656,31 @@ export function buildObservation(
     },
     fields,
     herds,
-    ...(state.extendedSystems?.ownerInjury === undefined
+    ...(state.extendedSystems?.ownerInjury === undefined &&
+    state.extendedSystems?.ownerLifecycle === undefined
       ? {}
       : (() => {
           const injury = state.extendedSystems.ownerInjury;
-          const blocked = injury.blockedCapabilities ?? [];
+          const lifecycle = state.extendedSystems.ownerLifecycle;
+          const blocked = injury?.blockedCapabilities ?? [];
+          const status = lifecycle?.status ?? 'active';
+          const unavailable = injury?.unavailable === true || status === 'ill';
+          const laborFactor =
+            unavailable || status === 'retired' || status === 'deceased'
+              ? 0
+              : 1;
+          const coverage = 1 - laborFactor;
           return {
             owner: {
-              unavailable: injury.unavailable === true,
-              recoveryDaysRemaining: injury.recoveryDaysRemaining ?? 0,
+              status,
+              unavailable,
+              recoveryDaysRemaining: injury?.recoveryDaysRemaining ?? 0,
+              laborFactor,
+              ...(coverage > 0
+                ? {
+                    coverageHint: `owner labor reduced; cover ${Math.round(coverage * 100)}% with hired hands`,
+                  }
+                : {}),
               blockedCapabilities: [...blocked],
               alternatives:
                 blocked.length > 0

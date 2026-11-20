@@ -9,7 +9,11 @@ import {
   harnessFaultFrom,
 } from '../core/errors.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
-import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
+import {
+  isInteractivePhase,
+  MAX_REFLECTION_ROUNDS,
+  PHASE_WINDOWS,
+} from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { snapshot } from '../engine/facade.ts';
@@ -804,6 +808,29 @@ export function invokeToolCore(
       session,
       'UNKNOWN_TOOL',
       { name },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  const clockPhase = session.run.state.clock.phase;
+  if (
+    phase !== 'reflection' &&
+    !isInteractivePhase(clockPhase) &&
+    tool.readOnly !== true &&
+    !name.startsWith('get_') &&
+    name !== 'end_phase' &&
+    name !== 'end_day'
+  ) {
+    const result = rejectedToolEnvelope(
+      session,
+      'PHASE_NOT_ALLOWED',
+      {
+        tool: name,
+        phase: clockPhase,
+        reason: 'night is non-interactive; commit actions before end_phase',
+      },
       { chargeRound: countRound },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);

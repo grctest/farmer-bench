@@ -810,6 +810,89 @@
       "properties": {
         "action": {
           "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "kind": {},
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "task": {},
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -852,6 +935,90 @@
       "properties": {
         "action": {
           "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "kind": {},
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operatorSkill": {},
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "task": {},
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -893,6 +1060,87 @@
       "additionalProperties": false,
       "properties": {
         "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "limit": {},
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         }
       }

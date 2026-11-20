@@ -41,6 +41,10 @@ export interface OwnerLifecycleState {
 export const OWNER_LIFECYCLE_BANDS = {
   illnessSeverityPct: { min: 50, max: 100 },
   illnessEpisodeDays: { min: 14, max: 90 },
+  retirementEligibleYear: 20,
+  retirementDailyChance: 0.001,
+  severeInjurySeverity: 3,
+  severeInjuryIllnessChance: 0.02,
 } as const;
 
 /** Opening lifecycle: an active operator doing field labor. */
@@ -195,42 +199,104 @@ export function advanceOwnerIllnessNight(
         },
       ];
     }
-  } else if (
-    lifecycle.status !== 'deceased' &&
-    bernoulli(0.002, seed, 'owner.illness', clock.day, clock.phase, 0)
-  ) {
-    const severity =
-      OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
-      Math.floor(
-        uniform(seed, 'owner.illness', clock.day, clock.phase, 1) *
-          (OWNER_LIFECYCLE_BANDS.illnessSeverityPct.max -
-            OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
-            1),
+  } else if (lifecycle.status !== 'deceased') {
+    const injurySeverity = state.extendedSystems?.ownerInjury?.severity ?? 0;
+    const escalated =
+      injurySeverity >= OWNER_LIFECYCLE_BANDS.severeInjurySeverity &&
+      bernoulli(
+        OWNER_LIFECYCLE_BANDS.severeInjuryIllnessChance,
+        seed,
+        'owner.illness',
+        clock.day,
+        clock.phase,
+        3,
       );
-    const days =
-      OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
-      Math.floor(
-        uniform(seed, 'owner.illness', clock.day, clock.phase, 2) *
-          (OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.max -
-            OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
-            1),
+    const retiring =
+      lifecycle.status === 'active' &&
+      clock.yearIndex >= OWNER_LIFECYCLE_BANDS.retirementEligibleYear &&
+      bernoulli(
+        OWNER_LIFECYCLE_BANDS.retirementDailyChance,
+        seed,
+        'owner.illness',
+        clock.day,
+        clock.phase,
+        4,
       );
-    lifecycle = recordOwnerIllness({
-      severityPct: severity,
-      days,
-      current: lifecycle,
-    });
-    notices = [
-      ...notices,
-      {
-        id: `NOTICE-OWNER-ILLNESS-${clock.yearIndex}-${clock.day}`,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'OWNER_ILLNESS_ONSET',
-        message: `Owner illness: ${severity}% severity for ${days} days`,
-      },
-    ];
+    const illnessDraw = bernoulli(
+      0.002,
+      seed,
+      'owner.illness',
+      clock.day,
+      clock.phase,
+      0,
+    );
+    if (escalated) {
+      const severity = OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min;
+      const days = OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min;
+      lifecycle = recordOwnerIllness({
+        severityPct: severity,
+        days,
+        current: lifecycle,
+      });
+      notices = [
+        ...notices,
+        {
+          id: `NOTICE-OWNER-ILLNESS-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OWNER_ILLNESS_ONSET',
+          message: `Owner illness after severe injury: ${severity}% severity for ${days} days`,
+        },
+      ];
+    } else if (retiring) {
+      lifecycle = retireOwner({ day: clock.day, current: lifecycle });
+      notices = [
+        ...notices,
+        {
+          id: `NOTICE-OWNER-RETIRED-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OWNER_RETIRED',
+          message:
+            'Owner retired from field labor; the farm continues under management',
+        },
+      ];
+    } else if (illnessDraw) {
+      const severity =
+        OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
+        Math.floor(
+          uniform(seed, 'owner.illness', clock.day, clock.phase, 1) *
+            (OWNER_LIFECYCLE_BANDS.illnessSeverityPct.max -
+              OWNER_LIFECYCLE_BANDS.illnessSeverityPct.min +
+              1),
+        );
+      const days =
+        OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
+        Math.floor(
+          uniform(seed, 'owner.illness', clock.day, clock.phase, 2) *
+            (OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.max -
+              OWNER_LIFECYCLE_BANDS.illnessEpisodeDays.min +
+              1),
+        );
+      lifecycle = recordOwnerIllness({
+        severityPct: severity,
+        days,
+        current: lifecycle,
+      });
+      notices = [
+        ...notices,
+        {
+          id: `NOTICE-OWNER-ILLNESS-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OWNER_ILLNESS_ONSET',
+          message: `Owner illness: ${severity}% severity for ${days} days`,
+        },
+      ];
+    }
   }
   if (lifecycle === current) return state;
   return {

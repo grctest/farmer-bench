@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import {
+  exportToolSchemas,
   listTools,
   TOOL_SCHEMA_VERSION,
 } from '../../../src/farmbench/tools/registry.ts';
@@ -50,6 +51,51 @@ describe('tool reference drift', () => {
       total += (entries as readonly unknown[]).length;
     }
     expect(total).toBe(listTools().length);
+  });
+
+  test('provider schemas expose handler arguments beyond action', async () => {
+    const schemas = exportToolSchemas();
+    const propertiesFor = (name: string): Record<string, unknown> => {
+      const schema = schemas.find((entry) => entry.name === name);
+      if (schema === undefined) throw new Error(`missing tool schema: ${name}`);
+      return schema.inputSchema['properties'] as Record<string, unknown>;
+    };
+    const expectKeys = (name: string, keys: readonly string[]): void => {
+      const properties = propertiesFor(name);
+      for (const key of keys) {
+        expect(properties[key], `${name} exposes ${key}`).toBeDefined();
+      }
+    };
+    expectKeys('manage_water_ops', ['fieldId', 'field_id', 'mode', 'verb']);
+    expectKeys('set_automation', [
+      'ruleType',
+      'triggerPct',
+      'amount',
+      'fieldId',
+      'herdId',
+    ]);
+    expectKeys('order_imagery', ['fieldId', 'productId']);
+    expectKeys('establish_perennial_block', ['cropId', 'trainingSystem']);
+    expectKeys('record_farm_plan', [
+      'plannedRevenueCents',
+      'plannedExpenseCents',
+      'capitalIntentCents',
+    ]);
+    expectKeys('plan_succession', ['successor', 'kind', 'estateCostCents']);
+    expectKeys('store_root_crop', ['lotId', 'structureId']);
+    expectKeys('coach_worker', ['workerId', 'worker_id']);
+    expectKeys('set_autonomy_policy', [
+      'workerId',
+      'reviewThreshold',
+      'autoVerify',
+    ]);
+    expectKeys('schedule_health_programme', ['herdId', 'kind', 'task']);
+    expectKeys('run_herd_diagnostic', ['herdId', 'kind', 'operatorSkill']);
+    expectKeys('sell_land', ['parcelId', 'salePriceCents', 'costBasisCents']);
+    expectKeys('lease_pasture', ['acres', 'rateCentsPerAcre']);
+    expectKeys('report_crop_loss', ['policyId', 'lossDay', 'reportedDay']);
+    expectKeys('give_colostrum', ['herdId', 'calves']);
+    expectKeys('get_herd_status', ['herdId', 'detail', 'limit']);
   });
 });
 

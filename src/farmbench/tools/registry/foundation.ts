@@ -36,7 +36,10 @@ import {
 } from '../../engine/livestock-reserves.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
-import { seasonManifestPath } from '../../season/manifests.ts';
+import {
+  isSeasonManifestBundle,
+  seasonManifestPath,
+} from '../../season/manifests.ts';
 import { loadSettings } from '../../settings.ts';
 import { manageLivestock } from '../livestock/registry-livestock.ts';
 import { manageBees } from '../livestock/registry-livestock-bees.ts';
@@ -306,6 +309,13 @@ function invokeE2(
       manifest = JSON.parse(readFileSync(path, 'utf8'));
     } catch {
       return { state, code: 'NOT_FOUND', data: { seasonId } };
+    }
+    if (!isSeasonManifestBundle(manifest)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { seasonId, reason: 'invalid_manifest' },
+      };
     }
     return { state, code: 'OK', data: { seasonId, manifest } };
   }

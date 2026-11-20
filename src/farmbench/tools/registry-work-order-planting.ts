@@ -651,7 +651,7 @@ export function createPlantingWorkOrder(
   // Transactional: a rejected proposal must not leak the violation records
   // staged in `flagged`; only the success path below keeps them.
   if (proposed.code !== 'OK') return { ...proposed, state };
-  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  const result = maybeActivateCropWorkOrder(args, context, proposed);
   if (
     seedCostCents === 0 ||
     (result.code !== 'OK' && result.code !== 'QUEUED')
@@ -908,7 +908,7 @@ function createZonedPlantingWorkOrder(
     effectData,
   );
   if (proposed.code !== 'OK') return proposed;
-  const result = maybeActivateCropWorkOrder(state, args, context, proposed);
+  const result = maybeActivateCropWorkOrder(args, context, proposed);
   if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
   const posted =
     seedCostCents === 0

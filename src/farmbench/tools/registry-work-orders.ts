@@ -123,7 +123,7 @@ function createZonedTerminateWorkOrder(
     { kind: 'terminate_crop' },
   );
   if (proposed.code !== 'OK') return proposed;
-  const result = maybeActivateCropWorkOrder(state, input, context, proposed);
+  const result = maybeActivateCropWorkOrder(input, context, proposed);
   if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
   const hetero =
     fieldZones.filter((fieldZone) => fieldZone.cropStand !== undefined).length >
@@ -1318,15 +1318,37 @@ export function createTerminateWorkOrder(
   );
 }
 
+/** Annotates a crop-work result with the persisted order's lifecycle state. */
+function withActivationView(
+  result: ToolInvocationResult,
+  state: FarmState,
+  orderId: string,
+  enablingTool?: string,
+): ToolInvocationResult {
+  const order = state.workOrders.find((candidate) => candidate.id === orderId);
+  return {
+    ...result,
+    data: {
+      ...asRecord(result.data),
+      workOrderId: orderId,
+      workOrderStatus: order?.status ?? 'unknown',
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+    },
+  };
+}
+
 /** Adds scheduling details to a successful crop-work proposal when resources are specified. */
 export function maybeActivateCropWorkOrder(
-  state: FarmState,
   args: unknown,
   context: ToolInvocationContext | undefined,
   proposed: ToolInvocationResult,
 ): ToolInvocationResult {
   if (proposed.code !== 'OK') {
     return proposed;
+  }
+  const order = proposed.state.workOrders.at(-1);
+  if (order === undefined) {
+    throw new TypeError('crop work order proposal was not persisted');
   }
   const input = asRecord(args);
   const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -1337,18 +1359,27 @@ export function maybeActivateCropWorkOrder(
     'operator_id',
   );
   if (machineId.length === 0 && operatorId.length === 0) {
-    return proposed;
+    return withActivationView(
+      proposed,
+      proposed.state,
+      order.id,
+      'activate_work_order',
+    );
   }
   if (machineId.length === 0 || operatorId.length === 0) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { fields: ['machine_id', 'operator'] },
-    };
-  }
-  const order = proposed.state.workOrders.at(-1);
-  if (order === undefined) {
-    throw new TypeError('crop work order proposal was not persisted');
+    return withActivationView(
+      {
+        state: proposed.state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          fields: ['machine_id', 'operator'],
+          reason: 'both machine_id and operator are required to activate',
+        },
+      },
+      proposed.state,
+      order.id,
+      'activate_work_order',
+    );
   }
   const activated = activateOperationWorkOrder(
     proposed.state,
@@ -1358,7 +1389,14 @@ export function maybeActivateCropWorkOrder(
       ? { equipment: context.catalog.equipment }
       : undefined,
   );
-  return activated.code === 'OK' ? activated : { ...activated, state };
+  const scheduled = activated.code === 'OK' || activated.code === 'QUEUED';
+  const state = scheduled ? activated.state : proposed.state;
+  return withActivationView(
+    { ...activated, state },
+    state,
+    order.id,
+    scheduled ? undefined : 'activate_work_order',
+  );
 }
 
 /** Split work-order builders live in their own modules; import them directly. */

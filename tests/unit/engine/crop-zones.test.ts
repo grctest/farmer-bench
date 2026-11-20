@@ -24,6 +24,7 @@ import {
   terminateZoneCover,
   validateZonePlant,
 } from '../../../src/farmbench/engine/crop-zones.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 
 // @lat: [[unit-engine#Engine unit tests#strip builder + companion metadata]]
 describe('strip builder + companion metadata', () => {
@@ -57,6 +58,38 @@ describe('strip builder + companion metadata', () => {
 
 // @lat: [[unit-engine#Engine unit tests#corn+soy strip lifecycle]]
 describe('corn+soy strip lifecycle', () => {
+  test('zone stands accrue GDD from their own base temperature', () => {
+    const base = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1200,
+      plantingDay: 121,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 180,
+      yieldUnit: 'bu',
+    });
+    const zones = [
+      { id: 'Z-01', acres: 50, cropStand: base },
+      { id: 'Z-02', acres: 50, cropStand: { ...base, baseTempC: 5 } },
+    ];
+    const advanced = advanceAllZones(zones, {
+      day: 130,
+      yearIndex: 0,
+      phase: 'morning',
+      tMinC: 14,
+      tMaxC: 28,
+      gddScale: 0.25,
+    });
+    expect(advanced[0]?.cropStand?.gddAccrued).toBeGreaterThan(0);
+    expect(advanced[0]?.cropStand?.gddAccrued).not.toBe(
+      advanced[1]?.cropStand?.gddAccrued,
+    );
+  });
+
   test('plants, grows and harvests two zones into two lots', () => {
     let { zones } = buildStripField({
       fieldId: 'F-001',

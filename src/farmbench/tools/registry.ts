@@ -96,10 +96,12 @@ export type {
 export { isToolAvailableInPhase } from './registry-types.ts';
 
 /**
- * Foundation placeholder tools (assign_task, configure_machine, pay_bonus)
+ * Foundation read tools (get_herd_status, get_season_manifest, and siblings)
  * live in registry/foundation.ts, which is the single truth for their schemas
- * and NOT_IMPLEMENTED dispatch. The schema-only duplicate that used to sit
- * here was deleted; see tools/README.md for the one-system rule.
+ * and dispatch: every entry is wired, so the NOT_IMPLEMENTED branch there is
+ * a fallback for future unwired placeholders, not live behavior. The
+ * schema-only duplicate that used to sit here was deleted; see tools/README.md
+ * for the one-system rule.
  */
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
@@ -253,7 +255,10 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['rate_lb_ac', 'rateLbPerAc'],
   ],
   harvest_field: [['field_id', 'fieldId']],
-  irrigate_field: [['field_id', 'fieldId'], ['mm']],
+  irrigate_field: [
+    ['field_id', 'fieldId'],
+    ['mm', 'depthMm', 'depth_mm'],
+  ],
   terminate_crop: [['field_id', 'fieldId']],
 };
 

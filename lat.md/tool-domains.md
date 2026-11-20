@@ -14,7 +14,7 @@ Domain entry arrays are spread into one canonical ordered registry.
 
 Mutation tools can preview against isolated state when the domain supports it.
 
-[[src/farmbench/tools/dry-run.ts#withDryRun]] wraps a tool and [[src/farmbench/tools/dry-run.ts#withDryRunEntries]] wraps a group. [[src/farmbench/tools/dry-run.ts#invokeDryRun]] runs the preview without touching farm state, which lets agents validate plans safely. [[src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS]] limits wrapping to machinery, labor, markets, and finance, injecting the `dry_run` flag into their schemas.
+[[src/farmbench/tools/dry-run.ts#withDryRun]] wraps a tool and [[src/farmbench/tools/dry-run.ts#withDryRunEntries]] wraps a group. [[src/farmbench/tools/dry-run.ts#invokeDryRun]] runs the preview without touching farm state, which lets agents validate plans safely. [[src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS]] limits wrapping to machinery, labor, markets, and finance, injecting the `dry_run` flag into their schemas. Hand-written closed schemas in those domains declare the flag too, so dispatch validation agrees with the provider-facing schema.
 
 ## Result codes
 
@@ -26,13 +26,13 @@ Tool results use one canonical error vocabulary with legacy aliases.
 
 Work-order tools expose create, activate, pause, resume, cancel, and terminate actions.
 
-[[src/farmbench/tools/registry-work-orders.ts]] groups the shared handlers, with per-operation variants in [[src/farmbench/tools/registry-work-order-planting.ts]] and siblings. Label checks live in [[src/farmbench/tools/work-order-label-checks.ts]]: [[src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks]] evaluates a ticket, [[src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks]] adds zone blocks, and [[src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS]] with [[src/farmbench/tools/work-order-label-checks.ts#isBlockingLabelReason]] pins the rejection taxonomy.
+[[src/farmbench/tools/registry-work-orders.ts]] groups the shared handlers, with per-operation variants in [[src/farmbench/tools/registry-work-order-planting.ts]] and siblings. [[src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder]] keeps a proposal when activation cannot bind resources and annotates the result with `workOrderId`, `workOrderStatus` and an `enablingTool` of `activate_work_order`, so an agent can see that the work still needs scheduling instead of silently paying for an order the scheduler will never run. Label checks live in [[src/farmbench/tools/work-order-label-checks.ts]]: [[src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks]] evaluates a ticket, [[src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks]] adds zone blocks, and [[src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS]] with [[src/farmbench/tools/work-order-label-checks.ts#isBlockingLabelReason]] pins the rejection taxonomy.
 
 ## Schema fallbacks
 
 During typed-schema migration, tools without hand-written schemas use closed fallback schemas.
 
-[[src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS]] lists known argument keys and [[src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME]] narrows them per tool; [[src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema]] gives generated properties best-effort types. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] enforces the dispatch schema for every generated tool, including the required-argument alternatives; the broad migration key set validates known keys while tolerating aliases that the fallback inventory has not enumerated yet. [[src/farmbench/tools/registry-types.ts#isToolAvailableInPhase]] applies phase gating to every entry.
+[[src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS]] lists known argument keys and [[src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME]] narrows them per tool; [[src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema]] gives generated properties best-effort types. Entries now cover the handler argument surface of the high-traffic agent tools (water operations, automation, herd health, labor performance, land, storage), so native tool-callers can send real arguments instead of only `action`; tools with no entry still fall back to `['action']`. [[src/farmbench/runner/tool-validation.ts#validateToolArgs]] enforces the dispatch schema for every generated tool, including the required-argument alternatives; the broad migration key set validates known keys while tolerating aliases that the fallback inventory has not enumerated yet. [[src/farmbench/tools/registry-types.ts#isToolAvailableInPhase]] applies phase gating to every entry.
 
 ## Argument normalization
 

@@ -1212,6 +1212,9 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   verifyEcosystemTool,
   settleEcosystemTool,
   supplyShocksTool,
+  // Placeholder entries whose names graduated to real wired tools above stay
+  // excluded so they never duplicate; any remaining entry registers here as a
+  // hidden NOT_IMPLEMENTED placeholder until its handler ships.
   ...PLACEHOLDER_TOOLS.filter(
     (entry) =>
       entry.name !== 'get_genetics' &&

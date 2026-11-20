@@ -8,7 +8,7 @@ All randomness is stream-addressed, so market and event paths replay exactly. Se
 
 Prices follow seeded seasonal and noise paths, and sales settle against inventory lots.
 
-[[src/farmbench/engine/markets.ts#createMarketState]] opens the market and [[src/farmbench/engine/markets.ts#stepMarketPrices]] advances it with [[src/farmbench/engine/markets.ts#seasonalMarketFactor]]. [[src/farmbench/engine/markets.ts#sellSpot]] and [[src/farmbench/engine/markets.ts#sellSpotLot]] price sales, while [[src/farmbench/engine/market-system.ts#createMarketSystem]] applies delivery windows and [[src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses]] penalizes misses.
+[[src/farmbench/engine/markets.ts#createMarketState]] opens the market and [[src/farmbench/engine/markets.ts#stepMarketPrices]] advances it with [[src/farmbench/engine/markets.ts#seasonalMarketFactor]]. [[src/farmbench/engine/markets.ts#sellSpot]] and [[src/farmbench/engine/markets.ts#sellSpotLot]] price sales, while [[src/farmbench/engine/market-system.ts#createMarketSystem]] applies delivery windows and [[src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses]] penalizes misses. `sell_spot` settles the explicitly graded lot by id through `sellSpotLot`, so grade, drying, and inventory math can no longer split across two lots of the same crop.
 
 ## Contracts and futures
 

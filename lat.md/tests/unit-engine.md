@@ -692,9 +692,9 @@ Covers [[tests/unit/engine/crop-zones.test.ts]] with 2 tests.
 
 ## corn+soy strip lifecycle
 
-Verifies corn+soy strip lifecycle: plants, grows and harvests two zones into two lots.
+Verifies corn+soy strip lifecycle: plants, grows and harvests two zones into two lots; zone stands accrue distinct GDD from the same weather.
 
-Covers [[tests/unit/engine/crop-zones.test.ts]] with 1 test.
+Covers [[tests/unit/engine/crop-zones.test.ts]] with 2 tests.
 
 ## failed-zone replant while neighbor continues
 

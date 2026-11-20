@@ -5,6 +5,7 @@
   "ruleset": "standard",
   "days": 365,
   "allFields": true,
+  "years": 1,
   "seeds": [
     "1",
     "2",
@@ -19,7 +20,7 @@
       "profitCents": 4449722,
       "profitable": true,
       "harvestedCropLots": 1,
-      "finalHash": "841279d4d08a139680d70ccd7806fb762e780d58ff705e8bdabcda6c09b85435"
+      "finalHash": "4430b3ddbeb6ae887615fefceb8cf49a1346297ff6c3569fdfb15bd0d1a60c7a"
     },
     {
       "seed": "2",
@@ -29,7 +30,7 @@
       "profitCents": -5599305,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "ede7d66398835c2c1d4becd0b03e71b44af5f6c5b11a1a0ab6134ca2d507a8a8"
+      "finalHash": "caf72ddd3f26f6df8430cdbb0c58f951ba2831dcd2323b6895a4cd983eeabe21"
     },
     {
       "seed": "3",
@@ -39,7 +40,7 @@
       "profitCents": -5652289,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "17c7eae77a3c53bb537e0100f50733f89a90ad8252c673d7f0f53ccd14ad6336"
+      "finalHash": "883e0fab4629498ea5f6c1fdb55dd0a1713834c495face49db83d3331bbcd079"
     }
   ]
 }

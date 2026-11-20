@@ -247,7 +247,9 @@ export async function readSeasonManifest(
 }
 
 /** Validates the minimum serialized manifest shape used by reports. */
-function isSeasonManifestBundle(value: unknown): value is SeasonManifestBundle {
+export function isSeasonManifestBundle(
+  value: unknown,
+): value is SeasonManifestBundle {
   if (value === null || typeof value !== 'object') return false;
   const bundle = value as Partial<SeasonManifestBundle>;
   return (

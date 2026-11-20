@@ -42,6 +42,12 @@ Verifies alias table and indexes: every documented snake_case alias mirrors to i
 
 Covers [[tests/unit/tools/boundary.test.ts]] with 2 tests.
 
+## get_season_manifest reads a persisted bundle
+
+Verifies the season-manifest tool returns a valid persisted bundle, reports NOT_FOUND when absent, and rejects a malformed bundle.
+
+Covers [[tests/unit/tools/season-manifest-tool.test.ts]] with 1 test.
+
 ## one-off task dispatch ()
 
 Verifies one-off task dispatch (): vague instructions cost 1.5x precise ones for the same chore; unwritten orders fail; unsupervised night stock work fails closed.

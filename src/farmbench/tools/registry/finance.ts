@@ -737,6 +737,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         properties: {
           horizonDays: { type: 'integer', minimum: 1, maximum: 365 },
           horizon_days: { type: 'integer', minimum: 1, maximum: 365 },
+          // Finance is a dry-run domain: accept the preview flag the
+          // provider schema advertises so dispatch validation agrees.
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
         },
       },
       invoke: (state, args) => {
@@ -781,6 +788,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         properties: {
           horizonDays: { type: 'integer', minimum: 1, maximum: 365 },
           horizon_days: { type: 'integer', minimum: 1, maximum: 365 },
+          // Finance is a dry-run domain: accept the preview flag the
+          // provider schema advertises so dispatch validation agrees.
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
         },
       },
       invoke: (state, args) => {

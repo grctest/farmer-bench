@@ -87,16 +87,29 @@ const PROMPT_TEMPLATE_LINES = [
   'FarmBench agent protocol {version} ({hash}).',
   'Reply with fenced JSON {"calls":[{"name":...,"args":{}}]}.',
   'Night: non-interactive; pre-commit at evening.',
+  'Evening-only tools: sell_spot, schedule_maintenance.',
 ] as const;
 
 /** Compact argument cheat-sheet for the core farming mutations. */
 const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
-  plant_field: ['field_id', 'crop', 'seed_units'],
-  spray_field: ['field_id', 'product_id', 'rate_l_ac'],
-  fertilise_field: ['field_id', 'product_id', 'rate_lb_ac'],
-  harvest_field: ['field_id'],
-  irrigate_field: ['field_id', 'mm'],
-  terminate_crop: ['field_id'],
+  plant_field: ['field_id', 'crop', 'seed_units', 'machine_id', 'operator'],
+  spray_field: [
+    'field_id',
+    'product_id',
+    'rate_l_ac',
+    'machine_id',
+    'operator',
+  ],
+  fertilise_field: [
+    'field_id',
+    'product_id',
+    'rate_lb_ac',
+    'machine_id',
+    'operator',
+  ],
+  harvest_field: ['field_id', 'machine_id', 'operator'],
+  irrigate_field: ['field_id', 'mm', 'machine_id', 'operator'],
+  terminate_crop: ['field_id', 'machine_id', 'operator'],
   start_work_order: ['operation', 'field_id'],
   activate_work_order: ['id'],
   sell_spot: ['crop', 'qty'],
@@ -193,6 +206,11 @@ export function buildDayPrompt(
       ...(session.reflectionPhase === true
         ? [
             'Reflection pending: call `reflect` or `end_day`; farming tools unlock after reflection.',
+          ]
+        : []),
+      ...(clock.phase === 'evening' && session.reflectionPhase !== true
+        ? [
+            'Night is passive (no tool calls): `manage_water_ops` frost arms, `set_automation` irrigation timers and standing drying/manure rules resolve on the Night tick. Commit them before end_phase.',
           ]
         : []),
       `Available tools: ${availableTools(session)

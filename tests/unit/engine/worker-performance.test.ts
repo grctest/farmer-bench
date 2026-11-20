@@ -11,6 +11,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   advanceWorkerPerformanceNight,
   coachWorker,
+  DEFAULT_DELEGATION_QUALITY,
   DEFAULT_PERFORMANCE_SCORE,
   delegationQuality,
   performanceScore,
@@ -226,7 +227,7 @@ describe('worker performance feedback', () => {
   });
 
   test('delegation quality is neutral with no tasks and rises with good reviews', () => {
-    expect(delegationQuality(staffed())).toBe(0.5);
+    expect(delegationQuality(staffed())).toBe(DEFAULT_DELEGATION_QUALITY);
     const reviewed = staffed([task('T-005', 'W-1', 'verified', 'reviewed_ok')]);
     expect(delegationQuality(reviewed)).toBeGreaterThan(0.5);
     const report = workerPerformanceReport(reviewed, 'W-1');

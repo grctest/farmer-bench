@@ -45,6 +45,7 @@ import {
   type FuturesPosition,
   marketPrice,
   sellSpot,
+  sellSpotLot,
 } from '../../engine/markets.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
 import {
@@ -381,15 +382,30 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               };
             }
           }
-          const result = sellSpot(
-            state,
-            crop,
-            quantity,
-            effectivePrice,
-            state.clock,
-            dryingFeeCents,
-            scaleSettlement.paidQuantityBu,
-          );
+          // Settle the graded lot itself: sellSpotLot decrements the same
+          // lot the drying, shrink, and grade math above priced, instead of
+          // re-picking the first matching lot by product id.
+          const result =
+            lot === undefined
+              ? sellSpot(
+                  state,
+                  crop,
+                  quantity,
+                  effectivePrice,
+                  state.clock,
+                  dryingFeeCents,
+                  scaleSettlement.paidQuantityBu,
+                )
+              : sellSpotLot(
+                  state,
+                  lot.id,
+                  crop,
+                  quantity,
+                  effectivePrice,
+                  state.clock,
+                  dryingFeeCents,
+                  scaleSettlement.paidQuantityBu,
+                );
           let soldState = recordSaleReputation(
             result.state,
             'elevator',
