@@ -8,7 +8,7 @@ These modules add revenue and risk beyond core crops and livestock. See [[financ
 
 Off-farm work and ancillary enterprises add capped income with owner-hour conflicts.
 
-[[src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents]] computes income and [[src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents]] caps it per phase. [[src/farmbench/engine/ancillary-income.ts#offFarmWageCents]] prices off-farm work, and [[src/farmbench/engine/ancillary-income.ts#ownerHourConflict]] competes with farm chores. [[src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents]] applies the cap and [[src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard]] stops ancillary income from dominating the score; [[src/farmbench/engine/ancillary-income.ts#customWorkMarginCents]] and [[src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents]] price custom work and lateness.
+[[src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents]] computes income and [[src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents]] caps it per phase. [[src/farmbench/engine/ancillary-income.ts#offFarmWageCents]] prices off-farm work, and [[src/farmbench/engine/ancillary-income.ts#ownerHourConflict]] competes with farm chores. [[src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents]] applies the cap and [[src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard]] stops ancillary income from dominating the score; [[src/farmbench/engine/ancillary-income.ts#customWorkMarginCents]] and [[src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents]] price custom work and lateness. `record_ancillary_income` enforces the published cap cumulatively within a phase: a capped or loss-making job still posts the real cash movement and returns `OK`, with the capped amount reported in `data` rather than as a failure that would roll the posting back.
 
 ## Apiary quality
 
@@ -26,7 +26,7 @@ Deferred upkeep accrual, insurance premia, and lender covenants price slow-movin
 
 Lifecycle chains and grade-adjusted sale paths connect production to buyers.
 
-[[src/farmbench/engine/lifecycle-chains.ts#chainSeasonStage]] stages chain obligations and [[src/farmbench/engine/lifecycle-chains.ts#lifecycleChainNotices]] issues notices. [[src/farmbench/engine/market-sale-paths.ts#qualityAdjustedPriceCents]] adjusts price for grade.
+[[src/farmbench/engine/lifecycle-chains.ts#chainSeasonStage]] stages chain obligations and [[src/farmbench/engine/lifecycle-chains.ts#lifecycleChainNotices]] issues notices. [[src/farmbench/engine/market-sale-paths.ts#qualityAdjustedPriceCents]] adjusts price for grade. Sale paths now resolve a lot's settled value (`valueCents`, `settledValueFactor`, quality index) and apply an extended grade table, so IP, malting, honey and grade premiums reach cash instead of only NAV or response data; caller-supplied prices cannot override them.
 
 ## Options and negotiation
 

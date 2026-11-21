@@ -154,7 +154,10 @@ describe('ancillary income wiring', () => {
       rateCents: 10_000,
       units: 10,
     });
-    expect(recorded.code).toBe('ANCILLARY_CAPPED');
+    expect(recorded.code).toBe('OK');
+    expect(
+      (recorded.data as Record<string, unknown>)['cappedCents'] as number,
+    ).toBeGreaterThan(0);
     expect((recorded.data as Record<string, unknown>)['dominanceTripped']).toBe(
       true,
     );

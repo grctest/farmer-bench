@@ -7,6 +7,7 @@ export {
   loadedWageCentsPerHour,
   springFrostRestrictionsActive,
 } from './calibrated-livestock.ts';
+
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 import { neglectUpliftPct } from './upkeep.ts';
@@ -120,15 +121,28 @@ export function repairMachine(
   };
 }
 
+/** Returns the stable full-condition value basis for a machine. */
+export function fullConditionValueCents(machine: MachineState): number {
+  if (machine.fullConditionValueCents !== undefined) {
+    return machine.fullConditionValueCents;
+  }
+  return machine.condition > 0
+    ? (machine.resaleValueCents * 100) / machine.condition
+    : machine.resaleValueCents;
+}
+
 /** Estimates machinery resale value after accounting for its current condition. */
 function resaleValueAtCondition(
   machine: MachineState,
   condition: number,
 ): number {
-  if (machine.condition <= 0) return machine.resaleValueCents;
   return Math.max(
     0,
-    Math.round(machine.resaleValueCents * (condition / machine.condition)),
+    Math.round(
+      (fullConditionValueCents(machine) *
+        Math.max(0, Math.min(100, condition))) /
+        100,
+    ),
   );
 }
 

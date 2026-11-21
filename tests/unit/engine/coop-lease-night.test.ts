@@ -75,6 +75,9 @@ describe('co-op capital calls, departure and failure', () => {
     expect(called.state.extendedSystems?.coop?.capitalCallCents).toBe(
       capitalCallCents(equity, 0.1),
     );
+    expect(called.state.extendedSystems?.coop?.equityCents).toBe(
+      equity + capitalCallCents(equity, 0.1),
+    );
   });
 
   test('departure applies the forfeiture schedule', async () => {

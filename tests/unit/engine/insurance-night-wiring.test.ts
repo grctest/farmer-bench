@@ -5,7 +5,9 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
   insuranceAppealDecision,
+  insuranceDenialNoticeId,
   insuranceSubsidyCents,
+  PREVENTED_PLANTING_KIND,
   preventedPlantingCents,
 } from '../../../src/farmbench/engine/insurance-engine.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -42,33 +44,92 @@ function invokeInsurance(state: FarmState, name: string, args: unknown) {
   return entry.tool.invoke(state, args, undefined);
 }
 
+/** Adds a policy-backed denial notice so an appeal has an authoritative amount. */
+function withDenial(
+  state: FarmState,
+  policyId: string,
+  claimId: string,
+  deniedCents: number,
+  lossDay: number,
+): FarmState {
+  return {
+    ...state,
+    insurance: {
+      policies: (state.insurance?.policies ?? []).map((policy) =>
+        policy.policyId === policyId
+          ? {
+              ...policy,
+              claimYearIndex: state.clock.yearIndex,
+              claimLossDay: lossDay,
+              claimDocumentsComplete: true,
+            }
+          : policy,
+      ),
+    },
+    notices: [
+      ...state.notices,
+      {
+        id: insuranceDenialNoticeId({
+          policyId,
+          claimId,
+          deniedCents,
+          lossDay,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          reason: 'adjuster denial',
+        }),
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: 'INSURANCE_CLAIM_DENIED',
+        message: 'adjuster denial',
+      },
+    ],
+  };
+}
+
 // @lat: [[unit-engine#Engine unit tests#prevented-planting tool and Night settlement]]
 describe('prevented-planting tool and Night settlement', () => {
-  test('schedules the indemnity and settles it as other_income at Night', async () => {
+  test('settles a filed indemnity as other_income at Night and rejects unfiled claims', async () => {
     const run = await createRun({ seed: 'prevented-planting' });
+    const indemnityCents = preventedPlantingCents(10, 50_000, 0.55);
     const claimed = invokeInsurance(run.state, 'claim_prevented_planting', {
       crop: 'corn',
       acres: 10,
       guaranteeCentsPerAcre: 50_000,
     });
-    expect(claimed.code).toBe('OK');
-    const data = claimed.data as Record<string, unknown>;
-    expect(data['indemnityCents']).toBe(
-      preventedPlantingCents(10, 50_000, 0.55),
-    );
-    const incomeBefore = accountBalanceCents(
-      claimed.state.ledger,
-      'other_income',
-    );
-    const next = nightTick(claimed.state, run.state.clock.day);
+    expect(claimed.code).toBe('UNKNOWN_POLICY');
+    expect(
+      claimed.state.scheduled.some(
+        (item) => item.kind === PREVENTED_PLANTING_KIND,
+      ),
+    ).toBe(false);
+    const state: FarmState = {
+      ...run.state,
+      scheduled: [
+        ...run.state.scheduled,
+        {
+          id: 'PP-REGRESSION-1',
+          kind: PREVENTED_PLANTING_KIND,
+          dueDay: run.state.clock.day,
+          dueYearIndex: run.state.clock.yearIndex,
+          amountCents: indemnityCents,
+          productId: 'corn',
+          quantity: 10,
+          unit: 'acre',
+        },
+      ],
+    };
+    const incomeBefore = accountBalanceCents(state.ledger, 'other_income');
+    const next = nightTick(state, run.state.clock.day);
     expect(accountBalanceCents(next.ledger, 'other_income')).toBe(
-      incomeBefore + (data['indemnityCents'] as number),
+      incomeBefore + indemnityCents,
     );
     expect(
       next.notices.some((notice) => notice.code === 'PREVENTED_PLANTING_PAID'),
     ).toBe(true);
     expect(
-      next.scheduled.some((item) => item.kind === 'prevented_planting_payment'),
+      next.scheduled.some((item) => item.kind === PREVENTED_PLANTING_KIND),
     ).toBe(false);
   });
 
@@ -80,7 +141,7 @@ describe('prevented-planting tool and Night settlement', () => {
         acres: 0,
         guaranteeCentsPerAcre: 50_000,
       }).code,
-    ).toBe('VALIDATION_ERROR');
+    ).toBe('UNKNOWN_POLICY');
   });
 });
 
@@ -94,20 +155,23 @@ describe('premium subsidy split', () => {
       unitStructure: 'basic',
       fields: [],
       insuredAcres: 100,
-      aph: 180,
-      projectedPriceCents: 400,
-      subsidyPct: 0.48,
-      premiumRate: 0.078,
     });
     expect(enrolled.code).toBe('OK');
-    const policy = (enrolled.data ?? {}) as { premiumCents: number };
-    const farmerPaid = insuranceSubsidyCents(policy.premiumCents, 0.48);
+    const policy = (enrolled.data ?? {}) as {
+      premiumCents: number;
+      subsidyPct: number;
+      premiumDueDay: number;
+    };
+    const farmerPaid = insuranceSubsidyCents(
+      policy.premiumCents,
+      policy.subsidyPct,
+    );
     expect(farmerPaid).toBeLessThan(policy.premiumCents);
     const insuranceBefore = accountBalanceCents(
       enrolled.state.ledger,
       'insurance',
     );
-    const next = nightTick(enrolled.state, 200);
+    const next = nightTick(enrolled.state, policy.premiumDueDay);
     expect(accountBalanceCents(next.ledger, 'insurance')).toBe(
       insuranceBefore + farmerPaid,
     );
@@ -116,17 +180,30 @@ describe('premium subsidy split', () => {
 
 // @lat: [[unit-engine#Engine unit tests#insurance appeal with the 60-day window]]
 describe('insurance appeal with the 60-day window', () => {
-  test('overturns inside the window and pays immediately', async () => {
+  test('overturns a recorded denial inside the window and pays its amount', async () => {
     const run = await createRun({ seed: 'insurance-appeal' });
-    const appealed = invokeInsurance(run.state, 'appeal_insurance_denial', {
-      deniedCents: 25_000,
-      lossDay: 100,
-      appealDay: 150,
-      evidenceComplete: true,
+    const enrolled = invokeInsurance(run.state, 'enroll_insurance', {
+      policyId: 'POL-APPEAL',
+      coverageLevel: 0.8,
+      insuredAcres: 100,
+    });
+    expect(enrolled.code).toBe('OK');
+    const denied = withDenial(
+      enrolled.state,
+      'POL-APPEAL',
+      'CLAIM-APPEAL',
+      25_000,
+      1,
+    );
+    const appealed = invokeInsurance(denied, 'appeal_insurance_denial', {
+      policyId: 'POL-APPEAL',
+      claimId: 'CLAIM-APPEAL',
+      deniedCents: 1,
+      appealDay: 1,
     });
     expect(appealed.code).toBe('OK');
-    expect((appealed.data as Record<string, unknown>)['reason']).toBe(
-      'accepted',
+    expect((appealed.data as Record<string, unknown>)['paidCents']).toBe(
+      25_000,
     );
     expect(accountBalanceCents(appealed.state.ledger, 'other_income')).toBe(
       25_000,
@@ -135,14 +212,29 @@ describe('insurance appeal with the 60-day window', () => {
 
   test('rejects late appeals past the 60-day window', async () => {
     const run = await createRun({ seed: 'insurance-appeal-late' });
-    const appealed = invokeInsurance(run.state, 'appeal_insurance_denial', {
-      deniedCents: 25_000,
-      lossDay: 100,
-      appealDay: 161,
+    const enrolled = invokeInsurance(run.state, 'enroll_insurance', {
+      policyId: 'POL-APPEAL-LATE',
+      coverageLevel: 0.8,
+      insuredAcres: 100,
+    });
+    expect(enrolled.code).toBe('OK');
+    const denied = withDenial(
+      {
+        ...enrolled.state,
+        clock: { ...enrolled.state.clock, day: 100 },
+      },
+      'POL-APPEAL-LATE',
+      'CLAIM-APPEAL-LATE',
+      25_000,
+      1,
+    );
+    const appealed = invokeInsurance(denied, 'appeal_insurance_denial', {
+      policyId: 'POL-APPEAL-LATE',
+      claimId: 'CLAIM-APPEAL-LATE',
       evidenceComplete: true,
     });
     expect(appealed.code).toBe('APPEAL_DENIED');
-    expect(appealed.state.ledger).toBe(run.state.ledger);
+    expect(appealed.state.ledger).toBe(denied.ledger);
   });
 
   test('engine window math matches the tool path', () => {

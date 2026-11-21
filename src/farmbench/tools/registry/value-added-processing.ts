@@ -2,6 +2,7 @@
 // @lat: [[crop-operations#Value-added processing]]
 import {
   buildProcessingLine,
+  finishedGoodPriceCentsPerKg,
   isProcessingLineId,
   processValueAddedBatch,
 } from '../../engine/value-added-processing.ts';
@@ -43,7 +44,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process_value_added_batch',
       phase: 'M/A/E',
       description:
-        'Consume one raw kg lot on an owned line and mint a graded finished lot. Charges labour and energy; finished goods spoil after their shelf life.',
+        'Consume one raw kg lot on an owned line and mint a graded finished lot. Charges labour and energy; finished goods spoil after their shelf life. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), then sell the finished lot with sell_direct or sell_product.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
@@ -69,16 +70,26 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report owned processing lines, finished batches and spoilage state. Read-only.',
+        'Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.',
       invoke: (state) => ({
         state,
         code: 'OK',
         data: {
           lines: state.extendedSystems?.valueAdded?.lines ?? [],
           batches: state.extendedSystems?.valueAdded?.batches ?? [],
-          finishedLots: state.inventory.filter((lot) =>
-            lot.id.startsWith('VAL-LOT-'),
-          ),
+          finishedLots: state.inventory
+            .filter((lot) => lot.id.startsWith('VAL-LOT-'))
+            .map((lot) => {
+              const priceCentsPerKg =
+                finishedGoodPriceCentsPerKg(lot.productId) ?? 0;
+              return {
+                ...lot,
+                salePriceCentsPerKg: priceCentsPerKg,
+                expectedRevenueCents: Math.round(
+                  priceCentsPerKg * lot.quantity,
+                ),
+              };
+            }),
         },
       }),
     },

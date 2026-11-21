@@ -1,844 +1,209 @@
 [
   {
-    "name": "get_upkeep",
-    "description": "Return upkeep reserve estimate and, under realism_v1, the debt ledger with a vs-clean comparison.",
+    "name": "record_credit_denial",
+    "description": "Record an off-sim commercial credit denial for a product; the denial unlocks government direct underwriting.",
     "domain": "finance",
-    "action": "get_upkeep",
-    "phase": "*",
+    "action": "record_denial",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_upkeepInput",
-      "description": "Return upkeep reserve estimate and, under realism_v1, the debt ledger with a vs-clean comparison.",
+      "title": "record_credit_denialInput",
+      "description": "Record an off-sim commercial credit denial for a product; the denial unlocks government direct underwriting.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
+        "acres": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_upkeepOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_upcoming_obligations",
-    "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
-    "domain": "finance",
-    "action": "get_obligations",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_upcoming_obligationsInput",
-      "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "horizonDays": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
-        },
-        "horizon_days": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_upcoming_obligationsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "project_cash_flow",
-    "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
-    "domain": "finance",
-    "action": "project_cash_flow",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "project_cash_flowInput",
-      "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "horizonDays": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
-        },
-        "horizon_days": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "project_cash_flowOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_credit_status",
-    "description": "Return a credit decision.",
-    "domain": "finance",
-    "action": "get_credit",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_credit_statusInput",
-      "description": "Return a credit decision.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
         "action": {
           "type": "string"
         },
         "amountCents": {
           "type": "number"
         },
-        "animal_id": {
-          "type": "string"
-        },
-        "cashFlowProjectionFiled": {},
-        "colony_id": {
-          "type": "string"
-        },
-        "commercialDenialOnRecord": {},
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "downPaymentPct": {
-          "type": "number"
-        },
-        "farmPlanFiled": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "newStorage": {},
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product": {},
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "promotionalRateOffered": {},
-        "rating": {},
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_credit_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_lender_status",
-    "description": "Return borrowing base and covenant status.",
-    "domain": "finance",
-    "action": "get_lender",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_lender_statusInput",
-      "description": "Return borrowing base and covenant status.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
+        "animalId": {
           "type": "string"
         },
         "animal_id": {
           "type": "string"
         },
-        "baseRateBps": {},
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "day": {
+        "appealDay": {
           "type": "number"
         },
-        "debtCents": {
-          "type": "number"
-        },
-        "ebitdaCents": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "filedDocuments": {},
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guaranteePct": {
-          "type": "number"
-        },
-        "guaranteedAmountCents": {
-          "type": "number"
-        },
-        "haircutPct": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "maxRatio": {},
-        "openBreaches": {},
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "rating": {},
-        "receivablesCents": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "tierCapCents": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_lender_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_coop_equity",
-    "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
-    "domain": "finance",
-    "action": "get_coop",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_coop_equityInput",
-      "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "equityCents": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "haircutPct": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
+        "applicationId": {
           "type": "string"
         },
-        "operator_id": {
+        "application_id": {
           "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_coop_equityOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "join_coop",
-    "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
-    "domain": "finance",
-    "action": "join_coop",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "join_coopInput",
-      "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "shares": {},
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "join_coopOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
         },
-        "code": {
+        "assetId": {
           "type": "string"
         },
-        "data": {},
-        "stateHash": {
+        "batchId": {
           "type": "string"
         },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "coop_capital_call",
-    "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
-    "domain": "finance",
-    "action": "coop_capital_call",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "coop_capital_callInput",
-      "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
+        "binId": {
           "type": "string"
         },
-        "animal_id": {
+        "bin_id": {
           "type": "string"
         },
-        "call": {},
         "callPct": {
           "type": "number"
         },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
         "colony_id": {
           "type": "string"
         },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
         "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
           "type": "string"
         },
         "crop_id": {
           "type": "string"
         },
         "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "fieldId": {
+          "type": "string"
+        },
         "field_id": {
           "type": "string"
         },
+        "focus": {},
+        "force": {},
         "fromDay": {
           "type": "number"
         },
         "from_day": {
           "type": "number"
         },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
         "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
           "type": "string"
         },
         "implement_id": {
           "type": "string"
         },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
         "limit": {},
+        "lineId": {
+          "type": "string"
+        },
         "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
           "type": "string"
         },
         "lot_id": {
           "type": "string"
         },
+        "machineId": {
+          "type": "string"
+        },
         "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
           "type": "string"
         },
         "operator_id": {
           "type": "string"
         },
+        "orderId": {
+          "type": "string"
+        },
         "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
           "type": "string"
         },
         "policy_id": {
@@ -847,10 +212,59 @@
         "premises_id": {
           "type": "string"
         },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
         "product_id": {
           "type": "string"
         },
         "program_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
           "type": "string"
         },
         "supplier_id": {
@@ -862,7 +276,25 @@
         "to_day": {
           "type": "number"
         },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
         "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
           "type": "string"
         },
         "worker_id": {
@@ -871,6 +303,9 @@
         "yearIndex": {},
         "year_index": {
           "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
         },
         "zone_id": {
           "type": "string"
@@ -882,7 +317,357 @@
       }
     },
     "outputSchema": {
-      "title": "coop_capital_callOutput",
+      "title": "record_credit_denialOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "pledge_collateral",
+    "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
+    "domain": "finance",
+    "action": "pledge",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "pledge_collateralInput",
+      "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "collateralId": {
+          "type": "string"
+        },
+        "collateral_id": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {},
+        "lineId": {
+          "type": "string"
+        },
+        "loanId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "pledge_collateralOutput",
       "type": "object",
       "properties": {
         "ok": {

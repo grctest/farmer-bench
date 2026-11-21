@@ -216,7 +216,13 @@ export interface ExtendedSystemsState {
     readonly lastCollectionYearIndex?: number;
     readonly spills?: readonly WasteSpillRecordState[];
   };
-  readonly ancillary?: { readonly incomeCents: number };
+  readonly ancillary?: {
+    readonly incomeCents: number;
+    readonly capYearIndex?: number;
+    readonly capDay?: number;
+    readonly capPhase?: string;
+    readonly recordedThisPhaseCents?: number;
+  };
   readonly infoNetwork?: InfoEconomyExtension & {
     readonly rumours: number;
     /** Knowledge flags purchased or earned by attending events. */

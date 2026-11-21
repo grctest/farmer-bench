@@ -3,10 +3,12 @@
  * manager review policy. All records live on the bounded worker seam, so runs
  * with no scored lifecycle tasks keep their existing state and hashes.
  */
-import { canSupervise } from './delegation.ts';
-import type { WorkerSeamState } from './state/foundation-seams.ts';
+import type {
+  TaskAssignmentState,
+  WorkerSeamState,
+} from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
-import { upsertWorkerSeam } from './task-assignments.ts';
+import { TASK_KIND_SPECS, upsertWorkerSeam } from './task-assignments.ts';
 
 // @lat: [[machinery-labor#Worker performance and coaching]]
 /** Neutral starting score for a hand with no reviewed work. */
@@ -65,6 +67,28 @@ export function delegationQuality(state: FarmState): number {
     }
   }
   return Math.round((points / tasks.length) * 100) / 100;
+}
+
+/**
+ * Crew review score for one lifecycle task, in [0,1]. Critical work may only
+ * self-verify at Night when both the farm's delegation record and the assigned
+ * hand's rolling performance meet the foreman's configured review floor; a
+ * thin or poor record keeps the task in the review backlog instead.
+ */
+export function taskReviewScore(
+  state: FarmState,
+  task: TaskAssignmentState,
+): number {
+  if (TASK_KIND_SPECS[task.kind]?.critical !== true) return 1;
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === task.workerId,
+  );
+  // The task awaiting review must not drag down the record it is judged by.
+  const priorTasks = (state.taskAssignments ?? []).filter(
+    (entry) => entry.id !== task.id,
+  );
+  const quality = delegationQuality({ ...state, taskAssignments: priorTasks });
+  return Math.round(Math.min(quality, performanceScore(seam)) * 100) / 100;
 }
 
 /** Result of a worker feedback action. */
@@ -167,7 +191,12 @@ export function setAutonomyPolicy(
     return { ok: false, code: 'UNKNOWN_WORKER' };
   }
   const seam = seamFor(state, workerId);
-  if (!canSupervise(state, workerId)) {
+  if (
+    !state.labour?.workers.some(
+      (worker) =>
+        worker.id === workerId && worker.employed && worker.role === 'foreman',
+    )
+  ) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
   }
   if (

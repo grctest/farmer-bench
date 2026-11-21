@@ -674,9 +674,10 @@ function applyHarvestCompletion(
     throw new TypeError(`crop ${crop.id} has no compatible reference price`);
   }
 
-  const biologicalYieldPerAcre =
-    stand.biologicalYieldPerAcre ??
-    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality);
+  const biologicalYieldPerAcre = biologicalYield(
+    stand.yieldPotentialPerAcre,
+    stand.cumulativeQuality,
+  );
   const handlingProfile = grainHandling?.profiles.find(
     (profile) =>
       profile.crop_id === crop.id ||

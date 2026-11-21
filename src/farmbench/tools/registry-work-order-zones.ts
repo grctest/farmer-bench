@@ -11,6 +11,8 @@
  * `field.acres` are rejected with CAPACITY_EXCEEDED, matching the legacy
  * over-acres rule; unknown ids report UNKNOWN_ZONE.
  */
+import { compareCodeUnits } from '../core/canonical.ts';
+import { machineDelivered, machineGrounded } from '../engine/machinery.ts';
 import {
   type FieldGeometry,
   type OperationPhysics,
@@ -18,7 +20,24 @@ import {
   planMultiZoneOperation,
   planOperation,
 } from '../engine/physics.ts';
-import { stringArgAny } from './registry-types.ts';
+import {
+  capacityResourcesForState,
+  DEFAULT_CAPACITY_RESOURCES,
+} from '../engine/scheduler/capacity.ts';
+import {
+  boundMachineIds,
+  boundOperatorIds,
+  queueWorkOrder,
+  type WorkOrderState,
+} from '../engine/scheduler/work-orders.ts';
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  asRecord,
+  stringArgAny,
+  type ToolInvocationContext,
+  type ToolInvocationResult,
+} from './registry-types.ts';
+import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Structured zone acres like exchanged between registry work order zones callers. */
@@ -239,4 +258,112 @@ export function planForZoneRequest(
   const cellM: 1 | 5 | 10 =
     cellMRaw === 1 || cellMRaw === 5 || cellMRaw === 10 ? cellMRaw : 10;
   return { plan, cellM };
+}
+
+/**
+ * Binds a free machine and operator to a work-order proposal when the caller
+ * supplied none. A fully-booked fleet/crew queues the order for the scheduler
+ * instead of leaving a charged `proposed` order that never runs; a genuinely
+ * absent fleet rejects before any input is consumed.
+ */
+export function bindRunnableCropWorkOrder(
+  state: FarmState,
+  context: ToolInvocationContext | undefined,
+  order: WorkOrderState,
+): ToolInvocationResult {
+  const resources = capacityResourcesForState(
+    state,
+    context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+  );
+  const catalog = context?.catalog?.equipment
+    ? { equipment: context.catalog.equipment }
+    : undefined;
+  const others = state.workOrders.filter(
+    (candidate) => candidate.id !== order.id,
+  );
+  const boundMachines = new Set(boundMachineIds(others));
+  const boundOperators = new Set(boundOperatorIds(others));
+  const machineIds = state.machinery.machines
+    .filter(
+      (machine) =>
+        machine.condition > 0 &&
+        !machine.outOfService &&
+        !machineGrounded(machine) &&
+        machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+    )
+    .map((machine) => machine.machineId)
+    .sort(compareCodeUnits);
+  const operatorIds = [
+    'W-owner',
+    ...(state.labour?.workers ?? [])
+      .filter((worker) => worker.employed)
+      .map((worker) => worker.id)
+      .sort(compareCodeUnits),
+  ].filter((candidate) => !boundOperators.has(candidate));
+  const freeMachines = machineIds.filter(
+    (candidate) => !boundMachines.has(candidate),
+  );
+  const view = (
+    result: ToolInvocationResult,
+    enablingTool?: string,
+  ): ToolInvocationResult => {
+    const current = result.state.workOrders.find(
+      (candidate) => candidate.id === order.id,
+    );
+    return {
+      ...result,
+      data: {
+        ...asRecord(result.data),
+        workOrderId: order.id,
+        workOrderStatus: current?.status ?? 'unknown',
+        ...(enablingTool === undefined ? {} : { enablingTool }),
+      },
+    };
+  };
+
+  for (const candidateMachine of freeMachines) {
+    for (const candidateOperator of operatorIds) {
+      const activated = activateOperationWorkOrder(
+        state,
+        {
+          id: order.id,
+          machineId: candidateMachine,
+          operatorId: candidateOperator,
+        },
+        resources,
+        catalog,
+      );
+      if (activated.code === 'OK' || activated.code === 'QUEUED') {
+        return view(activated);
+      }
+    }
+  }
+
+  // A busy fleet or fully-booked crew is not a refusal: the order joins the
+  // scheduler's deterministic queue and binds when a slot frees.
+  if (machineIds.length > 0) {
+    const queued = queueWorkOrder(order, 'phase_capacity');
+    const workOrders = [...state.workOrders];
+    const index = workOrders.findIndex(
+      (candidate) => candidate.id === order.id,
+    );
+    if (index >= 0) workOrders[index] = queued;
+    return view({
+      state: { ...state, workOrders },
+      code: 'QUEUED',
+      data: queued,
+    });
+  }
+
+  return view(
+    {
+      state,
+      code: 'NO_CAPABLE_EQUIPMENT',
+      data: {
+        id: order.id,
+        reason: 'no delivered, serviceable machine can perform this work',
+      },
+    },
+    'activate_work_order',
+  );
 }

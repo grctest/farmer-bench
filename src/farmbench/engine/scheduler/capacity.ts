@@ -1,6 +1,7 @@
 /** Calculates daily and phase-specific work capacity from crews, machines, and daylight. */
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
+import { machineDelivered, machineGrounded } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 
@@ -35,6 +36,37 @@ export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
   machines: 1,
   trucks: 1,
 };
+
+/**
+ * Derives live field capacity from farm state and a base resource set.
+ *
+ * Crew follows headcount (owner plus employed hands) and machines follow the
+ * delivered, serviceable fleet, so buying kit or hiring crew actually raises
+ * the number of orders the scheduler can bind. `base` is kept as a floor and
+ * as the fallback when a session supplies no resources of its own; with the
+ * published default a farm with no delivered machines still gets one slot.
+ */
+export function capacityResourcesForState(
+  state: FarmState,
+  base: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
+): CapacityResources {
+  const employed = (state.labour?.workers ?? []).filter(
+    (worker) => worker.employed,
+  ).length;
+  const serviceableMachines = state.machinery.machines.filter(
+    (machine) =>
+      machine.condition > 0 &&
+      !machine.outOfService &&
+      !machineGrounded(machine) &&
+      machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+  ).length;
+  return {
+    ...base,
+    crew: Math.max(base.crew, 1 + employed),
+    machines: Math.max(base.machines, serviceableMachines),
+    trucks: base.trucks,
+  };
+}
 
 /** Structured phase capacity exchanged between capacity callers. */
 export interface PhaseCapacity {

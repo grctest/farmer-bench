@@ -1,6 +1,12 @@
 /** Specialty-contract settlement market tools (split from markets.ts). */
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+  MALTING_PREMIUM_CENTS_PER_BU,
+  MAX_IP_PREMIUM_CENTS_PER_BU,
+  settledLotPriceCents,
+} from '../../engine/market-sale-paths.ts';
+import {
   createMarketState,
   marketCrop,
   marketPrice,
@@ -178,7 +184,47 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const callerPrice = numberArg(input, 'priceCentsPerUnit', 0);
-        const price = marketPriceCents;
+        const gradeInput = stringArg(input, 'grade') || 'grade_1';
+        const grade = contaminationDowngrade(
+          gradeInput,
+          input['contaminated'] === true,
+        );
+        // The settled lot value carries the earned quality/IP premium; the
+        // graded market quote is the floor and the no-value fallback. A caller
+        // price mark is never used.
+        const settledPricing = settledLotPriceCents({
+          quantity: lot.quantity,
+          ...(typeof lot.valueCents === 'number' && lot.valueCents > 0
+            ? { valueCents: lot.valueCents }
+            : {}),
+          ...(typeof (lot as { valueCentsPerUnit?: unknown })
+            .valueCentsPerUnit === 'number'
+            ? {
+                valueCentsPerUnit: (
+                  lot as { valueCentsPerUnit?: number | null }
+                ).valueCentsPerUnit,
+              }
+            : {}),
+          ...(typeof (lot as { settledValueFactor?: unknown })
+            .settledValueFactor === 'number'
+            ? {
+                settledValueFactor: (
+                  lot as { settledValueFactor?: number | null }
+                ).settledValueFactor,
+              }
+            : {}),
+          ...(typeof (lot as { qualityIndex?: unknown }).qualityIndex ===
+          'number'
+            ? {
+                qualityIndex: (lot as { qualityIndex?: number | null })
+                  .qualityIndex,
+              }
+            : {}),
+          basePriceCentsPerUnit: marketPriceCents,
+          grade: lot.grade ?? gradeInput,
+          marketPriceCentsPerUnit: marketPriceCents,
+        });
+        const price = settledPricing.priceCentsPerUnit;
         const ignoredArgs: string[] = [
           ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),
         ];
@@ -187,16 +233,28 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           price,
           numberArg(input, 'discountCents', 0),
         );
-        const grade = contaminationDowngrade(
-          stringArg(input, 'grade') || 'grade_1',
-          input['contaminated'] === true,
+        // Caller IP premiums are bounded by the engine so they cannot mint
+        // cash; the settled lot value is the state-derived source of the premium.
+        const callerIpPremium = numberArg(input, 'ipPremiumCentsPerBu', 0);
+        const ipPremiumCentsPerBu = Math.max(
+          0,
+          Math.min(
+            Number.isFinite(callerIpPremium) ? callerIpPremium : 0,
+            MAX_IP_PREMIUM_CENTS_PER_BU,
+          ),
         );
+        if (callerIpPremium > MAX_IP_PREMIUM_CENTS_PER_BU) {
+          ignoredArgs.push('ipPremiumCentsPerBu');
+        }
         const ipSettlementCents = identityPreservedSettlementCents({
           quantityBu: quantity,
           commodityPriceCentsPerBu: price,
-          ipPremiumCentsPerBu: numberArg(input, 'ipPremiumCentsPerBu', 0),
+          ipPremiumCentsPerBu,
           passedSpec: input['passedSpec'] === true,
         });
+        // The premium-bearing IP settlement is what actually posts to cash,
+        // not the flat commodity amount that was previously only reported.
+        const ipPayableCents = Math.max(amount, ipSettlementCents);
         const cleanoutMet = cleanoutComplete(
           numberArg(input, 'cleanoutHoursLogged', 0),
           numberArg(input, 'cleanoutHoursRequired', 0),
@@ -247,9 +305,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          // Malting marks are market-derived like the base price: without a
-          // linked forward contract there is no engine source for a malting
-          // premium, so caller marks are ignored (see above).
+          // Caller price marks are ignored. The engine pays an in-spec
+          // contract premium over the settled price and a lower feed price for
+          // failed spec, so the two outcomes cannot settle at the same cash.
           if (
             typeof input['feedPriceCentsPerBu'] === 'number' &&
             Number.isFinite(input['feedPriceCentsPerBu']) &&
@@ -264,10 +322,14 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           ) {
             ignoredArgs.push('maltingPriceCentsPerBu');
           }
-          const feedPrice = price;
+          const feedPrice = Math.max(
+            1,
+            price - MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+          );
+          const contractPrice = price + MALTING_PREMIUM_CENTS_PER_BU;
           const maltingSettlementCents = maltingBarleySettlementCents({
             quantity,
-            contractPriceCents: price,
+            contractPriceCents: contractPrice,
             feedPriceCents: feedPrice,
             discountCents: numberArg(input, 'discountCents', 0),
             specsMet: claim.specsMet === true,
@@ -291,6 +353,8 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               grade: claim.specsMet === true ? 'malting' : 'feed',
               maltingSettlementCents,
               maltingSpecsMet: claim.specsMet,
+              maltingPriceCentsPerBu: contractPrice,
+              feedPriceCentsPerBu: feedPrice,
               ipSettlementCents,
               cleanoutMet,
               offTypeMet,
@@ -308,12 +372,14 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           },
           input,
           contractLabel,
-          amount,
+          ipPayableCents,
           {
-            settlementCents: amount,
+            settlementCents: ipPayableCents,
             lotId,
             ignoredArgs,
             grade,
+            priceCentsPerUnit: price,
+            ipPremiumCentsPerBu,
             ipSettlementCents,
             cleanoutMet,
             offTypeMet,

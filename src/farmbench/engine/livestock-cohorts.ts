@@ -72,7 +72,7 @@ export const MOVEMENT_RECORD_CAP = 256;
 /** Pedigree depth cap for inbreeding (archive dead records beyond it). */
 export const PEDIGREE_DEPTH_CAP = 4;
 /** Genetics ledger cap (bounded; dead records archived first). */
-export const GENETICS_LEDGER_CAP = 2_000;
+export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */
 export const ANIMAL_ERRORS = {
   notFound: 'ANIMAL_NOT_FOUND',

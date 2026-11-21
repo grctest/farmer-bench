@@ -59,7 +59,14 @@ describe('fertilizer work orders', () => {
         ...session.run.state,
         workOrders: [
           ...session.run.state.workOrders,
-          { ...fertilizerOrder, id: 'WO-OVER-RESERVED' },
+          {
+            ...fertilizerOrder,
+            id: 'WO-OVER-RESERVED',
+            status: 'queued',
+            machineId: null,
+            operatorId: null,
+            pausedReason: 'phase_capacity',
+          },
         ],
       }),
     ).toThrow(/reserve more fertilizer-n than available inventory/);

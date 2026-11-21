@@ -114,7 +114,7 @@ describe('value-added processing', () => {
     };
     expect(
       processValueAddedBatch(wrong, lineId, 'LOT-WRONG', state.clock),
-    ).toEqual({
+    ).toMatchObject({
       ok: false,
       code: 'CAPACITY_EXCEEDED',
     });

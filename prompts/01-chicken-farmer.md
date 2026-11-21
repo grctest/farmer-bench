@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/tool-catalog.md` and `lat.md/tool-plumbing.md` — livestock tool groups and handlers.
 - `lat.md/machinery-labor.md` — inputs and upkeep; `lat.md/compliance-trade.md` — food safety; `lat.md/enterprise-economics.md` — chains; `lat.md/events-markets.md` and `lat.md/marketing-channels.md` — prices and sale paths.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a poultry-only enterprise is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a poultry-only enterprise is supposed to be able to do.
 
 ## 2. Adopt the persona
 

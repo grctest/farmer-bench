@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/events-markets.md` — Market rhythm and service prices; `lat.md/finance.md` — posting and payables.
 - `lat.md/tool-catalog.md` — machinery/markets tool groups.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what constrains custom work.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what constrains custom work.
 
 ## 2. Test objective
 

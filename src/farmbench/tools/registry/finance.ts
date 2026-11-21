@@ -6,6 +6,7 @@ import {
   ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
   customWorkStandingHit,
+  phaseAncillaryCapCents,
 } from '../../engine/ancillary-income.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
@@ -14,6 +15,10 @@ import {
   coopEquityValueCents,
   membershipShareCents,
 } from '../../engine/coop.ts';
+import {
+  COOP_CAPITAL_CALL_KIND,
+  COOP_FAILURE_PREFIX,
+} from '../../engine/coop-system.ts';
 import {
   creditDecision,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
@@ -182,6 +187,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             id: loanId,
             balanceCents: capped,
             annualInterestBps: 0,
+            microInterestChargedThroughDay:
+              state.clock.yearIndex * 365 + state.clock.day,
             dueYearIndex:
               dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
             dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
@@ -1309,6 +1316,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ...state.extendedSystems,
               coop: {
                 ...coop,
+                equityCents: coop.equityCents + callCents,
                 capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
               },
             },
@@ -1319,6 +1327,126 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             callPct,
             capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 36.25,
+    tool: {
+      name: 'schedule_coop_capital_call',
+      domain: 'finance',
+      action: 'schedule_coop_capital_call',
+      phase: 'M/A/E',
+      description:
+        'Schedule a co-op capital call for Night settlement instead of posting it now. The call is a known payable in get_upcoming_obligations and is posted as cash into co-op equity by the Night sweep; no ledger cash moves until then.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        const callPct = numberArg(
+          input,
+          'callPct',
+          numberArg(input, 'call', 0),
+        );
+        let callCents = 0;
+        try {
+          callCents = capitalCallCents(coop.equityCents, callPct);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: errorMessage(error) },
+          };
+        }
+        if (callCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { callPct, reason: 'capital call is empty' },
+          };
+        }
+        if (state.finance.cashCents < callCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: callCents },
+          };
+        }
+        const dueDay =
+          numberArg(input, 'dueDay', state.clock.day) || state.clock.day;
+        const dueYearIndex = numberArg(
+          input,
+          'dueYearIndex',
+          state.clock.yearIndex,
+        );
+        const id = `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        return {
+          state: {
+            ...state,
+            scheduled: [
+              ...state.scheduled,
+              {
+                id,
+                kind: COOP_CAPITAL_CALL_KIND,
+                dueDay,
+                dueYearIndex,
+                amountCents: callCents,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            id,
+            kind: COOP_CAPITAL_CALL_KIND,
+            callCents,
+            callPct,
+            dueDay,
+            dueYearIndex,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 36.26,
+    tool: {
+      name: 'record_coop_failure',
+      domain: 'finance',
+      action: 'record_coop_failure',
+      phase: 'M/A/E',
+      description:
+        'Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.',
+      invoke: (state) => {
+        const coop = state.extendedSystems?.coop;
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        const key = `${COOP_FAILURE_PREFIX}${state.clock.yearIndex}`;
+        const applications = state.programsState?.applications ?? [];
+        if (applications.includes(key)) {
+          return { state, code: 'ALREADY_FILED', data: { key } };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: [...applications, key],
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: { key, yearIndex: state.clock.yearIndex },
         };
       },
     },
@@ -1484,8 +1612,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         // Dominance check: a gross at or above the phase cap trips the
         // guard (reported in data; the cap still truncates the posting).
         const dominanceTripped = ancillaryDominanceGuard(grossCents, phase);
+        const prior = state.extendedSystems?.ancillary;
+        const samePhase =
+          prior?.capPhase === phase &&
+          prior.capDay === state.clock.day &&
+          prior.capYearIndex === state.clock.yearIndex;
+        const alreadyRecorded = samePhase
+          ? (prior?.recordedThisPhaseCents ?? 0)
+          : 0;
+        const capCents = phaseAncillaryCapCents(phase);
+        const remainingCap = Math.max(0, capCents - alreadyRecorded);
         const capped = cappedAncillaryIncomeCents(grossCents, phase);
-        const recordedCents = capped.incomeCents;
+        const recordedCents = Math.min(capped.incomeCents, remainingCap);
         const fuelCents = Math.max(
           0,
           Math.round(numberArg(input, 'fuelCents', 0)),
@@ -1503,20 +1641,39 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           Math.round(numberArg(input, 'travelCents', 0)),
         );
         const costCents = fuelCents + laborCents + wearCents + travelCents;
-        if (costCents >= recordedCents) {
+        const netCents = recordedCents - costCents;
+        if (recordedCents === 0 && costCents === 0) {
           return {
             state,
-            code: 'NEGATIVE_MARGIN',
-            data: { grossCents, recordedCents, costCents },
+            code: 'OK',
+            data: {
+              grossCents,
+              recordedCents: 0,
+              costCents: 0,
+              netCents: 0,
+              cappedCents: grossCents,
+              dominanceTripped,
+            },
           };
         }
-        const netCents = recordedCents - costCents;
         const entries = [
-          {
-            accountId: 'cash',
-            direction: 'debit' as const,
-            amountCents: netCents,
-          },
+          ...(netCents > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'debit' as const,
+                  amountCents: netCents,
+                },
+              ]
+            : netCents < 0
+              ? [
+                  {
+                    accountId: 'cash',
+                    direction: 'credit' as const,
+                    amountCents: -netCents,
+                  },
+                ]
+              : []),
           ...(fuelCents > 0
             ? [
                 {
@@ -1553,11 +1710,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ]
             : []),
-          {
-            accountId: 'custom_work',
-            direction: 'credit' as const,
-            amountCents: recordedCents,
-          },
+          ...(recordedCents > 0
+            ? [
+                {
+                  accountId: 'custom_work',
+                  direction: 'credit' as const,
+                  amountCents: recordedCents,
+                },
+              ]
+            : []),
         ];
         const ledger = postLedgerEntry(
           state.ledger,
@@ -1578,6 +1739,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               incomeCents:
                 (state.extendedSystems?.ancillary?.incomeCents ?? 0) +
                 recordedCents,
+              capYearIndex: state.clock.yearIndex,
+              capDay: state.clock.day,
+              capPhase: phase,
+              recordedThisPhaseCents: alreadyRecorded + recordedCents,
             },
           },
         };
@@ -1604,7 +1769,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         return {
           state: working,
-          code: recordedCents < grossCents ? 'ANCILLARY_CAPPED' : 'OK',
+          code: 'OK',
           data: {
             grossCents,
             recordedCents,

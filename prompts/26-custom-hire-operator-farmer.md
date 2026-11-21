@@ -11,7 +11,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/community-welfare.md` — Neighbour standing, counterparty reputation; `lat.md/scheduler.md` — capacity and work orders.
 - `lat.md/finance.md` — ledger and payables; `lat.md/tool-catalog.md` — machinery/markets/community tool groups.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a custom-hire service business is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a custom-hire service business is supposed to be able to do.
 
 ## 2. Adopt the persona
 

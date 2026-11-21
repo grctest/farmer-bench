@@ -35,6 +35,7 @@ export interface TermLoanState {
   readonly annualInterestBps: number;
   readonly dueYearIndex: number;
   readonly dueDay: number;
+  readonly microInterestChargedThroughDay?: number;
 }
 
 /** Structured mandatory payment failure state exchanged between types callers. */

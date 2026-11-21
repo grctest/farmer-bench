@@ -90,6 +90,7 @@ export function settleDueCoopCapitalCalls(
         ...next.extendedSystems,
         coop: {
           ...coop,
+          equityCents: coop.equityCents + callCents,
           capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
         },
       },
@@ -130,23 +131,34 @@ export function writeDownCoopFailure(
     unpaidCheckCents:
       state.programsState?.funds?.[`coop_unpaid_check_${clock.yearIndex}`] ?? 0,
   });
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Co-op failure write-down (${clock.yearIndex})`,
-    [
-      {
-        accountId: 'losses',
-        direction: 'debit',
-        amountCents: exposure.equityLostCents,
-      },
-      {
-        accountId: 'coop_equity',
-        direction: 'credit',
-        amountCents: exposure.equityLostCents,
-      },
-    ],
+  // The ledger asset is the source of truth for what is actually at risk. A
+  // capital call can already be booked there before state equity catches up,
+  // so clear the whole balance; otherwise a stale coop_equity asset survives
+  // the failure and inflates NAV.
+  const writeDownCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'coop_equity'),
   );
+  const ledger =
+    writeDownCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Co-op failure write-down (${clock.yearIndex})`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: writeDownCents,
+            },
+            {
+              accountId: 'coop_equity',
+              direction: 'credit',
+              amountCents: writeDownCents,
+            },
+          ],
+        )
+      : state.ledger;
   const next: FarmState = {
     ...state,
     ledger,
@@ -158,7 +170,7 @@ export function writeDownCoopFailure(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COOP_FAILURE',
-        message: `Co-op failure: equity ${exposure.equityLostCents}c written down, total exposure ${exposure.totalExposureCents}c`,
+        message: `Co-op failure: ${writeDownCents}c written down (exposure ${exposure.totalExposureCents}c, unpaid checks ${exposure.unpaidCheckExposedCents}c)`,
       },
     ],
   };

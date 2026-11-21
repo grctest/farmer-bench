@@ -800,36 +800,91 @@ export function applySprayWorkOrder(
  * with zero field effect; they now move residue mass, clear failed stands,
  * and relocate grain to elevator storage.
  */
+/** Banks cover nitrogen through the invariant-preserving nutrient flux. */
+function applyCoverTerminationNitrogen(
+  soil: FarmState['fields'][number]['soil'],
+  nitrogenKgHa: number,
+): FarmState['fields'][number]['soil'] {
+  return nitrogenKgHa > 0 ? applyNutrients(soil, { nitrogenKgHa }) : soil;
+}
+
+/** Catalog-equivalent N credit (lb/ac) recorded by a zoned cover termination. */
+const ZONED_COVER_CREDIT_LB_AC = 30;
+
+/** Acre-weighted soil N credit from the zones a terminate order targets. */
+function zonedCoverTerminationNitrogenKgHa(
+  field: FarmState['fields'][number],
+  order: WorkOrderState,
+  clock: SimClock,
+): number {
+  const targetIds =
+    order.zones?.map((zone) => zone.id) ??
+    (order.zoneId === undefined ? undefined : [order.zoneId]);
+  const zones = (field.zones ?? []).filter(
+    (zone) => targetIds === undefined || targetIds.includes(zone.id),
+  );
+  if (zones.length === 0 || !(field.acres > 0)) return 0;
+  let weightedCredit = 0;
+  let creditedAcres = 0;
+  for (const zone of zones) {
+    if (!(zone.acres > 0)) continue;
+    const creditLbAc =
+      zone.standStatus === 'terminated'
+        ? (zone.priorCropHistory ?? []).find(
+            (entry) =>
+              entry.cropId === 'cover_mix' &&
+              entry.yearIndex === clock.yearIndex,
+          )?.yieldPerAcre
+        : zone.cropStand?.cropId === 'cover_mix'
+          ? ZONED_COVER_CREDIT_LB_AC
+          : undefined;
+    if (creditLbAc === undefined || creditLbAc <= 0) continue;
+    weightedCredit += creditLbAc * 1.12085 * zone.acres;
+    creditedAcres += zone.acres;
+  }
+  return creditedAcres <= 0
+    ? 0
+    : Math.round((weightedCredit / field.acres) * 100) / 100;
+}
+
 /** Terminating a cover crop returns biomass N and residue to the field. */
 function applyCoverTermination(
   state: FarmState,
+  order: WorkOrderState,
   fieldIndex: number,
   completedClock: SimClock,
 ): FarmState {
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const stand = field.cropStand;
-  if (
-    stand === undefined ||
-    (stand.cropId !== 'cover_mix' && stand.cropId !== 'alfalfa')
-  ) {
-    return state;
-  }
+  const wholeFieldCover =
+    stand !== undefined &&
+    (stand.cropId === 'cover_mix' || stand.cropId === 'alfalfa');
+  const zonedCredit = wholeFieldCover
+    ? 0
+    : zonedCoverTerminationNitrogenKgHa(field, order, completedClock);
+  if (!wholeFieldCover && zonedCredit <= 0) return state;
   const biomassKgHa = Math.max(0, field.forageKgHa ?? field.residueKgHa ?? 0);
-  const nitrogenKgHa = coverCropNitrogenCredit(biomassKgHa);
+  const nitrogenKgHa = wholeFieldCover
+    ? coverCropNitrogenCredit(biomassKgHa)
+    : zonedCredit;
   const { cropStand: _removed, ...rest } = field;
   void _removed;
   const fields = [...state.fields];
   fields[fieldIndex] = {
-    ...rest,
-    soil:
-      nitrogenKgHa > 0
-        ? applyNutrients(field.soil, { nitrogenKgHa })
-        : field.soil,
-    residueKgHa: (field.residueKgHa ?? 0) + biomassKgHa * 0.6,
-    weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85,
-    lastTillageYearIndex: completedClock.yearIndex,
-    lastTillageDay: completedClock.day,
+    ...(wholeFieldCover ? rest : field),
+    soil: applyCoverTerminationNitrogen(field.soil, nitrogenKgHa),
+    residueKgHa: Math.round(
+      (field.residueKgHa ?? 0) +
+        (wholeFieldCover ? biomassKgHa * 0.6 : zonedCredit * 20),
+    ),
+    ...(wholeFieldCover
+      ? {
+          weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85,
+          lastTillageYearIndex: completedClock.yearIndex,
+          lastTillageDay: completedClock.day,
+        }
+      : {}),
   };
   return { ...state, fields };
 }
@@ -850,6 +905,7 @@ export function applyFieldOperationCompletion(
   if (order.operation === 'terminate_cover') {
     return applyCoverTermination(
       state,
+      order,
       state.fields.findIndex((field) => field.id === order.fieldId),
       completedClock,
     );

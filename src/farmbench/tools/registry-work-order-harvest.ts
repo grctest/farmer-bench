@@ -1,5 +1,6 @@
 /** Harvest work-order creation (split from registry-work-orders.ts). */
 
+import { headerCompatibilityForCrop } from '../engine/application-constraints.ts';
 import {
   isHeterogeneousField,
   type ZoneWithCrop,
@@ -106,6 +107,35 @@ export function createHarvestWorkOrder(
   }
   const headerId =
     stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
+  if (headerId !== undefined) {
+    const headerRecord = context?.catalog?.equipment.machines.find(
+      (entry) => entry.id === headerId,
+    );
+    if (headerRecord === undefined) {
+      return {
+        state,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: { fieldId, headerId, reason: 'unknown header' },
+      };
+    }
+    const decision = headerCompatibilityForCrop(
+      headerRecord.crop_scope,
+      stand.cropId,
+      headerRecord.id,
+    );
+    if (!decision.compatible) {
+      return {
+        state,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          fieldId,
+          headerId: headerRecord.id,
+          cropId: stand.cropId,
+          detail: decision.detail,
+        },
+      };
+    }
+  }
   const cylinderConcaveMm =
     input['cylinderConcaveMm'] ??
     input['cylinder_concave_mm'] ??

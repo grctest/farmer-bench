@@ -282,7 +282,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           engineHours: used ? 2000 : 0,
           lastServiceEngineHours: used ? 2000 : 0,
           maintenanceScheduled: false,
-          resaleValueCents: equipment.used_price_cents ?? 0,
+          fullConditionValueCents: used
+            ? (equipment.used_price_cents ?? costCents)
+            : costCents,
+          resaleValueCents: Math.round(
+            ((used ? (equipment.used_price_cents ?? costCents) : costCents) *
+              (used ? USED_MACHINE_CONDITION : 100)) /
+              100,
+          ),
           ...(optionsAdjust.weightKg > 0
             ? {
                 configure: {
@@ -620,6 +627,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           lastServiceEngineHours: 0,
           maintenanceScheduled: false,
           resaleValueCents: 0,
+          fullConditionValueCents: 0,
           ...(optionsAdjust.weightKg > 0
             ? {
                 configure: {

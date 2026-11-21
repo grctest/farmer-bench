@@ -326,18 +326,25 @@ export function submitNegotiationOffer(
   };
 }
 
-/** Returns the agreed price when a session has been accepted. */
-export function negotiationAgreedPriceCents(
+/** Returns the farmer's last offer when a session has been accepted. */
+export function negotiationAcceptedOffer(
   session: NegotiationSessionState,
-): number | null {
+): NegotiationOfferState | null {
   if (session.status !== 'accepted') return null;
   for (let index = session.offers.length - 1; index >= 0; index -= 1) {
     const offer = session.offers[index];
     if (offer !== undefined && offer.by === 'farmer') {
-      return offer.priceCents;
+      return offer;
     }
   }
   return null;
+}
+
+/** Returns the agreed price when a session has been accepted. */
+export function negotiationAgreedPriceCents(
+  session: NegotiationSessionState,
+): number | null {
+  return negotiationAcceptedOffer(session)?.priceCents ?? null;
 }
 
 /** Expires a session once its date has passed without agreement. */

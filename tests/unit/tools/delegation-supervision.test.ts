@@ -493,7 +493,7 @@ describe('behind-the-machine verification ()', () => {
       instructionText:
         'Spray F-001 with herbicide-broadleaf at 1.5 L/ac; stop if wind over 15 mph',
     });
-    expect(preciseSpray.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(preciseSpray.code);
     const priorId = (preciseSpray.data as { id: string }).id;
     const passed = await invokeTool(session, 'verify_field', {
       workOrderId: priorId,

@@ -2,6 +2,7 @@
  * T8 Night deferred-upkeep accrual (split from `finance-system.ts` for the
  * 1,250-line file-size gate). Pure move; no behavior change (POST hardening).
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
@@ -51,7 +52,10 @@ export function applyUpkeepDeferredAccrual(
     notices: [
       ...posted.notices,
       {
-        id: `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-UPKEEP-ACCRUAL-${clock.yearIndex}-${clock.day}`,
+          posted.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,

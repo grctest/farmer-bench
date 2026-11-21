@@ -14,7 +14,7 @@ Prices follow seeded seasonal and noise paths, and sales settle against inventor
 
 Forward contracts and futures positions let agents hedge, with margin and delivery consequences.
 
-[[src/farmbench/engine/markets.ts#ForwardMarketingContract]] carries contracted quantity, price, and delivery slot, while [[src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE]] and the maintenance rate define leverage limits. Speciality and direct channels price differentiated sales through the same ledger.
+[[src/farmbench/engine/markets.ts#ForwardMarketingContract]] carries contracted quantity, price, and delivery slot, while [[src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE]] and the maintenance rate define leverage limits. [[src/farmbench/engine/market-system.ts#futuresSettlementEntries]] builds the balanced margin-release and P&L posting for both voluntary `close_position` and forced liquidation: cash returns `max(0, margin + P&L)`, losses debit marketing, and any loss beyond posted margin becomes an accounts-payable obligation, so an adverse hedge cannot throw an unbalanced-ledger error. Speciality and direct channels price differentiated sales through the same ledger.
 
 ## Events
 

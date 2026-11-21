@@ -2,11 +2,14 @@
 // @lat: [[crops#Orchard and perennial husbandry]]
 import {
   establishBlock,
+  harvestBlock,
   isPerennialCropId,
   isTrainingSystem,
   PERENNIAL_PROFILES,
   perennialBlockAlerts,
   pruneBlock,
+  recordBlockYield,
+  removeBlock,
   thinFruit,
 } from '../../engine/perennial-blocks.ts';
 import {
@@ -91,7 +94,72 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 150,
+    order: 150.5,
+    tool: {
+      name: 'harvest_perennial_block',
+      domain: 'field_work',
+      action: 'harvest_perennial_block',
+      phase: 'M/A/E',
+      description:
+        'Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile or after this year’s harvest.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const result = harvestBlock(
+          state,
+          fieldId,
+          state.clock,
+          typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { fieldId } };
+      },
+    },
+  },
+  {
+    order: 150.6,
+    tool: {
+      name: 'record_block_yield',
+      domain: 'field_work',
+      action: 'record_block_yield',
+      phase: 'M/A/E',
+      description:
+        'Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const yieldScore = numberArg(input, 'yieldScore', Number.NaN);
+        const next = recordBlockYield(state, fieldId, yieldScore, state.clock);
+        return {
+          state: next,
+          code: next === state ? 'PRECONDITION_FAILED' : 'OK',
+          data: { fieldId, yieldScore },
+        };
+      },
+    },
+  },
+  {
+    order: 150.7,
+    tool: {
+      name: 'remove_perennial_block',
+      domain: 'field_work',
+      action: 'remove_perennial_block',
+      phase: 'M/A/E',
+      description:
+        'Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const result = removeBlock(state, fieldId, state.clock);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { fieldId } };
+      },
+    },
+  },
+  {
+    order: 150.8,
     tool: {
       name: 'get_perennial_status',
       domain: 'field_work',

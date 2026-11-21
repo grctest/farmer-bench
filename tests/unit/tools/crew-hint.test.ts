@@ -40,7 +40,7 @@ describe('profit opportunity observation', () => {
   test('observation and get_profit_levers share the same visible levers', () => {
     const state = buildStartingState(catalog);
     const observation = buildObservation(state);
-    const tools = observation.opportunities ?? [];
+    const tools = (observation.opportunities ?? []).map((item) => item.tool);
     expect(tools).toContain('plant_field');
     expect(tools.length).toBeGreaterThanOrEqual(3);
     const tool = findTool('get_profit_levers');

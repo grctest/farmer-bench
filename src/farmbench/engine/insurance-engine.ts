@@ -1,9 +1,34 @@
 /** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
-import { rmaPreventedPlantingFactor, type RmaCropId } from './calibrated-finance.ts';
+import {
+  RMA_DEADLINES,
+  type RmaCoverageLevel,
+  type RmaCropId,
+  rmaPreventedPlantingFactor,
+  rmaProducerPremiumCentsPerAcre,
+} from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, NoticeState } from './state/types.ts';
 
+/** RMA calendar deadlines used by catalog-bound crop policies. */
+export const RMA_INSURANCE_DEADLINES = {
+  salesClosingDay: RMA_DEADLINES.salesClosingDay,
+  acreageReportDay: RMA_DEADLINES.acreageReportDay,
+  premiumDueDay: RMA_DEADLINES.premiumDueDay,
+} as const;
+
+/** Crop events that can support a prevented-planting claim. */
+export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
+  'flood',
+  'drought',
+  'frost',
+  'hail',
+  'cold_snap',
+  'winter_storm',
+  'heat_wave',
+] as const;
+
+/** Structured insurance policy terms. */
 export interface InsurancePolicy {
   readonly policyId: string;
   readonly coverageLevel: number;
@@ -49,13 +74,25 @@ export function createInsurancePolicy(input: {
   subsidyPct: number;
   premiumRate: number;
   cropId?: string;
+  premiumCents?: number;
+  deadlines?: {
+    readonly salesClosingDay: number;
+    readonly acreageReportDay: number;
+    readonly premiumDueDay: number;
+  };
 }): InsurancePolicy {
   const liability =
     input.aph *
     input.coverageLevel *
     (input.projectedPriceCents / 100) *
     input.insuredAcres;
-  const premiumCents = Math.round(liability * input.premiumRate * 100);
+  const premiumCents =
+    input.premiumCents ?? Math.round(liability * input.premiumRate * 100);
+  const deadlines = input.deadlines ?? {
+    salesClosingDay: 15,
+    acreageReportDay: 137,
+    premiumDueDay: 200,
+  };
   return {
     policyId: input.policyId,
     coverageLevel: input.coverageLevel,
@@ -66,11 +103,32 @@ export function createInsurancePolicy(input: {
     projectedPriceCents: input.projectedPriceCents,
     premiumCents,
     subsidyPct: input.subsidyPct,
-    salesClosingDay: 15,
-    acreageReportDay: 137,
-    premiumDueDay: 200,
+    salesClosingDay: deadlines.salesClosingDay,
+    acreageReportDay: deadlines.acreageReportDay,
+    premiumDueDay: deadlines.premiumDueDay,
     ...(input.cropId === undefined ? {} : { cropId: input.cropId }),
   };
+}
+
+/** Catalog enterprise-unit premium for insured acres at the chosen coverage. */
+export function rmaInsurancePremiumCents(
+  crop: RmaCropId,
+  coverage: RmaCoverageLevel,
+  acres: number,
+): number {
+  if (!Number.isFinite(acres) || acres < 0) {
+    throw new RangeError('insured acres must be finite and non-negative');
+  }
+  return Math.round(rmaProducerPremiumCentsPerAcre(crop, coverage) * acres);
+}
+
+/** Guarantee per insured acre in whole cents, derived from policy terms. */
+export function insuranceGuaranteeCentsPerAcre(
+  policy: InsurancePolicy,
+): number {
+  return Math.round(
+    policy.aph * policy.coverageLevel * policy.projectedPriceCents,
+  );
 }
 
 /** Calculates the insurance indemnity owed for a covered loss. */
@@ -282,6 +340,160 @@ export function insuranceAppealDecision(input: {
     deadlineDay,
     reason: 'accepted',
   };
+}
+
+/** Notice code marking an authoritative crop-claim denial. */
+export const INSURANCE_CLAIM_DENIED_NOTICE_CODE = 'INSURANCE_CLAIM_DENIED';
+
+/** Structured authoritative crop-claim denial exchanged with appeal callers. */
+export interface InsuranceClaimDenial {
+  readonly policyId: string;
+  readonly claimId: string;
+  readonly deniedCents: number;
+  readonly lossDay: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly reason: string;
+}
+
+/** Stable notice id for one recorded crop-claim denial. */
+export function insuranceDenialNoticeId(denial: InsuranceClaimDenial): string {
+  return [
+    'NOTICE-INS-DENIAL',
+    encodeURIComponent(denial.policyId),
+    encodeURIComponent(denial.claimId),
+    denial.yearIndex,
+    denial.lossDay,
+    denial.deniedCents,
+    denial.day,
+  ].join(':');
+}
+
+/** Decodes a recorded denial notice, or null for an unrelated notice. */
+function parseInsuranceDenialNotice(
+  notice: NoticeState,
+): InsuranceClaimDenial | null {
+  if (notice.code !== INSURANCE_CLAIM_DENIED_NOTICE_CODE) return null;
+  const parts = notice.id.split(':');
+  if (parts.length !== 7 || parts[0] !== 'NOTICE-INS-DENIAL') return null;
+  const policyId = decodeURIComponent(parts[1] ?? '');
+  const claimId = decodeURIComponent(parts[2] ?? '');
+  const [yearIndex, lossDay, deniedCents, day] = parts
+    .slice(3)
+    .map((part) => Number(part));
+  if (
+    policyId.length === 0 ||
+    claimId.length === 0 ||
+    !Number.isSafeInteger(yearIndex) ||
+    (yearIndex ?? -1) < 0 ||
+    !Number.isSafeInteger(lossDay) ||
+    !Number.isSafeInteger(deniedCents) ||
+    (deniedCents ?? -1) < 0 ||
+    !Number.isSafeInteger(day)
+  ) {
+    return null;
+  }
+  return {
+    policyId,
+    claimId,
+    deniedCents: deniedCents ?? 0,
+    lossDay: lossDay ?? 0,
+    yearIndex: yearIndex ?? 0,
+    day: day ?? 0,
+    reason: notice.message,
+  };
+}
+
+/** Indemnity a settled policy would have paid, used as the denied amount. */
+function deniedIndemnityForPolicy(
+  state: FarmState,
+  policy: InsurancePolicy,
+): number {
+  let plantedAcres = 0;
+  let harvestedBu = 0;
+  for (const entry of state.harvestLog ?? []) {
+    if (
+      entry.cropId === (policy.cropId ?? 'corn') &&
+      entry.yearIndex === state.clock.yearIndex
+    ) {
+      plantedAcres += entry.acres;
+      harvestedBu += entry.bushels;
+    }
+  }
+  for (const field of state.fields) {
+    if (field.cropStand?.cropId === (policy.cropId ?? 'corn')) {
+      plantedAcres += field.acres;
+    }
+  }
+  const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
+  return indemnityCents(
+    policy.aph * policy.coverageLevel,
+    actualBuPerAcre,
+    policy.projectedPriceCents,
+    policy.insuredAcres,
+  );
+}
+
+/** Resolves an authoritative denial for a policy/claim from run state. */
+export function findInsuranceClaimDenial(
+  state: FarmState,
+  input: {
+    readonly policyId: string;
+    readonly claimId?: string;
+    readonly yearIndex?: number;
+  },
+): InsuranceClaimDenial | null {
+  const yearIndex = input.yearIndex ?? state.clock.yearIndex;
+  const policy = (state.insurance?.policies ?? []).find(
+    (candidate) => candidate.policyId === input.policyId,
+  );
+  if (policy === undefined) return null;
+  for (const notice of state.notices) {
+    const denial = parseInsuranceDenialNotice(notice);
+    if (
+      denial !== null &&
+      denial.policyId === input.policyId &&
+      denial.yearIndex === yearIndex &&
+      (input.claimId === undefined || denial.claimId === input.claimId)
+    ) {
+      return denial;
+    }
+  }
+  if (
+    policy.claimYearIndex !== yearIndex ||
+    policy.claimLossDay === undefined
+  ) {
+    return null;
+  }
+  const blocked = state.notices.find(
+    (notice) =>
+      (notice.code === 'INSURANCE_CLAIM_BLOCKED' ||
+        notice.code === 'INSURANCE_FRAUD') &&
+      notice.yearIndex === yearIndex &&
+      notice.id.includes(input.policyId),
+  );
+  if (blocked === undefined) return null;
+  return {
+    policyId: policy.policyId,
+    claimId: blocked.id,
+    deniedCents: deniedIndemnityForPolicy(state, policy),
+    lossDay: policy.claimLossDay,
+    yearIndex,
+    day: blocked.day,
+    reason: blocked.code,
+  };
+}
+
+/** True when a granted appeal already exists for this denial notice. */
+export function insuranceAppealAlreadyGranted(
+  notices: readonly NoticeState[],
+  claimId: string,
+): boolean {
+  return notices.some(
+    (notice) =>
+      notice.code === 'INSURANCE_APPEAL_GRANTED' &&
+      notice.id.includes(encodeURIComponent(claimId)),
+  );
 }
 
 /** Crop-insurance notice window: a loss must be reported within 72 hours. */

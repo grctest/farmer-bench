@@ -17,6 +17,7 @@ import {
   TASK_KIND_SPECS,
   upsertWorkerSeam,
 } from './task-assignments.ts';
+import { taskReviewScore } from './worker-performance.ts';
 import { advanceStandingDuties, withinSpendAuthority } from './workforce.ts';
 
 /** Synthetic owner operator id used by the scheduler and labour night. */
@@ -250,14 +251,16 @@ export function advanceDelegationNight(
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
     const managerId = task.managerId ?? ORG_OWNER_ID;
+    const managerSeam = seeded.workerSeams?.find(
+      (seam) => seam.workerId === managerId && seam.autoVerify === true,
+    );
+    const reviewFloor = managerSeam?.reviewThreshold ?? 0;
     const autoVerified =
       critical &&
       task.reviewState === undefined &&
       managerId !== ORG_OWNER_ID &&
-      (state.workerSeams?.some(
-        (seam) => seam.workerId === managerId && seam.autoVerify === true,
-      ) ??
-        false);
+      managerSeam !== undefined &&
+      taskReviewScore(seeded, task) >= reviewFloor;
     const failed = critical && task.reviewState === undefined && !autoVerified;
     return {
       ...task,

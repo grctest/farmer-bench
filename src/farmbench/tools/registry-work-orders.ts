@@ -1,4 +1,5 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
+
 import { firstTankMixConflict } from '../engine/application-constraints.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
@@ -13,10 +14,14 @@ import {
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
-import { DEFAULT_CAPACITY_RESOURCES } from '../engine/scheduler/capacity.ts';
+import {
+  capacityResourcesForState,
+  DEFAULT_CAPACITY_RESOURCES,
+} from '../engine/scheduler/capacity.ts';
 import {
   createWorkOrder,
   FOUNDATION_EFFECT_WHITELISTS,
+  queueWorkOrder,
   WORK_ORDER_OPERATIONS,
   type WorkOrderEffectData,
 } from '../engine/scheduler/work-orders.ts';
@@ -144,6 +149,7 @@ function createZonedTerminateWorkOrder(
 
 import {
   acresForZoneCreate,
+  bindRunnableCropWorkOrder,
   planForZoneRequest,
 } from './registry-work-order-zones.ts';
 import {
@@ -200,6 +206,16 @@ export function createOperationWorkOrder(
       state,
       code: 'VALIDATION_ERROR',
       data: { reason: `${operation} requires its crop-specific tool` },
+    };
+  }
+  if (operation === 'irrigate_run' && effectData === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'irrigation requires irrigate_field with a depth (mm)',
+        enablingTool: 'irrigate_field',
+      },
     };
   }
   if (
@@ -715,6 +731,10 @@ export function createFertilizerWorkOrder(
     },
   );
   if (created.code !== 'OK') return created;
+  const booked = maybeActivateCropWorkOrder(input, context, created, {
+    requireRunnable: true,
+  });
+  if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
   const warnings = [
     ...spreaderOutcome.warnings,
     ...spillOutcome.warnings,
@@ -725,9 +745,9 @@ export function createFertilizerWorkOrder(
   // where the spill happened, not the field. Any metered spill also joins
   // the waste-spill record like waste/oil/chemical spills, linked to this
   // order, and the audit note carries the metered actual-vs-planned gap.
-  let spilledState = created.state;
+  let spilledState = booked.state;
   if (spillOutcome.cleanupCostCents > 0) {
-    spilledState = applyEffects(created.state, [
+    spilledState = applyEffects(booked.state, [
       {
         type: 'post',
         memo: 'Fertilizer mixing-pad spill cleanup',
@@ -792,10 +812,10 @@ export function createFertilizerWorkOrder(
           ? ''
           : `; mixing-pad spill ${spillKg} kg ${spillOutcome.contained ? 'contained' : 'uncontained'}`);
   return {
-    ...created,
+    ...booked,
     state: spilledState,
     data: {
-      ...asRecord(created.data),
+      ...asRecord(booked.data),
       rateSource: typeof requestedRate === 'number' ? 'manual' : 'prescription',
       effectiveRateLbPerAcre: rateValue,
       ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
@@ -1096,6 +1116,10 @@ export function createSprayWorkOrder(
     },
   );
   if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
+  const booked = maybeActivateCropWorkOrder(input, context, created, {
+    requireRunnable: true,
+  });
+  if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
   // REALISM (D): one rate across heterogeneous zones — notice on the booked
   // order, per-zone E deposit/damage at commit. Standard untouched.
   const sprayHetero =
@@ -1103,9 +1127,9 @@ export function createSprayWorkOrder(
     (field.zones as readonly { id: string }[] | undefined) !== undefined &&
     isHeterogeneousField(field.zones as never);
   return {
-    ...created,
+    ...booked,
     data: {
-      ...asRecord(created.data),
+      ...asRecord(booked.data),
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(sprayHetero
         ? {
@@ -1204,7 +1228,7 @@ export function createIrrigateWorkOrder(
       data: { field: 'growth_stage', reason: 'growth stage must be a string' },
     };
   }
-  return createOperationWorkOrder(
+  const created = createOperationWorkOrder(
     state,
     'irrigate_run',
     { ...input, acres },
@@ -1219,6 +1243,12 @@ export function createIrrigateWorkOrder(
         : { growthStage: irrigationStageRaw }),
     },
   );
+  if (created.code !== 'OK') return created;
+  // Irrigation can post an electricity expense at completion, so the order
+  // must be runnable before it is booked — never a charged `proposed` no-op.
+  return maybeActivateCropWorkOrder(input, undefined, created, {
+    requireRunnable: true,
+  });
 }
 
 /** Creates an irrigation winterisation work order ahead of the hard-freeze deadline. */
@@ -1337,11 +1367,17 @@ function withActivationView(
   };
 }
 
-/** Adds scheduling details to a successful crop-work proposal when resources are specified. */
+/**
+ * Adds scheduling details to a crop-work proposal. Work that can charge an
+ * agent (`requireRunnable`) is activated or queued, never left as a charged
+ * `proposed` order; proposals that are deliberately held for later booking
+ * (harvest/terminate) keep the legacy activation hint.
+ */
 export function maybeActivateCropWorkOrder(
   args: unknown,
   context: ToolInvocationContext | undefined,
   proposed: ToolInvocationResult,
+  options: { readonly requireRunnable?: boolean } = {},
 ): ToolInvocationResult {
   if (proposed.code !== 'OK') {
     return proposed;
@@ -1359,43 +1395,63 @@ export function maybeActivateCropWorkOrder(
     'operator_id',
   );
   if (machineId.length === 0 && operatorId.length === 0) {
-    return withActivationView(
-      proposed,
-      proposed.state,
-      order.id,
-      'activate_work_order',
-    );
+    if (options.requireRunnable !== true) {
+      return withActivationView(
+        proposed,
+        proposed.state,
+        order.id,
+        'activate_work_order',
+      );
+    }
+    return bindRunnableCropWorkOrder(proposed.state, context, order);
   }
   if (machineId.length === 0 || operatorId.length === 0) {
-    return withActivationView(
-      {
-        state: proposed.state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          fields: ['machine_id', 'operator'],
-          reason: 'both machine_id and operator are required to activate',
+    if (options.requireRunnable !== true) {
+      return withActivationView(
+        {
+          state: proposed.state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            fields: ['machine_id', 'operator'],
+            reason: 'both machine_id and operator are required to activate',
+          },
         },
-      },
-      proposed.state,
-      order.id,
-      'activate_work_order',
-    );
+        proposed.state,
+        order.id,
+        'activate_work_order',
+      );
+    }
+    return bindRunnableCropWorkOrder(proposed.state, context, order);
   }
   const activated = activateOperationWorkOrder(
     proposed.state,
     { id: order.id, machineId, operatorId },
-    context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+    capacityResourcesForState(
+      proposed.state,
+      context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+    ),
     context?.catalog?.equipment
       ? { equipment: context.catalog.equipment }
       : undefined,
   );
-  const scheduled = activated.code === 'OK' || activated.code === 'QUEUED';
-  const state = scheduled ? activated.state : proposed.state;
+  if (activated.code === 'OK' || activated.code === 'QUEUED') {
+    return withActivationView(activated, activated.state, order.id);
+  }
+  // A work-order creation tool must not refuse a job because an implement or
+  // label check failed at booking time; bad work is still performed and
+  // scored. Queue it so the scheduler binds a slot when one frees.
+  const workOrders = [...proposed.state.workOrders];
+  const index = workOrders.findIndex((candidate) => candidate.id === order.id);
+  if (index >= 0) workOrders[index] = queueWorkOrder(order, 'phase_capacity');
+  const state = { ...proposed.state, workOrders };
   return withActivationView(
-    { ...activated, state },
+    {
+      state,
+      code: 'QUEUED',
+      data: { ...asRecord(activated.data), queuedReason: activated.code },
+    },
     state,
     order.id,
-    scheduled ? undefined : 'activate_work_order',
   );
 }
 

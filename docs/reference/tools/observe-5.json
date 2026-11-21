@@ -1,71 +1,223 @@
 [
   {
-    "name": "buy_sensor",
-    "description": "Buy and install observation hardware (rain gauge, soil moisture probe, yield monitor, on-farm weather station, market terminal). Field devices require field_id; each purchase charges cash and owner installation hours.",
+    "name": "get_nav_breakdown",
+    "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.",
     "domain": "observe",
-    "action": "buy_sensor",
+    "action": "get_nav_breakdown",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "buy_sensorInput",
-      "description": "Buy and install observation hardware (rain gauge, soil moisture probe, yield monitor, on-farm weather station, market terminal). Field devices require field_id; each purchase charges cash and owner installation hours.",
+      "title": "get_nav_breakdownInput",
+      "description": "NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "acres": {
+          "type": "number"
+        },
         "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
           "type": "string"
         },
         "animal_id": {
           "type": "string"
         },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
         "colony_id": {
           "type": "string"
         },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
         "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
           "type": "string"
         },
         "crop_id": {
           "type": "string"
         },
         "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "focus": {},
+        "force": {},
         "fromDay": {
           "type": "number"
         },
         "from_day": {
           "type": "number"
         },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
         "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
           "type": "string"
         },
         "implement_id": {
           "type": "string"
         },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
         "limit": {},
+        "lineId": {
+          "type": "string"
+        },
         "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
           "type": "string"
         },
         "lot_id": {
           "type": "string"
         },
+        "machineId": {
+          "type": "string"
+        },
         "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "offset": {},
+        "operatorId": {
           "type": "string"
         },
         "operator_id": {
           "type": "string"
         },
+        "orderId": {
+          "type": "string"
+        },
         "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
           "type": "string"
         },
         "policy_id": {
           "type": "string"
         },
         "premises_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
           "type": "string"
         },
         "product_id": {
@@ -75,7 +227,46 @@
           "type": "string"
         },
         "quantity": {},
-        "sensorId": {
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "section": {},
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
           "type": "string"
         },
         "supplier_id": {
@@ -87,7 +278,25 @@
         "to_day": {
           "type": "number"
         },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
         "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
           "type": "string"
         },
         "worker_id": {
@@ -97,13 +306,16 @@
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string"
+        },
         "zone_id": {
           "type": "string"
         }
       }
     },
     "outputSchema": {
-      "title": "buy_sensorOutput",
+      "title": "get_nav_breakdownOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -127,640 +339,83 @@
     }
   },
   {
-    "name": "get_sensors",
-    "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.",
+    "name": "get_crop_guide",
+    "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
     "domain": "observe",
-    "action": "get_sensors",
+    "action": "get_crop_guide",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_sensorsInput",
-      "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.",
+      "title": "get_crop_guideInput",
+      "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "acres": {
+          "type": "number"
+        },
         "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
           "type": "string"
         },
         "animal_id": {
           "type": "string"
         },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
+        "appealDay": {
           "type": "number"
         },
-        "from_day": {
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
           "type": "number"
         },
-        "herd_id": {
+        "channel": {},
+        "claimId": {
           "type": "string"
         },
-        "implement_id": {
+        "clientId": {
           "type": "string"
         },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_sensorsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "subscribe",
-    "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.",
-    "domain": "observe",
-    "action": "subscribe",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "subscribeInput",
-      "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
+        "colonyId": {
           "type": "string"
         },
         "colony_id": {
           "type": "string"
         },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "subscriptionId": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "subscribeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_subscriptions",
-    "description": "List active information subscriptions, covered advice sources and the current noise multiplier.",
-    "domain": "observe",
-    "action": "get_subscriptions",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_subscriptionsInput",
-      "description": "List active information subscriptions, covered advice sources and the current noise multiplier.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
+        "completed": {},
+        "contractId": {
           "type": "string"
         },
         "contract_id": {
           "type": "string"
         },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
+        "costCents": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_subscriptionsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "scout_field_visit",
-    "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
-    "domain": "observe",
-    "action": "scout_visit",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "scout_field_visitInput",
-      "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "fieldId": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "focus": {},
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "scout_field_visitOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_scouting_history",
-    "description": "Return bounded per-field scouting history and a latest-read summary for one field or all fields.",
-    "domain": "observe",
-    "action": "get_scouting_history",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_scouting_historyInput",
-      "description": "Return bounded per-field scouting history and a latest-read summary for one field or all fields.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "fieldId": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_scouting_historyOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "run_strip_trial",
-    "description": "Start an on-farm variety strip trial on a field with two varieties, 2-6 replicates and a 1-3 year duration. Costs cash and owner hours; results arrive after each crop year and are noisy but multi-year.",
-    "domain": "observe",
-    "action": "run_trial",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "run_strip_trialInput",
-      "description": "Start an on-farm variety strip trial on a field with two varieties, 2-6 replicates and a 1-3 year duration. Costs cash and owner hours; results arrive after each crop year and are noisy but multi-year.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
         "cropId": {
           "type": "string"
         },
@@ -768,39 +423,126 @@
           "type": "string"
         },
         "cursor": {},
-        "durationYears": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "focus": {},
+        "force": {},
         "fromDay": {
           "type": "number"
         },
         "from_day": {
           "type": "number"
         },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
         "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
           "type": "string"
         },
         "implement_id": {
           "type": "string"
         },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
         "limit": {},
+        "lineId": {
+          "type": "string"
+        },
         "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
           "type": "string"
         },
         "lot_id": {
           "type": "string"
         },
+        "machineId": {
+          "type": "string"
+        },
         "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
           "type": "string"
         },
         "operator_id": {
           "type": "string"
         },
+        "orderId": {
+          "type": "string"
+        },
         "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
           "type": "string"
         },
         "policy_id": {
@@ -809,19 +551,60 @@
         "premises_id": {
           "type": "string"
         },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
         "product_id": {
           "type": "string"
         },
         "program_id": {
           "type": "string"
         },
-        "replicates": {},
-        "reps": {},
-        "stripAcres": {
+        "quantity": {},
+        "quantityKg": {
           "type": "number"
         },
-        "strip_acres": {
+        "quantityL": {},
+        "rate": {
           "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
         },
         "supplier_id": {
           "type": "string"
@@ -832,9 +615,25 @@
         "to_day": {
           "type": "number"
         },
-        "varietyA": {},
-        "varietyB": {},
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
         "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
           "type": "string"
         },
         "worker_id": {
@@ -844,14 +643,16 @@
         "year_index": {
           "type": "number"
         },
-        "years": {},
+        "zoneId": {
+          "type": "string"
+        },
         "zone_id": {
           "type": "string"
         }
       }
     },
     "outputSchema": {
-      "title": "run_strip_trialOutput",
+      "title": "get_crop_guideOutput",
       "type": "object",
       "properties": {
         "ok": {

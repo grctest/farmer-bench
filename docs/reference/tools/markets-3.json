@@ -1,399 +1,84 @@
 [
   {
-    "name": "sell_direct",
-    "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.",
+    "name": "get_contractor_rate",
+    "description": "Return contractor rate.",
     "domain": "markets",
-    "action": "sell_direct",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "sell_directInput",
-      "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "channel": {},
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop": {},
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "qty": {
-          "type": "number"
-        },
-        "quantity": {},
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "sell_directOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "appeal_contract_default",
-    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
-    "domain": "markets",
-    "action": "appeal_default",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "appeal_contract_defaultInput",
-      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "buyer": {},
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "appeal_contract_defaultOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_market_standing",
-    "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
-    "domain": "markets",
-    "action": "get_market_standing",
+    "action": "get_contractor_rate",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_market_standingInput",
-      "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+      "title": "get_contractor_rateInput",
+      "description": "Return contractor rate.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "acres": {
+          "type": "number"
+        },
         "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
           "type": "string"
         },
         "animal_id": {
           "type": "string"
         },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "baseCents": {
+          "type": "number"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
         "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
           "type": "string"
         },
         "contract_id": {
           "type": "string"
         },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {},
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
+        "costCents": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "limit": {},
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_market_standingOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_markets",
-    "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid, or assess a live animal against target-weight marketing classes.",
-    "domain": "markets",
-    "action": "manage_markets",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_marketsInput",
-      "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid, or assess a live animal against target-weight marketing classes.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
+        "coverageLevel": {},
+        "crewSize": {},
         "crop": {},
         "cropId": {
           "type": "string"
@@ -401,10 +86,236 @@
         "crop_id": {
           "type": "string"
         },
-        "weightKg": {
+        "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
           "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {},
+        "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "remainingCapacityPct": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
         },
         "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
@@ -412,7 +323,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_marketsOutput",
+      "title": "get_contractor_rateOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -436,315 +347,314 @@
     }
   },
   {
-    "name": "offer_agritourism",
-    "description": "Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts revenue and labour, bounded by season and daily headcount.",
+    "name": "price_hta",
+    "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
     "domain": "markets",
-    "action": "offer_agritourism",
+    "action": "price_hta",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "offer_agritourismInput",
-      "description": "Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts revenue and labour, bounded by season and daily headcount.",
+      "title": "price_htaInput",
+      "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "heads": {},
-        "offeringId": {
-          "type": "string"
-        },
-        "offering_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "offer_agritourismOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "acres": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "convert_field_to_energy",
-    "description": "Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.",
-    "domain": "markets",
-    "action": "convert_field_to_energy",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "convert_field_to_energyInput",
-      "description": "Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
+        },
         "action": {
           "type": "string"
         },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
-        "technology": {},
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "convert_field_to_energyOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "focus": {},
+        "force": {},
+        "fromDay": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "settle_energy_contracts",
-    "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
-    "domain": "markets",
-    "action": "settle_energy_contracts",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "settle_energy_contractsInput",
-      "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "settle_energy_contractsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "from_day": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_digester",
-    "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
-    "domain": "markets",
-    "action": "build_digester",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_digesterInput",
-      "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_digesterOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "fuelCents": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "settle_biogas_revenue",
-    "description": "Collect one year of biogas contract revenue from an installed digester.",
-    "domain": "markets",
-    "action": "settle_biogas_revenue",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "settle_biogas_revenueInput",
-      "description": "Collect one year of biogas contract revenue from an installed digester.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "settle_biogas_revenueOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "head": {},
+        "headCount": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "apply_digestate",
-    "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
-    "domain": "markets",
-    "action": "apply_digestate",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "apply_digestateInput",
-      "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
+        },
+        "herdId": {
           "type": "string"
         },
-        "fieldId": {
+        "herd_id": {
           "type": "string"
         },
-        "field_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "apply_digestateOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "hiveCount": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_enterprise_status",
-    "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, and the published offering catalogue.",
-    "domain": "markets",
-    "action": "get_enterprise_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_enterprise_statusInput",
-      "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, and the published offering catalogue.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inputProductId": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {},
+        "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -754,56 +664,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_enterprise_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "sell_fish",
-    "description": "Sell fish lots at the published provisional price.",
-    "domain": "markets",
-    "action": "sell_fish",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "sell_fishInput",
-      "description": "Sell fish lots at the published provisional price.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "quantityLb": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "sell_fishOutput",
+      "title": "price_htaOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -642,7 +642,7 @@ export function consumeStoredForage(
   readonly takenKg: number;
   readonly takenCents: number;
 } {
-  let remaining = Math.max(0, wantKg);
+  let remaining = Math.max(0, Math.round(wantKg));
   let takenKg = 0;
   let takenCents = 0;
   const next = inventory.map((lot) => {

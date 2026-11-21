@@ -9,15 +9,15 @@ import {
   CALIBRATED_LENDERS,
   CALIBRATED_PROGRAMS,
   CALIBRATED_TAX,
-  commercialDenialReason,
   CONTRACT_FEE_BANDS,
+  commercialDenialReason,
   crpRentalCentsPerAcre,
   deferredPayStorageFeeCents,
   eqipCoverCropRateCentsPerAcre,
-  farmlandValueCentsPerAcre,
-  finbinTop20PercentStatus,
   FSA_CALIBRATED_REFERENCE_CENTS,
   FSA_CALIBRATED_RULES,
+  farmlandValueCentsPerAcre,
+  finbinTop20PercentStatus,
   fsaFallbackProduct,
   fsaNetPaymentCents,
   fsaSequestrationCents,
@@ -33,18 +33,18 @@ import {
   prepaidInputCapCents,
   RMA_CROP_PROFILES,
   RMA_DEADLINES,
+  rankProgramApplications,
   rmaClaimTimeliness,
   rmaFinalPlantingDay,
   rmaHarvestPriceCentsPerBu,
   rmaPreventedPlantingFactor,
   rmaProducerPremiumCentsPerAcre,
-  rankProgramApplications,
-  section179DeductionCents,
   STORY_COUNTY_LAND,
+  section179DeductionCents,
   storyCountyCashRentCentsPerAcre,
 } from '../../../src/farmbench/engine/calibrated-finance.ts';
-import { DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU as wiredRollFee } from '../../../src/farmbench/engine/marketing-contracts.ts';
 import { preventedPlantingCentsForCrop } from '../../../src/farmbench/engine/insurance-engine.ts';
+import { DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU as wiredRollFee } from '../../../src/farmbench/engine/marketing-contracts.ts';
 
 // @lat: [[unit-engine#Engine unit tests#calibrated finance values (Plan 29 batch 3)]]
 describe('calibrated finance values (Plan 29 batch 3)', () => {
@@ -81,13 +81,15 @@ describe('calibrated finance values (Plan 29 batch 3)', () => {
     expect(RMA_DEADLINES.premiumDueDay).toBe(227);
     expect(RMA_DEADLINES.latePlantingMaxDays).toBe(25);
     expect(RMA_DEADLINES.latePlantingLossPctPerDay).toBe(1);
-    expect(rmaClaimTimeliness({ lossDay: 300, reportedDay: 302 }).timely).toBe(true);
+    expect(rmaClaimTimeliness({ lossDay: 300, reportedDay: 302 }).timely).toBe(
+      true,
+    );
     expect(rmaClaimTimeliness({ lossDay: 300, reportedDay: 304 }).reason).toBe(
       'late_72_hour_notice',
     );
-    expect(
-      rmaClaimTimeliness({ lossDay: 345, reportedDay: 346 }).reason,
-    ).toBe('after_dec10_hard_cutoff');
+    expect(rmaClaimTimeliness({ lossDay: 345, reportedDay: 346 }).reason).toBe(
+      'after_dec10_hard_cutoff',
+    );
     expect(rmaPreventedPlantingFactor('corn')).toBe(0.55);
     expect(rmaPreventedPlantingFactor('soybean')).toBe(0.6);
     expect(preventedPlantingCentsForCrop(10, 50_000, 'soybean')).toBe(300_000);
@@ -182,9 +184,9 @@ describe('calibrated finance values (Plan 29 batch 3)', () => {
       'dscr_below_1_15',
     );
     expect(fsaFallbackProduct(healthy)).toBeNull();
-    expect(
-      fsaFallbackProduct({ ...healthy, debtToAsset: 0.8 }),
-    ).toBe('government_guaranteed');
+    expect(fsaFallbackProduct({ ...healthy, debtToAsset: 0.8 })).toBe(
+      'government_guaranteed',
+    );
   });
 
   test('Story County rent, land value and FINBIN benchmarks are calibrated', () => {

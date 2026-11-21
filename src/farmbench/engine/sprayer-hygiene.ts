@@ -116,9 +116,14 @@ export function hygieneFor(state: FarmState): SprayerHygieneState | undefined {
 }
 
 /** True when a machine id has been registered into the hygiene domain. */
-export function isSprayerMachineRegistered(state: FarmState, machineId: string): boolean {
+export function isSprayerMachineRegistered(
+  state: FarmState,
+  machineId: string,
+): boolean {
   return (
-    hygieneFor(state)?.machines.some((machine) => machine.machineId === machineId) ?? false
+    hygieneFor(state)?.machines.some(
+      (machine) => machine.machineId === machineId,
+    ) ?? false
   );
 }
 

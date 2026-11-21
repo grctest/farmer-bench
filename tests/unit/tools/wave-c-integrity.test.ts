@@ -1,0 +1,158 @@
+/** Wave C integrity regressions: no hidden truth, honest no-ops, per-day capacity. */
+import { describe, expect, test } from 'bun:test';
+import { pestPressureComponents } from '../../../src/farmbench/engine/agronomy.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  processValueAddedBatch,
+  type ValueAddedState,
+} from '../../../src/farmbench/engine/value-added-processing.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+describe('hidden truth stays inside the engine', () => {
+  test('get_advice never publishes the underlying truth', async () => {
+    const session = createSession(await createRun({ seed: 'wave-c-advice' }));
+    const result = await invokeTool(session, 'get_advice', {
+      source: 'crop_consultant',
+      topic: 'price',
+    });
+    expect(result.code).toBe('OK');
+    const observation = (
+      result.data as { observation: Record<string, unknown> }
+    ).observation;
+    expect(observation['truth']).toBeUndefined();
+    expect(observation['value']).toBeDefined();
+    expect(observation['accuracy']).toBeDefined();
+  });
+
+  test('scout_field reports noisy observations, not raw pest truth', async () => {
+    const run = await createRun({ seed: 'wave-c-scout' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((field) => ({
+          ...field,
+          cropStand: {
+            cropId: 'corn_early',
+            stage: 'vegetative',
+            plantingDay: 1,
+            plantingYear: 0,
+            populationFactor: 1,
+            seedQuality: 1,
+            soilClassMultiplier: 1,
+            plantingFitness: 1,
+            yieldPotentialPerAcre: 200,
+            yieldUnit: 'bu',
+            valuation: {
+              kind: 'annual',
+              referencePriceCentsPerUnit: 500,
+              harvestCostCentsPerUnit: 100,
+              expectedCutsPerYear: 1,
+              standLifeYears: 1,
+              establishmentCostCentsPerAcre: 0,
+            },
+          } as NonNullable<FarmState['fields'][number]['cropStand']>,
+        })),
+      },
+    };
+    const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
+    const result = await invokeTool(session, 'scout_field', {
+      field_id: fieldId,
+      focus: 'pest',
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as { weeds: number; insects: number };
+    const truth = pestPressureComponents(
+      'wave-c-scout',
+      session.run.state.clock.day,
+      fieldId,
+      'corn_early',
+      0,
+    );
+    expect(Math.round(truth.weeds * 100) / 100).not.toBe(data.weeds);
+  });
+});
+
+describe('honest no-op tools and bounded capacity', () => {
+  test('place_limit_order declares that no fill is simulated', async () => {
+    const session = createSession(await createRun({ seed: 'wave-c-limit' }));
+    const before = session.run.state.finance.cashCents;
+    const result = await invokeTool(session, 'place_limit_order', {
+      priceCents: 500,
+      expiresDay: 10,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      fillSimulated: boolean;
+      cashEffectCents: number;
+    };
+    expect(data.fillSimulated).toBe(false);
+    expect(data.cashEffectCents).toBe(0);
+    expect(session.run.state.finance.cashCents).toBe(before);
+  });
+
+  test('value-added capacity is shared across batches in one day', async () => {
+    const run = await createRun({ seed: 'wave-c-capacity' });
+    const valueAdded: ValueAddedState = {
+      lines: [
+        {
+          id: 'VAL-LINE-1',
+          kind: 'cheese',
+          installedYearIndex: 0,
+          installedDay: 1,
+        },
+      ],
+      batches: [],
+    };
+    let state: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, cashCents: 10_000_000 },
+      extendedSystems: {
+        ...run.state.extendedSystems,
+        valueAdded,
+      },
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'RAW-MILK-A',
+          productId: 'milk',
+          quantity: 100,
+          unit: 'kg',
+          valueCents: 42_000,
+          grade: 'A',
+        },
+        {
+          id: 'RAW-MILK-B',
+          productId: 'milk',
+          quantity: 100,
+          unit: 'kg',
+          valueCents: 42_000,
+          grade: 'A',
+        },
+      ],
+    };
+    const first = processValueAddedBatch(
+      state,
+      'VAL-LINE-1',
+      'RAW-MILK-A',
+      state.clock,
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    state = first.state;
+    const second = processValueAddedBatch(
+      state,
+      'VAL-LINE-1',
+      'RAW-MILK-B',
+      state.clock,
+    );
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.code).toBe('CAPACITY_EXCEEDED');
+  });
+});

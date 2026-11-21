@@ -1,5 +1,6 @@
 /** Defines agent tools for hiring, scheduling, and managing farm workers. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 
 import { recordCertificationPractice } from '../../engine/certifications.ts';
 import {
@@ -12,6 +13,8 @@ import {
   applyCertificationInspection,
   compileInspectionPacket,
   HIRE_MARKET_BASE_COST_CENTS,
+  hireMarketCandidate,
+  hireMarketPoolSize,
   hireSurgeMultiplier,
   hiringCostCents,
   NIGHT_EMERGENCY_HOURS,
@@ -66,7 +69,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'hire',
       phase: 'M/A/E',
       description:
-        'Hire a worker (role operator/field/livestock/logistics; skill 0.3-2.0; wage within catalog bands; optional certifications like sprayer_applicator, cdl, equipment_training). $50 hiring cost, 14-day onboarding ramp for skill<0.8.',
+        'Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands; optional certifications like sprayer_applicator, cdl, equipment_training). $50 hiring cost, 14-day onboarding ramp for skill<0.8.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const existing = state.labour?.workers ?? [];
@@ -88,7 +91,47 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { role, validRoles },
           };
         }
-        const skill = numberArg(input, 'skill', 1);
+        // Hire-market depth is seeded by the run and the crop-year week. A
+        // caller may name a pool slot with `index`; when no explicit skill is
+        // declared the candidate's quality binds instead of a perfect hire.
+        const seasonPhase =
+          stringArg(input, 'seasonPhase') ||
+          stringArg(input, 'season_phase') ||
+          'normal';
+        if (seasonPhase.length > 32) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'seasonPhase', reason: 'max 32 chars' },
+          };
+        }
+        const marketSeed =
+          context?.seed === undefined || context.seed.length === 0
+            ? 'farmbench'
+            : context.seed;
+        const marketWeek = Math.max(0, Math.floor((state.clock.day - 1) / 7));
+        const marketPoolSize = hireMarketPoolSize(
+          marketSeed,
+          seasonPhase,
+          marketWeek,
+        );
+        const requestedIndex = numberArg(input, 'index', Number.NaN);
+        const marketIndex = Number.isSafeInteger(requestedIndex)
+          ? Math.max(0, Math.min(marketPoolSize - 1, requestedIndex))
+          : undefined;
+        const marketCandidate =
+          marketIndex === undefined
+            ? undefined
+            : hireMarketCandidate(
+                marketSeed,
+                seasonPhase,
+                marketWeek,
+                marketIndex,
+              );
+        const skill =
+          marketCandidate !== undefined && input['skill'] === undefined
+            ? marketCandidate.skill
+            : numberArg(input, 'skill', 1);
         if (!Number.isFinite(skill) || skill < 0.3 || skill > 2) {
           return {
             state,
@@ -134,11 +177,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           : [];
         // Reliability pricing: cheap-but-unreliable hires name their odds up
         // front; the seam records them instead of hiding them in morale.
-        const reliabilityScore = numberArg(
-          input,
-          'reliabilityScore',
-          numberArg(input, 'reliability_score', 0.85),
-        );
+        const reliabilityScore =
+          marketCandidate !== undefined &&
+          input['reliabilityScore'] === undefined &&
+          input['reliability_score'] === undefined
+            ? marketCandidate.reliabilityScore
+            : numberArg(
+                input,
+                'reliabilityScore',
+                numberArg(input, 'reliability_score', 0.85),
+              );
         if (
           !Number.isFinite(reliabilityScore) ||
           reliabilityScore < 0.6 ||
@@ -193,17 +241,6 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // T11 crunch hiring: the season phase selects the surge band
         // (planting/harvest/calving); anything else prices off peak so
         // existing calls keep the $50 base exactly.
-        const seasonPhase =
-          stringArg(input, 'seasonPhase') ||
-          stringArg(input, 'season_phase') ||
-          'normal';
-        if (seasonPhase.length > 32) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'seasonPhase', reason: 'max 32 chars' },
-          };
-        }
         const surgeMultiplier = hireSurgeMultiplier(seasonPhase);
         // Short-notice cover while the owner is out costs a premium. This is
         // the priced workaround that makes an owner injury survivable but
@@ -319,12 +356,127 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
             seasonPhase,
             surgeMultiplier,
+            marketPoolSize,
+            ...(marketIndex === undefined
+              ? {}
+              : {
+                  marketIndex,
+                  marketSkill: marketCandidate?.skill,
+                  marketReliabilityScore: marketCandidate?.reliabilityScore,
+                }),
             onboardingDays: skill >= 0.8 ? 0 : 14,
             reliabilityScore,
             noShowProb,
             workersCompCovered,
             ...(escalationContact.length === 0 ? {} : { escalationContact }),
           },
+        };
+      },
+    },
+  },
+  {
+    order: 47.1,
+    tool: {
+      name: 'promote_worker',
+      domain: 'labor',
+      action: 'promote',
+      phase: 'M/A/E',
+      description:
+        'Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId = stringArgAny(input, 'workerId', 'worker_id');
+        const worker = (state.labour?.workers ?? []).find(
+          (candidate) => candidate.id === workerId,
+        );
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        if (!worker.employed || workerId === ORG_OWNER_ID) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'only an employed hand can be promoted' },
+          };
+        }
+        if (worker.role === 'foreman') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workerId, reason: 'worker is already a foreman' },
+          };
+        }
+        const workers = (state.labour?.workers ?? []).map((candidate) =>
+          candidate.id === workerId
+            ? { ...candidate, role: 'foreman' }
+            : candidate,
+        );
+        return {
+          state: {
+            ...state,
+            labour: {
+              workers,
+              wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+            },
+          },
+          code: 'OK',
+          data: {
+            workerId,
+            role: 'foreman',
+            canSupervise: true,
+            enablingTool: 'assign_report',
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 47.2,
+    tool: {
+      name: 'get_hire_market',
+      domain: 'labor',
+      action: 'get_hire_market',
+      phase: '*',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          seasonPhase: { type: 'string' },
+          season_phase: { type: 'string' },
+          index: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+      },
+      description:
+        'Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const seasonPhase =
+          stringArg(input, 'seasonPhase') ||
+          stringArg(input, 'season_phase') ||
+          'normal';
+        if (seasonPhase.length > 32) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'seasonPhase', reason: 'max 32 chars' },
+          };
+        }
+        const marketSeed =
+          context?.seed === undefined || context.seed.length === 0
+            ? 'farmbench'
+            : context.seed;
+        const weekIndex = Math.max(0, Math.floor((state.clock.day - 1) / 7));
+        const poolSize = hireMarketPoolSize(marketSeed, seasonPhase, weekIndex);
+        const candidates = Array.from({ length: poolSize }, (_, index) => ({
+          index,
+          ...hireMarketCandidate(marketSeed, seasonPhase, weekIndex, index),
+        }));
+        return {
+          state,
+          code: 'OK',
+          data: { seasonPhase, weekIndex, poolSize, candidates },
         };
       },
     },
@@ -543,10 +695,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const assignedBy = managerId === ORG_OWNER_ID ? 'owner' : 'foreman';
+        // A valid standing foreman supervises the work even when the caller
+        // only names the owner; the org tree now reaches work grading.
+        const standingManagerId = (state.workerSeams ?? []).find(
+          (seam) => seam.workerId === worker.id,
+        )?.managerId;
+        const supervisorId =
+          managerId !== ORG_OWNER_ID && canSupervise(state, managerId)
+            ? managerId
+            : standingManagerId !== undefined &&
+                canSupervise(state, standingManagerId)
+              ? standingManagerId
+              : undefined;
         const planned = planChore({
           state,
           worker,
           kind,
+          managerId: supervisorId,
           hours:
             typeof input['hours'] === 'number' ||
             typeof input['duration'] === 'number'
@@ -761,6 +926,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             effectiveHours: plan.effectiveHours,
             payCents: plan.payCents,
             workQuality: plan.workQuality,
+            ...(supervisorId === undefined ? {} : { supervisorId }),
             onboarding: plan.onboarding,
             auditId,
             reliabilityScore: reliabilityScoreFor(state, worker.id),
@@ -1087,7 +1253,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...inspection.state.notices,
               {
-                id: `NOTICE-AUDIT-${state.clock.yearIndex}-${state.clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-AUDIT-${state.clock.yearIndex}-${state.clock.day}`,
+                  inspection.state.notices,
+                ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,

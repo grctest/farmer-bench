@@ -565,6 +565,8 @@ export function planChore(input: {
   readonly targetId?: string | undefined;
   readonly stopRule?: string | undefined;
   readonly escalationContact?: string | undefined;
+  /** Standing manager/foreman who issued this chore; absent means the owner. */
+  readonly managerId?: string | undefined;
   readonly seed: string;
 }):
   | {
@@ -682,9 +684,12 @@ export function planChore(input: {
   const seam = (input.state.workerSeams ?? []).find(
     (entry) => entry.workerId === input.worker.id,
   );
+  // A named escalation contact or a real standing foreman counts as
+  // supervision; a hand left under the owner alone does not.
   const supervised =
     (input.escalationContact ?? '').trim().length > 0 ||
     (seam?.escalationContact ?? '').length > 0 ||
+    input.managerId !== undefined ||
     spec.escalationBelowSkill === undefined;
   return {
     ok: true,

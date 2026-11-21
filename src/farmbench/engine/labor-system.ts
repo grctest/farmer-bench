@@ -1,4 +1,5 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
@@ -333,7 +334,10 @@ function advanceOwnerWellbeingTick(
       };
       unavailable = true;
       notices.push({
-        id: `NOTICE-OWNER-INJURY-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-OWNER-INJURY-${clock.yearIndex}-${clock.day}`,
+          notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
@@ -388,7 +392,10 @@ function advanceOwnerWellbeingTick(
       ]);
       financeCashCents = accountBalanceCents(ledger, 'cash');
       notices.push({
-        id: `NOTICE-OWNER-SICKPAY-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-OWNER-SICKPAY-${clock.yearIndex}-${clock.day}`,
+          notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
@@ -415,7 +422,10 @@ function advanceOwnerWellbeingTick(
     notices: [
       ...notices,
       {
-        id: `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
+          notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
@@ -507,7 +517,10 @@ function applyHouseholdNight(
     notices: [
       ...state.notices,
       {
-        id: `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
+          state.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,
@@ -516,6 +529,30 @@ function applyHouseholdNight(
       },
     ],
   };
+}
+
+/** Runs the full set of nightly domain passes in canonical order. */
+function runNightDomainPasses(
+  state: FarmState,
+  clock: FarmState['clock'],
+  seed: string,
+): FarmState {
+  let next = advanceOwnerIllnessNight(state, clock, seed);
+  next = advanceDelegationNight(next, seed);
+  next = advanceWorkerPerformanceNight(next);
+  next = advanceIncidentsNight(next, clock);
+  next = advanceReproductionNight(next, clock, seed);
+  next = advanceProcessingNight(next, clock);
+  next = advanceForageNight(next, clock, seed);
+  next = advanceHatcheryNight(next, clock, seed);
+  next = advanceLayerProgramNight(next, clock);
+  next = advancePredationNight(next, seed);
+  next = advanceWorkWindowNight(next, clock, seed);
+  next = advanceGreenhouseNight(next, clock, seed);
+  next = advanceWaterOpsNight(next, clock, seed);
+  next = advanceHerdWorkNight(next, clock, seed);
+  next = advanceLabourComplianceNight(next);
+  return next;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
@@ -546,23 +583,25 @@ export function createLaborSystem(): TickSystem {
         }
       }
       if (state.labour === undefined) {
-        // Owner-only farms still get the household seam at night; the labour
-        // wage paths below need hired hands.
-        let alone = state;
+        // Owner-only farms skip the wage paths below (no hired hands), but at
+        // night still advance every domain pass the hired-labour path runs.
+        let alone = advanceOwnerWellbeingTick(
+          state,
+          clock,
+          hoursByOperator,
+          seed,
+        );
+        if (isNight) {
+          alone = runNightDomainPasses(alone, clock, seed);
+        } else {
+          alone = advanceLabourComplianceNight(
+            advanceDelegationNight(alone, seed),
+          );
+        }
         if (isNight && alone.extendedSystems?.household !== undefined) {
           alone = applyHouseholdNight(alone, clock);
         }
-        return advanceLabourComplianceNight(
-          advanceDelegationNight(
-            advanceOwnerWellbeingTick(
-              isNight ? advanceOwnerIllnessNight(alone, clock, seed) : alone,
-              clock,
-              hoursByOperator,
-              seed,
-            ),
-            seed,
-          ),
-        );
+        return alone;
       }
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
@@ -885,21 +924,7 @@ export function createLaborSystem(): TickSystem {
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
-        next = advanceOwnerIllnessNight(next, clock, seed);
-        next = advanceDelegationNight(next, seed);
-        next = advanceWorkerPerformanceNight(next);
-        next = advanceIncidentsNight(next, clock);
-        next = advanceReproductionNight(next, clock, seed);
-        next = advanceProcessingNight(next, clock);
-        next = advanceForageNight(next, clock, seed);
-        next = advanceHatcheryNight(next, clock, seed);
-        next = advanceLayerProgramNight(next, clock);
-        next = advancePredationNight(next, seed);
-        next = advanceWorkWindowNight(next, clock, seed);
-        next = advanceGreenhouseNight(next, clock, seed);
-        next = advanceWaterOpsNight(next, clock, seed);
-        next = advanceHerdWorkNight(next, clock, seed);
-        next = advanceLabourComplianceNight(next);
+        next = runNightDomainPasses(next, clock, seed);
       }
       if (isNight && next.extendedSystems?.household !== undefined) {
         next = applyHouseholdNight(next, clock);
@@ -909,7 +934,10 @@ export function createLaborSystem(): TickSystem {
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-HOUSEHOLD-LABOUR-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,

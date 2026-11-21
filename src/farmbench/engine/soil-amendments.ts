@@ -73,13 +73,26 @@ export type AmendmentResult =
     }
   | { readonly ok: false; readonly code: string };
 
+/** Dated record carrying the crop year in which its capped window ends. */
+type PersistentAmendmentRecord = AmendmentRecord & {
+  readonly untilYearIndex?: number;
+};
+
 /** True while an application is inside its persistence window. */
-function isActive(record: AmendmentRecord, clock: SimClock): boolean {
-  return (
-    record.appliedYearIndex === clock.yearIndex &&
-    clock.day >= record.appliedDay &&
-    clock.day <= record.untilDay
-  );
+function isActive(record: PersistentAmendmentRecord, clock: SimClock): boolean {
+  if (clock.yearIndex < record.appliedYearIndex) return false;
+  if (
+    record.untilYearIndex !== undefined &&
+    clock.yearIndex > record.untilYearIndex
+  ) {
+    return false;
+  }
+  // `untilDay` is an absolute day in the applied-year frame, capped at the
+  // persisted invariant limit of 730, so it can span into a later year.
+  const start = record.appliedYearIndex * 365 + record.appliedDay;
+  const end = record.appliedYearIndex * 365 + record.untilDay;
+  const now = clock.yearIndex * 365 + clock.day;
+  return now >= start && now <= end;
 }
 
 /** Buys and records one soil amendment on a field. */
@@ -105,12 +118,16 @@ export function applySoilAmendment(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const record: AmendmentRecord = {
+  // Cap the absolute expiry day at the persisted invariant limit (730) and
+  // record the expiry year so multi-year products survive the year boundary.
+  const untilDay = Math.min(730, clock.day + profile.persistenceDays);
+  const record: PersistentAmendmentRecord = {
     id: `AM-${clock.yearIndex}-${clock.day}-${records.length + 1}`,
     amendmentId,
     appliedYearIndex: clock.yearIndex,
     appliedDay: clock.day,
-    untilDay: Math.min(365, clock.day + profile.persistenceDays),
+    untilDay,
+    untilYearIndex: clock.yearIndex + Math.floor((untilDay - 1) / 365),
   };
   const ledger = postLedgerEntry(
     state.ledger,

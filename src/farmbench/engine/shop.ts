@@ -178,8 +178,7 @@ export function onHandParts(state: FarmState, partId: ShopPartId): number {
   const line = shopFor(state).parts.find((item) => item.partId === partId);
   if (line === undefined) return 0;
   if (line.arrivesDay === null) return line.quantity;
-  const arrivalOrdinal =
-    (line.arrivesYearIndex ?? 0) * 365 + line.arrivesDay;
+  const arrivalOrdinal = (line.arrivesYearIndex ?? 0) * 365 + line.arrivesDay;
   const now = state.clock.yearIndex * 365 + state.clock.day;
   return arrivalOrdinal > now ? 0 : line.quantity;
 }
@@ -294,8 +293,7 @@ export function completeRepairJob(
   const job = shop.jobs[index];
   if (job === undefined) return { ok: false, state, code: 'NOT_FOUND' };
   if (job.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
-  const readyOrdinal =
-    (job.readyYearIndex ?? 0) * 365 + job.readyDay;
+  const readyOrdinal = (job.readyYearIndex ?? 0) * 365 + job.readyDay;
   if (clock.yearIndex * 365 + clock.day < readyOrdinal) {
     return { ok: false, state, code: 'NOT_READY' };
   }

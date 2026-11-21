@@ -6,6 +6,7 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
 import { recordTreatment } from './livestock-health.ts';
 import { drenchEfficacy } from './livestock-husbandry.ts';
 import { powerAvailable } from './power-system.ts';
@@ -181,7 +182,10 @@ export function runWeighSession(
           ? {
               ...herd,
               avgWeightKg: Math.round(
-                (herd.avgWeightKg ?? 500) * (0.97 + noise * 0.06),
+                (herd.avgWeightKg ??
+                  DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ??
+                  80) *
+                  (0.97 + noise * 0.06),
               ),
             }
           : herd,

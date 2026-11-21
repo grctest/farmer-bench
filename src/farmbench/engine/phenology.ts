@@ -445,13 +445,20 @@ function addQualitySample(
   quality: DailyQualityInputs,
   gdd: number,
 ): DailyQualityAccumulator {
+  const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+  const waterQuality = clamp01(quality.waterQuality);
+  const nutrientQuality = clamp01(quality.nutrientQuality);
+  const thermalQuality = clamp01(quality.thermalQuality);
+  const pestQuality = clamp01(quality.pestQuality);
+  const physicalQuality = clamp01(quality.physicalQuality);
+  const managementQuality = clamp01(quality.managementQuality);
   const values = [
-    quality.waterQuality,
-    quality.nutrientQuality,
-    quality.thermalQuality,
-    quality.pestQuality,
-    quality.physicalQuality,
-    quality.managementQuality,
+    waterQuality,
+    nutrientQuality,
+    thermalQuality,
+    pestQuality,
+    physicalQuality,
+    managementQuality,
   ];
   if (
     values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
@@ -470,16 +477,13 @@ function addQualitySample(
     ...accumulator,
     tickCount: accumulator.tickCount + 1,
     thermalGddWeight: accumulator.thermalGddWeight + gdd,
-    waterQualitySum: accumulator.waterQualitySum + quality.waterQuality,
-    nutrientQualitySum:
-      accumulator.nutrientQualitySum + quality.nutrientQuality,
+    waterQualitySum: accumulator.waterQualitySum + waterQuality,
+    nutrientQualitySum: accumulator.nutrientQualitySum + nutrientQuality,
     thermalQualityWeightedSum:
-      accumulator.thermalQualityWeightedSum + quality.thermalQuality * gdd,
-    pestQualitySum: accumulator.pestQualitySum + quality.pestQuality,
-    physicalQualitySum:
-      accumulator.physicalQualitySum + quality.physicalQuality,
-    managementQualitySum:
-      accumulator.managementQualitySum + quality.managementQuality,
+      accumulator.thermalQualityWeightedSum + thermalQuality * gdd,
+    pestQualitySum: accumulator.pestQualitySum + pestQuality,
+    physicalQualitySum: accumulator.physicalQualitySum + physicalQuality,
+    managementQualitySum: accumulator.managementQualitySum + managementQuality,
     pollinationFactorSum:
       (accumulator.pollinationFactorSum ?? accumulator.tickCount) +
       pollinationFactor,

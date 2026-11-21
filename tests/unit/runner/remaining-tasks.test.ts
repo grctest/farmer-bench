@@ -137,8 +137,8 @@ describe('deeper succession', () => {
     });
     expect(transferred.code).toBe('UNKNOWN_TOOL');
     expect(session.run.state.succession).toBeUndefined();
-    expect(
-      session.run.state.extendedSystems?.successionPlan?.successorId,
-    ).toBe('family-manager');
+    expect(session.run.state.extendedSystems?.successionPlan?.successorId).toBe(
+      'family-manager',
+    );
   });
 });

@@ -38,6 +38,18 @@
       "quoteProperties": "asNeeded"
     }
   },
+  "overrides": [
+    {
+      "includes": ["scripts/**", "src/farmbench/cli.ts", "src/farmbench/cli/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    }
+  ],
   "files": {
     "includes": [
       "**",

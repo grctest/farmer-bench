@@ -13,7 +13,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/enterprise-economics.md` — chains, value-added; `lat.md/events-markets.md` and `lat.md/marketing-channels.md` — prices and sale paths.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/compliance-trade.md` (food safety, labels), `lat.md/machinery-labor.md` (inputs and TMR).
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a cattle-only enterprise is supposed to be able to do. Pay attention to `realism_v1 --livestock-detail cohort|individual`, since herd depth is central to this strategy.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a cattle-only enterprise is supposed to be able to do. Pay attention to `realism_v1 --livestock-detail cohort|individual`, since herd depth is central to this strategy.
 
 ## 2. Adopt the persona
 

@@ -9,11 +9,11 @@
  */
 import { canonicalHash } from '../core/canonical.ts';
 import { buildObservation, type Observation } from '../engine/observe.ts';
-import { scoreTaskInstruction } from '../engine/task-assignments.ts';
 import type {
   DelegationRecordState,
   FarmState,
 } from '../engine/state/types.ts';
+import { scoreTaskInstruction } from '../engine/task-assignments.ts';
 import { type BatchCall, invokeTool, type ToolSession } from './dispatcher.ts';
 
 const MAX_DELEGATION_RECORDS = 400;

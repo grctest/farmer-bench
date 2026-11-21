@@ -108,3 +108,18 @@ export function idSequence<K extends IdKind>(kind: K, value: string): number {
   const id = parseId(kind, value);
   return Number(id.slice(ID_PREFIXES[kind].length + 1));
 }
+
+/**
+ * Returns a notice id that is unique against the supplied notices, suffixing
+ * repeated bases so several notices emitted in one tick cannot collide.
+ */
+export function uniqueNoticeId(
+  base: string,
+  notices: readonly { readonly id: string }[],
+): string {
+  const taken = new Set(notices.map((notice) => notice.id));
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}

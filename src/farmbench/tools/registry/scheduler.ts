@@ -9,6 +9,7 @@ import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
   availableCrewHours,
+  capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   overheadReserveHoursForState,
   phaseCapacity,
@@ -102,14 +103,26 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.',
       invoke: (state, _args, context) => {
-        const resources =
-          context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES;
+        const resources = capacityResourcesForState(
+          state,
+          context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+        );
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
-        const employed = (state.labour?.workers ?? []).filter(
-          (worker) => worker.employed,
-        ).length;
-        const effectiveCrew = Math.max(resources.crew, 1 + employed);
+        const effectiveCrew = resources.crew;
+        const boundMachines = new Set(
+          state.workOrders
+            .filter(
+              (order) =>
+                order.machineId !== null &&
+                (order.status === 'reserved' ||
+                  order.status === 'active' ||
+                  order.status === 'paused_weather' ||
+                  order.status === 'paused_operator' ||
+                  order.status === 'paused_zone_blocked'),
+            )
+            .map((order) => order.machineId),
+        );
         const queued = state.workOrders.filter(
           (order) => order.status === 'queued',
         ).length;
@@ -142,7 +155,15 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
             availableCrewHours: availableCrewHours(capacity, reserve),
+            crew: effectiveCrew,
             effectiveCrew,
+            machines: resources.machines,
+            trucks: resources.trucks,
+            boundMachines: boundMachines.size,
+            schedulableMachines: Math.max(
+              0,
+              resources.machines - boundMachines.size,
+            ),
             schedulableCrew: schedulableCrewSlots(effectiveCrew, reserve),
             workOrders: state.workOrders.length,
             queued,

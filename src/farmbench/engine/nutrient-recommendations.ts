@@ -506,9 +506,7 @@ export function cornNitrogenRecommendation(input: {
   const recommendedLbNPerAcre = Math.max(
     0,
     Math.round(
-      (midpoint -
-        appliedCreditLbNPerAcre +
-        cerealRyeImmobilizationLbNPerAcre) *
+      (midpoint - appliedCreditLbNPerAcre + cerealRyeImmobilizationLbNPerAcre) *
         10,
     ) / 10,
   );

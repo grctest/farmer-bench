@@ -37,6 +37,10 @@ import {
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  LB_PER_KG,
+  rawInputProductId,
+} from '../../engine/value-added-processing.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -142,6 +146,60 @@ export function manageLivestock(
 }
 
 type LivestockHerd = FarmState['livestock'][number];
+
+/** Daily outputs legitimately produced by `collect` for each species. Cull and
+ * meat aliases are deliberately absent: they are minted by cull/process paths. */
+const DAILY_COLLECT_PRODUCTS: Readonly<Record<string, readonly string[]>> = {
+  layer: ['eggs'],
+  dairy_cow: ['milk'],
+  sheep: ['wool'],
+};
+
+/** Daily collectable product ids for a species (empty for meat species). */
+function dailyCollectProducts(speciesId: string): readonly string[] {
+  return DAILY_COLLECT_PRODUCTS[speciesId] ?? [];
+}
+
+/** Resolves how many units of one product a herd can currently release. */
+function resolveProductUnitDraw(
+  herd: LivestockHerd,
+  productId: string,
+): { readonly stockUnits: number; readonly bucketBefore: number } {
+  const total = Math.max(0, Math.floor(herd.productUnits ?? 0));
+  const byProduct = herd.productUnitsByProductId;
+  if (byProduct === undefined)
+    return { stockUnits: total, bucketBefore: total };
+  const explicit = byProduct[productId];
+  if (explicit !== undefined) {
+    const bucket = Math.max(0, Math.floor(explicit));
+    return { stockUnits: Math.min(bucket, total), bucketBefore: bucket };
+  }
+  // Night ticks still accrue the shared pool only; adopt it for a species'
+  // single daily product so the per-product seam never blocks legitimate work.
+  if (dailyCollectProducts(herd.speciesId).length === 1) {
+    return { stockUnits: total, bucketBefore: total };
+  }
+  return { stockUnits: 0, bucketBefore: 0 };
+}
+
+/** Patches both the shared pool and the per-product seam after a draw. */
+function decrementProductUnits(
+  herd: LivestockHerd,
+  productId: string,
+  bucketBefore: number,
+  units: number,
+): Pick<LivestockHerd, 'productUnits' | 'productUnitsByProductId'> {
+  const byProduct = herd.productUnitsByProductId;
+  const productUnits = Math.max(0, (herd.productUnits ?? 0) - units);
+  if (byProduct === undefined) return { productUnits };
+  return {
+    productUnits,
+    productUnitsByProductId: {
+      ...byProduct,
+      [productId]: Math.max(0, bucketBefore - units),
+    },
+  };
+}
 
 type LivestockActionHandler = (
   state: FarmState,
@@ -304,6 +362,11 @@ function feedLivestock(
       hazard.code === 'MYCOTOXIN_RISK' && herd.speciesId === 'dairy_cow'
         ? 0
         : (herd.productUnits ?? 0),
+    ...(hazard.code === 'MYCOTOXIN_RISK' &&
+    herd.speciesId === 'dairy_cow' &&
+    herd.productUnitsByProductId !== undefined
+      ? { productUnitsByProductId: {} }
+      : {}),
     feedQuality: {
       qualityScore: feedQualityFromValue(
         feedReserveValueCents / Math.max(1, feedReserveKg),
@@ -409,6 +472,21 @@ function collectLivestock(
       },
     };
   }
+  // A shared product-unit pool let eggs/wool be relabelled as higher-value
+  // cull/meat products. Only a species' daily output is collectable here;
+  // cull and meat lots are minted by the cull/processing paths instead.
+  if (!dailyCollectProducts(herd.speciesId).includes(productId)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId,
+        productId,
+        reason: 'product is not a daily collectable output of this herd',
+        enablingTool: 'process_livestock',
+      },
+    };
+  }
   // Dairy mechanization gate: milking requires a parlor or a serviced
   // robotic milker (canonical gap now blocking instead of unmodeled).
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
@@ -428,7 +506,8 @@ function collectLivestock(
       };
     }
   }
-  const stockUnits = Math.floor(herd.productUnits ?? 0);
+  const draw = resolveProductUnitDraw(herd, productId);
+  const stockUnits = draw.stockUnits;
   if (stockUnits <= 0) {
     return {
       state,
@@ -440,6 +519,23 @@ function collectLivestock(
     product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
   const inventoryUnit =
     unitsPerPriceUnit === 12 ? 'egg' : product.base_price.unit;
+  // `unit: 'kg'` books the collect as a processing-ready raw lot: the catalog
+  // quotes these products in lb, so the quantity is converted at the published
+  // LB_PER_KG rate while the settled value is kept unchanged (ledger-neutral).
+  // The product id is normalized to the exact id the processing gate requires.
+  const asRawKg = stringArg(input, 'unit') === 'kg';
+  const rawInput = asRawKg ? rawInputProductId(productId) : undefined;
+  if (asRawKg && (rawInput === undefined || product.base_price.unit !== 'lb')) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId,
+        productId,
+        reason: 'product cannot be booked as a kg processing input',
+      },
+    };
+  }
   // Milk quality: withdrawal-active or high-SCC milk is dumped, not stored.
   // Below the dump threshold the bulk tank settles on fat/protein component
   // values and an SCC discount (provisional provisional grid).
@@ -515,7 +611,12 @@ function collectLivestock(
       const livestock = [...state.livestock];
       livestock[index] = {
         ...herd,
-        productUnits: Math.max(0, (herd.productUnits ?? 0) - stockUnits),
+        ...decrementProductUnits(
+          herd,
+          productId,
+          draw.bucketBefore,
+          stockUnits,
+        ),
       };
       return {
         state: { ...state, livestock },
@@ -586,7 +687,7 @@ function collectLivestock(
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
-    productUnits: (herd.productUnits ?? 0) - stockUnits,
+    ...decrementProductUnits(herd, productId, draw.bucketBefore, stockUnits),
     ...(herd.speciesId === 'dairy_cow' && productId === 'milk'
       ? {
           lastMilkDay: state.clock.day,
@@ -595,6 +696,12 @@ function collectLivestock(
         }
       : {}),
   };
+  const lotQuantity =
+    rawInput === undefined
+      ? stockUnits
+      : Math.round((stockUnits / LB_PER_KG) * 100) / 100;
+  const lotProductId = rawInput ?? productId;
+  const lotUnit = rawInput === undefined ? inventoryUnit : 'kg';
   return {
     state: {
       ...state,
@@ -602,9 +709,9 @@ function collectLivestock(
         ...state.inventory,
         {
           id: lotId,
-          productId,
-          quantity: stockUnits,
-          unit: inventoryUnit,
+          productId: lotProductId,
+          quantity: lotQuantity,
+          unit: lotUnit,
           valueCents,
         },
       ],
@@ -614,10 +721,13 @@ function collectLivestock(
     code: 'OK',
     data: {
       lotId,
-      productId,
-      quantity: stockUnits,
-      unit: inventoryUnit,
+      productId: lotProductId,
+      quantity: lotQuantity,
+      unit: lotUnit,
       valueCents,
+      ...(rawInput === undefined
+        ? {}
+        : { sourceProductId: productId, sourceUnits: stockUnits, rawInput }),
       ...(sccApplied === undefined || milkPricing === undefined
         ? {}
         : {

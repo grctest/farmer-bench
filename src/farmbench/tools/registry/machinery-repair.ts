@@ -2,6 +2,7 @@
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
+  fullConditionValueCents,
   isPeakRepairSeason,
   readyTickAfterDays,
   repairDowntimeDays,
@@ -171,7 +172,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           vendor,
         });
         const quotedCents = repairQuoteCents(
-          machine.resaleValueCents,
+          fullConditionValueCents(machine),
           conditionGainApplied,
           express,
         );

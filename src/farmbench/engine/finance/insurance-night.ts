@@ -32,6 +32,9 @@ export function insuranceBillingNight(
         policy.premiumCents,
         policy.subsidyPct,
       );
+      if (!Number.isSafeInteger(farmerPaid) || farmerPaid <= 0) {
+        continue;
+      }
       next = applyEffects(
         next,
         [

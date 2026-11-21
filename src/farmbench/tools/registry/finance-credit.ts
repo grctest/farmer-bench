@@ -1,5 +1,6 @@
 /** Defines agent tools for credit products, collateral pledges, and supplier holds. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
   applyReturnedPaymentEvent,
@@ -478,7 +479,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-RETURNED-PAYMENT-${state.clock.yearIndex}-${state.clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-RETURNED-PAYMENT-${state.clock.yearIndex}-${state.clock.day}`,
+                  state.notices,
+                ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
@@ -543,7 +547,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-HOLD-CLEARED-${state.clock.yearIndex}-${state.clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-HOLD-CLEARED-${state.clock.yearIndex}-${state.clock.day}`,
+                  state.notices,
+                ),
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,

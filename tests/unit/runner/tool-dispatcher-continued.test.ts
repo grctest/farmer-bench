@@ -446,7 +446,7 @@ describe('tool dispatcher', () => {
     expect(bought.code).toBe('OK');
     expect(bought.data).toMatchObject({
       purchaseCostCents: 2_800_000,
-      resaleValueCents: 1_470_000,
+      resaleValueCents: 2_800_000,
     });
     expect(session.run.state.finance.cashCents).toBe(initialCash - 2_800_000);
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(
@@ -493,14 +493,14 @@ describe('tool dispatcher', () => {
     // Auction settlement nets the 3% commission and flat transport maths.
     expect(sold.data).toEqual({
       machineId: 'M-PRICE-TEST',
-      proceedsCents: 1_054_425,
-      grossCents: 1_102_500,
-      commissionCents: 33_075,
+      proceedsCents: 2_022_000,
+      grossCents: 2_100_000,
+      commissionCents: 63_000,
       transportCents: 15_000,
     });
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(
-      initialCash - 2_800_000 + 1_054_425,
+      initialCash - 2_800_000 + 2_022_000,
     );
     assertLedgerBalanced(session.run.state.ledger);
   });
@@ -632,10 +632,13 @@ describe('tool dispatcher', () => {
       session.run.state.clock.ticks,
     );
     expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
-      Math.round(machine.resaleValueCents * (100 / machine.condition)),
+      machine.fullConditionValueCents,
     );
     expect(accountBalanceCents(session.run.state.ledger, 'repairs')).toBe(
-      Math.round((machine.resaleValueCents * (100 - machine.condition)) / 100),
+      Math.round(
+        (machine.fullConditionValueCents ?? machine.resaleValueCents) *
+          ((100 - machine.condition) / 100),
+      ),
     );
 
     session.run = {

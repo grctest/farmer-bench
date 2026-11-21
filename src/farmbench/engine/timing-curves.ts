@@ -370,8 +370,7 @@ export function crustingEmergenceLossFraction(
     return 0;
   }
   const span =
-    CRUSTING_EMERGENCE.rainAtMaximumLossMm -
-    CRUSTING_EMERGENCE.rainThresholdMm;
+    CRUSTING_EMERGENCE.rainAtMaximumLossMm - CRUSTING_EMERGENCE.rainThresholdMm;
   const position = Math.min(
     1,
     (rainMmWithin48h - CRUSTING_EMERGENCE.rainThresholdMm) / span,

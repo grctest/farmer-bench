@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/environmental-systems.md` — nutrient plans; `lat.md/enterprise-economics.md` — soil grading and varieties.
 - `lat.md/tool-catalog.md` — intercropping/soil-amendment tools; `lat.md/scheduler.md` — work orders.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a regenerative crop enterprise is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a regenerative crop enterprise is supposed to be able to do.
 
 ## 2. Adopt the persona
 

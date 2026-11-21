@@ -11,7 +11,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/enterprise-economics.md` — calibrated cash-rent tiers and benchmarks; `lat.md/scoring.md` — NAV with no owned land.
 - `lat.md/tool-catalog.md` — leases/land-auctions/land-enterprises tool groups; `lat.md/compliance-trade.md` — filings tied to acreage.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a lease-only operation is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a lease-only operation is supposed to be able to do.
 
 ## 2. Adopt the persona
 

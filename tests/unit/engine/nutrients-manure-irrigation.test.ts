@@ -88,7 +88,7 @@ function fertilizeAndSettle(
     },
     { catalog, seed: 'chunk-b-split-acceptance' },
   );
-  expect(created.code).toBe('OK');
+  expect(['OK', 'QUEUED']).toContain(created.code);
   const order = created.data as WorkOrderState;
   const complete: WorkOrderState = { ...order, status: 'complete' };
   const withOrder: RunState = {
@@ -153,7 +153,7 @@ describe('split-N acceptance (no second N model)', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(jammed.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(jammed.code);
     const jammedData = jammed.data as { warnings?: readonly string[] };
     expect(
       jammedData.warnings?.some((warning) =>
@@ -170,7 +170,7 @@ describe('split-N acceptance (no second N model)', () => {
       },
       { catalog, seed: run.seed },
     );
-    expect(genuine.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(genuine.code);
     expect((genuine.data as { splitNote?: string }).splitNote).toContain(
       'genuine_split',
     );

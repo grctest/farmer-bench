@@ -425,7 +425,8 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     tolerancePct: 15,
     testId: 'nutrient-recommendation-band',
     confidence: 'low',
-    basis: 'CROP 3073/CNRC 2024-2025 corn-after-soybean profitable N band (MRTN 148).',
+    basis:
+      'CROP 3073/CNRC 2024-2025 corn-after-soybean profitable N band (MRTN 148).',
   },
   {
     id: 'mrtn-corn-after-corn',
@@ -437,7 +438,8 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     tolerancePct: 15,
     testId: 'nutrient-recommendation-band',
     confidence: 'low',
-    basis: 'CROP 3073/CNRC 2024-2025 corn-after-corn profitable N band (MRTN 202).',
+    basis:
+      'CROP 3073/CNRC 2024-2025 corn-after-corn profitable N band (MRTN 202).',
   },
   {
     id: 'corn-gdd-base',
@@ -893,7 +895,8 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     tolerancePct: 1,
     testId: 'manure-setback-bands',
     confidence: 'low',
-    basis: 'High-quality water 200 ft, mitigated 50 ft, Outstanding Iowa Waters 800 ft.',
+    basis:
+      'High-quality water 200 ft, mitigated 50 ft, Outstanding Iowa Waters 800 ft.',
   },
   {
     id: 'manure-winter-snow-cover',

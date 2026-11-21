@@ -22,6 +22,7 @@ import { requiredOwnerCapability } from '../engine/owner-exposure.ts';
 import { quietDayHint } from '../engine/realism/zone-observation.ts';
 import {
   type CapacityResources,
+  capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
 } from '../engine/scheduler/capacity.ts';
@@ -282,7 +283,10 @@ export function createSession(
   persistence?: SessionPersistence,
   options: SessionOptions = {},
 ): ToolSession {
-  phaseCapacity(run.state.clock, capacityResources);
+  phaseCapacity(
+    run.state.clock,
+    capacityResourcesForState(run.state, capacityResources),
+  );
   const gridWorld = createGridWorld();
   for (const { seed, record } of options.gridSnapshots ?? []) {
     restoreFieldGrid(record, seed, gridWorld);
@@ -1015,7 +1019,10 @@ export function invokeToolCore(
   try {
     result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
       catalog: session.run.catalog,
-      capacityResources: session.capacityResources,
+      capacityResources: capacityResourcesForState(
+        session.run.state,
+        session.capacityResources,
+      ),
       seed: session.run.seed,
       includeYesterday: shouldIncludeYesterday(session),
       gridWorld: session.gridWorld,

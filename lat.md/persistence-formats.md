@@ -26,7 +26,7 @@ Persisted payloads are parsed and validated before use, never trusted by shape.
 
 Archives hash the artifact tree; bundles add export, verify, and import for sharing.
 
-[[src/farmbench/persistence/archive.ts#buildRunArchive]] builds the tree and [[src/farmbench/persistence/archive.ts#DEFAULT_ARCHIVE_LIMITS]] bounds size. [[src/farmbench/persistence/archive.ts#verifyRunArchive]] re-hashes, and [[src/farmbench/persistence/archive.ts#exportRunBundle]], [[src/farmbench/persistence/archive.ts#verifyRunBundle]], and [[src/farmbench/persistence/archive.ts#importRunBundle]] move runs between machines.
+[[src/farmbench/persistence/archive.ts#buildRunArchive]] builds the tree and [[src/farmbench/persistence/archive.ts#DEFAULT_ARCHIVE_LIMITS]] bounds size. [[src/farmbench/persistence/archive.ts#verifyRunArchive]] re-hashes, and [[src/farmbench/persistence/archive.ts#exportRunBundle]], [[src/farmbench/persistence/archive.ts#verifyRunBundle]], and [[src/farmbench/persistence/archive.ts#importRunBundle]] move runs between machines. Bundles materialize bounded bytes rather than lazy `BunFile` values (which can archive empty files), and `run.lock` is excluded from archive manifests so releasing a lock cannot invalidate verification.
 
 ## Grid snapshots
 

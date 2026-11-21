@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/events-markets.md` — Contracts and futures, Market report rhythm, supply shocks/competitors.
 - `lat.md/finance.md` — Ledger, receivables, obligations; `lat.md/tool-catalog.md` — finance/markets/advanced-systems tool groups.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a co-op/hedging operation is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a co-op/hedging operation is supposed to be able to do.
 
 ## 2. Adopt the persona
 

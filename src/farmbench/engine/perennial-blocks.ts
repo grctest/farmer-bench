@@ -27,6 +27,8 @@ export const PERENNIAL_PROFILES = {
     establishmentCostCentsPerAcre: 1_800_000,
     pruneCostCentsPerAcre: 24_000,
     thinCostCentsPerAcre: 32_000,
+    yieldLbPerAcreAtBearing: 20_000,
+    priceCentsPerLb: 45,
   },
   grape: {
     label: 'Vineyard',
@@ -41,6 +43,8 @@ export const PERENNIAL_PROFILES = {
     establishmentCostCentsPerAcre: 2_200_000,
     pruneCostCentsPerAcre: 28_000,
     thinCostCentsPerAcre: 26_000,
+    yieldLbPerAcreAtBearing: 8_000,
+    priceCentsPerLb: 80,
   },
   peach: {
     label: 'Peach orchard',
@@ -55,6 +59,8 @@ export const PERENNIAL_PROFILES = {
     establishmentCostCentsPerAcre: 1_500_000,
     pruneCostCentsPerAcre: 22_000,
     thinCostCentsPerAcre: 30_000,
+    yieldLbPerAcreAtBearing: 15_000,
+    priceCentsPerLb: 50,
   },
   cherry: {
     label: 'Cherry orchard',
@@ -69,6 +75,8 @@ export const PERENNIAL_PROFILES = {
     establishmentCostCentsPerAcre: 2_000_000,
     pruneCostCentsPerAcre: 26_000,
     thinCostCentsPerAcre: 28_000,
+    yieldLbPerAcreAtBearing: 10_000,
+    priceCentsPerLb: 90,
   },
 } as const;
 
@@ -99,12 +107,31 @@ export function isTrainingSystem(value: string): value is TrainingSystem {
   return (TRAINING_SYSTEMS as readonly string[]).includes(value);
 }
 
+/** Structure id that carries an established block in the existing NAV bucket. */
+function blockStructureId(fieldId: string): string {
+  return `PERENNIAL-${fieldId}`;
+}
+
+/** Undepreciated establishment cost, carried as a NAV-bearing structure. */
+function perennialBlockValueCents(
+  field: FieldState,
+  cropId: PerennialCropId,
+): number {
+  const profile = PERENNIAL_PROFILES[cropId];
+  return Math.max(
+    1,
+    Math.round(field.acres * profile.establishmentCostCentsPerAcre),
+  );
+}
+
 /** Result of a block action. */
 export type PerennialResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly fieldId: string; readonly costCents: number };
+      readonly data: Readonly<Record<string, unknown>> & {
+        readonly fieldId: string;
+      };
     }
   | { readonly ok: false; readonly code: string };
 
@@ -163,18 +190,27 @@ export function establishBlock(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
+  const blockAsset = {
+    id: blockStructureId(fieldId),
+    name: `${profile.label} block (${fieldId})`,
+    capacity: Math.round(field.acres),
+    capacityUnit: 'ac',
+    condition: 100,
+    resaleValueCents: perennialBlockValueCents(field, cropId),
+  };
   return {
     ok: true,
     state: {
       ...state,
       fields,
       ledger,
+      structures: [...state.structures, blockAsset],
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { fieldId, costCents },
+    data: { fieldId, costCents, navAssetId: blockAsset.id },
   };
 }
 
@@ -333,6 +369,130 @@ export function recordBlockYield(
     },
   };
   return { ...state, fields };
+}
+
+/** Harvests one bearing block into a catalog-independent, value-bearing fruit lot. */
+export function harvestBlock(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+  seed = 'farmbench',
+): PerennialResult {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  const block = field.perennialBlock;
+  if (block === undefined) return { ok: false, code: 'NO_PERENNIAL_BLOCK' };
+  const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const age = clock.yearIndex - block.establishedYearIndex + 1;
+  if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' };
+  if (block.yieldHistory.at(-1)?.year === clock.yearIndex) {
+    return { ok: false, code: 'ALREADY_HARVESTED' };
+  }
+  const qualityFactor = perennialBlockFactor(field, clock, seed);
+  const quantityLb = Math.max(
+    1,
+    Math.round(field.acres * profile.yieldLbPerAcreAtBearing * qualityFactor),
+  );
+  const grade =
+    qualityFactor >= 0.85
+      ? 'US No. 1'
+      : qualityFactor >= 0.7
+        ? 'US No. 2'
+        : 'sample';
+  const gradeFactor =
+    grade === 'US No. 1' ? 1 : grade === 'US No. 2' ? 0.85 : 0.65;
+  const valueCents = Math.round(
+    quantityLb * profile.priceCentsPerLb * gradeFactor,
+  );
+  const recorded = recordBlockYield(state, fieldId, qualityFactor, clock);
+  const lot = {
+    id: `FRUIT-${fieldId}-${clock.yearIndex}`,
+    productId: block.cropId,
+    quantity: quantityLb,
+    unit: 'lb',
+    valueCents,
+    grade,
+  };
+  return {
+    ok: true,
+    state: { ...recorded, inventory: [...recorded.inventory, lot] },
+    data: {
+      fieldId,
+      cropId: block.cropId,
+      lotId: lot.id,
+      quantityLb,
+      unit: lot.unit,
+      valueCents,
+      grade,
+      qualityFactor,
+      saleRedirect: ['sell_spot'],
+    },
+  };
+}
+
+/** Removes a block, releases its NAV asset and recovers an age-based salvage. */
+export function removeBlock(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): PerennialResult {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  const block = field.perennialBlock;
+  if (block === undefined) return { ok: false, code: 'NO_PERENNIAL_BLOCK' };
+  const cropId = block.cropId as PerennialCropId;
+  if (PERENNIAL_PROFILES[cropId] === undefined) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
+  const age = Math.max(1, clock.yearIndex - block.establishedYearIndex + 1);
+  const salvageValueCents = Math.max(
+    0,
+    Math.round(
+      perennialBlockValueCents(field, cropId) * (age >= 3 ? 0.5 : 0.25),
+    ),
+  );
+  const fields = state.fields.map((candidate) => {
+    if (candidate.id !== fieldId) return candidate;
+    const { perennialBlock: _removed, ...rest } = candidate;
+    void _removed;
+    return rest;
+  });
+  const structureId = blockStructureId(fieldId);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Perennial block removal: ${block.cropId} on ${fieldId}`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: salvageValueCents },
+      {
+        accountId: 'equipment',
+        direction: 'credit',
+        amountCents: salvageValueCents,
+      },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fields,
+      ledger,
+      structures: state.structures.filter(
+        (candidate) => candidate.id !== structureId,
+      ),
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: {
+      fieldId,
+      cropId,
+      salvageValueCents,
+      removedStructureId: structureId,
+    },
+  };
 }
 
 /** Whole-field quality multiplier from perennial management (1 when absent). */

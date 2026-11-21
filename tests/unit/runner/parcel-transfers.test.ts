@@ -2,22 +2,22 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
-  cropShareFiftyFiftyCents,
   CROP_SHARE_FIFTY_FIFTY_PCT,
-  drainageAssessmentCents,
+  cropShareFiftyFiftyCents,
   DRAINAGE_ASSESSMENT_CENTS_PER_ACRE,
+  drainageAssessmentCents,
   flexLeaseRentWithTriggerCents,
   grazingLeaseCents,
+  PARCEL_CLOSING_COST_PCT,
+  PRACTICE_PREMIUM_CENTS_PER_ACRE,
   parcelCapitalGainCents,
   parcelClosingCostsCents,
-  PARCEL_CLOSING_COST_PCT,
   practicePremiumCentsPerAcre,
-  PRACTICE_PREMIUM_CENTS_PER_ACRE,
-  seedProductionContractCents,
   SEED_PRODUCTION_PREMIUM_PCT,
+  seedProductionContractCents,
 } from '../../../src/farmbench/engine/parcel-transfers.ts';
+import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
   createSession,
   invokeTool,
@@ -62,9 +62,9 @@ describe('parcel buy/sell and grazing leases (Plan 29 batch 6)', () => {
   });
 
   test('grazing prices per acre or per AUM, plus drainage and practice premiums', () => {
-    expect(
-      grazingLeaseCents({ acres: 40, rateCentsPerAcre: 5_000 }),
-    ).toBe(200_000);
+    expect(grazingLeaseCents({ acres: 40, rateCentsPerAcre: 5_000 })).toBe(
+      200_000,
+    );
     expect(
       grazingLeaseCents({ animalUnitMonths: 20, rateCentsPerAum: 3_000 }),
     ).toBe(60_000);

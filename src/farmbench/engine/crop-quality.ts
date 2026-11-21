@@ -1,4 +1,7 @@
 /** Crop-specific quality mechanics for potato, sugar beet and alfalfa. */
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
 import type { SimClock } from './clock.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
@@ -167,6 +170,51 @@ export function sugarBeetQuality(input: {
   return { sugarContentPct, tarePct, grade, valueFactor };
 }
 
+/** Root holding window (days) published by the catalog root profile. */
+function rootHoldingDays(cropId: string): number {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === cropId && candidate.handling_class === 'root',
+  );
+  const hours = profile?.short_term_holding_hours;
+  if (hours === null || hours === undefined) return 14;
+  return Math.round(clamp((hours.min + hours.max) / 48, 10, 30));
+}
+
+/** Structured storability outcome for a sugar-beet lot at harvest. */
+export interface SugarBeetStorability {
+  readonly storability: number;
+  readonly curingDays: number;
+  readonly storageLossPct: number;
+}
+
+/** Catalog-anchored curing/storability record for a harvested sugar-beet lot. */
+function sugarBeetStorability(input: {
+  readonly sugarContentPct: number;
+  readonly tarePct: number;
+  readonly soilWaterFraction: number;
+  readonly daysDelayed: number;
+}): SugarBeetStorability {
+  const sugar = clamp(input.sugarContentPct, 0, 25);
+  const tare = clamp(input.tarePct, 0, 25);
+  const water = clamp(input.soilWaterFraction, 0, 1);
+  const delay = Math.max(0, input.daysDelayed);
+  const storability = clamp(
+    0.92 -
+      Math.max(0, tare - 6) * 0.012 -
+      Math.max(0, 17 - sugar) * 0.014 -
+      Math.max(0, water - 0.6) * 0.1 -
+      Math.max(0, delay - 14) * 0.003,
+    0.55,
+    0.95,
+  );
+  return {
+    storability: Math.round(storability * 1000) / 1000,
+    curingDays: rootHoldingDays('sugar_beet'),
+    storageLossPct: 0,
+  };
+}
+
 /** Alfalfa establishment multiplier from population, seedbed moisture and date. */
 export function alfalfaEstablishmentFactor(input: {
   readonly populationFactor: number;
@@ -302,10 +350,17 @@ export function harvestQualityOverlay(input: {
     };
   }
   if (input.cropId === 'sugar_beet') {
+    const water = soilWaterFraction(input.field);
     const sugar = sugarBeetQuality({
       cumulativeQuality: input.stand.cumulativeQuality,
       soilNitrogenKgHa: input.field.soil.nitrogenKgHa,
-      soilWaterFraction: soilWaterFraction(input.field),
+      soilWaterFraction: water,
+      daysDelayed: input.daysDelayed,
+    });
+    const storage = sugarBeetStorability({
+      sugarContentPct: sugar.sugarContentPct,
+      tarePct: sugar.tarePct,
+      soilWaterFraction: water,
       daysDelayed: input.daysDelayed,
     });
     return {
@@ -316,6 +371,9 @@ export function harvestQualityOverlay(input: {
         ...stored,
         sugarContentPct: sugar.sugarContentPct / 100,
         tarePct: sugar.tarePct / 100,
+        storability: storage.storability,
+        curingDays: storage.curingDays,
+        storageLossPct: storage.storageLossPct,
       },
     };
   }
@@ -376,13 +434,13 @@ export function advanceStoredCropQuality(
     changed = true;
     return {
       ...lot,
-      quantity: Math.round(lot.quantity * keep * 1e6) / 1e6,
+      quantity: Math.round(lot.quantity * keep),
       valueCents: Math.round(lot.valueCents * keep),
       storageQuality: { ...quality, storageLossPct: targetLoss },
     };
   });
   if (!changed) return lots;
-  return next.filter((lot) => lot.quantity > 1e-9);
+  return next.filter((lot) => lot.quantity > 0);
 }
 
 /** Fraction of soil water available between wilting point and field capacity. */

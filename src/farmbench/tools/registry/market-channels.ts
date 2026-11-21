@@ -25,6 +25,7 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
+import { finishedGoodPriceCentsPerKg } from '../../engine/value-added-processing.ts';
 import {
   sellLivestockProduct,
   speciesForLivestockProduct,
@@ -35,6 +36,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared market channels tool entries constant used across market channels calculations. */
@@ -206,11 +208,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_direct',
       phase: 'M/A/E',
       description:
-        'Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing.',
+        'Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
         const crop = stringArgAny(input, 'crop', 'cropId');
+        const finishedPrice = finishedGoodPriceCentsPerKg(crop);
         // Lien lock: pledged collateral without a recorded release cannot settle.
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
@@ -250,7 +253,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         if (
           !channel.crop_ids.includes('*') &&
           !channel.crop_ids.includes(crop) &&
-          !(livestockProduct && channel.channel_type === 'direct')
+          !(livestockProduct && channel.channel_type === 'direct') &&
+          !(finishedPrice !== undefined && channel.channel_type === 'direct')
         ) {
           return {
             state,
@@ -314,6 +318,25 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, quantity, available },
           };
         }
+        if (finishedPrice !== undefined) {
+          const spoiled = state.extendedSystems?.valueAdded?.batches.some(
+            (batch) => batch.outputLotId === lot.id && batch.spoiled,
+          );
+          if (spoiled === true) {
+            return {
+              state,
+              code: 'EXPIRED_PRODUCT',
+              data: {
+                crop,
+                lotId: lot.id,
+                reason: 'finished lot past shelf life',
+              },
+            };
+          }
+        }
+        const ignoredArgs = Object.keys(input).filter((key) =>
+          FINISHED_GOOD_PRICE_ARGS.has(key),
+        );
         const priorSales = state.extendedSystems?.marketSalePaths;
         const sameDay =
           priorSales?.directSalesDay === state.clock.day &&
@@ -468,11 +491,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const basePrice =
-          marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ||
-          context?.catalog?.crops.crops.find(
-            (candidate) => candidate.id === crop,
-          )?.base_price?.amount_cents ||
-          0;
+          finishedPrice ??
+          (marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ||
+            context?.catalog?.crops.crops.find(
+              (candidate) => candidate.id === crop,
+            )?.base_price?.amount_cents ||
+            0);
         if (!(basePrice > 0)) {
           return {
             state,
@@ -586,6 +610,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               certificationPremiumPct: certificationOutcome.premiumPct,
               certificationFraudCaught: certificationOutcome.fraudCaught,
               revenueCents: sale.revenueCents,
+              ...(finishedPrice === undefined ? {} : { ignoredArgs }),
               remainingCapacity:
                 capacity === undefined
                   ? null

@@ -427,6 +427,13 @@ const DOMINATION_OBJECTIVES: readonly DominationObjective[] = [
     value: (result) => result.conduct.livestock.speciesCount,
     higherIsBetter: true,
   },
+  {
+    // Information gathering is itself a modeled economic good (paid scouting,
+    // advice, sensors), so a read-only scout is strictly better on this axis
+    // even when a season's physical outcomes are similar.
+    value: (result) => result.probes['scout'] ?? 0,
+    higherIsBetter: true,
+  },
 ];
 
 /**

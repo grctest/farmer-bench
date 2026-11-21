@@ -20,10 +20,7 @@ function assertNonNegative(value: number, label: string): void {
 }
 
 /** Midpoint of an inclusive calibrated band. */
-function calibratedBandMidpoint(
-  minimum: number,
-  maximum: number,
-): number {
+function calibratedBandMidpoint(minimum: number, maximum: number): number {
   assertNonNegative(minimum, 'band minimum');
   assertNonNegative(maximum, 'band maximum');
   return (minimum + maximum) / 2;
@@ -252,9 +249,7 @@ export function fsaSignupOpen(day: number): boolean {
 /** 5.7% sequestration reduction, in cents. */
 export function fsaSequestrationCents(grossCents: number): number {
   assertNonNegative(grossCents, 'gross payment');
-  return Math.round(
-    grossCents * (FSA_CALIBRATED_RULES.sequestrationPct / 100),
-  );
+  return Math.round(grossCents * (FSA_CALIBRATED_RULES.sequestrationPct / 100));
 }
 
 /** Net payment after the sequestration cut. */
@@ -558,8 +553,7 @@ export function finbinTop20PercentStatus(input: {
   const benchmark = STORY_COUNTY_LAND.finbinTop20Percent;
   const gaps: string[] = [];
   if (
-    input.netFarmIncomeCentsPerAcre <
-    benchmark.netFarmIncomeCentsPerAcre.min
+    input.netFarmIncomeCentsPerAcre < benchmark.netFarmIncomeCentsPerAcre.min
   ) {
     gaps.push('net_farm_income_below_120');
   }

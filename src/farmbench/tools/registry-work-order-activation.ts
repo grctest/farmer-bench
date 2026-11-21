@@ -18,6 +18,7 @@ import {
 import { evaluateWorkSafety } from '../engine/safety.ts';
 import {
   type CapacityResources,
+  capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   resolveOverheadReserveHours,
   schedulableCrewSlots,
@@ -63,6 +64,10 @@ export function activateOperationWorkOrder(
   },
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const effectiveResources = capacityResourcesForState(
+    state,
+    capacityResources,
+  );
   const id = stringArgAny(input, 'id', 'orderId', 'order_id');
   const index = state.workOrders.findIndex((order) => order.id === id);
   const order = state.workOrders[index];
@@ -82,6 +87,9 @@ export function activateOperationWorkOrder(
   }
   if (operatorId === null || operatorId.length === 0) {
     return { state, code: 'NO_OPERATOR', data: { id } };
+  }
+  if (new Set(['active', 'queued', 'reserved']).has(order.status)) {
+    return { state, code: 'OK', data: { id, alreadyScheduled: true } };
   }
   const machine = state.machinery.machines.find(
     (candidate) => candidate.machineId === machineId,
@@ -569,21 +577,26 @@ export function activateOperationWorkOrder(
           };
         }
       }
-      // No header named anywhere: combining without a header fails closed.
+      // No header named anywhere: the fleet must still publish a harvest
+      // implement scoped to this crop. Specialist potato/beet lifters are
+      // self-propelled `kind:'specialist'` machines rather than headers, so a
+      // kind === 'header' fallback would reject every root-crop harvest.
       if (
         headerId === undefined &&
         (machine.headerId ?? machine.configure?.headerId) === undefined
       ) {
-        const grainHeader = machines.find(
-          (entry) =>
-            entry.kind === 'header' &&
-            (entry.crop_scope ?? []).includes(cropId),
+        const coveringImplement = machines.find((entry) =>
+          harvestImplementCoversCrop(entry, cropId),
         );
-        if (grainHeader === undefined) {
+        if (coveringImplement === undefined) {
           return {
             state,
             code: 'IMPLEMENT_INCOMPATIBLE',
-            data: { id, cropId, reason: 'no header bound for this crop' },
+            data: {
+              id,
+              cropId,
+              reason: 'no capable harvest implement for this crop',
+            },
           };
         }
       }
@@ -598,10 +611,10 @@ export function activateOperationWorkOrder(
   const employedCount = (gatedState.labour?.workers ?? []).filter(
     (w) => w.employed,
   ).length;
-  const effectiveCrew = Math.max(capacityResources.crew, 1 + employedCount);
+  const effectiveCrew = Math.max(effectiveResources.crew, 1 + employedCount);
   const reserveHours = resolveOverheadReserveHours(
     gatedState,
-    capacityResources,
+    effectiveResources,
   );
   const schedulableCrew = schedulableCrewSlots(effectiveCrew, reserveHours);
   if (boundMachineIds(otherOrders).includes(machineId)) {
@@ -611,7 +624,7 @@ export function activateOperationWorkOrder(
     return { state: gatedState, code: 'OPERATOR_BUSY', data: { operatorId } };
   }
   if (
-    boundMachineIds(otherOrders).length >= capacityResources.machines ||
+    boundMachineIds(otherOrders).length >= effectiveResources.machines ||
     boundOperatorIds(otherOrders).length >= schedulableCrew
   ) {
     const queued = queueWorkOrder(order, 'phase_capacity');
@@ -740,6 +753,28 @@ type MachineBinding =
   | { readonly ok: false; readonly code: string; readonly data: unknown };
 
 /**
+ * True when a catalog implement legitimately harvests a crop. Grain/small-
+ * grain crops use `kind:'header'`, while root crops use self-propelled
+ * `kind:'specialist'` lifters; both publish `harvest` in capabilities and a
+ * matching `crop_scope`. Incompatible implements still fail the crop gate.
+ */
+function harvestImplementCoversCrop(
+  entry:
+    | {
+        readonly kind?: string;
+        readonly capabilities?: readonly string[];
+        readonly crop_scope?: readonly string[];
+      }
+    | undefined,
+  cropId: string,
+): boolean {
+  if (entry === undefined) return false;
+  if (!(entry.crop_scope ?? []).includes(cropId)) return false;
+  if (!(entry.capabilities ?? []).includes('harvest')) return false;
+  return entry.kind === 'header' || entry.kind === 'specialist';
+}
+
+/**
  * Resolves an optional implement/header binding for activation. Power and
  * capability mismatches raise IMPLEMENT_INCOMPATIBLE here; crop-scope
  * header checks run against the harvest crop when one is bound.
@@ -803,10 +838,20 @@ function resolveMachineBinding(
         data: { id: order.id, headerId: headerArg, reason: 'unknown header' },
       };
     }
+    const harvestCropId =
+      order.effectData?.kind === 'harvest_crop'
+        ? order.effectData.cropId
+        : null;
+    const rootHarvestBinding =
+      found !== undefined &&
+      order.operation === 'harvest' &&
+      harvestCropId !== null &&
+      harvestImplementCoversCrop(found, harvestCropId);
     if (
       found !== undefined &&
       found.kind !== undefined &&
-      found.kind !== 'header'
+      found.kind !== 'header' &&
+      !rootHarvestBinding
     ) {
       return {
         ok: false,

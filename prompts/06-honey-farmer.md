@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/weather.md`, `lat.md/events-markets.md`, `lat.md/marketing-channels.md` — bloom/weather drivers and sale paths.
 - `lat.md/information-programs.md` — consultations and programs; `lat.md/compliance-trade.md` — food safety/labels if they touch honey.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what an apiary-only enterprise is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what an apiary-only enterprise is supposed to be able to do.
 
 ## 2. Adopt the persona
 

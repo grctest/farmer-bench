@@ -352,3 +352,32 @@ export function rotationPenaltyForFieldZone(
   const history = hasZones ? zoned : field.fieldHistory;
   return rotationPenaltyForZoneHistory(history, cropId, currentYearIndex);
 }
+
+/**
+ * Acre-weighted zone-aware rotation penalty used by field-level quality
+ * settlement. Zone-less standard fields return 1, so legacy hashes are frozen.
+ */
+export function zonedRotationPenaltyFactor(
+  field: Pick<FieldState, 'acres' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  cropId: string,
+  currentYearIndex: number,
+): number {
+  const zones = field.zones ?? [];
+  if (zones.length === 0) return 1;
+  let weightedPenalty = 0;
+  let totalAcres = 0;
+  for (const zone of zones) {
+    if (!Number.isFinite(zone.acres) || zone.acres <= 0) continue;
+    const penalty = rotationPenaltyForFieldZone(
+      field,
+      zone.id,
+      cropId,
+      currentYearIndex,
+    ).penaltyFactor;
+    weightedPenalty += penalty * zone.acres;
+    totalAcres += zone.acres;
+  }
+  return totalAcres <= 0
+    ? 1
+    : Math.round((weightedPenalty / totalAcres) * 1000) / 1000;
+}

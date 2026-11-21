@@ -1,2 +1,2 @@
-v6:77ecdd418538a2f435967b97d5a72c1a5347f23e
-{"path":"src/farmbench/engine/finance-upkeep.ts","symbols":[{"name":"applyUpkeepDeferredAccrual","kind":"function","startLine":12,"endLine":63,"signature":"function applyUpkeepDeferredAccrual("}],"timings":{"readMs":1.9737599999998565,"hashMs":0.03152899999986403,"cacheReadMs":2.0510260000000926,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.40341300000000047}}
+v6:1784a70cb6f9d83ff0b9798f35ac0bfd117985bc
+{"path":"src/farmbench/engine/finance-upkeep.ts","symbols":[{"name":"applyUpkeepDeferredAccrual","kind":"function","startLine":13,"endLine":67,"signature":"function applyUpkeepDeferredAccrual("}],"timings":{"readMs":2.6092609999996057,"hashMs":0.03820199999972829,"cacheReadMs":2.3660110000000714,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.49449099999947066}}

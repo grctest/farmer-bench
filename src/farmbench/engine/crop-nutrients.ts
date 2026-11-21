@@ -285,10 +285,24 @@ export function settleCropNutrientsAtHarvest(input: {
       exported.potassiumKgHa - input.soilUptakeKgHa.potassiumKgHa,
     ),
   };
+  const boundedExport: CropNutrientAmounts = {
+    nitrogenKgHa: Math.min(
+      extraExport.nitrogenKgHa,
+      Math.max(0, input.soil.nitrogenKgHa),
+    ),
+    phosphorusKgHa: Math.min(
+      extraExport.phosphorusKgHa,
+      Math.max(0, input.soil.phosphorusKgHa),
+    ),
+    potassiumKgHa: Math.min(
+      extraExport.potassiumKgHa,
+      Math.max(0, input.soil.potassiumKgHa),
+    ),
+  };
   const soilAfterExport = applyNutrientFlux(input.soil, {
     applied: {},
     cropUptake: {},
-    losses: extraExport,
+    losses: boundedExport,
   });
   const returned: CropNutrientAmounts = {
     nitrogenKgHa: Math.max(

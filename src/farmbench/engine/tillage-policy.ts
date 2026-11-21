@@ -70,3 +70,47 @@ export function tillagePolicyFor(field: FieldState): TillagePolicy {
     ? TILLAGE_POLICIES.conventional
     : (TILLAGE_POLICIES[field.tillageSystem] ?? TILLAGE_POLICIES.conventional);
 }
+
+/** Baseline residue loss per tick at conventional retention (0.5). */
+export const TILLAGE_RESIDUE_DECAY_PER_TICK = 0.01;
+
+/** Share of a policy's compaction relief expressed each tick. */
+export const TILLAGE_COMPACTION_RELIEF_PER_TICK = 0.02;
+
+/** Policy-driven residue and compaction settled into a field each tick. */
+export interface TillagePolicySettlement {
+  readonly residueKgHa: number | undefined;
+  readonly compaction: number | undefined;
+}
+
+/**
+ * Settles the field's published tillage policy without a till pass. Fields
+ * without a system keep their legacy values so standard runs stay identical;
+ * higher residue retention slows loss and lower compaction factors ease the
+ * compaction index gradually.
+ */
+export function tillagePolicySettlement(
+  field: FieldState,
+): TillagePolicySettlement {
+  if (field.tillageSystem === undefined) {
+    return { residueKgHa: field.residueKgHa, compaction: field.compaction };
+  }
+  const policy = tillagePolicyFor(field);
+  const retentionLoss = 2 * (1 - policy.residueRetention);
+  const relief =
+    1 - TILLAGE_COMPACTION_RELIEF_PER_TICK * (1 - policy.compactionFactor);
+  return {
+    residueKgHa:
+      field.residueKgHa === undefined
+        ? undefined
+        : Math.max(
+            0,
+            field.residueKgHa *
+              (1 - TILLAGE_RESIDUE_DECAY_PER_TICK * retentionLoss),
+          ),
+    compaction:
+      field.compaction === undefined
+        ? undefined
+        : Math.max(0, Math.min(1, field.compaction * relief)),
+  };
+}

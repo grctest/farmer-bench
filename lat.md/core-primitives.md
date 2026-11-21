@@ -8,7 +8,7 @@ These primitives exist so simulation math stays exact and deterministic across p
 
 Branded IDs encode entity type in the string prefix and parse back safely.
 
-[[src/farmbench/core/ids.ts#ID_PREFIXES]] fixes the prefix table, and [[src/farmbench/core/ids.ts#createId]] plus [[src/farmbench/core/ids.ts#parseId]] create and validate typed IDs such as field, machine, worker, herd, and contract. [[src/farmbench/core/ids.ts#idSequence]] extracts monotonic ordering from generated IDs.
+[[src/farmbench/core/ids.ts#ID_PREFIXES]] fixes the prefix table, and [[src/farmbench/core/ids.ts#createId]] plus [[src/farmbench/core/ids.ts#parseId]] create and validate typed IDs such as field, machine, worker, herd, and contract. [[src/farmbench/core/ids.ts#idSequence]] extracts monotonic ordering from generated IDs, and [[src/farmbench/core/ids.ts#uniqueNoticeId]] suffixes repeated notice bases so several notices emitted in one tick cannot collide at the uniqueness invariant.
 
 ## Money and rounding
 

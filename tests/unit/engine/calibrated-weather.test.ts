@@ -19,15 +19,13 @@ import {
   PRECIPITATION_GAMMA,
   precipitationGammaMeanMm,
   SPATIAL_WEATHER_CORRELATION,
-  spatialCorrelationPasses,
   soybeanEmcMoisturePct,
   soybeanShatterBushelsPerAcre,
+  spatialCorrelationPasses,
   WET_DRY_MARKOV,
   wetProbability,
 } from '../../../src/farmbench/engine/calibrated-weather.ts';
-import {
-  calibratedDrydownRatePctPerDay,
-} from '../../../src/farmbench/engine/harvest-moisture.ts';
+import { calibratedDrydownRatePctPerDay } from '../../../src/farmbench/engine/harvest-moisture.ts';
 import {
   convectiveRainCorrelation as wiredConvectiveDecay,
   PRECIPITATION_GAMMA as wiredGamma,
@@ -94,14 +92,16 @@ describe('calibrated weather and moisture (Plan 29 batch 4)', () => {
     expect(gammaPrecipMm('summerConvective', 'weather-seed', 42)).toBe(first);
     expect(first).toBeGreaterThanOrEqual(0);
     expect(wiredGamma).toBe(PRECIPITATION_GAMMA);
-    expect(() =>
-      gammaPrecipMm('summerConvective', 'weather-seed', 0),
-    ).toThrow(RangeError);
+    expect(() => gammaPrecipMm('summerConvective', 'weather-seed', 0)).toThrow(
+      RangeError,
+    );
   });
 
   test('spatial rain decay and countywide correlation thresholds are calibrated', () => {
     expect(SPATIAL_WEATHER_CORRELATION.convectiveRainDecayKm).toBe(8.5);
-    expect(SPATIAL_WEATHER_CORRELATION.minimumTemperatureCorrelation).toBe(0.98);
+    expect(SPATIAL_WEATHER_CORRELATION.minimumTemperatureCorrelation).toBe(
+      0.98,
+    );
     expect(convectiveRainCorrelation(0)).toBe(1);
     expect(convectiveRainCorrelation(8.5)).toBeCloseTo(Math.exp(-1), 10);
     expect(spatialCorrelationPasses(0.99, 0.985)).toBe(true);
@@ -124,7 +124,9 @@ describe('calibrated weather and moisture (Plan 29 batch 4)', () => {
     expect(extremeAnnualProbability('derecho')).toBeCloseTo(1 / 17.5, 10);
     expect(extremeSeverityMidpoint('derecho', 'cornYieldLoss')).toBe(0.5);
     expect(extremeSeverityMidpoint('blizzard', 'haulingHaltDays')).toBe(4);
-    expect(extremeSeverityMidpoint('early_autumn_freeze', 'testWeightLossLbBu')).toBe(3);
+    expect(
+      extremeSeverityMidpoint('early_autumn_freeze', 'testWeightLossLbBu'),
+    ).toBe(3);
     expect(extremeEnabled('blizzard', [])).toBe(false);
     expect(extremeEnabled('blizzard', ['blizzard'])).toBe(true);
   });
@@ -132,10 +134,21 @@ describe('calibrated weather and moisture (Plan 29 batch 4)', () => {
   test('drydown, soybean EMC and shatter use the calibrated bands', () => {
     expect(CALIBRATED_DRYDOWN.corn.targetMoisturePct).toBe(15.0);
     expect(CALIBRATED_DRYDOWN.soybean.targetMoisturePct).toBe(13.0);
-    expect(calibratedDrydownRatePctPerDay('corn', 5, 1.5)).toBeCloseTo(0.15, 10);
-    expect(calibratedDrydownRatePctPerDay('corn', 25, 1.5)).toBeCloseTo(0.625, 10);
-    expect(calibratedDrydownRatePctPerDay('corn', 25, 0.2)).toBeCloseTo(0.15, 10);
-    expect(calibratedDrydownRatePctPerDay('corn', 25, 0.8)).toBeGreaterThan(0.15);
+    expect(calibratedDrydownRatePctPerDay('corn', 5, 1.5)).toBeCloseTo(
+      0.15,
+      10,
+    );
+    expect(calibratedDrydownRatePctPerDay('corn', 25, 1.5)).toBeCloseTo(
+      0.625,
+      10,
+    );
+    expect(calibratedDrydownRatePctPerDay('corn', 25, 0.2)).toBeCloseTo(
+      0.15,
+      10,
+    );
+    expect(calibratedDrydownRatePctPerDay('corn', 25, 0.8)).toBeGreaterThan(
+      0.15,
+    );
     expect(soybeanEmcMoisturePct(16, 6)).toBeCloseTo(13, 10);
     expect(soybeanShatterBushelsPerAcre(11)).toBe(0);
     expect(soybeanShatterBushelsPerAcre(9)).toBe(1);

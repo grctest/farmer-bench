@@ -1,4 +1,5 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
+import { isForageCropId } from './forage.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
@@ -14,9 +15,45 @@ export interface ProfitOpportunity {
 export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   {
     id: 'crop',
-    label: 'Plant, tend and sell a catalog crop',
+    label: 'Plant a crop',
     tool: 'plant_field',
-    requires: 'a plantable field',
+    requires: 'a field',
+  },
+  {
+    id: 'value_added_line',
+    label: 'Build a line',
+    tool: 'build_processing_line',
+    requires: 'capital + lot',
+  },
+  {
+    id: 'value_added_batch',
+    label: 'Process a raw lot into a graded finished good',
+    tool: 'process_value_added_batch',
+    requires: 'an owned processing line and a raw kg lot',
+  },
+  {
+    id: 'direct_sale',
+    label: 'Sell direct/CSA',
+    tool: 'sell_direct',
+    requires: 'a lot',
+  },
+  {
+    id: 'specialty_sale',
+    label: 'Settle a specialty contract against a finished lot',
+    tool: 'settle_specialty_contract',
+    requires: 'a specialty contract and a matching lot',
+  },
+  {
+    id: 'forage',
+    label: 'Mow, bale and sell a forage crop',
+    tool: 'manage_forage',
+    requires: 'a forage stand',
+  },
+  {
+    id: 'perennial',
+    label: 'Establish orchard',
+    tool: 'establish_perennial_block',
+    requires: 'capital + field',
   },
   {
     id: 'storage',
@@ -40,8 +77,7 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     id: 'programs',
     label: 'Apply for a government program',
     tool: 'apply_grant',
-    requires:
-      'filed documents; rates are uncalibrated and pay nothing this season',
+    requires: 'filed documents',
   },
   {
     id: 'plan',
@@ -113,6 +149,22 @@ function opportunityAvailable(
   switch (opportunity.id) {
     case 'crop':
       return state.fields.some((field) => field.energyUse === undefined);
+    case 'value_added_line':
+      return state.finance.cashCents > 0;
+    case 'value_added_batch':
+      return (state.extendedSystems?.valueAdded?.lines.length ?? 0) > 0;
+    case 'direct_sale':
+      return state.inventory.length > 0;
+    case 'specialty_sale':
+      return state.inventory.some((lot) => lot.id.startsWith('VAL-LOT-'));
+    case 'forage':
+      return state.fields.some(
+        (field) =>
+          field.cropStand !== undefined &&
+          isForageCropId(field.cropStand.cropId),
+      );
+    case 'perennial':
+      return state.fields.length > 0 && state.finance.cashCents > 0;
     case 'herd':
     case 'health':
       return state.livestock.length > 0;

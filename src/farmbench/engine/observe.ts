@@ -11,6 +11,12 @@ import {
 import { compareCodeUnits } from '../core/canonical.ts';
 import { careStatus } from './care.ts';
 import { clockAtTick, type Phase } from './clock.ts';
+import { complianceAppliedDay, complianceFiledDay } from './compliance.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  scheduledComplianceDueDay,
+} from './compliance-system.ts';
+import { ORG_OWNER_ID, orgChart } from './delegation.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
@@ -18,6 +24,15 @@ import { operatorQualifiedForOperation } from './scheduler/index.ts';
 
 /** Maximum notice records exposed to an agent; older notices stay in state. */
 const MAX_OBSERVED_NOTICES = 100;
+
+/** Maximum richer profit opportunities projected into one observation. */
+const MAX_OBSERVED_OPPORTUNITIES = 4;
+
+/** Payable wall horizon: obligations and scheduled items stay payables-only. */
+const NEAR_TERM_DEADLINE_DAYS = 3;
+
+/** Wider horizon for named deadlines that already carry a due date in state. */
+const NAMED_DEADLINE_HORIZON_DAYS = 60;
 
 /** Per-state observation cache; state identity changes on every mutation. */
 const OBSERVATION_CACHE = new WeakMap<FarmState, Map<string, Observation>>();
@@ -113,9 +128,15 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
+import { TASK_KIND_SPECS } from './task-assignments.ts';
+import type { ValueAddedState } from './value-added-processing.ts';
 import { waterOpsAlerts } from './water-operations.ts';
 import { wildlifeAlerts } from './wildlife.ts';
 import { workWindowAlerts } from './work-windows.ts';
+import {
+  type PerformanceTier,
+  workerPerformanceReport,
+} from './worker-performance.ts';
 import { standingDutyAlerts } from './workforce.ts';
 
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
@@ -151,6 +172,14 @@ export interface CrewReadinessObservation {
   readonly certifications: readonly string[];
   readonly spendLimitCents: number | null;
   readonly qualifiedOperations: readonly WorkOrderOperation[];
+  /** Standing manager from the org tree; the owner supervises by default. */
+  readonly managerId: string;
+  /** Current morale band input and rolling performance record. */
+  readonly morale: number;
+  readonly performance: {
+    readonly score: number;
+    readonly tier: PerformanceTier;
+  } | null;
 }
 
 /** Compact per-herd care-due view derived from the same ledger as welfare. */
@@ -311,6 +340,14 @@ export interface DayResultObservation {
   readonly harvestsYesterday?: readonly HarvestYesterdayObservation[];
 }
 
+/** One publicly visible profit lever projected into an observation. */
+export interface OpportunityObservation {
+  readonly id: string;
+  readonly tool: string;
+  readonly label: string;
+  readonly requires: string;
+}
+
 // @lat: [[tools#Agent tools#Observations]]
 /** Structured observation exchanged between observe callers. */
 export interface Observation {
@@ -320,8 +357,8 @@ export interface Observation {
   readonly tick: number;
   readonly date: DateObservation;
   readonly cashCents: number;
-  /** Publicly visible revenue/cost-saving levers with their prerequisite tools. */
-  readonly opportunities?: readonly string[];
+  /** Publicly visible revenue/cost-saving levers with labels and prerequisites. */
+  readonly opportunities?: readonly OpportunityObservation[];
   readonly crewHired?: number;
   readonly crewHint?: string;
   readonly fieldCount: number;
@@ -362,6 +399,11 @@ export interface Observation {
     readonly crew: readonly CrewReadinessObservation[];
     readonly herdCare: readonly HerdCareObservation[];
   };
+  /** Critical delegated work still awaiting a manager review. */
+  readonly reviewBacklog?: {
+    readonly criticalUnreviewed: number;
+    readonly taskIds: readonly string[];
+  };
   /** Present when an owner-injury seam records blocked work capabilities. */
   readonly owner?: {
     readonly status: string;
@@ -371,6 +413,14 @@ export interface Observation {
     readonly coverageHint?: string;
     readonly blockedCapabilities: readonly string[];
     readonly alternatives: readonly string[];
+  };
+  /** Present when value-added processing state exists; never synthesized. */
+  readonly valueAdded?: {
+    readonly hasLines: boolean;
+    readonly lineCount: number;
+    readonly batchCount: number;
+    readonly batchesInFlight: number;
+    readonly spoiledBatches: number;
   };
   readonly workOrders: readonly WorkOrderObservation[];
   readonly alerts: readonly AlertObservation[];
@@ -491,6 +541,15 @@ export function buildObservation(
         left.dueDay - right.dueDay ||
         compareCodeUnits(left.productId, right.productId),
     );
+  const managerById = new Map(
+    orgChart(state).map((node) => [node.workerId, node.managerId]),
+  );
+  const criticalUnreviewed = (state.taskAssignments ?? []).filter(
+    (task) =>
+      task.status === 'accepted' &&
+      task.reviewState === undefined &&
+      TASK_KIND_SPECS[task.kind]?.critical === true,
+  );
   const crewReadiness = (state.labour?.workers ?? [])
     .filter((worker) => worker.employed)
     .map(
@@ -499,6 +558,9 @@ export function buildObservation(
         role: worker.role,
         skill: worker.skill,
         fatigue: worker.fatigue,
+        managerId: managerById.get(worker.id) ?? ORG_OWNER_ID,
+        morale: worker.morale ?? 75,
+        performance: workerPerformanceReport(state, worker.id),
         certifications: [...(worker.certifications ?? [])],
         spendLimitCents:
           state.workerSeams?.find((seam) => seam.workerId === worker.id)
@@ -602,9 +664,21 @@ export function buildObservation(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
+  const reviewBacklogAlert: AlertObservation[] =
+    criticalUnreviewed.length > 0
+      ? [
+          {
+            id: 'crew:review_backlog',
+            kind: 'work_order',
+            severity: 'medium',
+            message: `${criticalUnreviewed.length} critical delegated task(s) unreviewed; call get_task_queue and verify_task before Night`,
+          },
+        ]
+      : [];
   const zoneAlerts = zoneBriefingAlerts(state);
   const allAlerts = [
     ...alerts,
+    ...reviewBacklogAlert,
     ...zoneAlerts,
     ...wildlifeAlerts(state),
     ...operationsLogAlerts(state),
@@ -632,22 +706,28 @@ export function buildObservation(
     ...marketRhythmAlerts(state),
     ...harvestLogisticsAlerts(state),
     ...herdWorkAlerts(state),
+    ...valueAddedAlerts(state),
   ].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
   const deadlines = [
-    ...state.obligations.map((obligation) =>
-      obligationDeadline(obligation, clock.yearIndex, clock.day),
+    ...[
+      ...state.obligations.map((obligation) =>
+        obligationDeadline(obligation, clock.yearIndex, clock.day),
+      ),
+      ...state.scheduled.map((item) =>
+        scheduledDeadline(item, clock.yearIndex, clock.day),
+      ),
+    ].filter((deadline) => deadline.daysUntil <= NEAR_TERM_DEADLINE_DAYS),
+    ...namedDeadlines(state, clock.yearIndex, clock.day).filter(
+      (deadline) =>
+        deadline.daysUntil >= -7 &&
+        deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS,
     ),
-    ...state.scheduled.map((item) =>
-      scheduledDeadline(item, clock.yearIndex, clock.day),
-    ),
-  ]
-    .filter((deadline) => deadline.daysUntil <= 3)
-    .sort(
-      (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
-    );
+  ].sort(
+    (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
+  );
   const notices = state.notices
     .slice(-MAX_OBSERVED_NOTICES)
     .map(
@@ -759,8 +839,13 @@ export function buildObservation(
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
     opportunities: visibleProfitOpportunities(state)
-      .slice(0, 3)
-      .map((item) => item.tool),
+      .slice(0, MAX_OBSERVED_OPPORTUNITIES)
+      .map((item) => ({
+        id: item.id,
+        tool: item.tool,
+        label: item.label,
+        requires: item.requires,
+      })),
     crewHired,
     ...(crewHired === 0
       ? { crewHint: 'crew: 0 hired — call hire_worker before delegating work' }
@@ -786,6 +871,14 @@ export function buildObservation(
     fields,
     herds,
     readiness: { crew: crewReadiness, herdCare },
+    ...(criticalUnreviewed.length === 0
+      ? {}
+      : {
+          reviewBacklog: {
+            criticalUnreviewed: criticalUnreviewed.length,
+            taskIds: criticalUnreviewed.map((task) => task.id),
+          },
+        }),
     ...(state.extendedSystems?.ownerInjury === undefined &&
     state.extendedSystems?.ownerLifecycle === undefined
       ? {}
@@ -819,6 +912,11 @@ export function buildObservation(
             },
           };
         })()),
+    ...(state.extendedSystems?.valueAdded === undefined
+      ? {}
+      : {
+          valueAdded: valueAddedObservation(state.extendedSystems.valueAdded),
+        }),
     workOrders,
     alerts: [...allAlerts, ...cashFlowAlerts],
     deadlines,
@@ -1152,6 +1250,187 @@ function scheduledDeadline(
     daysUntil:
       (dueYearIndex - yearIndex) * DAYS_PER_CROP_YEAR + item.dueDay - day,
     amountCents: item.amountCents,
+  };
+}
+
+/** Crop-year distance to a named due date, never read from hidden data. */
+function daysUntilYearDay(
+  dueYearIndex: number,
+  dueDay: number,
+  yearIndex: number,
+  day: number,
+): number {
+  return (dueYearIndex - yearIndex) * DAYS_PER_CROP_YEAR + dueDay - day;
+}
+
+/**
+ * Named deadlines already carried by optional state seams. Unlike payables,
+ * these use a wider horizon because contracts and filings are booked ahead.
+ */
+function namedDeadlines(
+  state: FarmState,
+  yearIndex: number,
+  day: number,
+): DeadlineObservation[] {
+  const deadlines: DeadlineObservation[] = [];
+  const push = (
+    id: string,
+    kind: string,
+    dueYearIndex: number,
+    dueDay: number,
+    amountCents: number | null,
+  ) => {
+    deadlines.push({
+      id,
+      kind,
+      dueYearIndex,
+      dueDay,
+      daysUntil: daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day),
+      amountCents,
+    });
+  };
+  for (const contract of state.market?.contracts ?? []) {
+    if (contract.status !== 'open' && contract.status !== 'pending_payment') {
+      continue;
+    }
+    if (contract.quantity - contract.deliveredQuantity > 0) {
+      push(
+        `contract:delivery:${contract.id}`,
+        'contract_delivery',
+        contract.deliveryYearIndex,
+        contract.deliveryDay,
+        null,
+      );
+    }
+    if (
+      contract.status === 'pending_payment' &&
+      contract.paymentYearIndex !== undefined &&
+      contract.paymentDay !== undefined
+    ) {
+      push(
+        `contract:payment:${contract.id}`,
+        'contract_payment',
+        contract.paymentYearIndex,
+        contract.paymentDay,
+        contract.receivableCents ?? null,
+      );
+    }
+  }
+  for (const policy of state.insurance?.policies ?? []) {
+    push(
+      `insurance:${policy.policyId}:sales_closing`,
+      'insurance_sales_closing',
+      yearIndex,
+      policy.salesClosingDay,
+      null,
+    );
+    push(
+      `insurance:${policy.policyId}:acreage_report`,
+      'insurance_acreage_report',
+      yearIndex,
+      policy.acreageReportDay,
+      null,
+    );
+    push(
+      `insurance:${policy.policyId}:premium_due`,
+      'insurance_premium_due',
+      yearIndex,
+      policy.premiumDueDay,
+      policy.premiumCents,
+    );
+  }
+  for (const application of state.extendedSystems?.certifications
+    ?.applications ?? []) {
+    if (application.status === 'expired') continue;
+    const expiresAt = application.expiresAt;
+    if (expiresAt !== undefined) {
+      push(
+        `certification:${application.id}:expiry`,
+        'certification_expiry',
+        expiresAt.yearIndex,
+        expiresAt.day,
+        null,
+      );
+    }
+    if (application.suspendedUntilDay !== undefined) {
+      push(
+        `certification:${application.id}:reinstatement`,
+        'certification_reinstatement',
+        application.suspendedUntilYearIndex ?? yearIndex,
+        application.suspendedUntilDay,
+        null,
+      );
+    }
+  }
+  for (const lease of state.leases?.agreements ?? []) {
+    if (lease.terminated) continue;
+    push(
+      `lease:${lease.leaseId}:notice`,
+      'lease_notice',
+      yearIndex,
+      lease.noticeDay,
+      null,
+    );
+    push(
+      `lease:${lease.leaseId}:renewal`,
+      'lease_renewal',
+      yearIndex,
+      lease.renewalDay,
+      null,
+    );
+  }
+  const applications = state.programsState?.applications ?? [];
+  for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
+    const appliedDay = complianceAppliedDay(applications, requirement.id);
+    if (appliedDay === null) continue;
+    if (complianceFiledDay(applications, requirement.id) !== null) continue;
+    let dueDay: number;
+    try {
+      dueDay = scheduledComplianceDueDay(requirement, {
+        filedDay: null,
+        applicationDay: appliedDay,
+      });
+    } catch {
+      continue;
+    }
+    push(
+      `filing:${requirement.id}`,
+      'compliance_filing',
+      yearIndex,
+      dueDay,
+      null,
+    );
+  }
+  return deadlines;
+}
+
+/** Spoilage alert sourced only from an existing value-added seam. */
+function valueAddedAlerts(state: FarmState): AlertObservation[] {
+  const valueAdded = state.extendedSystems?.valueAdded;
+  if (valueAdded === undefined) return [];
+  const spoiled = valueAdded.batches.filter((batch) => batch.spoiled).length;
+  if (spoiled === 0) return [];
+  return [
+    {
+      id: 'value_added:spoilage',
+      kind: 'finance',
+      severity: 'medium',
+      message: `${spoiled} value-added batch(es) spoiled; call get_value_added_status to review finished lots`,
+    },
+  ];
+}
+
+/** Compact value-added state for observation, derived without invented fields. */
+function valueAddedObservation(valueAdded: ValueAddedState) {
+  const spoiledBatches = valueAdded.batches.filter(
+    (batch) => batch.spoiled,
+  ).length;
+  return {
+    hasLines: valueAdded.lines.length > 0,
+    lineCount: valueAdded.lines.length,
+    batchCount: valueAdded.batches.length,
+    batchesInFlight: valueAdded.batches.length - spoiledBatches,
+    spoiledBatches,
   };
 }
 

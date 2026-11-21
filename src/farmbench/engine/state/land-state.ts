@@ -35,6 +35,8 @@ export interface MachineState {
   lastServiceEngineHours?: number;
   maintenanceScheduled?: boolean;
   resaleValueCents: number;
+  /** Stable full-condition value basis; resale and repair quotes scale from it. */
+  readonly fullConditionValueCents?: number;
   leased?: boolean;
   leaseExpiryYearIndex?: number;
   leaseExpiryDay?: number;

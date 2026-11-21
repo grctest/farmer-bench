@@ -7,6 +7,7 @@
  * plan, and the published processing lag. Everything else is priced by rating.
  */
 import { FarmBenchValidationError } from '../core/errors.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -462,7 +463,10 @@ export function applyOverdraftDistress(
     notices: [
       ...next.notices,
       {
-        id: `NOTICE-OVERDRAFT-DISTRESS-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-OVERDRAFT-DISTRESS-${clock.yearIndex}-${clock.day}`,
+          next.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,

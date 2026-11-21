@@ -99,6 +99,19 @@ export function getReputationScore(
   return getCounterpartyReputation(state, counterpartyId).score;
 }
 
+/** State-backed score and the price/terms multipliers it earns a counterparty. */
+export function counterpartyReputationMultipliers(
+  state: FarmState,
+  counterpartyId: string,
+): { readonly score: number; readonly price: number; readonly terms: number } {
+  const score = getReputationScore(state, counterpartyId);
+  return {
+    score,
+    price: reputationPriceMultiplier(score),
+    terms: reputationTermsMultiplier(score),
+  };
+}
+
 /**
  * Adjusts one counterparty's reputation. Deterministic, bounded, and never
  * driven by wall-clock time or tool failures.

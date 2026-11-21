@@ -10,7 +10,10 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { acresForZoneCreate } from './registry-work-order-zones.ts';
-import { createOperationWorkOrder } from './registry-work-orders.ts';
+import {
+  createOperationWorkOrder,
+  maybeActivateCropWorkOrder,
+} from './registry-work-orders.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Creates a lime work order backed by delivered lime inventory (tons). */
@@ -167,11 +170,16 @@ export function createLimeWorkOrder(
         : { incorporationPlanned: limeIncorporationRaw }),
     },
   );
-  if (limeOrder.code !== 'OK' || limeSpreaderId.length > 0) return limeOrder;
+  if (limeOrder.code !== 'OK') return limeOrder;
+  const booked = maybeActivateCropWorkOrder(input, context, limeOrder, {
+    requireRunnable: true,
+  });
+  if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
+  if (limeSpreaderId.length > 0) return booked;
   return {
-    ...limeOrder,
+    ...booked,
     data: {
-      ...asRecord(limeOrder.data),
+      ...asRecord(booked.data),
       warnings: [
         'lime_spreader_unspecified:legacy_full_credit_provisional_pending_M9_09',
       ],

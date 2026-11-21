@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/runner-scripts.md` — no-op/scripted drivers and reference baseline; `lat.md/validity.md` — baselines and gates.
 - `lat.md/tools.md` — phase advance tools.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a no-op run is supposed to demonstrate.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a no-op run is supposed to demonstrate.
 
 ## 2. Test objective
 

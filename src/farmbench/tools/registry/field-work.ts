@@ -1,5 +1,6 @@
 /** Defines agent tools for field operations and crop work-order management. */
 import { compareCodeUnits } from '../../core/canonical.ts';
+import { uniform } from '../../core/rng.ts';
 import {
   fieldPestQuality,
   pestPressureComponents,
@@ -436,6 +437,34 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   ? {}
                   : { catalog: context.catalog }),
               });
+        const scoutSeed = context?.seed ?? 'farmbench';
+        const noiseFor = (key: string) =>
+          1 +
+          (uniform(
+            scoutSeed,
+            'agronomy.pest',
+            state.clock.day,
+            `${fieldId}:${key}`,
+            0,
+          ) *
+            2 -
+            1) *
+            0.12;
+        const observed = {
+          weeds: Math.min(1, Math.max(0, components.weeds * noiseFor('weeds'))),
+          insects: Math.min(
+            1,
+            Math.max(0, components.insects * noiseFor('insects')),
+          ),
+          disease: Math.min(
+            1,
+            Math.max(0, components.disease * noiseFor('disease')),
+          ),
+        };
+        const observedQuality = Math.min(
+          1,
+          Math.max(0, quality * noiseFor('quality')),
+        );
         const observationId = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
         const scoutingEntry = {
           id: observationId,
@@ -474,11 +503,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ...(zoneId.length === 0 ? {} : { zoneId }),
             cropId: stand.cropId,
             stage: stand.stage,
-            weeds: Math.round(components.weeds * 100) / 100,
-            insects: Math.round(components.insects * 100) / 100,
-            disease: Math.round(components.disease * 100) / 100,
-            pestQuality: Math.round(quality * 1000) / 1000,
-            expectedLossPct: Math.round((1 - quality) * 100),
+            weeds: Math.round(observed.weeds * 100) / 100,
+            insects: Math.round(observed.insects * 100) / 100,
+            disease: Math.round(observed.disease * 100) / 100,
+            pestQuality: Math.round(observedQuality * 1000) / 1000,
+            expectedLossPct: Math.round((1 - observedQuality) * 100),
             recentlyTreated: treated,
             outbreakActive: outbreak,
             // the applied water-value weight at this stage,

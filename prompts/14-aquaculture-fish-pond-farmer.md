@@ -11,7 +11,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/finance.md` — capital postings and NAV; `lat.md/marketing-channels.md` — sale paths; `lat.md/tool-catalog.md` — diversification tool group.
 - `lat.md/events-markets.md` — prices and shocks; `lat.md/state-model.md` — optional seams and active domains.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a fish-pond enterprise is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a fish-pond enterprise is supposed to be able to do.
 
 ## 2. Adopt the persona
 

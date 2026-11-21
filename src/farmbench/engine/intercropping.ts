@@ -11,7 +11,7 @@ import { acresToHectares } from '../core/units.ts';
 import type { SimClock } from './clock.ts';
 import { PADDOCK_REST_DAYS_REQUIRED, RESIDUAL_MIN_CM } from './grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { applyNutrients, coverCropNitrogenCredit } from './soil.ts';
+import { applyNutrients } from './soil.ts';
 import type { CoverGrazingRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -247,7 +247,10 @@ export function terminateIntercrop(
   const profile = INTERCROP_PROFILES[intercrop.companionId as IntercropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const biomassKgHa = field.forageKgHa ?? 0;
-  const nitrogenKgHa = coverCropNitrogenCredit(biomassKgHa);
+  // The published per-species credit is the priced benefit; bank it through
+  // applyNutrients (and therefore the nutrient-pool flux invariant), not a flat
+  // fraction of standing biomass.
+  const nitrogenKgHa = profile.nitrogenCreditKgHa;
   const fields = [...state.fields];
   fields[index] = {
     ...field,

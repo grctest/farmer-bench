@@ -45,7 +45,9 @@ export function amesPrecipitationAnchorGapMm(): number {
 export type MeteorologicalSeason = 'MAM' | 'JJA' | 'SON' | 'DJF';
 
 /** Maps a calendar month (1-12) to its meteorological season. */
-export function meteorologicalSeasonForMonth(month: number): MeteorologicalSeason {
+export function meteorologicalSeasonForMonth(
+  month: number,
+): MeteorologicalSeason {
   if (!Number.isInteger(month) || month < 1 || month > 12) {
     throw new RangeError('month must be an integer from 1 to 12');
   }
@@ -63,9 +65,7 @@ export function meteorologicalSeasonForMonth(month: number): MeteorologicalSeaso
 export type WeatherRegime = 'wet' | 'normal' | 'dry';
 
 /** True when three adjacent regimes form a drought-flood-drought whiplash. */
-export function isWhiplashSequence(
-  regimes: readonly WeatherRegime[],
-): boolean {
+export function isWhiplashSequence(regimes: readonly WeatherRegime[]): boolean {
   for (let index = 2; index < regimes.length; index += 1) {
     const first = regimes[index - 2];
     const middle = regimes[index - 1];
@@ -110,7 +110,10 @@ export function coherentRegimeSequence(
  * flagged for source confirmation rather than treated as verified.
  */
 export const WET_DRY_MARKOV: Readonly<
-  Record<MeteorologicalSeason, { readonly wetAfterWet: number; readonly wetAfterDry: number }>
+  Record<
+    MeteorologicalSeason,
+    { readonly wetAfterWet: number; readonly wetAfterDry: number }
+  >
 > = {
   MAM: { wetAfterWet: 0.26, wetAfterDry: 0.48 },
   JJA: { wetAfterWet: 0.21, wetAfterDry: 0.42 },
@@ -166,7 +169,15 @@ export function gammaPrecipMm(
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
     throw new RangeError('day must be an integer from 1 to 365');
   }
-  return gamma(parameters.shape, parameters.scaleMm, seed, 'weather', day, 'precip-gamma', 0);
+  return gamma(
+    parameters.shape,
+    parameters.scaleMm,
+    seed,
+    'weather',
+    day,
+    'precip-gamma',
+    0,
+  );
 }
 
 // --- Spatial correlation --------------------------------------------------
@@ -183,7 +194,9 @@ export function convectiveRainCorrelation(distanceKm: number): number {
   if (!Number.isFinite(distanceKm) || distanceKm < 0) {
     throw new RangeError('distance must be finite and non-negative');
   }
-  return Math.exp(-distanceKm / SPATIAL_WEATHER_CORRELATION.convectiveRainDecayKm);
+  return Math.exp(
+    -distanceKm / SPATIAL_WEATHER_CORRELATION.convectiveRainDecayKm,
+  );
 }
 
 /** True when temperature and solar correlations clear the countywide band. */
@@ -194,8 +207,7 @@ export function spatialCorrelationPasses(
   return (
     temperatureCorrelation >=
       SPATIAL_WEATHER_CORRELATION.minimumTemperatureCorrelation &&
-    solarCorrelation >=
-      SPATIAL_WEATHER_CORRELATION.minimumSolarCorrelation
+    solarCorrelation >= SPATIAL_WEATHER_CORRELATION.minimumSolarCorrelation
   );
 }
 
@@ -294,9 +306,7 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
 ];
 
 /** Annual occurrence probability at the midpoint of a return interval. */
-export function extremeAnnualProbability(
-  extremeId: string,
-): number {
+export function extremeAnnualProbability(extremeId: string): number {
   const extreme = CALIBRATED_EXTREMES.find((item) => item.id === extremeId);
   if (extreme === undefined) {
     throw new RangeError(`unknown calibrated extreme: ${String(extremeId)}`);
@@ -322,7 +332,9 @@ export function extremeSeverityMidpoint(
   const extreme = CALIBRATED_EXTREMES.find((item) => item.id === extremeId);
   const band = extreme?.severityBands[bandName];
   if (band === undefined) {
-    throw new RangeError(`unknown extreme severity band: ${extremeId}/${bandName}`);
+    throw new RangeError(
+      `unknown extreme severity band: ${extremeId}/${bandName}`,
+    );
   }
   return (band[0] + band[1]) / 2;
 }
@@ -395,10 +407,7 @@ export function soybeanEmcMoisturePct(
     (CALIBRATED_DRYDOWN.soybean.emcDropPctPerSixLowRhHours.min +
       CALIBRATED_DRYDOWN.soybean.emcDropPctPerSixLowRhHours.max) /
     2;
-  return Math.max(
-    0,
-    startingMoisturePct - (midpointDropPct / 6) * lowRhHours,
-  );
+  return Math.max(0, startingMoisturePct - (midpointDropPct / 6) * lowRhHours);
 }
 
 /** Soybean shatter loss in bu/ac below the 11.0% moisture threshold. */

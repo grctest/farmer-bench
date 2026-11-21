@@ -13,7 +13,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/machinery-labor.md` — Upkeep accrual; `lat.md/runner-scripts.md` — stewardship and multi-year drivers.
 - `lat.md/persistence.md`, `lat.md/provenance-integrity.md` — snapshots, archives and seals.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what is documented about multi-year continuity.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what is documented about multi-year continuity.
 
 ## 2. Test objective
 

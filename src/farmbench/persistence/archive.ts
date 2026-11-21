@@ -34,7 +34,11 @@ export interface RunArchive {
 }
 
 const ARCHIVE_FILENAME = 'archive.json';
-const TRANSIENT_FILES = new Set(['run.sqlite-wal', 'run.sqlite-shm']);
+const TRANSIENT_FILES = new Set([
+  'run.sqlite-wal',
+  'run.sqlite-shm',
+  'run.lock',
+]);
 const SQLITE_FILENAME = 'run.sqlite';
 type BundleFileValue = Blob | Uint8Array | string;
 
@@ -372,7 +376,7 @@ export async function importRunBundle(
 async function readBoundedBundle(
   bundlePath: string,
   limits: ArchiveLimits,
-): Promise<Blob> {
+): Promise<Uint8Array> {
   const path = resolve(bundlePath);
   const info = await stat(path);
   const cap = limits.maxBundleBytes ?? DEFAULT_ARCHIVE_LIMITS.maxBundleBytes;
@@ -381,9 +385,9 @@ async function readBoundedBundle(
       `run bundle exceeds ${cap} compressed bytes: ${path}`,
     );
   }
-  // Keep the compressed bundle lazy: Bun.Archive accepts a Blob, and the
-  // stat check above bounds any allocation the archive reader may perform.
-  return Bun.file(path);
+  // Materialize only after the stat check; Bun.Archive accepts bytes rather
+  // than a Blob, and the compressed-bundle cap bounds the allocation.
+  return Bun.file(path).bytes();
 }
 
 /** Rejects manifests whose declared uncompressed footprint exceeds limits. */
@@ -451,9 +455,9 @@ async function collectBundleFiles(
     if (item.isDirectory()) {
       await collectBundleFiles(root, full, files);
     } else if (item.isFile()) {
-      // Bun.Archive streams BunFile/Blob values; do not materialize large
-      // run.sqlite files in memory before writing the bundle.
-      files[relative(root, full).split(sep).join('/')] = Bun.file(full);
+      // Bun.Archive.write does not stream BunFile/Blob values in all Bun
+      // versions; materialize bounded bytes so archived content is never empty.
+      files[relative(root, full).split(sep).join('/')] = await readFile(full);
     } else {
       throw new Error(`Unsupported file type in run directory: ${full}`);
     }

@@ -3,8 +3,9 @@
  * controlled drainage. All state is optional; absent seams are inert.
  */
 // @lat: [[land-water#Water operations]]
-import { addInfoDays } from './info-state.ts';
+
 import type { SimClock } from './clock.ts';
+import { addInfoDays } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState } from './state/types.ts';
@@ -114,10 +115,7 @@ export function armFrostProtection(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   const ops = waterOpsFor(state);
-  const target = addInfoDays(
-    { yearIndex: clock.yearIndex, day: clock.day },
-    1,
-  );
+  const target = addInfoDays({ yearIndex: clock.yearIndex, day: clock.day }, 1);
   const targetOrdinal = target.yearIndex * 365 + target.day;
   if (
     ops.frostArms.some(
@@ -170,8 +168,7 @@ export function advanceWaterOpsNight(
   const ops = waterOpsFor(state);
   const now = clock.yearIndex * 365 + clock.day;
   const due = ops.frostArms.filter(
-    (arm) =>
-      !arm.resolved && arm.targetYearIndex * 365 + arm.targetDay <= now,
+    (arm) => !arm.resolved && arm.targetYearIndex * 365 + arm.targetDay <= now,
   );
   if (due.length === 0) return state;
   const weather = dailyWeather(seed, clock.day);
@@ -231,7 +228,10 @@ export function installTroughHeater(
   );
   return {
     ok: true,
-    state: withOps(paid, { ...ops, heatedTroughs: [...ops.heatedTroughs, herdId] }),
+    state: withOps(paid, {
+      ...ops,
+      heatedTroughs: [...ops.heatedTroughs, herdId],
+    }),
     data: { id: herdId, costCents: TROUGH_HEATER_COST_CENTS },
   };
 }

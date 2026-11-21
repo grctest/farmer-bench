@@ -1,5 +1,6 @@
 /** Succession planning, automatic key-person triggers and ownership transfer. */
 
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { adjustReputation } from './reputation.ts';
@@ -94,7 +95,10 @@ export function planSuccession(
     notices: [
       ...state.notices,
       {
-        id: `NOTICE-SUCCESSION-${state.clock.yearIndex}-${state.clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-SUCCESSION-${state.clock.yearIndex}-${state.clock.day}`,
+          state.notices,
+        ),
         day: state.clock.day,
         yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,

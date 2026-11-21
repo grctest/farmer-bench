@@ -14,6 +14,8 @@ import {
 } from '../../engine/elevator.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
+import type { StructureState } from '../../engine/state/storage-state.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   BIN_PREP_COST_CENTS,
   BIN_PREP_EMPTY_FRACTION,
@@ -29,11 +31,79 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  type ToolInvocationResult,
 } from '../registry-types.ts';
 import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
 const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
+
+/** Published weight conversions for root-capacity structures. */
+const CWT_PER_TONNE = 22.046226;
+const CWT_PER_SHORT_TON = 20;
+
+/** True when a lot/structure unit is a root-crop weight unit. */
+function isRootWeightUnit(unit: string): boolean {
+  return unit === 'cwt' || unit === 't' || unit === 'short_ton';
+}
+
+/** Occupied hundredweight in one structure, excluding an in-flight lot. */
+function rootOccupancyCwt(
+  inventory: readonly {
+    readonly id: string;
+    readonly quantity: number;
+    readonly unit: string;
+    readonly storageStructureId?: string;
+  }[],
+  structureId: string,
+  excludeLotId: string,
+): number {
+  return inventory
+    .filter(
+      (lot) =>
+        lot.id !== excludeLotId && lot.storageStructureId === structureId,
+    )
+    .reduce((sum, lot) => sum + rootQuantityCwt(lot.quantity, lot.unit), 0);
+}
+
+/** Finds a root-capacity structure with room, or proposes a new one. */
+function findOrCreateRootStructure(
+  state: FarmState,
+  lotId: string,
+  lotCwt: number,
+): { readonly structure: StructureState; readonly created: boolean } {
+  const existing = state.structures.find((structure) => {
+    if (!isRootWeightUnit(structure.capacityUnit)) return false;
+    if (!Number.isFinite(structure.capacity) || structure.capacity <= 0) {
+      return false;
+    }
+    return (
+      rootOccupancyCwt(state.inventory, structure.id, lotId) + lotCwt <=
+      rootQuantityCwt(structure.capacity, structure.capacityUnit)
+    );
+  });
+  if (existing !== undefined) return { structure: existing, created: false };
+  const capacityCwt = Math.max(1_000, Math.ceil(lotCwt * 2));
+  return {
+    structure: {
+      id: `ROOT-STORE-${state.structures.length + 1}`,
+      name: 'Ventilated root store',
+      capacity: capacityCwt,
+      capacityUnit: 'cwt',
+      condition: 100,
+      resaleValueCents: 0,
+    },
+    created: true,
+  };
+}
+
+/** Converts a root weight quantity to hundredweight for capacity checks. */
+function rootQuantityCwt(quantity: number, unit: string): number {
+  if (unit === 't') return quantity * CWT_PER_TONNE;
+  if (unit === 'short_ton') return quantity * CWT_PER_SHORT_TON;
+  return quantity;
+}
+
 /** Provisional dryer fuel use (litres per bushel per moisture point). */
 const PROVISIONAL_DRYER_FUEL_LITRES_PER_BU = 0.02;
 
@@ -70,6 +140,77 @@ function resolveDryer(
       'fuelLitresPerBu',
       PROVISIONAL_DRYER_FUEL_LITRES_PER_BU,
     ),
+  };
+}
+
+/** Weight-unit move settlement for root lots; null for non-root lots. */
+function rootMoveResult(
+  state: FarmState,
+  moveLot: FarmState['inventory'][number],
+  destination: StructureState,
+  action: string,
+  structureId: string,
+): ToolInvocationResult | null {
+  if (!isRootWeightUnit(moveLot.unit)) return null;
+  if (!isRootWeightUnit(destination.capacityUnit)) {
+    return {
+      state,
+      code: 'INVALID_ROOT_STRUCTURE',
+      data: {
+        structureId,
+        capacityUnit: destination.capacityUnit,
+        enablingTool: 'build_root_storage',
+      },
+    };
+  }
+  const lotCwt = rootQuantityCwt(moveLot.quantity, moveLot.unit);
+  const capacityCwt = rootQuantityCwt(
+    destination.capacity,
+    destination.capacityUnit,
+  );
+  const occupiedCwt = rootOccupancyCwt(
+    state.inventory,
+    destination.id,
+    moveLot.id,
+  );
+  const availableCwt = Math.max(0, capacityCwt - occupiedCwt);
+  if (lotCwt > availableCwt) {
+    return {
+      state,
+      code: 'UNSAFE_STORAGE',
+      data: {
+        action,
+        lotId: moveLot.id,
+        structureId,
+        quantityCwt: lotCwt,
+        occupiedCwt,
+        availableCwt,
+        capacityShortfallCwt: lotCwt - availableCwt,
+        redirect: ['sell_spot', 'sell_direct'],
+        reason: 'root storage is weight-limited, not bushel-limited',
+      },
+    };
+  }
+  return {
+    state: {
+      ...state,
+      inventory: state.inventory.map((candidate) =>
+        candidate.id === moveLot.id
+          ? { ...candidate, storageStructureId: destination.id }
+          : candidate,
+      ),
+    },
+    code: 'OK',
+    data: {
+      action,
+      lotId: moveLot.id,
+      structureId,
+      moved: true,
+      storedCwt: lotCwt,
+      occupiedCwt: occupiedCwt + lotCwt,
+      remainingCapacityCwt: availableCwt - lotCwt,
+      unit: moveLot.unit,
+    },
   };
 }
 
@@ -494,6 +635,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const rootMove = rootMoveResult(
+            state,
+            moveLot,
+            destination,
+            action,
+            toStructureId,
+          );
+          if (rootMove !== null) return rootMove;
           if (destination.capacityUnit !== 'bu') {
             return {
               state,
@@ -695,7 +844,12 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'NON_GRAIN_STORAGE_PROFILE',
-            data: { grainHandlingProfile },
+            data: {
+              grainHandlingProfile,
+              ...(handlingProfile.handling_class === 'root'
+                ? { redirect: ['store_root_crop'] }
+                : {}),
+            },
           };
         }
         const estimate = estimateDrying(
@@ -1121,20 +1275,13 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArg(input, 'lotId');
-        const structureId = stringArg(input, 'structureId');
+        const requestedStructureId = stringArg(input, 'structureId');
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
-        const structure = state.structures.find(
-          (candidate) => candidate.id === structureId,
-        );
-        if (lot === undefined || structure === undefined) {
+        if (lot === undefined) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: {
-              lotId,
-              structureId,
-              reason: 'lot and structure must exist',
-            },
+            data: { lotId, reason: 'inventory lot must exist' },
           };
         }
         const profile = context?.catalog?.grainHandling.profiles.find(
@@ -1147,17 +1294,15 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             data: { cropId: lot.productId },
           };
         }
-        if (
-          !Number.isFinite(structure.capacity) ||
-          structure.capacity <= 0 ||
-          (structure.capacityUnit !== 'cwt' &&
-            structure.capacityUnit !== 't' &&
-            structure.capacityUnit !== 'short_ton')
-        ) {
+        if (!isRootWeightUnit(lot.unit)) {
           return {
             state,
-            code: 'INVALID_ROOT_STRUCTURE',
-            data: { structureId, capacityUnit: structure.capacityUnit },
+            code: 'INVALID_ROOT_UNIT',
+            data: {
+              lotId,
+              unit: lot.unit,
+              allowed: ['cwt', 't', 'short_ton'],
+            },
           };
         }
         const quality = lot.storageQuality;
@@ -1173,47 +1318,110 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             data: { lotId, reason: 'lot has no curing/storability record' },
           };
         }
-        const occupied = state.inventory
-          .filter(
-            (candidate) =>
-              candidate.id !== lot.id &&
-              candidate.storageStructureId === structure.id,
-          )
-          .reduce((sum, candidate) => sum + candidate.quantity, 0);
-        if (occupied + lot.quantity > structure.capacity) {
+        const lotCwt = rootQuantityCwt(lot.quantity, lot.unit);
+        const structure = state.structures.find(
+          (candidate) => candidate.id === requestedStructureId,
+        );
+        if (requestedStructureId.length > 0 && structure === undefined) {
           return {
             state,
-            code: 'CAPACITY_EXCEEDED',
+            code: 'VALIDATION_ERROR',
             data: {
-              occupied,
-              quantity: lot.quantity,
-              capacity: structure.capacity,
+              structureId: requestedStructureId,
+              reason: 'storage structure must exist',
+              enablingTool: 'build_root_storage',
             },
           };
         }
+        const resolved =
+          structure === undefined
+            ? findOrCreateRootStructure(state, lot.id, lotCwt)
+            : { structure, created: false };
+        const activeStructure = resolved.structure;
+        const createdStructure = resolved.created;
+        const workingState = createdStructure
+          ? {
+              ...state,
+              structures: [...state.structures, activeStructure],
+            }
+          : state;
+        if (
+          !Number.isFinite(activeStructure.capacity) ||
+          activeStructure.capacity <= 0 ||
+          !isRootWeightUnit(activeStructure.capacityUnit)
+        ) {
+          return {
+            state: workingState,
+            code: 'INVALID_ROOT_STRUCTURE',
+            data: {
+              structureId: activeStructure.id,
+              capacityUnit: activeStructure.capacityUnit,
+              enablingTool: 'build_root_storage',
+            },
+          };
+        }
+        const capacityCwt = rootQuantityCwt(
+          activeStructure.capacity,
+          activeStructure.capacityUnit,
+        );
+        const occupiedCwt = rootOccupancyCwt(
+          workingState.inventory,
+          activeStructure.id,
+          lot.id,
+        );
+        if (occupiedCwt + lotCwt > capacityCwt) {
+          return {
+            state: workingState,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              occupiedCwt,
+              quantityCwt: lotCwt,
+              capacityCwt,
+              enablingTool: 'build_root_storage',
+            },
+          };
+        }
+        const storedYearIndex = workingState.clock.yearIndex;
+        const storedDay = workingState.clock.day;
         return {
           state: {
-            ...state,
-            inventory: state.inventory.map((candidate) =>
+            ...workingState,
+            inventory: workingState.inventory.map((candidate) =>
               candidate.id === lot.id
-                ? { ...candidate, storageStructureId: structure.id }
+                ? {
+                    ...candidate,
+                    storageStructureId: activeStructure.id,
+                    storageQuality: {
+                      ...quality,
+                      storedYearIndex,
+                      storedDay,
+                    },
+                  }
                 : candidate,
             ),
           },
           code: 'OK',
           data: {
             lotId,
-            structureId,
+            structureId: activeStructure.id,
+            createdStructure,
             cropId: lot.productId,
+            quantityCwt: lotCwt,
+            capacityCwt,
             storability: quality.storability,
             curingDays: quality.curingDays,
+            storedYearIndex,
+            storedDay,
             storageTemperatureC: profile.safe_storage_temperature_c,
             storageHumidityPct: profile.safe_storage_relative_humidity_pct,
             handlingNotes: profile.handling_notes,
-            deliverySlots:
-              context?.catalog?.markets.channels
-                .filter((channel) => channel.crop_ids.includes(lot.productId))
-                .flatMap((channel) => [...channel.delivery_slots]) ?? [],
+            deliverySlots: [
+              ...new Set(
+                context?.catalog?.markets.channels
+                  .filter((channel) => channel.crop_ids.includes(lot.productId))
+                  .flatMap((channel) => [...channel.delivery_slots]) ?? [],
+              ),
+            ],
           },
         };
       },

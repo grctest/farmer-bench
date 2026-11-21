@@ -317,7 +317,10 @@ export function buildStartingState(
       engineHours: machine.engine_hours,
       lastServiceEngineHours: machine.engine_hours ?? 0,
       maintenanceScheduled: false,
-      resaleValueCents: machine.resale_value_cents,
+      resaleValueCents: Math.round(
+        (machine.resale_value_cents * machine.condition) / 100,
+      ),
+      fullConditionValueCents: machine.resale_value_cents,
     }),
   );
 

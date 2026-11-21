@@ -2,18 +2,31 @@
 import { errorMessage } from '../../core/errors.ts';
 
 import {
+  RMA_CROP_PROFILES,
+  type RmaCoverageLevel,
+  type RmaCropId,
+  rmaPreventedPlantingFactor,
+} from '../../engine/calibrated-finance.ts';
+import {
   CROP_ADJUSTER_HOLD_DAYS,
   CROP_CLAIM_NOTICE_DAYS,
   createInsurancePolicy,
   cropClaimReadiness,
+  findInsuranceClaimDenial,
+  insuranceAppealAlreadyGranted,
   insuranceAppealDecision,
+  insuranceGuaranteeCentsPerAcre,
+  PREVENTED_PLANTING_EVENT_IDS,
   PREVENTED_PLANTING_KIND,
-  preventedPlantingCents,
+  preventedPlantingCentsForCrop,
+  RMA_INSURANCE_DEADLINES,
   reportCropLossNotice,
+  rmaInsurancePremiumCents,
 } from '../../engine/insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   CLAIM_NOTICE_DAYS,
+  COINSURANCE_REQUIRED_PCT,
   claimNoticeMet,
   claimPayoutCents,
   coinsurancePayoutCents,
@@ -25,11 +38,13 @@ import {
   policyActive,
   renewalPremiumCents,
 } from '../../engine/non-crop-insurance.ts';
+import { filedAcreageFor } from '../../engine/programs.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
@@ -46,11 +61,45 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn).',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const cropId = stringArg(input, 'crop') || 'corn';
+        if (!Object.hasOwn(RMA_CROP_PROFILES, cropId)) {
+          return {
+            state,
+            code: 'UNSUPPORTED_CROP',
+            data: { cropId, allowed: Object.keys(RMA_CROP_PROFILES) },
+          };
+        }
+        const crop = cropId as RmaCropId;
+        const profile = RMA_CROP_PROFILES[crop];
+        const coveragePct = Math.round(
+          numberArg(input, 'coverageLevel', 0.8) * 100,
+        );
+        if (![65, 75, 80, 85].includes(coveragePct)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { coverageLevel: coveragePct, allowed: [65, 75, 80, 85] },
+          };
+        }
+        const insuredAcres = numberArg(input, 'insuredAcres', 0);
+        if (!Number.isFinite(insuredAcres) || insuredAcres < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { insuredAcres },
+          };
+        }
+        const ignoredArgs = [
+          'aph',
+          'projectedPriceCents',
+          'premiumRate',
+          'subsidyPct',
+        ].filter((name) => Object.hasOwn(input, name));
         const policy = createInsurancePolicy({
           policyId:
             stringArg(input, 'policyId') ||
             `POL-${(state.insurance?.policies?.length ?? 0) + 1}`,
-          coverageLevel: numberArg(input, 'coverageLevel', 0.8),
+          coverageLevel: coveragePct / 100,
           unitStructure:
             stringArg(input, 'unitStructure') === 'enterprise'
               ? 'enterprise'
@@ -58,20 +107,24 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           fields: Array.isArray(input['fields'])
             ? (input['fields'] as string[])
             : [],
-          insuredAcres: numberArg(input, 'insuredAcres', 0),
-          aph: numberArg(input, 'aph', 0),
-          projectedPriceCents: numberArg(input, 'projectedPriceCents', 0),
-          subsidyPct: numberArg(input, 'subsidyPct', 0.48),
-          premiumRate: numberArg(input, 'premiumRate', 0.078),
-          ...(stringArg(input, 'crop') === ''
-            ? {}
-            : { cropId: stringArg(input, 'crop') }),
+          insuredAcres,
+          aph: profile.aphBuPerAcre,
+          projectedPriceCents: profile.projectedPriceCentsPerBu,
+          subsidyPct: 0.48,
+          premiumRate: 0,
+          premiumCents: rmaInsurancePremiumCents(
+            crop,
+            coveragePct as RmaCoverageLevel,
+            insuredAcres,
+          ),
+          cropId: crop,
+          deadlines: RMA_INSURANCE_DEADLINES,
         });
         const policies = [...(state.insurance?.policies ?? []), policy];
         return {
           state: { ...state, insurance: { policies } },
           code: 'OK',
-          data: policy,
+          data: { ...policy, ignoredArgs },
         };
       },
     },
@@ -182,34 +235,67 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         'File a prevented-planting claim; the Night pass settles it as other-income indemnity via preventedPlantingCents.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const acres = numberArg(input, 'acres', 0);
-        const guaranteeCentsPerAcre = numberArg(
-          input,
-          'guaranteeCentsPerAcre',
-          0,
+        const policyId = stringArg(input, 'policyId');
+        const policy = (state.insurance?.policies ?? []).find(
+          (candidate) => candidate.policyId === policyId,
         );
-        const crop =
-          stringArg(input, 'crop') || stringArg(input, 'cropId') || 'corn';
-        let factor = numberArg(input, 'factor', 0.55);
-        if (!Number.isFinite(factor) || factor <= 0 || factor > 1) {
-          factor = 0.55;
+        if (policyId === '' || policy === undefined) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
-        if (
-          !Number.isFinite(acres) ||
-          acres <= 0 ||
-          !Number.isSafeInteger(guaranteeCentsPerAcre) ||
-          guaranteeCentsPerAcre <= 0
-        ) {
+        const cropId = policy.cropId ?? 'corn';
+        if (!Object.hasOwn(RMA_CROP_PROFILES, cropId)) {
+          return { state, code: 'UNSUPPORTED_CROP', data: { cropId } };
+        }
+        const crop = cropId as RmaCropId;
+        const eventId = stringArgAny(input, 'eventId', 'event');
+        const event = state.events.find(
+          (candidate) =>
+            candidate.eventId === eventId &&
+            candidate.yearIndex === state.clock.yearIndex &&
+            state.clock.ticks >= candidate.startTick &&
+            state.clock.ticks <= candidate.expiresAtTick &&
+            PREVENTED_PLANTING_EVENT_IDS.includes(candidate.eventId),
+        );
+        if (event === undefined) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { acres, guaranteeCentsPerAcre },
+            code: 'UNLINKED_EVENT',
+            data: { eventId, allowed: [...PREVENTED_PLANTING_EVENT_IDS] },
           };
         }
-        const indemnity = preventedPlantingCents(
+        const acres = numberArg(input, 'acres', 0);
+        if (!Number.isFinite(acres) || acres <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { acres } };
+        }
+        const report = filedAcreageFor(
+          state.programsState?.applications ?? [],
+          state.clock.yearIndex,
+          crop,
+        );
+        if (report === null) {
+          return {
+            state,
+            code: 'ACREAGE_REPORT_MISSING',
+            data: { policyId, eventId, crop },
+          };
+        }
+        if (acres > report.filedAcres || acres > policy.insuredAcres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              acres,
+              filedAcres: report.filedAcres,
+              insuredAcres: policy.insuredAcres,
+            },
+          };
+        }
+        const guaranteeCentsPerAcre = insuranceGuaranteeCentsPerAcre(policy);
+        const factor = rmaPreventedPlantingFactor(crop);
+        const indemnity = preventedPlantingCentsForCrop(
           acres,
           guaranteeCentsPerAcre,
-          factor,
+          crop,
         );
         if (indemnity <= 0) {
           return {
@@ -218,8 +304,12 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'indemnity is empty' },
           };
         }
+        const itemId = `PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-${state.clock.yearIndex}-${state.clock.day}`;
+        if (state.scheduled.some((scheduled) => scheduled.id === itemId)) {
+          return { state, code: 'ALREADY_FILED', data: { itemId } };
+        }
         const item = {
-          id: `PP-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
+          id: itemId,
           dueDay: state.clock.day,
           dueYearIndex: state.clock.yearIndex,
           kind: PREVENTED_PLANTING_KIND,
@@ -232,12 +322,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           state: { ...state, scheduled: [...state.scheduled, item] },
           code: 'OK',
           data: {
+            policyId,
+            eventId,
             crop,
             acres,
             guaranteeCentsPerAcre,
             factor,
             indemnityCents: indemnity,
             scheduledId: item.id,
+            ignoredArgs: ['guaranteeCentsPerAcre', 'factor'].filter((name) =>
+              Object.hasOwn(input, name),
+            ),
           },
         };
       },
@@ -254,20 +349,44 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         'Appeal a denied crop-insurance claim inside the 60-day evidence window; an overturned denial pays immediately.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const deniedCents = numberArg(input, 'deniedCents', 0);
-        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
-        const appealDay = Math.round(
-          numberArg(input, 'appealDay', state.clock.day),
+        const policyId = stringArg(input, 'policyId');
+        const claimId = stringArgAny(input, 'claimId', 'noticeId');
+        const yearIndex = Number.isSafeInteger(input['yearIndex'])
+          ? (input['yearIndex'] as number)
+          : state.clock.yearIndex;
+        const policy = (state.insurance?.policies ?? []).find(
+          (candidate) => candidate.policyId === policyId,
         );
-        const evidenceComplete = input['evidenceComplete'] === true;
+        if (policyId === '' || policy === undefined) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const denial = findInsuranceClaimDenial(state, {
+          policyId,
+          claimId,
+          yearIndex,
+        });
+        if (denial === null) {
+          return {
+            state,
+            code: 'APPEAL_DENIED',
+            data: { policyId, claimId, reason: 'no_denial' },
+          };
+        }
+        if (insuranceAppealAlreadyGranted(state.notices, denial.claimId)) {
+          return {
+            state,
+            code: 'APPEAL_DENIED',
+            data: { policyId, claimId, reason: 'already_appealed' },
+          };
+        }
         let decision: ReturnType<typeof insuranceAppealDecision>;
         try {
           decision = insuranceAppealDecision({
-            deniedCents,
-            denied: input['denied'] !== false,
-            lossDay,
-            appealDay,
-            evidenceComplete,
+            deniedCents: denial.deniedCents,
+            denied: true,
+            lossDay: denial.yearIndex * 365 + denial.lossDay,
+            appealDay: state.clock.yearIndex * 365 + state.clock.day,
+            evidenceComplete: policy.claimDocumentsComplete === true,
             windowDays: 60,
           });
         } catch (error) {
@@ -277,17 +396,24 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
+        const ignoredArgs = [
+          'deniedCents',
+          'denied',
+          'lossDay',
+          'appealDay',
+          'evidenceComplete',
+        ].filter((name) => Object.hasOwn(input, name));
         if (!decision.overturned) {
           return {
             state,
             code: 'APPEAL_DENIED',
-            data: { ...decision, deniedCents },
+            data: { ...decision, deniedCents: denial.deniedCents, ignoredArgs },
           };
         }
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
-          'Insurance appeal granted',
+          `Insurance appeal granted: ${denial.claimId}`,
           [
             {
               accountId: 'cash',
@@ -301,6 +427,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
+        const noticePrefix = `NOTICE-INS-APPEAL-${encodeURIComponent(denial.policyId)}-${encodeURIComponent(denial.claimId)}-${denial.yearIndex}-${state.clock.day}`;
+        const existing = state.notices.filter((notice) =>
+          notice.id.startsWith(noticePrefix),
+        ).length;
         return {
           state: {
             ...state,
@@ -312,17 +442,26 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             notices: [
               ...state.notices,
               {
-                id: `NOTICE-INS-APPEAL-${state.clock.yearIndex}-${state.clock.day}`,
+                id:
+                  existing === 0
+                    ? noticePrefix
+                    : `${noticePrefix}-${existing + 1}`,
                 day: state.clock.day,
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'INSURANCE_APPEAL_GRANTED',
-                message: `Denied claim overturned on appeal: ${decision.paidCents}c`,
+                message: `Denied claim ${denial.claimId} overturned on appeal: ${decision.paidCents}c`,
               },
             ],
           },
           code: 'OK',
-          data: { ...decision, deniedCents },
+          data: {
+            ...decision,
+            deniedCents: denial.deniedCents,
+            policyId,
+            claimId: denial.claimId,
+            ignoredArgs,
+          },
         };
       },
     },
@@ -337,44 +476,50 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return non-crop insurance premium and payout.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const sumInsuredCents = numberArg(input, 'sumInsuredCents', 0);
-        const rate = numberArg(input, 'rate', 0.05);
-        const lossCents = numberArg(input, 'lossCents', 0);
-        const carriedCents = numberArg(input, 'carriedCents', 0);
-        const requiredCents = numberArg(input, 'requiredCents', 0);
-        const deductibleCents = numberArg(input, 'deductibleCents', 0);
-        const lossDay = Math.round(numberArg(input, 'lossDay', 0));
-        const reportedDay = Math.round(
-          numberArg(input, 'reportedDay', lossDay),
+        const policyId = stringArg(input, 'policyId');
+        const applications = state.programsState?.applications ?? [];
+        const policy = findNonCropPolicy(applications, policyId);
+        if (policy === null) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const lossCents = Math.round(numberArg(input, 'lossCents', 0));
+        const lossDay = Math.round(
+          numberArg(input, 'lossDay', state.clock.day),
         );
-        const currentDay = Math.round(numberArg(input, 'currentDay', 1));
-        const renewalDay = Math.round(numberArg(input, 'renewalDay', 365));
-        const reEnrolledRaw = Math.round(numberArg(input, 'reEnrolledDay', 0));
-        const claimCount = Math.max(
-          0,
-          Math.round(numberArg(input, 'claimCount', 0)),
+        const reportedDay = Math.round(
+          numberArg(input, 'reportedDay', state.clock.day),
         );
         const active = policyActive(
-          renewalDay,
-          currentDay,
-          reEnrolledRaw > 0 ? reEnrolledRaw : undefined,
+          policy.renewalDay,
+          state.clock.day,
+          nonCropReEnrolledDay(applications, policyId),
         );
         const noticeMet = claimNoticeMet(lossDay, reportedDay);
+        const requiredCents =
+          policy.requiredCents > 0
+            ? policy.requiredCents
+            : Math.round(policy.sumInsuredCents * COINSURANCE_REQUIRED_PCT);
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
           policyActive: active,
-          carriedCents,
+          carriedCents: policy.carriedCents,
           requiredCents,
-          deductibleCents,
+          deductibleCents: policy.deductibleCents,
         });
+        const claimKey = nonCropClaimCountKey(policyId);
+        const claimCount = Math.max(
+          0,
+          state.programsState?.funds?.[claimKey] ?? 0,
+        );
         const premium = renewalPremiumCents(
-          nonCropPremiumCents(sumInsuredCents, rate),
+          nonCropPremiumCents(policy.sumInsuredCents, policy.rate),
           claimCount,
         );
         return {
           state,
           code: 'OK',
           data: {
+            policyId,
             premiumCents: premium,
             payoutCents: payout,
             noticeMet,
@@ -382,9 +527,20 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             // Kept for callers that only ask about the raw coinsurance split.
             coinsurancePayoutCents: coinsurancePayoutCents(
               lossCents,
-              carriedCents,
+              policy.carriedCents,
               requiredCents,
             ),
+            ignoredArgs: [
+              'sumInsuredCents',
+              'rate',
+              'carriedCents',
+              'requiredCents',
+              'deductibleCents',
+              'renewalDay',
+              'reEnrolledDay',
+              'claimCount',
+              'currentDay',
+            ].filter((name) => Object.hasOwn(input, name)),
           },
         };
       },
@@ -402,14 +558,20 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
+        const sumInsuredCents = Math.round(
+          numberArg(input, 'sumInsuredCents', 0),
+        );
         const record = {
           policyId,
-          sumInsuredCents: Math.round(numberArg(input, 'sumInsuredCents', 0)),
+          sumInsuredCents,
           rate: numberArg(input, 'rate', 0.05),
           renewalDay: Math.round(numberArg(input, 'renewalDay', 365)),
           deductibleCents: Math.round(numberArg(input, 'deductibleCents', 0)),
-          carriedCents: Math.round(numberArg(input, 'carriedCents', 0)),
-          requiredCents: Math.round(numberArg(input, 'requiredCents', 0)),
+          carriedCents: Math.min(
+            Math.round(numberArg(input, 'carriedCents', 0)),
+            sumInsuredCents,
+          ),
+          requiredCents: Math.round(sumInsuredCents * COINSURANCE_REQUIRED_PCT),
         };
         let encoded: string;
         try {

@@ -14,9 +14,20 @@ import {
 } from '../../engine/ecosystem-markets.ts';
 import { describeFieldZones } from '../../engine/field-zones.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { createMarketState, marketPrice } from '../../engine/markets.ts';
+import {
+  contractCancelOutcome,
+  contractRollOutcome,
+  forceMajeureClaimStatus,
+} from '../../engine/marketing-contracts.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+  sellSpotLot,
+} from '../../engine/markets.ts';
 import {
   createNegotiationSession,
+  negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
   submitNegotiationOffer,
 } from '../../engine/negotiation.ts';
@@ -29,6 +40,7 @@ import {
   optionSettlementCashFlowCents,
   settleOptionPosition,
 } from '../../engine/options.ts';
+import { recordSaleReputation } from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
@@ -426,6 +438,118 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
   },
 };
 
+const settleNegotiatedSaleTool: OrderedToolDefinition = {
+  order: 120.5,
+  tool: {
+    name: 'settle_negotiated_sale',
+    domain: 'negotiation',
+    action: 'settle',
+    phase: '*',
+    description:
+      'Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; any caller priceCents is ignored.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const sessionId = stringArg(input, 'sessionId');
+      const sessions = state.negotiation?.sessions ?? [];
+      const session = sessions.find((candidate) => candidate.id === sessionId);
+      if (session === undefined) {
+        return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+      }
+      if (session.subjectKind !== 'output') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            reason: 'only output negotiations settle as sales',
+          },
+        };
+      }
+      const acceptedOffer = negotiationAcceptedOffer(session);
+      const agreedPriceCents = negotiationAgreedPriceCents(session);
+      if (acceptedOffer === null || agreedPriceCents === null) {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { sessionId, status: session.status },
+        };
+      }
+      if (session.note === 'settled') {
+        return {
+          state,
+          code: 'ALREADY_SETTLED',
+          data: { sessionId },
+        };
+      }
+      const lotId = stringArg(input, 'lotId') || session.subjectId || '';
+      const lot = state.inventory.find((candidate) => candidate.id === lotId);
+      if (lotId.length === 0 || lot === undefined || lot.quantity <= 0) {
+        return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+      }
+      const quantity =
+        acceptedOffer.quantity !== undefined && acceptedOffer.quantity > 0
+          ? acceptedOffer.quantity
+          : numberArg(input, 'quantity', lot.quantity);
+      if (
+        !Number.isFinite(quantity) ||
+        quantity <= 0 ||
+        quantity > lot.quantity
+      ) {
+        return {
+          state,
+          code: 'INVENTORY_SHORT',
+          data: { lotId, quantity, available: lot.quantity },
+        };
+      }
+      const callerPriceCents = numberArg(input, 'priceCents', Number.NaN);
+      const sale = sellSpotLot(
+        state,
+        lot.id,
+        lot.productId,
+        quantity,
+        agreedPriceCents,
+        state.clock,
+        0,
+        quantity,
+        `Negotiated sale: ${session.id}`,
+        'cash',
+      );
+      const settled = recordSaleReputation(
+        sale.state,
+        session.counterpartyId,
+        sale.revenueCents,
+      );
+      return {
+        state: {
+          ...settled,
+          negotiation: {
+            ...settled.negotiation,
+            sessions: sessions.map((candidate) =>
+              candidate.id === session.id
+                ? { ...candidate, note: 'settled' }
+                : candidate,
+            ),
+          },
+        },
+        code: 'OK',
+        data: {
+          sessionId,
+          lotId: lot.id,
+          crop: lot.productId,
+          quantity,
+          unit: acceptedOffer.unit ?? lot.unit,
+          priceCents: agreedPriceCents,
+          ignoredPriceCents: Number.isFinite(callerPriceCents)
+            ? callerPriceCents
+            : null,
+          revenueCents: sale.revenueCents,
+          counterpartyId: session.counterpartyId,
+        },
+      };
+    },
+  },
+};
+
 const openOptionTool: OrderedToolDefinition = {
   order: 121,
   tool: {
@@ -702,6 +826,357 @@ const settleOptionTool: OrderedToolDefinition = {
             ? ['underlyingPriceCents']
             : [],
         },
+      };
+    },
+  },
+};
+
+const rollForwardContractTool: OrderedToolDefinition = {
+  order: 122.5,
+  tool: {
+    name: 'roll_forward_contract',
+    domain: 'markets',
+    action: 'roll_contract',
+    phase: '*',
+    description:
+      'Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread. The new price is never caller-supplied.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const contractId = stringArg(input, 'contractId');
+      const contracts = state.market?.contracts ?? [];
+      const contract = contracts.find(
+        (candidate) => candidate.id === contractId,
+      );
+      if (contract === undefined) {
+        return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
+      }
+      if (contract.status !== 'open') {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { contractId, status: contract.status },
+        };
+      }
+      const market = state.market ?? createMarketState();
+      const spotPriceCents = marketPrice(market, marketCrop(contract.cropId));
+      if (!(spotPriceCents > 0)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { contractId, reason: 'no reference price for roll' },
+        };
+      }
+      const remaining = Math.max(
+        0,
+        contract.quantity - contract.deliveredQuantity,
+      );
+      if (remaining <= 0) {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { contractId, reason: 'nothing left to roll' },
+        };
+      }
+      const feeCentsPerUnit = numberArg(input, 'feeCentsPerUnit', 0);
+      let outcome: ReturnType<typeof contractRollOutcome>;
+      try {
+        outcome = contractRollOutcome({
+          quantity: remaining,
+          oldPriceCentsPerUnit: contract.priceCentsPerUnit,
+          newPriceCentsPerUnit: spotPriceCents,
+          ...(feeCentsPerUnit > 0 ? { feeCentsPerUnit } : {}),
+        });
+      } catch (error) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { message: errorMessage(error) },
+        };
+      }
+      let ledger = state.ledger;
+      let cashCents = state.finance.cashCents;
+      if (outcome.feeCents > 0) {
+        if (cashCents < outcome.feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: outcome.feeCents },
+          };
+        }
+        ledger = postLedgerEntry(
+          ledger,
+          state.clock,
+          `Forward roll fee: ${contractId}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: outcome.feeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: outcome.feeCents,
+            },
+          ],
+        );
+        cashCents = accountBalanceCents(ledger, 'cash');
+      }
+      const deliveryDay = numberArg(input, 'deliveryDay', state.clock.day);
+      if (
+        !Number.isSafeInteger(deliveryDay) ||
+        deliveryDay < 1 ||
+        deliveryDay > 365
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { deliveryDay, reason: 'roll delivery day must be 1..365' },
+        };
+      }
+      const deliveryYearIndex =
+        deliveryDay < state.clock.day
+          ? state.clock.yearIndex + 1
+          : state.clock.yearIndex;
+      const rolled = {
+        ...contract,
+        priceCentsPerUnit: spotPriceCents,
+        deliveryDay,
+        deliveryYearIndex,
+        ...(contract.type === 'hta' ? { htaPriced: true } : {}),
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: { ...state.finance, cashCents },
+          market: {
+            ...market,
+            contracts: contracts.map((candidate) =>
+              candidate.id === contractId ? rolled : candidate,
+            ),
+          },
+        },
+        code: 'OK',
+        data: {
+          ...outcome,
+          contractId,
+          newPriceCentsPerUnit: spotPriceCents,
+          deliveryDay,
+          deliveryYearIndex,
+        },
+      };
+    },
+  },
+};
+
+const cancelForwardContractTool: OrderedToolDefinition = {
+  order: 122.6,
+  tool: {
+    name: 'cancel_forward_contract',
+    domain: 'markets',
+    action: 'cancel_contract',
+    phase: '*',
+    description:
+      'Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const contractId = stringArg(input, 'contractId');
+      const contracts = state.market?.contracts ?? [];
+      const contract = contracts.find(
+        (candidate) => candidate.id === contractId,
+      );
+      if (contract === undefined) {
+        return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
+      }
+      if (contract.status !== 'open') {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { contractId, status: contract.status },
+        };
+      }
+      const market = state.market ?? createMarketState();
+      const spotPriceCents = marketPrice(market, marketCrop(contract.cropId));
+      if (!(spotPriceCents > 0)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { contractId, reason: 'no reference price for cancel' },
+        };
+      }
+      const remaining = Math.max(
+        0,
+        contract.quantity - contract.deliveredQuantity,
+      );
+      const cancelFeeCents = numberArg(input, 'cancelFeeCents', 0);
+      let outcome: ReturnType<typeof contractCancelOutcome>;
+      try {
+        outcome = contractCancelOutcome({
+          quantity: remaining,
+          contractPriceCentsPerUnit: contract.priceCentsPerUnit,
+          spotPriceCentsPerUnit: spotPriceCents,
+          ...(cancelFeeCents > 0 ? { cancelFeeCents } : {}),
+        });
+      } catch (error) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { message: errorMessage(error) },
+        };
+      }
+      let ledger = state.ledger;
+      if (outcome.netCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          state.clock,
+          `Forward cancel gain: ${contractId}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: outcome.netCents,
+            },
+            {
+              accountId: 'marketing',
+              direction: 'credit',
+              amountCents: outcome.netCents,
+            },
+          ],
+        );
+      } else if (outcome.netCents < 0) {
+        const costCents = -outcome.netCents;
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: costCents },
+          };
+        }
+        ledger = postLedgerEntry(
+          ledger,
+          state.clock,
+          `Forward cancel cost: ${contractId}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
+      }
+      const cancelled = {
+        ...contract,
+        status: 'defaulted' as const,
+        shortfallQuantity: remaining,
+        settlementCents: outcome.netCents,
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          market: {
+            ...market,
+            contracts: contracts.map((candidate) =>
+              candidate.id === contractId ? cancelled : candidate,
+            ),
+          },
+          notices: [
+            ...state.notices,
+            {
+              id: `NOTICE-CONTRACT-CANCEL-${contractId}`,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'CONTRACT_CANCELLED',
+              message: `${contractId} cancelled into spot (${outcome.detail}); net ${outcome.netCents}c`,
+            },
+          ],
+        },
+        code: 'OK',
+        data: {
+          ...outcome,
+          contractId,
+          spotPriceCentsPerUnit: spotPriceCents,
+        },
+      };
+    },
+  },
+};
+
+const claimForceMajeureTool: OrderedToolDefinition = {
+  order: 122.7,
+  tool: {
+    name: 'claim_force_majeure',
+    domain: 'markets',
+    action: 'claim_force_majeure',
+    phase: '*',
+    description:
+      'Claim ACT_OF_GOD relief on an open forward contract. Relief is granted only with a filed claim plus inspector sign-off or a weather record; otherwise the claim is denied and breach terms still apply.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const contractId = stringArg(input, 'contractId');
+      const contracts = state.market?.contracts ?? [];
+      const contract = contracts.find(
+        (candidate) => candidate.id === contractId,
+      );
+      if (contract === undefined) {
+        return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
+      }
+      if (contract.status !== 'open') {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: { contractId, status: contract.status },
+        };
+      }
+      const claim = forceMajeureClaimStatus({
+        filed: typeof input['filed'] === 'boolean' ? input['filed'] : true,
+        inspectorSignoff: input['inspectorSignoff'] === true,
+        weatherRecord: input['weatherRecord'] === true,
+      });
+      if (!claim.granted) {
+        return {
+          state,
+          code: 'CLAIM_DENIED',
+          data: { contractId, status: claim.code, detail: claim.detail },
+        };
+      }
+      const relieved = {
+        ...contract,
+        status: 'settled' as const,
+        shortfallQuantity: 0,
+        settlementCents: 0,
+      };
+      return {
+        state: {
+          ...state,
+          market: {
+            ...(state.market ?? createMarketState()),
+            contracts: contracts.map((candidate) =>
+              candidate.id === contractId ? relieved : candidate,
+            ),
+          },
+          notices: [
+            ...state.notices,
+            {
+              id: `NOTICE-FORCE-MAJEURE-${contractId}`,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'FORCE_MAJEURE_RELIEF',
+              message: `${contractId}: ${claim.detail}`,
+            },
+          ],
+        },
+        code: 'OK',
+        data: { contractId, status: claim.code, detail: claim.detail },
       };
     },
   },
@@ -1156,6 +1631,10 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   delegationTool,
   openNegotiationTool,
   makeNegotiationOfferTool,
+  settleNegotiatedSaleTool,
+  rollForwardContractTool,
+  cancelForwardContractTool,
+  claimForceMajeureTool,
   geneticsTool,
   competitorsTool,
   climateTool,

@@ -241,6 +241,7 @@ describe('todo v3 contracts', () => {
       'reflectionPhase',
       'reflectionRequested',
       'reflectionRoundsUsed',
+      'reflectionTracker',
       'reflectionYearIndex',
       'roundsByPhase',
       'roundsUsed',
@@ -511,7 +512,7 @@ describe('todo v3 contracts', () => {
     const result = await runProviderDay(createSession(run), hanging, {
       model: 'model',
       maxRoundsPerPhase: 1,
-      maxObservationChars: 1_000_000,
+      maxObservationChars: 10_000_000,
       timeoutMs: 10,
     });
     expect(result.outcome).toBe('provider_failure');

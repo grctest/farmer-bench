@@ -7,6 +7,7 @@ export {
   medicatedFeedWithdrawalDays,
   milkDiscardHours,
 } from './calibrated-livestock.ts';
+
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]

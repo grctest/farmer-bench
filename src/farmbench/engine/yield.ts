@@ -127,7 +127,10 @@ export const WATER_STRESS_KY = {
 export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
 
 /** Ky for a crop/stage, falling back to the crop's overall value. */
-export function kyForCropStage(cropId: WaterStressCropId, stage?: string): number {
+export function kyForCropStage(
+  cropId: WaterStressCropId,
+  stage?: string,
+): number {
   const table: Readonly<Record<string, number>> | undefined =
     WATER_STRESS_KY[cropId];
   if (table === undefined) {
@@ -171,7 +174,9 @@ export const CONTINUOUS_CORN_YIELD_PENALTY_PCT = {
 } as const;
 
 /** Yield-ceiling factor for consecutive corn years (1 = no penalty). */
-export function continuousCornYieldFactor(consecutiveCornYears: number): number {
+export function continuousCornYieldFactor(
+  consecutiveCornYears: number,
+): number {
   if (!Number.isInteger(consecutiveCornYears) || consecutiveCornYears < 1) {
     throw new RangeError('consecutive corn years must be a positive integer');
   }

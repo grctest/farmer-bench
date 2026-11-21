@@ -278,13 +278,22 @@ export function accrueEmergencyMicroInterest(
       updatedLoans.push(loan);
       continue;
     }
-    // One flat period per Night: principal * 8% * 1 period. The draw tool
-    // records the draw; this accrual prices it without touching the operating
-    // line or the ordinary per-annum term-loan accrual above.
+    // A flat period charge applies once per 10-day period, not once per Night.
+    // The draw tool records the starting day so a loan cannot be compounded
+    // by repeated Night passes inside the same period.
+    const absoluteDay = postingClock.yearIndex * 365 + postingClock.day;
+    const chargedThrough =
+      loan.microInterestChargedThroughDay ??
+      loan.dueYearIndex * 365 + loan.dueDay - 10;
+    if (absoluteDay < chargedThrough + 10) {
+      updatedLoans.push(loan);
+      continue;
+    }
     const interestCents = emergencyMicroLoanInterestCents(loan.balanceCents, 1);
     updatedLoans.push({
       ...loan,
       balanceCents: loan.balanceCents + interestCents,
+      microInterestChargedThroughDay: absoluteDay,
     });
     totalInterestCents += interestCents;
   }

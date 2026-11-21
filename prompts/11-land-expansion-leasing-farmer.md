@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/enterprise-economics.md` — Upkeep, insurance, lending; `lat.md/events-markets.md` — market/price pressure.
 - `lat.md/state-model.md`, `lat.md/scoring.md` — NAV and terminal outcomes; `lat.md/tool-catalog.md` — land/lease/finance/machinery tool groups.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a land-expansion operation is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a land-expansion operation is supposed to be able to do.
 
 ## 2. Adopt the persona
 

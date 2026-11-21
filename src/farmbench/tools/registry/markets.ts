@@ -28,13 +28,18 @@ import {
 } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
+import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
-import { qualityAdjustedPriceCents } from '../../engine/market-sale-paths.ts';
-import { deliveryEnforcementEnabled } from '../../engine/market-system.ts';
+import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
+import {
+  deliveryEnforcementEnabled,
+  futuresSettlementEntries,
+} from '../../engine/market-system.ts';
 import {
   priceHtaContract,
   signForwardContract,
@@ -48,10 +53,12 @@ import {
   sellSpotLot,
 } from '../../engine/markets.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   spotSaleFrictionCents,
   transactionRoundTripLossCents,
 } from '../../engine/transaction-friction.ts';
+import { finishedGoodPriceCentsPerKg } from '../../engine/value-added-processing.ts';
 import { sellLivestockProduct } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
@@ -65,6 +72,79 @@ import {
   rankHaulDestinations,
   scheduleHaulBooking,
 } from './logistics.ts';
+
+/** Price-like argument names that finished-good sales never honour. */
+export const FINISHED_GOOD_PRICE_ARGS: ReadonlySet<string> = new Set([
+  'price',
+  'priceCents',
+  'price_cents',
+  'priceCentsPerKg',
+  'pricePerKg',
+  'unitPriceCents',
+]);
+
+/** Sells a finished-good lot at its engine-controlled catalog price.
+ *
+ * Callers never set the price: revenue comes from the provisional finished-good
+ * price register, and the sale is posted and inventory-reduced by `sellSpotLot`.
+ */
+function sellFinishedGoodLot(
+  state: FarmState,
+  product: string,
+  quantity: number,
+  memo: string,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly lotId: string;
+      readonly priceCentsPerKg: number;
+      readonly revenueCents: number;
+    }
+  | { readonly ok: false; readonly code: string } {
+  const priceCentsPerKg = finishedGoodPriceCentsPerKg(product);
+  if (priceCentsPerKg === undefined) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return { ok: false, code: 'INVALID_SALE' };
+  }
+  const lot = state.inventory.find(
+    (candidate) => candidate.productId === product && candidate.quantity > 0,
+  );
+  if (lot === undefined || lot.quantity < quantity - 1e-9) {
+    return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
+  }
+  const spoiled = state.extendedSystems?.valueAdded?.batches.some(
+    (batch) => batch.outputLotId === lot.id && batch.spoiled,
+  );
+  if (spoiled === true) return { ok: false, code: 'EXPIRED_PRODUCT' };
+  const sale = sellSpotLot(
+    state,
+    lot.id,
+    product,
+    quantity,
+    priceCentsPerKg,
+    state.clock,
+    0,
+    quantity,
+    memo,
+  );
+  const ledger = sale.state.ledger;
+  return {
+    ok: true,
+    state: {
+      ...sale.state,
+      finance: {
+        ...sale.state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    lotId: lot.id,
+    priceCentsPerKg,
+    revenueCents: sale.revenueCents,
+  };
+}
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
@@ -344,9 +424,49 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           const effectiveGrade = mycotoxinSuspect
             ? 'sample'
             : (lot?.grade ?? 'US No. 1');
-          const qualityPrice = qualityAdjustedPriceCents(price, effectiveGrade);
-          const effectivePrice = Math.round(
-            qualityPrice * (1 + certificationPremiumPct / 100),
+          // The lot's settled value already embeds harvest quality, grade and
+          // IP/malting premiums. The graded market quote is the floor and the
+          // fallback for ungraded lots; no caller mark enters this price.
+          const settledPricing = settledLotPriceCents({
+            quantity: lot?.quantity ?? quantity,
+            ...(lot?.valueCents === undefined
+              ? {}
+              : { valueCents: lot.valueCents }),
+            ...(typeof (lot as { valueCentsPerUnit?: unknown } | undefined)
+              ?.valueCentsPerUnit === 'number'
+              ? {
+                  valueCentsPerUnit: (
+                    lot as { valueCentsPerUnit?: number | null }
+                  ).valueCentsPerUnit,
+                }
+              : {}),
+            ...(typeof (lot as { settledValueFactor?: unknown } | undefined)
+              ?.settledValueFactor === 'number'
+              ? {
+                  settledValueFactor: (
+                    lot as { settledValueFactor?: number | null }
+                  ).settledValueFactor,
+                }
+              : {}),
+            ...(typeof (lot as { qualityIndex?: unknown } | undefined)
+              ?.qualityIndex === 'number'
+              ? {
+                  qualityIndex: (lot as { qualityIndex?: number | null })
+                    .qualityIndex,
+                }
+              : {}),
+            basePriceCentsPerUnit: price,
+            grade: mycotoxinSuspect
+              ? 'sample'
+              : ((lot?.grade as string | null | undefined) ?? undefined),
+            marketPriceCentsPerUnit: price,
+          });
+          const effectivePrice = Math.max(
+            1,
+            Math.round(
+              settledPricing.priceCentsPerUnit *
+                (1 + certificationPremiumPct / 100),
+            ),
           );
           let deliveryQueue: ReturnType<typeof elevatorQueueCost> | null = null;
           let deliveryQueueWaitHours = 0;
@@ -635,7 +755,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'place_limit',
       phase: 'M/A/E',
       description:
-        'Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ',
+        'Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const item = {
@@ -647,7 +767,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: { ...state, scheduled: [...state.scheduled, item] },
           code: 'OK',
-          data: item,
+          data: {
+            ...item,
+            status: 'resting',
+            fillSimulated: false,
+            cashEffectCents: 0,
+          },
         };
       },
     },
@@ -812,7 +937,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_product',
       phase: 'M/A/E',
       description:
-        'Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel.',
+        'Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const product = stringArgAny(
@@ -822,6 +947,37 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'crop',
           'product_id',
         );
+        if (finishedGoodPriceCentsPerKg(product) !== undefined) {
+          const quantity = numberArg(
+            input,
+            'quantity',
+            numberArg(input, 'qty', 0),
+          );
+          const sold = sellFinishedGoodLot(
+            state,
+            product,
+            quantity,
+            `Finished-good sale: ${product}`,
+          );
+          if (!sold.ok) {
+            return { state, code: sold.code, data: { product, quantity } };
+          }
+          const ignoredArgs = Object.keys(input).filter((key) =>
+            FINISHED_GOOD_PRICE_ARGS.has(key),
+          );
+          return {
+            state: sold.state,
+            code: 'OK',
+            data: {
+              product,
+              lotId: sold.lotId,
+              quantity,
+              priceCentsPerKg: sold.priceCentsPerKg,
+              revenueCents: sold.revenueCents,
+              ignoredArgs,
+            },
+          };
+        }
         // Redirect harvested crops to the crop-sale tools instead of
         // returning an opaque NOT_FOUND from the livestock-only settlement
         // path. Crops are not catalog products, so match crop catalog ids
@@ -1064,31 +1220,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             position.quantityBu *
             direction,
         );
-        const entries = [
-          {
-            accountId: 'cash',
-            direction: 'debit' as const,
-            amountCents: position.marginCents + Math.max(0, pnlCents),
-          },
-          {
-            accountId: 'margin',
-            direction: 'credit' as const,
-            amountCents: position.marginCents,
-          },
-        ];
-        if (pnlCents > 0) {
-          entries.push({
-            accountId: 'other_income',
-            direction: 'credit' as const,
-            amountCents: pnlCents,
-          });
-        } else if (pnlCents < 0) {
-          entries.push({
-            accountId: 'marketing',
-            direction: 'debit' as const,
-            amountCents: -pnlCents,
-          });
-        }
+        const entries = futuresSettlementEntries(
+          position.marginCents,
+          pnlCents,
+        );
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -1171,12 +1306,39 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const eligibility = checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        );
+        if (!eligibility.allowed) {
+          return {
+            state,
+            code: 'WITHDRAWAL_BLOCKED',
+            data: {
+              species,
+              herdId: herd.id,
+              withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+              blockingTreatmentId: eligibility.blockingTreatmentId,
+            },
+          };
+        }
+        const gate = saleGateForHerd(
+          herd,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        );
+        if (!gate.allowed) {
+          return {
+            state,
+            code: gate.code,
+            data: { species, herdId: herd.id, ...gate },
+          };
+        }
         const products = context?.catalog?.products.products ?? [];
         const priceFor = (id: string): number =>
           products.find((candidate) => candidate.id === id)?.base_price
             .amount_cents ?? 0;
-        // Weight-graded payout for fed species, per-head cull value otherwise.
-        // Provisional dressing shares and default weights; calibration open.
         const avgWeightKg =
           herd.avgWeightKg ??
           (species === 'feedlot'
@@ -1187,25 +1349,30 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 ? 2
                 : 0);
         const weightLb = avgWeightKg * 2.20462;
-        let payoutCents: number;
+        let payoutPerHead: number;
         let payoutBasis: string;
         if (species === 'feedlot') {
-          payoutCents = Math.round(
+          payoutPerHead = Math.round(
             weightLb * 0.62 * priceFor('graded-carcass'),
           );
-          payoutBasis = 'graded carcass at 62% dressing';
+          payoutBasis = 'graded carcass at 62% dressing per head';
         } else if (species === 'swine') {
-          payoutCents = Math.round(weightLb * 0.74 * priceFor('pork'));
-          payoutBasis = 'pork at 74% dressing';
+          payoutPerHead = Math.round(weightLb * 0.74 * priceFor('pork'));
+          payoutBasis = 'pork at 74% dressing per head';
         } else if (species === 'broiler') {
-          payoutCents = Math.round(weightLb * 0.72 * priceFor('meat-chicken'));
-          payoutBasis = 'broiler meat at 72% dressing';
+          payoutPerHead = Math.round(
+            weightLb * 0.72 * priceFor('meat-chicken'),
+          );
+          payoutBasis = 'broiler meat at 72% dressing per head';
+        } else if (species === 'layer') {
+          payoutPerHead = priceFor('spent-hens');
+          payoutBasis = 'spent hens per head';
         } else {
-          const perHead =
+          payoutPerHead =
             species === 'sheep' ? 20000 : Math.max(priceFor('cull-cow'), 0);
-          payoutCents = perHead * headCount;
           payoutBasis = 'cull value per head';
         }
+        const payoutCents = payoutPerHead * headCount;
         const transportCondition =
           stringArgAny(input, 'transport', 'transportCondition') || 'standard';
         if (

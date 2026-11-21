@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import {
   ANTIBIOTIC_WITHDRAWAL_DAYS,
-  apiaryWinterSurvivors,
   APIARY_BLOOM_CALENDAR,
+  apiaryWinterSurvivors,
   axleLimitLb,
   butterfatPriceAdjustmentCentsPerCwt,
   CALIBRATED_APIARY,
@@ -20,8 +20,8 @@ import {
   medicatedFeedWithdrawalDays,
   milkDiscardHours,
   proteinPriceAdjustmentCentsPerCwt,
-  sccPriceAdjustmentCentsPerCwt,
   SPECIES_LIFECYCLE_BASELINES,
+  sccPriceAdjustmentCentsPerCwt,
   springFrostRestrictionsActive,
   surplusHoneyRevenueCentsPerHive,
   survivorsAfterDays,
@@ -37,9 +37,15 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
       dailyMortalityRate: 0.0007,
       manureKgPerHeadPerDay: 0.03,
     });
-    expect(SPECIES_LIFECYCLE_BASELINES.swine_finish.feedConversionRatio).toBe(3);
-    expect(SPECIES_LIFECYCLE_BASELINES.beef_feedlot.feedConversionRatio).toBe(6);
-    expect(SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.feedConversionRatio).toBe(6);
+    expect(SPECIES_LIFECYCLE_BASELINES.swine_finish.feedConversionRatio).toBe(
+      3,
+    );
+    expect(SPECIES_LIFECYCLE_BASELINES.beef_feedlot.feedConversionRatio).toBe(
+      6,
+    );
+    expect(SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.feedConversionRatio).toBe(
+      6,
+    );
     expect(SPECIES_LIFECYCLE_BASELINES.layer.feedConversionRatio).toBe(2.2);
     expect(SPECIES_LIFECYCLE_BASELINES.sheep.feedConversionRatio).toBe(5);
     expect(feedForGainKg('broiler', 1)).toBe(1.8);
@@ -61,7 +67,10 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
     expect(woodLactationYieldLbPerDay(200, 92)).toBeLessThan(peak);
     let peakDay = 1;
     for (let day = 2; day <= 305; day += 1) {
-      if (woodLactationYieldLbPerDay(day, 92) > woodLactationYieldLbPerDay(peakDay, 92)) {
+      if (
+        woodLactationYieldLbPerDay(day, 92) >
+        woodLactationYieldLbPerDay(peakDay, 92)
+      ) {
         peakDay = day;
       }
     }
@@ -81,16 +90,28 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
     expect(butterfatPriceAdjustmentCentsPerCwt(3.8)).toBe(0);
     expect(butterfatPriceAdjustmentCentsPerCwt(3.7)).toBe(-24);
     expect(
-      sccPriceAdjustmentCentsPerCwt({ somaticCellsPerMl: 90_000, antibioticScreenPositive: false }),
+      sccPriceAdjustmentCentsPerCwt({
+        somaticCellsPerMl: 90_000,
+        antibioticScreenPositive: false,
+      }),
     ).toEqual({ adjustmentCentsPerCwt: 40, rejected: false });
     expect(
-      sccPriceAdjustmentCentsPerCwt({ somaticCellsPerMl: 400_000, antibioticScreenPositive: false }),
+      sccPriceAdjustmentCentsPerCwt({
+        somaticCellsPerMl: 400_000,
+        antibioticScreenPositive: false,
+      }),
     ).toEqual({ adjustmentCentsPerCwt: -75, rejected: false });
     expect(
-      sccPriceAdjustmentCentsPerCwt({ somaticCellsPerMl: 800_000, antibioticScreenPositive: false }).rejected,
+      sccPriceAdjustmentCentsPerCwt({
+        somaticCellsPerMl: 800_000,
+        antibioticScreenPositive: false,
+      }).rejected,
     ).toBe(true);
     expect(
-      sccPriceAdjustmentCentsPerCwt({ somaticCellsPerMl: 50_000, antibioticScreenPositive: true }).rejected,
+      sccPriceAdjustmentCentsPerCwt({
+        somaticCellsPerMl: 50_000,
+        antibioticScreenPositive: true,
+      }).rejected,
     ).toBe(true);
   });
 
@@ -103,7 +124,10 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
       endMonth: 5,
       endDay: 20,
     });
-    expect(CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear).toEqual({ min: 55, max: 75 });
+    expect(CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear).toEqual({
+      min: 55,
+      max: 75,
+    });
     expect(CALIBRATED_APIARY.winterReserveLbPerHive).toBe(60);
     expect(surplusHoneyRevenueCentsPerHive('local')).toBe(65 * 500);
     expect(surplusHoneyRevenueCentsPerHive('bulk')).toBe(65 * 220);
@@ -112,7 +136,10 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
     expect(CALIBRATED_APIARY.varroaWithdrawalDays).toBe(56);
     expect(apiaryWinterSurvivors(100)).toBe(70);
     expect(CALIBRATED_APIARY.queenReplacementCents).toBe(4500);
-    expect(CALIBRATED_APIARY.pollinationContractCentsPerHive).toEqual({ min: 6500, max: 9000 });
+    expect(CALIBRATED_APIARY.pollinationContractCentsPerHive).toEqual({
+      min: 6500,
+      max: 9000,
+    });
   });
 
   test('reportable-disease rules and withdrawal clocks are calibrated', () => {
@@ -133,7 +160,10 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
 
   test('machinery, labor, bin and transport values are calibrated', () => {
     expect(CALIBRATED_MACHINERY.averageWageCentsPerHour).toBe(1910);
-    expect(CALIBRATED_MACHINERY.benefitsLoadingPct).toEqual({ min: 12, max: 15 });
+    expect(CALIBRATED_MACHINERY.benefitsLoadingPct).toEqual({
+      min: 12,
+      max: 15,
+    });
     expect(loadedWageCentsPerHour()).toBe(Math.round(1910 * 1.135));
     expect(dryingFuelGalPerBuPerPoint()).toBe(0.02);
     expect(CALIBRATED_MACHINERY.grossVehicleWeightLb).toBe(80_000);
@@ -142,7 +172,10 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
     expect(axleLimitLb(3)).toBe(15_000);
     expect(axleLimitLb(6)).toBeNull();
     expect(CALIBRATED_MACHINERY.farmCdlExemptionAirMiles).toBe(150);
-    expect(CALIBRATED_MACHINERY.binCapitalCostCentsPerBu).toEqual({ min: 400, max: 550 });
+    expect(CALIBRATED_MACHINERY.binCapitalCostCentsPerBu).toEqual({
+      min: 400,
+      max: 550,
+    });
   });
 });
 

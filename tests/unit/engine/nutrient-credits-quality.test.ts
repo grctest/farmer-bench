@@ -170,7 +170,9 @@ describe('soybean/cover N credits and corn-on-corn uplift', () => {
       minimumLbNPerAcre: 60,
       maximumLbNPerAcre: 90,
     });
-    expect(ALFALFA_NITROGEN_CREDIT_BANDS.second_year.minimumLbNPerAcre).toBe(30);
+    expect(ALFALFA_NITROGEN_CREDIT_BANDS.second_year.minimumLbNPerAcre).toBe(
+      30,
+    );
   });
 
   test('late-terminated cereal rye immobilizes N and grosses up the recommendation', () => {

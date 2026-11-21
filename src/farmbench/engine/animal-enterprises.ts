@@ -25,6 +25,55 @@ export const FISH_CENTS_PER_LB = 180;
 /** Upper bound on fish ponds. */
 export const MAX_FISH_PONDS = 20;
 
+/** Default cull/processing product per species, matching the sale aliases. */
+export const CULL_PRODUCT_BY_SPECIES: Readonly<Record<string, string>> = {
+  layer: 'spent-hens',
+  broiler: 'meat-chicken',
+  sheep: 'lamb',
+  swine: 'pork',
+  feedlot: 'graded-carcass',
+  beef_cow_calf: 'cull-cow',
+  dairy_cow: 'cull-cow',
+};
+
+/** Quantity and catalog-derived value of one cull/processing inventory lot. */
+export function livestockProductLotAmounts(input: {
+  readonly basePriceCents: number;
+  readonly basePriceUnit: string;
+  readonly headCount: number;
+  readonly avgWeightKg?: number;
+  readonly defaultWeightKg?: number;
+}): {
+  readonly quantity: number;
+  readonly unit: string;
+  readonly valueCents: number;
+} | null {
+  const { headCount, basePriceCents, basePriceUnit } = input;
+  if (
+    !Number.isSafeInteger(headCount) ||
+    headCount <= 0 ||
+    !Number.isSafeInteger(basePriceCents) ||
+    basePriceCents <= 0
+  ) {
+    return null;
+  }
+  let quantity = headCount;
+  if (basePriceUnit === 'lb') {
+    const weightKg =
+      typeof input.avgWeightKg === 'number' &&
+      Number.isFinite(input.avgWeightKg) &&
+      input.avgWeightKg > 0
+        ? input.avgWeightKg
+        : (input.defaultWeightKg ?? 0);
+    if (!(weightKg > 0)) return null;
+    quantity = Math.round((headCount * weightKg) / KG_PER_LB);
+  }
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
+  const valueCents = basePriceCents * quantity;
+  if (!Number.isSafeInteger(valueCents) || valueCents <= 0) return null;
+  return { quantity, unit: basePriceUnit, valueCents };
+}
+
 /** One fish pond. */
 export interface FishPondState {
   readonly id: string;

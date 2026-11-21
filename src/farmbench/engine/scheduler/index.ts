@@ -11,7 +11,11 @@ import { applyZoneDECommit, isZoneDEOp } from '../crop-zone-commit.ts';
 import { applyEffects, type Effect } from '../effects.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { workerAvailable } from '../labor.ts';
-import { applyMachineWear, machineWorkRateFactor } from '../machinery.ts';
+import {
+  applyMachineWear,
+  machineGrounded,
+  machineWorkRateFactor,
+} from '../machinery.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
@@ -47,6 +51,7 @@ import {
 } from '../wellbeing-system.ts';
 import {
   type CapacityResources,
+  capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
   reservePhaseShareHours,
@@ -252,6 +257,7 @@ export function runScheduler(
     throw new RangeError('work-order resources must be non-negative integers');
   }
 
+  const effectiveResources = capacityResourcesForState(state, resources);
   const effects: Effect[] = [];
   // Index assets once per pass; the loop below otherwise scans fields and
   // machines for every order (O(orders x assets)).
@@ -277,7 +283,7 @@ export function runScheduler(
     state,
     fieldHours,
     completedClock,
-    resources,
+    effectiveResources,
   );
   // Resume telemetry: every paused order that came back to active through
   // the resume above is recorded; a tick with no resumes writes nothing.
@@ -316,8 +322,8 @@ export function runScheduler(
   let availableSlots = Math.max(
     0,
     Math.min(
-      resources.machines - boundMachineIds(nonActiveOrders).length,
-      resources.crew - boundOperatorIds(nonActiveOrders).length,
+      effectiveResources.machines - boundMachineIds(nonActiveOrders).length,
+      effectiveResources.crew - boundOperatorIds(nonActiveOrders).length,
     ),
   );
 
@@ -442,7 +448,7 @@ export function runScheduler(
   const updatedOrders = orders.map((order) => byId.get(order.id) ?? order);
   let workingOrders = updatedOrders;
   if (fieldHours > 0) {
-    const truckSlots = resources.trucks ?? 1;
+    const truckSlots = effectiveResources.trucks ?? 1;
     const machineIds = state.machinery.machines
       .filter(
         (machine) => machine.condition > 0 && machine.outOfService !== true,
@@ -481,7 +487,7 @@ export function runScheduler(
       let usedMachineIds = new Set(boundMachineIds(workingOrders));
       let usedOperatorIds = new Set(boundOperatorIds(workingOrders));
       let remainingSlots = availableSlotsFor(
-        resources,
+        effectiveResources,
         usedMachineIds.size,
         usedOperatorIds.size,
       );
@@ -539,7 +545,7 @@ export function runScheduler(
           usedMachineIds = new Set(boundMachineIds(workingOrders));
           usedOperatorIds = new Set(boundOperatorIds(workingOrders));
           remainingSlots = availableSlotsFor(
-            resources,
+            effectiveResources,
             usedMachineIds.size,
             usedOperatorIds.size,
           );
@@ -784,6 +790,72 @@ function resumeWeatherPausedOrders(
     usedOperatorIds.add(operatorId);
     if (isHaulOperation(order.operation)) boundTrucks += 1;
     availableCrew -= 1;
+  }
+
+  // Repaired-machine recovery: an operator pause raised by a breakdown resumes
+  // once its machine is serviceable again and the bound operator is still
+  // available and unclaimed by another order. The operator slot is already
+  // held by this order, so resuming never re-binds a busy slot. The observation
+  // recovery alert remains for stalls this pass cannot clear.
+  for (const order of sortWorkOrders(
+    orders
+      .map((candidate) => byId.get(candidate.id) ?? candidate)
+      .filter(
+        (candidate) =>
+          candidate.status === 'paused_operator' &&
+          candidate.pausedReason === 'machine breakdown' &&
+          candidate.machineId !== null,
+      ),
+  )) {
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const machine = state.machinery.machines.find(
+      (candidate) => candidate.machineId === order.machineId,
+    );
+    if (
+      field === undefined ||
+      !field.trafficable ||
+      infrastructureBlocksField(state, order.fieldId) ||
+      machine === undefined ||
+      machine.condition <= 0 ||
+      machine.outOfService === true ||
+      machineGrounded(machine)
+    ) {
+      continue;
+    }
+    const otherBoundOperators = boundOperatorIds(
+      orders.filter((candidate) => candidate.id !== order.id),
+    );
+    const heldOperator = order.operatorId;
+    const operatorId =
+      heldOperator !== null && !otherBoundOperators.includes(heldOperator)
+        ? heldOperator
+        : operatorIds.find(
+            (candidate) =>
+              !otherBoundOperators.includes(candidate) &&
+              !usedOperatorIds.has(candidate) &&
+              operatorQualifiedForOperation(
+                state,
+                candidate,
+                order.operation,
+                order,
+              ),
+          );
+    if (
+      operatorId === undefined ||
+      !operatorIds.includes(operatorId) ||
+      !operatorQualifiedForOperation(state, operatorId, order.operation, order)
+    ) {
+      continue;
+    }
+    byId.set(
+      order.id,
+      resumeWorkOrder(order, operatorId, completedClock.ticks),
+    );
+    if (heldOperator === null) {
+      usedOperatorIds.add(operatorId);
+    }
   }
 
   return orders.map((order) => byId.get(order.id) ?? order);

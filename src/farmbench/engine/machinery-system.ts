@@ -1,4 +1,5 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
+import { uniqueNoticeId } from '../core/ids.ts';
 import {
   type CalibrationKind,
   calibrationFuelUpliftPct,
@@ -226,7 +227,10 @@ export function createMachinerySystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-SAFETY-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-SAFETY-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -243,7 +247,10 @@ export function createMachinerySystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-CALIBRATION-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-CALIBRATION-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -259,7 +266,10 @@ export function createMachinerySystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-EQUIPMENT-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-EQUIPMENT-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -378,7 +388,10 @@ function completeReadyRepairs(state: FarmState, clock: SimClock): FarmState {
     notices: [
       ...state.notices,
       {
-        id: `NOTICE-REPAIR-COMPLETED-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-REPAIR-COMPLETED-${clock.yearIndex}-${clock.day}`,
+          state.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: state.clock.phase,

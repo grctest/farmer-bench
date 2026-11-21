@@ -16,7 +16,10 @@ import type { FarmState } from './state/types.ts';
  * Everyone on the farm is assumed to be of full working age, so there are no
  * child-labour duties or age-gated work rules to model.
  */
-export const LABOUR_FILING_IDS = ['minimum_wage_report', 'guest_worker_plan'] as const;
+export const LABOUR_FILING_IDS = [
+  'minimum_wage_report',
+  'guest_worker_plan',
+] as const;
 
 /** One employment filing id. */
 export type LabourFilingId = (typeof LABOUR_FILING_IDS)[number];

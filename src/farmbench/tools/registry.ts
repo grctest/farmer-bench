@@ -3,6 +3,7 @@ import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
   ALL_TOOL_ARG_KEYS,
+  fallbackArgKeysFor,
   TOOL_ARG_KEYS_BY_NAME,
   toolArgSchema,
 } from './input-schema-fallbacks.ts';
@@ -224,7 +225,7 @@ function fallbackInputSchema(
   name: string,
   domain: string,
 ): Record<string, unknown> {
-  const keys = TOOL_ARG_KEYS_BY_NAME[name] ?? ['action'];
+  const keys = fallbackArgKeysFor(name);
   return {
     type: 'object',
     additionalProperties: false,
@@ -306,7 +307,7 @@ function withRequiredArgs(
   const required = REQUIRED_TOOL_ARGS[name];
   if (required === undefined) return schema;
   const perTool = (schema['properties'] ?? {}) as Record<string, unknown>;
-  const knownKeys = TOOL_ARG_KEYS_BY_NAME[name] ?? [];
+  const knownKeys = fallbackArgKeysFor(name);
   const properties = Object.fromEntries(
     [
       ...new Set([...required.flat(), ...knownKeys, ...REQUIRED_ARG_EXTRAS]),

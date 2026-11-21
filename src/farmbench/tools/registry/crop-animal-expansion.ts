@@ -279,7 +279,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             fieldId,
             mm: numberArg(input, 'mm', 5),
           });
-          if (irrigated.code !== 'OK') return irrigated;
+          if (irrigated.code !== 'OK' && irrigated.code !== 'QUEUED')
+            return irrigated;
           const fertilized = createFertilizerWorkOrder(
             irrigated.state,
             {
@@ -289,7 +290,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             },
             context,
           );
-          if (fertilized.code !== 'OK') return fertilized;
+          if (fertilized.code !== 'OK' && fertilized.code !== 'QUEUED')
+            return fertilized;
           const irrigationId = (irrigated.data as { id?: string }).id;
           const fertilizerId = (fertilized.data as { id?: string }).id;
           return {

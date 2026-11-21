@@ -1,6 +1,6 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
 
-import { buyerChannelGate } from '../../engine/apiary-quality.ts';
+import { buyerChannelGate, honeyGrade } from '../../engine/apiary-quality.ts';
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -35,6 +35,7 @@ import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
+import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -71,6 +72,33 @@ export function speciesForLivestockProduct(productId: string): string | null {
   }
 }
 
+/** Price-like arguments a catalog-controlled product sale never honours. */
+export const PRODUCT_PRICE_ARGS: ReadonlySet<string> = new Set([
+  'price',
+  'priceCents',
+  'price_cents',
+  'priceCentsPerUnit',
+  'pricePerUnit',
+  'unitPriceCents',
+  'pricePerKg',
+  'priceCentsPerKg',
+]);
+
+/** Worst grade multiplier carried by the farm's apiary state, if graded. */
+function honeyQualityMultiplier(state: FarmState): number | null {
+  const multipliers = state.apiary.flatMap((entry) => {
+    const grade =
+      entry.honeyGrade ??
+      honeyGrade({
+        moisturePct: entry.honeyMoisturePct ?? 17.5,
+        floralPurityPct: entry.honeyFloralPurityPct ?? 92,
+        residueViolation: entry.colony.chemicalResidueViolation === true,
+      }).grade;
+    return [gradeMultiplier(grade)];
+  });
+  return multipliers.length === 0 ? null : Math.min(...multipliers);
+}
+
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
 export function sellLivestockProduct(
   initialState: FarmState,
@@ -80,12 +108,15 @@ export function sellLivestockProduct(
   let state = initialState;
   const input = asRecord(args);
   const productId = stringArg(input, 'product');
-  if (input['priceCents'] !== undefined) {
+  const callerPriceArg = Object.keys(input).find((key) =>
+    PRODUCT_PRICE_ARGS.has(key),
+  );
+  if (callerPriceArg !== undefined) {
     return {
       state,
       code: 'INVALID_SALE',
       data: {
-        field: 'priceCents',
+        field: callerPriceArg,
         reason: 'product price is catalog-controlled',
       },
     };
@@ -144,6 +175,30 @@ export function sellLivestockProduct(
   const availableQuantity = lots.reduce(
     (total, lot) => total + lot.quantity,
     0,
+  );
+  // Product quality is state-owned: honey grade rides the apiary colonies and
+  // other product lots (lamb, wool, spent hens, eggs) carry their settled
+  // grade. The multiplier reaches cash rather than only the observation.
+  const apiaryHoneyMultiplier =
+    productId === 'honey_extracted' ? honeyQualityMultiplier(state) : null;
+  const lotQualityMultiplier = lots.reduce(
+    (minimum, lot) =>
+      Math.min(
+        minimum,
+        gradeMultiplier(
+          typeof (lot as { grade?: unknown }).grade === 'string'
+            ? ((lot as { grade?: string }).grade as string)
+            : typeof (lot as { qualityGrade?: unknown }).qualityGrade ===
+                'string'
+              ? ((lot as { qualityGrade?: string }).qualityGrade as string)
+              : null,
+        ),
+      ),
+    1,
+  );
+  const productQualityMultiplier = Math.max(
+    0.25,
+    Math.min(1.5, (apiaryHoneyMultiplier ?? 1) * lotQualityMultiplier),
   );
   const quantity = numberArg(input, 'qty', numberArg(input, 'quantity', 0));
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
@@ -411,7 +466,8 @@ export function sellLivestockProduct(
       (1 + certificationPremiumPct / 100) *
       welfareMultiplier *
       (milkPricing?.netMultiplier ?? 1) *
-      (honeyGate?.priceMultiplier ?? 1),
+      (honeyGate?.priceMultiplier ?? 1) *
+      productQualityMultiplier,
   );
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
@@ -504,6 +560,10 @@ export function sellLivestockProduct(
       priceUnit: product.base_price.unit,
       revenueCents,
       bookValueCents,
+      productQualityMultiplier,
+      ...(apiaryHoneyMultiplier === null
+        ? {}
+        : { honeyGradeMultiplier: apiaryHoneyMultiplier }),
       ...(residueTest.tested
         ? {
             residueTested: true,

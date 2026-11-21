@@ -348,7 +348,7 @@ describe('dispatcher: split-N acceptance loop', () => {
           rate_lb_ac: rateLbPerAcre,
           growth_stage: stage,
         });
-        expect(created.code).toBe('OK');
+        expect(['OK', 'QUEUED']).toContain(created.code);
       }
       const state = session.run.state;
       let settled = state;

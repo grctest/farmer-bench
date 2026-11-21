@@ -13,6 +13,26 @@ import {
   summarizeProvenance,
 } from '../src/farmbench/catalog/source-register.ts';
 import {
+  CALIBRATED_TAX,
+  eqipCoverCropRateCentsPerAcre,
+  FSA_CALIBRATED_REFERENCE_CENTS as FSA_REFS,
+  CONTRACT_FEE_BANDS as MARKET_CONTRACT_FEES,
+  RMA_CROP_PROFILES,
+} from '../src/farmbench/engine/calibrated-finance.ts';
+import {
+  ANTIBIOTIC_WITHDRAWAL_DAYS,
+  CALIBRATED_APIARY,
+  CALIBRATED_DAIRY,
+  CALIBRATED_MACHINERY,
+  SPECIES_LIFECYCLE_BASELINES,
+} from '../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  AMES_ANCHOR,
+  CALIBRATED_DRYDOWN,
+  CALIBRATED_EXTREMES,
+  WET_DRY_MARKOV,
+} from '../src/farmbench/engine/calibrated-weather.ts';
+import {
   buildCalibrationReport,
   type CalibrationBand,
   type CalibrationClaim,
@@ -30,8 +50,20 @@ import {
   pastureGrowthKgHa,
   RANGE_HEALTH_BONUS,
 } from '../src/farmbench/engine/housing-grazing.ts';
+import {
+  MANURE_PROFILE_BANDS,
+  MANURE_SETBACK_FT,
+  MANURE_WINTER_RULES,
+} from '../src/farmbench/engine/manure-application.ts';
+import { MMP_CALIBRATED_FRAMEWORK } from '../src/farmbench/engine/manure-management.ts';
 import { cornMRTNNitrogenBand } from '../src/farmbench/engine/nutrient-recommendations.ts';
 import { FALL_ANHYDROUS_MAX_SOIL_TEMP_C } from '../src/farmbench/engine/nutrient-timing.ts';
+import {
+  createOwnerLifecycle,
+  ownerLaborFactor,
+  retireOwner,
+} from '../src/farmbench/engine/owner-lifecycle.ts';
+import { PARCEL_CLOSING_COST_PCT } from '../src/farmbench/engine/parcel-transfers.ts';
 import {
   createSoil,
   dailyDenitrificationLossKgHa,
@@ -46,38 +78,6 @@ import {
   HAIL_SWATH_PEAK_SPAN,
 } from '../src/farmbench/engine/spatial/weather-field.ts';
 import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
-import {
-  AMES_ANCHOR,
-  CALIBRATED_DRYDOWN,
-  CALIBRATED_EXTREMES,
-  WET_DRY_MARKOV,
-} from '../src/farmbench/engine/calibrated-weather.ts';
-import {
-  CALIBRATED_APIARY,
-  CALIBRATED_DAIRY,
-  CALIBRATED_MACHINERY,
-  ANTIBIOTIC_WITHDRAWAL_DAYS,
-  SPECIES_LIFECYCLE_BASELINES,
-} from '../src/farmbench/engine/calibrated-livestock.ts';
-import {
-  MANURE_PROFILE_BANDS,
-  MANURE_SETBACK_FT,
-  MANURE_WINTER_RULES,
-} from '../src/farmbench/engine/manure-application.ts';
-import { MMP_CALIBRATED_FRAMEWORK } from '../src/farmbench/engine/manure-management.ts';
-import {
-  ownerLaborFactor,
-  retireOwner,
-  createOwnerLifecycle,
-} from '../src/farmbench/engine/owner-lifecycle.ts';
-import { PARCEL_CLOSING_COST_PCT } from '../src/farmbench/engine/parcel-transfers.ts';
-import {
-  CONTRACT_FEE_BANDS as MARKET_CONTRACT_FEES,
-  FSA_CALIBRATED_REFERENCE_CENTS as FSA_REFS,
-  CALIBRATED_TAX,
-  RMA_CROP_PROFILES,
-  eqipCoverCropRateCentsPerAcre,
-} from '../src/farmbench/engine/calibrated-finance.ts';
 import {
   floweringHeatFactor,
   greenSnapFactor,
@@ -976,7 +976,7 @@ export function buildDefaultCalibrationObservations(
           ? null
           : (extreme.returnIntervalYears.min +
               extreme.returnIntervalYears.max) /
-            2;
+              2;
       })(),
       unit: 'years',
     },

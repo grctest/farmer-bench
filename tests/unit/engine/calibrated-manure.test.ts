@@ -8,10 +8,10 @@ import {
   MANURE_INCORPORATION_LOSS,
   MANURE_NUTRIENT_UNITS,
   MANURE_PROFILE_BANDS,
-  manureSetbackCheck,
   MANURE_SETBACK_FT,
-  manureSetbackMetres,
   MANURE_WINTER_RULES,
+  manureSetbackCheck,
+  manureSetbackMetres,
   manureVolatilizationLossFraction,
   manureWinterSpreadAssessment,
   validateManureApplicationRecordUnits,
@@ -19,8 +19,8 @@ import {
 } from '../../../src/farmbench/engine/manure-application.ts';
 import {
   calendarMonthForCropYearDay,
-  mmpAnniversaryMonthDue,
   MMP_CALIBRATED_FRAMEWORK,
+  mmpAnniversaryMonthDue,
   mmpConstructionPermitFeeCents,
   mmpPIndexUpdateDue,
   mmpSoilSamplesRequired,
@@ -44,13 +44,21 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     expect(MANURE_NUTRIENT_UNITS.thousand_gallons).toBe('lb/1,000 gal');
     expect(MANURE_NUTRIENT_UNITS.short_ton).toBe('lb/ton');
     expect(MANURE_PROFILE_BANDS.swine_liquid_pit.nitrogenLb.value).toBe(50);
-    expect(MANURE_PROFILE_BANDS.swine_liquid_pit.yearOneNitrogenAvailabilityPct).toEqual({ min: 90, max: 100 });
+    expect(
+      MANURE_PROFILE_BANDS.swine_liquid_pit.yearOneNitrogenAvailabilityPct,
+    ).toEqual({ min: 90, max: 100 });
     expect(MANURE_PROFILE_BANDS.beef_solid_feedlot.nitrogenLb.value).toBe(15);
-    expect(MANURE_PROFILE_BANDS.beef_solid_feedlot.yearOneNitrogenAvailabilityPct).toEqual({ min: 30, max: 40 });
+    expect(
+      MANURE_PROFILE_BANDS.beef_solid_feedlot.yearOneNitrogenAvailabilityPct,
+    ).toEqual({ min: 30, max: 40 });
     expect(MANURE_PROFILE_BANDS.dairy_liquid_slurry.nitrogenLb.value).toBe(24);
-    expect(MANURE_PROFILE_BANDS.dairy_liquid_slurry.yearOneNitrogenAvailabilityPct).toEqual({ min: 50, max: 60 });
+    expect(
+      MANURE_PROFILE_BANDS.dairy_liquid_slurry.yearOneNitrogenAvailabilityPct,
+    ).toEqual({ min: 50, max: 60 });
     expect(MANURE_PROFILE_BANDS.poultry_dry_litter.nitrogenLb.value).toBe(60);
-    expect(MANURE_PROFILE_BANDS.poultry_dry_litter.yearOneNitrogenAvailabilityPct).toEqual({ min: 70, max: 80 });
+    expect(
+      MANURE_PROFILE_BANDS.poultry_dry_litter.yearOneNitrogenAvailabilityPct,
+    ).toEqual({ min: 70, max: 80 });
     for (const id of Object.keys(MANURE_PROFILE_BANDS)) {
       expect(validateManureProfile(id).valid).toBe(true);
     }
@@ -102,11 +110,21 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
 
   test('incorporation timing selects calibrated volatilization loss bands', () => {
     expect(MANURE_INCORPORATION_LOSS.underFiveHours.defaultPct).toBe(2);
-    expect(manureVolatilizationLossFraction('immediate_incorporation', 1)).toBeCloseTo(0.02);
-    expect(manureVolatilizationLossFraction('immediate_incorporation', 12)).toBeCloseTo(0.1);
-    expect(manureVolatilizationLossFraction('incorporated_within_1_to_4_days')).toBeCloseTo(0.225);
-    expect(manureVolatilizationLossFraction('surface_broadcast', 200)).toBeCloseTo(0.4);
-    expect(manureVolatilizationLossFraction('surface_broadcast', 12)).toBeCloseTo(0.1);
+    expect(
+      manureVolatilizationLossFraction('immediate_incorporation', 1),
+    ).toBeCloseTo(0.02);
+    expect(
+      manureVolatilizationLossFraction('immediate_incorporation', 12),
+    ).toBeCloseTo(0.1);
+    expect(
+      manureVolatilizationLossFraction('incorporated_within_1_to_4_days'),
+    ).toBeCloseTo(0.225);
+    expect(
+      manureVolatilizationLossFraction('surface_broadcast', 200),
+    ).toBeCloseTo(0.4);
+    expect(
+      manureVolatilizationLossFraction('surface_broadcast', 12),
+    ).toBeCloseTo(0.1);
     const injected = calculateManureNutrients({
       speciesId: 'swine',
       manureKg: 3_785.411784,
@@ -116,14 +134,19 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
       hoursToIncorporation: 1,
     });
     expect(injected?.volatilizedNitrogenLb).toBeCloseTo(50 * 0.95 * 0.02, 10);
-    expect(() => manureVolatilizationLossFraction('surface_broadcast', -1)).toThrow(RangeError);
+    expect(() =>
+      manureVolatilizationLossFraction('surface_broadcast', -1),
+    ).toThrow(RangeError);
   });
 
   test('setbacks use 200/50/800 feet with water-class and mitigation rules', () => {
     expect(MANURE_SETBACK_FT.highQualityWaterFt).toBe(200);
     expect(MANURE_SETBACK_FT.outstandingIowaWaterFt).toBe(800);
     expect(MANURE_SETBACK_FT.mitigatedFt).toBe(50);
-    expect(manureSetbackMetres({ waterClass: 'high_quality' })).toBeCloseTo(60.96, 10);
+    expect(manureSetbackMetres({ waterClass: 'high_quality' })).toBeCloseTo(
+      60.96,
+      10,
+    );
     expect(
       manureSetbackMetres({
         waterClass: 'high_quality',
@@ -164,7 +187,11 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
         animalUnitCapacity: 600,
         snowCoverCm: 12,
       }),
-    ).toMatchObject({ applicable: true, prohibited: true, reasons: ['snow_covered_ground'] });
+    ).toMatchObject({
+      applicable: true,
+      prohibited: true,
+      reasons: ['snow_covered_ground'],
+    });
     expect(
       manureWinterSpreadAssessment({
         cropYearDay: 300,
@@ -270,8 +297,8 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
       },
     });
     expect(
-      ((applied.data as { warnings: string[] }).warnings ?? []).some((warning) =>
-        warning.startsWith('winter_rule:snow_covered_ground'),
+      ((applied.data as { warnings: string[] }).warnings ?? []).some(
+        (warning) => warning.startsWith('winter_rule:snow_covered_ground'),
       ),
     ).toBe(true);
   });
@@ -302,12 +329,20 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
       application_method: 'immediate_incorporation',
     };
     expect(
-      (await invokeTool(session, 'apply_manure', { ...base, snow_cover_cm: -1 }))
-        .code,
+      (
+        await invokeTool(session, 'apply_manure', {
+          ...base,
+          snow_cover_cm: -1,
+        })
+      ).code,
     ).toBe('VALIDATION_ERROR');
     expect(
-      (await invokeTool(session, 'apply_manure', { ...base, water_class: 'ocean' }))
-        .code,
+      (
+        await invokeTool(session, 'apply_manure', {
+          ...base,
+          water_class: 'ocean',
+        })
+      ).code,
     ).toBe('VALIDATION_ERROR');
     expect(
       (

@@ -1,7 +1,9 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
+
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockCatalog } from '../catalog/schemas.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
@@ -14,7 +16,11 @@ import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
 import { isEventActive } from './events.ts';
 import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
 import { deliverDueInputOrders } from './input-market.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  postLedgerEntry,
+} from './ledger.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   applyStorageShrink,
@@ -409,7 +415,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-MARKET-SALE-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-MARKET-SALE-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -652,6 +661,55 @@ function settleProcessingItems(
 }
 
 /**
+ * Builds a balanced posting for releasing margin and realizing futures P&L.
+ * Losses beyond the posted margin become an accounts-payable obligation so the
+ * posting balances even when a position moves against the farmer.
+ */
+export function futuresSettlementEntries(
+  marginCents: number,
+  pnlCents: number,
+): LedgerEntry[] {
+  const cashBack = Math.max(0, marginCents + pnlCents);
+  const entries: LedgerEntry[] = [];
+  if (cashBack > 0) {
+    entries.push({
+      accountId: 'cash',
+      direction: 'debit',
+      amountCents: cashBack,
+    });
+  }
+  if (marginCents > 0) {
+    entries.push({
+      accountId: 'margin',
+      direction: 'credit',
+      amountCents: marginCents,
+    });
+  }
+  if (pnlCents < 0) {
+    entries.push({
+      accountId: 'marketing',
+      direction: 'debit',
+      amountCents: -pnlCents,
+    });
+    const unpaid = Math.max(0, -pnlCents - marginCents);
+    if (unpaid > 0) {
+      entries.push({
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents: unpaid,
+      });
+    }
+  } else if (pnlCents > 0) {
+    entries.push({
+      accountId: 'other_income',
+      direction: 'credit',
+      amountCents: pnlCents,
+    });
+  }
+  return entries;
+}
+
+/**
  * Enforces futures maintenance margin at Night. Positions whose equity falls
  * below 4% of notional are force-liquidated at the mark with a notice; the
  * 8% initial deposit was taken at `buy_futures`.
@@ -676,38 +734,7 @@ function enforceFuturesMaintenance(
     const floor = Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE);
     if (equity >= floor) continue;
     // Forced liquidation: release margin, realize the loss, notify.
-    const loss = Math.max(0, position.marginCents + Math.min(0, unrealized));
-    const gain = Math.max(0, unrealized);
-    const cashBack = position.marginCents - loss + gain;
-    const entries = [
-      ...(cashBack > 0
-        ? [
-            {
-              accountId: 'cash',
-              direction: 'debit' as const,
-              amountCents: cashBack,
-            },
-          ]
-        : []),
-      {
-        accountId: 'margin',
-        direction: 'credit' as const,
-        amountCents: position.marginCents,
-      },
-    ];
-    if (unrealized < 0) {
-      entries.push({
-        accountId: 'marketing',
-        direction: 'debit' as const,
-        amountCents: -unrealized,
-      });
-    } else if (unrealized > 0) {
-      entries.push({
-        accountId: 'other_income',
-        direction: 'credit' as const,
-        amountCents: unrealized,
-      });
-    }
+    const entries = futuresSettlementEntries(position.marginCents, unrealized);
     const ledger = postLedgerEntry(
       next.ledger,
       clock,

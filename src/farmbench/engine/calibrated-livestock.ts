@@ -97,7 +97,7 @@ export function survivorsAfterDays(
   assertNonNegative(head, 'head');
   assertNonNegative(days, 'days');
   const rate = SPECIES_LIFECYCLE_BASELINES[species].dailyMortalityRate;
-  return Math.max(0, head * Math.pow(1 - rate, days));
+  return Math.max(0, head * (1 - rate) ** days);
 }
 
 /** Manure generated in kg over a number of days at the calibrated rate. */
@@ -151,15 +151,13 @@ export function woodLactationYieldLbPerDay(
   if (dayInMilk === 0) return 0;
   if (dayInMilk > CALIBRATED_DAIRY.lactationDays) return 0;
   const peakDay = b / c;
-  const shapeAtPeak = Math.pow(peakDay, b) * Math.exp(-c * peakDay);
-  const shape = Math.pow(dayInMilk, b) * Math.exp(-c * dayInMilk);
+  const shapeAtPeak = peakDay ** b * Math.exp(-c * peakDay);
+  const shape = dayInMilk ** b * Math.exp(-c * dayInMilk);
   return (peakLbPerDay * shape) / shapeAtPeak;
 }
 
 /** Protein premium/discount in cents per cwt against the 3.1% base. */
-export function proteinPriceAdjustmentCentsPerCwt(
-  proteinPct: number,
-): number {
+export function proteinPriceAdjustmentCentsPerCwt(proteinPct: number): number {
   if (!Number.isFinite(proteinPct) || proteinPct < 0) {
     throw new RangeError('protein percent must be finite and non-negative');
   }
@@ -178,7 +176,8 @@ export function butterfatPriceAdjustmentCentsPerCwt(
     throw new RangeError('butterfat percent must be finite and non-negative');
   }
   return Math.round(
-    ((Math.round(butterfatPct * 100) - CALIBRATED_DAIRY.butterfatBasePct * 100) *
+    ((Math.round(butterfatPct * 100) -
+      CALIBRATED_DAIRY.butterfatBasePct * 100) *
       CALIBRATED_DAIRY.butterfatAdjustmentCentsPerLb) /
       100,
   );
@@ -193,7 +192,10 @@ export function sccPriceAdjustmentCentsPerCwt(input: {
   readonly somaticCellsPerMl: number;
   readonly antibioticScreenPositive: boolean;
 }): { readonly adjustmentCentsPerCwt: number; readonly rejected: boolean } {
-  if (!Number.isFinite(input.somaticCellsPerMl) || input.somaticCellsPerMl < 0) {
+  if (
+    !Number.isFinite(input.somaticCellsPerMl) ||
+    input.somaticCellsPerMl < 0
+  ) {
     throw new RangeError('somatic cell count must be finite and non-negative');
   }
   if (
@@ -228,8 +230,7 @@ export function dairyDryOffDue(dayInMilk: number): boolean {
     throw new RangeError('day in milk must be a non-negative safe integer');
   }
   return (
-    dayInMilk >=
-    CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays
+    dayInMilk >= CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays
   );
 }
 
@@ -282,7 +283,9 @@ export const CALIBRATED_APIARY = {
 } as const;
 
 /** Surplus honey revenue per hive in cents at the band midpoint price. */
-export function surplusHoneyRevenueCentsPerHive(channel: 'local' | 'bulk'): number {
+export function surplusHoneyRevenueCentsPerHive(
+  channel: 'local' | 'bulk',
+): number {
   const midpointLb =
     (CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.min +
       CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.max) /
@@ -299,7 +302,8 @@ export function surplusHoneyRevenueCentsPerHive(channel: 'local' | 'bulk'): numb
 export function apiaryWinterSurvivors(hives: number): number {
   assertNonNegative(hives, 'hives');
   const midpointLossPct =
-    (CALIBRATED_APIARY.winterLossPct.min + CALIBRATED_APIARY.winterLossPct.max) /
+    (CALIBRATED_APIARY.winterLossPct.min +
+      CALIBRATED_APIARY.winterLossPct.max) /
     2;
   return Math.max(0, hives * (1 - midpointLossPct / 100));
 }
@@ -382,7 +386,8 @@ export function loadedWageCentsPerHour(): number {
       CALIBRATED_MACHINERY.benefitsLoadingPct.max) /
     2;
   return Math.round(
-    CALIBRATED_MACHINERY.averageWageCentsPerHour * (1 + midpointBenefitsPct / 100),
+    CALIBRATED_MACHINERY.averageWageCentsPerHour *
+      (1 + midpointBenefitsPct / 100),
   );
 }
 

@@ -22,7 +22,12 @@ import {
   truckLoadsForBushels,
 } from '../../engine/elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { gradeDiscountFromPriceCents } from '../../engine/market-sale-paths.ts';
+import {
+  gradeDiscountFromPriceCents,
+  MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+  MALTING_PREMIUM_CENTS_PER_BU,
+  settledLotPriceCents,
+} from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
   marketCrop,
@@ -568,8 +573,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // The no-lot legacy calculator above keeps the caller price because it
         // posts no ledger entry.
         const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
-        const price = marketPrice(market, marketCrop) ?? 0;
-        if (!(price > 0)) {
+        const marketPriceCents = marketPrice(market, marketCrop) ?? 0;
+        if (!(marketPriceCents > 0)) {
           return {
             state,
             code: 'INVALID_SALE',
@@ -616,12 +621,27 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const dryingGate = handlingProfile?.elevator_drying_gate_pct;
         const moisturePct =
           typeof lot.moisturePct === 'number' ? lot.moisturePct : null;
-        const dryingFeeCents =
+        // A lot dried earlier with `dry_batch` already paid its drying charge
+        // in cash. Credit any such recorded charge so settlement never bills
+        // the same drying twice; an undried wet lot pays the elevator rate.
+        const paidDryingValue = (lot as { dryingFeePaidCents?: unknown })
+          .dryingFeePaidCents;
+        const dryingFeeAlreadyPaidCents =
+          typeof paidDryingValue === 'number' &&
+          Number.isFinite(paidDryingValue) &&
+          paidDryingValue > 0
+            ? Math.round(paidDryingValue)
+            : 0;
+        const rawDryingFeeCents =
           moisturePct !== null &&
           typeof dryingGate === 'number' &&
           moisturePct > dryingGate
             ? elevatorDryingFeeCents(quantity, moisturePct, dryingGate, 8)
             : 0;
+        const dryingFeeCents = Math.max(
+          0,
+          rawDryingFeeCents - dryingFeeAlreadyPaidCents,
+        );
         const shrinkRate =
           handlingProfile?.elevator_shrink_pct_per_moisture_point;
         const settlement =
@@ -646,6 +666,45 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lot.wetHoldingHours ?? 0,
         );
         const suspect = risk >= 50;
+        const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
+        // The lot's settled value already carries harvest quality, grade and
+        // IP/malting premiums; the graded market quote is the floor and the
+        // fallback when a lot has no settled value. Caller marks are ignored.
+        const settledPricing = settledLotPriceCents({
+          quantity: lot.quantity,
+          ...(typeof lot.valueCents === 'number' && lot.valueCents > 0
+            ? { valueCents: lot.valueCents }
+            : {}),
+          ...(typeof (lot as { valueCentsPerUnit?: unknown })
+            .valueCentsPerUnit === 'number'
+            ? {
+                valueCentsPerUnit: (
+                  lot as { valueCentsPerUnit?: number | null }
+                ).valueCentsPerUnit,
+              }
+            : {}),
+          ...(typeof (lot as { settledValueFactor?: unknown })
+            .settledValueFactor === 'number'
+            ? {
+                settledValueFactor: (
+                  lot as { settledValueFactor?: number | null }
+                ).settledValueFactor,
+              }
+            : {}),
+          ...(typeof (lot as { qualityIndex?: unknown }).qualityIndex ===
+          'number'
+            ? {
+                qualityIndex: (lot as { qualityIndex?: number | null })
+                  .qualityIndex,
+              }
+            : {}),
+          basePriceCentsPerUnit: marketPriceCents,
+          grade: suspect
+            ? 'sample'
+            : ((lot.grade as string | null | undefined) ?? undefined),
+          marketPriceCentsPerUnit: marketPriceCents,
+        });
+        let price = settledPricing.priceCentsPerUnit;
         const crackedPct =
           typeof lot.harvestReport?.crackedGrainPct === 'number'
             ? lot.harvestReport.crackedGrainPct
@@ -682,8 +741,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           price,
           Math.round(moistureSpread * 10) / 10,
         );
-        // Malting settlement wiring: in-spec barley earns the contract price,
-        // failed spec falls back to feed, and the harvest-time grade carries it.
+        // Malting settlement wiring: in-spec barley earns the contract premium,
+        // failed spec falls back to a lower feed price. The premium rides the
+        // per-unit price handed to sellSpotLot so it reaches cash, not just the
+        // observation.
         let maltingApplied = false;
         let maltingRevenue: number | null = null;
         if (
@@ -693,14 +754,20 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           const specsMet = lot.grade === 'malting';
           maltingRevenue = maltingBarleySettlementCents({
             quantity: settlement.paidQuantityBu,
-            contractPriceCents: price + 150,
-            feedPriceCents: price,
+            contractPriceCents: price + MALTING_PREMIUM_CENTS_PER_BU,
+            feedPriceCents: Math.max(
+              1,
+              price - MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+            ),
             discountCents: 0,
             specsMet,
           });
+          price = Math.max(
+            1,
+            Math.round(maltingRevenue / settlement.paidQuantityBu),
+          );
           maltingApplied = true;
         }
-        const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
         // Inspection-defect reveal (opt-in via inspect=true): a seeded
         // receiving sample that can only downgrade. Absent by default, so
         // legacy settlements price exactly as before.
@@ -720,15 +787,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               })
             : null;
         const inspectionDockage = reveal?.dockageCents ?? 0;
-        const gradeDiscount =
-          gradeDiscountFromPriceCents(
-            effectiveGrade,
-            price,
-            settlement.paidQuantityBu,
-          ) +
-          crackedDockage +
-          mixingDockage +
-          inspectionDockage;
+        // Grade is already priced into the per-unit settlement price, so only
+        // the extra dockages are posted against cash. This keeps the paid cash
+        // identical to the revenue the observation reports.
+        const gradeOnlyDiscountCents = gradeDiscountFromPriceCents(
+          effectiveGrade,
+          price,
+          settlement.paidQuantityBu,
+        );
+        const extraDockageCents =
+          crackedDockage + mixingDockage + inspectionDockage;
+        const gradeDiscount = gradeOnlyDiscountCents + extraDockageCents;
         const sale = sellSpotLot(
           state,
           lot.id,
@@ -741,11 +810,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           `Elevator settlement: ${lot.id}`,
           'cash',
         );
-        const discountedRevenue = Math.max(
-          0,
-          sale.revenueCents - gradeDiscount,
-        );
-        const adjustment = sale.revenueCents - discountedRevenue;
+        const adjustment = Math.min(extraDockageCents, sale.revenueCents);
+        const finalRevenue = sale.revenueCents - adjustment;
         let ledger = sale.state.ledger;
         let cashCents = accountBalanceCents(ledger, 'cash');
         if (adjustment > 0) {
@@ -789,23 +855,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        const finalRevenue =
-          maltingApplied && maltingRevenue !== null
-            ? Math.max(0, maltingRevenue - dryingFeeCents - gradeDiscount)
-            : discountedRevenue;
-        // Visible settlement math: the same computed
-        // shrink/drying/dockage figures printed line-by-line. No math change —
-        // revenue above is untouched; the ticket mirrors it for agents.
-        const gradeOnlyDiscountCents = Math.max(
-          0,
-          gradeDiscount - crackedDockage - mixingDockage - inspectionDockage,
-        );
+        // Visible settlement math mirrors the cash posting line by line. The
+        // grade haircut is already inside the per-unit price, so the ticket
+        // does not deduct it a second time.
         const settlementTicket = buildSettlementTicket({
           quantityBu: quantity,
           priceCentsPerBu: price,
           shrinkQuantityBu: settlement.shrinkQuantityBu,
           dryingFeeCents,
-          gradeDiscountCents: gradeOnlyDiscountCents,
+          gradeDiscountCents: 0,
           crackedDockageCents: crackedDockage,
           mixingDockageCents: mixingDockage,
           mycotoxinDockageCents: 0,
@@ -841,6 +899,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             priceCentsPerUnit: price,
             ignoredArgs: callerPrice > 0 ? ['priceCentsPerBu'] : [],
             dryingFeeCents,
+            ...(dryingFeeAlreadyPaidCents > 0
+              ? { dryingFeeAlreadyPaidCents }
+              : {}),
             shrinkQuantityBu: settlement.shrinkQuantityBu,
             grade: effectiveGrade,
             gradeDiscountCents: gradeDiscount,

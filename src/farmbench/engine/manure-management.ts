@@ -223,9 +223,12 @@ export function mmpConstructionPermitFeeCents(
   animalUnitCapacity: number,
 ): number {
   if (!Number.isFinite(animalUnitCapacity) || animalUnitCapacity < 0) {
-    throw new RangeError('animal-unit capacity must be finite and non-negative');
+    throw new RangeError(
+      'animal-unit capacity must be finite and non-negative',
+    );
   }
-  return animalUnitCapacity >= MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold
+  return animalUnitCapacity >=
+    MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold
     ? MMP_CALIBRATED_FRAMEWORK.constructionPermitFeeCents
     : 0;
 }

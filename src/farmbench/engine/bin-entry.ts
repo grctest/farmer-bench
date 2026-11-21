@@ -1,5 +1,6 @@
 /** Confined-space entry records and dust/fire consequences for grain bins. */
 
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { mycotoxinRiskIndex } from './drying.ts';
 import { postLedgerEntry } from './ledger.ts';
@@ -106,7 +107,10 @@ export function recordBinEntry(
     notices: [
       ...next.notices,
       {
-        id: `NOTICE-BIN-DUST-${clock.yearIndex}-${clock.day}`,
+        id: uniqueNoticeId(
+          `NOTICE-BIN-DUST-${clock.yearIndex}-${clock.day}`,
+          next.notices,
+        ),
         day: clock.day,
         yearIndex: clock.yearIndex,
         phase: clock.phase,

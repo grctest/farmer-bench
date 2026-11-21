@@ -6,6 +6,8 @@ export {
   CALIBRATED_APIARY,
   surplusHoneyRevenueCentsPerHive,
 } from './calibrated-livestock.ts';
+
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   assessHiveSiting,
@@ -853,7 +855,10 @@ export function createApiarySystem(
           ...(beekeeperHit > 0
             ? [
                 {
-                  id: `NOTICE-BEEKEEPER-${completedClock.yearIndex}-${completedClock.day}`,
+                  id: uniqueNoticeId(
+                    `NOTICE-BEEKEEPER-${completedClock.yearIndex}-${completedClock.day}`,
+                    state.notices,
+                  ),
                   day: completedClock.day,
                   yearIndex: completedClock.yearIndex,
                   phase: completedClock.phase,

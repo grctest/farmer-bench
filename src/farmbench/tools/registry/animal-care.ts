@@ -1,6 +1,10 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
 import { compareCodeUnits } from '../../core/canonical.ts';
 import {
+  CULL_PRODUCT_BY_SPECIES,
+  livestockProductLotAmounts,
+} from '../../engine/animal-enterprises.ts';
+import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
   careStatus,
@@ -9,14 +13,21 @@ import {
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
+import {
+  DEFAULT_CULL_WEIGHT_KG,
+  defaultCullPriceCentsPerHead,
+} from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
   parseAnimalScope,
   saleGateForHerd,
 } from '../../engine/livestock-cohorts.ts';
 import { bcsTrend } from '../../engine/livestock-depth.ts';
-import { vaccinateHerd } from '../../engine/livestock-disease.ts';
+import {
+  herdQuarantined,
+  vaccinateHerd,
+} from '../../engine/livestock-disease.ts';
+import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   disposalClock,
   LATE_DISPOSAL_FINE_CENTS,
@@ -255,7 +266,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         // Shearing is committable and rewarded: wool lands in product
         // stores, and shearing before heat cuts flystrike habitat.
         let woolLb = 0;
-        if (rawTask === 'shear' && herd.speciesId === 'sheep') {
+        if (
+          rawTask === 'shear' &&
+          herd.speciesId === 'sheep' &&
+          herd.woolLastShearYearIndex !== state.clock.yearIndex
+        ) {
           woolLb = shearingYield(herd.head).woolLb;
           next = {
             ...next,
@@ -264,6 +279,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 ? {
                     ...candidate,
                     productUnits: (candidate.productUnits ?? 0) + woolLb,
+                    productUnitsByProductId: {
+                      ...(candidate.productUnitsByProductId ?? {}),
+                      wool:
+                        (candidate.productUnitsByProductId?.['wool'] ?? 0) +
+                        woolLb,
+                    },
+                    woolLastShearYearIndex: state.clock.yearIndex,
                   }
                 : candidate,
             ),
@@ -705,6 +727,180 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             transportMortalityHead: transport.mortalityHead,
             welfareDelta: transport.welfareDelta,
             welfareViolation: transport.violation,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 92.5,
+    tool: {
+      name: 'process_livestock',
+      domain: 'livestock',
+      action: 'process_livestock',
+      phase: 'M/A/E',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
+      description:
+        'Consume cull/processing head and mint a catalog-priced inventory lot (spent-hens, meat-chicken, lamb, pork, graded-carcass, cull-cow or beef-calf) that sell_product accepts. Prices are catalog-derived; caller price marks are ignored. Cash is booked at sale, not at processing.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const herdId = stringArg(input, 'herdId');
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const headCount = numberArg(
+          input,
+          'headCount',
+          numberArg(input, 'head_count', numberArg(input, 'count', 1)),
+        );
+        if (!Number.isSafeInteger(headCount) || headCount <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { headCount } };
+        }
+        if (headCount > herd.head) {
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: { herdId, headCount, available: herd.head },
+          };
+        }
+        const requestedProduct = stringArg(input, 'product');
+        const productId =
+          requestedProduct.length > 0
+            ? requestedProduct
+            : (CULL_PRODUCT_BY_SPECIES[herd.speciesId] ?? '');
+        const animal = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        );
+        const product = context?.catalog?.products.products.find(
+          (candidate) => candidate.id === productId,
+        );
+        if (
+          product === undefined ||
+          product.category !== 'livestock' ||
+          (animal !== undefined && !animal.products.includes(productId))
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: { productId, speciesId: herd.speciesId },
+          };
+        }
+        const scope = parseAnimalScope(input, herd);
+        if (scope.error !== undefined) {
+          return {
+            state,
+            code:
+              scope.error.code === 'ANIMAL_NOT_FOUND'
+                ? 'ANIMAL_NOT_FOUND'
+                : 'VALIDATION_ERROR',
+            data: { herdId, ...scope.error.detail },
+          };
+        }
+        const gate = saleGateForHerd(
+          herd,
+          herd.treatments ?? [],
+          state.clock.ticks,
+          scope.animalIds,
+        );
+        if (!gate.allowed) {
+          return { state, code: gate.code, data: { herdId, ...gate } };
+        }
+        if (herdQuarantined(herd)) {
+          return {
+            state,
+            code: 'QUARANTINE_BLOCK',
+            data: { herdId, pathogen: herd.disease?.pathogen },
+          };
+        }
+        const eligibility = checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        );
+        if (!eligibility.allowed) {
+          return {
+            state,
+            code: 'WITHDRAWAL_BLOCKED',
+            data: {
+              herdId,
+              withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+            },
+          };
+        }
+        const amounts = livestockProductLotAmounts({
+          basePriceCents: product.base_price.amount_cents,
+          basePriceUnit: product.base_price.unit,
+          headCount,
+          ...(herd.avgWeightKg === undefined
+            ? {}
+            : { avgWeightKg: herd.avgWeightKg }),
+          defaultWeightKg: DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0,
+        });
+        if (amounts === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { productId, headCount, reason: 'no catalog price basis' },
+          };
+        }
+        const removed = removeHead(state, herdId, headCount);
+        const moved = recordHerdMovementInState(removed.state, herdId, {
+          kind: 'transfer',
+          head: headCount,
+          note: `processed to ${productId}`,
+          ...(scope.animalIds === undefined
+            ? {}
+            : { animalIds: scope.animalIds }),
+        });
+        const lotId = `PROC-${herdId}-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
+        const ledger = postLedgerEntry(
+          moved.ledger,
+          state.clock,
+          `Process ${headCount} ${herd.speciesId} to ${productId}`,
+          [
+            {
+              accountId: 'inventory',
+              direction: 'debit',
+              amountCents: amounts.valueCents,
+            },
+            {
+              accountId: 'livestock',
+              direction: 'credit',
+              amountCents: amounts.valueCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...moved,
+            ledger,
+            inventory: [
+              ...moved.inventory,
+              {
+                id: lotId,
+                productId,
+                quantity: amounts.quantity,
+                unit: amounts.unit,
+                valueCents: amounts.valueCents,
+                grade: 'A',
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            herdId,
+            productId,
+            headCount,
+            lotId,
+            quantity: amounts.quantity,
+            unit: amounts.unit,
+            valueCents: amounts.valueCents,
+            priceSource: 'catalog',
+            remainingHead: Math.max(0, herd.head - headCount),
           },
         };
       },

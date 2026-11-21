@@ -173,28 +173,34 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'corn-mrtn-band-soybean-previous',
     source: 'isu_mrtn',
-    citation: 'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
+    citation:
+      'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
     url: 'https://www.cornnratecalc.org/',
     confidence: 'low',
     unit: 'lb N/ac',
-    edition: 'CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; ratio 0.10 ($0.45/lb N : $4.50/bu corn)',
-    applicableRange: 'corn after soybean, central Iowa; profitable range 135-160, MRTN 148',
+    edition:
+      'CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; ratio 0.10 ($0.45/lb N : $4.50/bu corn)',
+    applicableRange:
+      'corn after soybean, central Iowa; profitable range 135-160, MRTN 148',
     testId: 'nutrient-recommendation-band',
     owner: 'agronomy',
   },
   {
     constantId: 'corn-mrtn-band-corn-previous',
     source: 'isu_mrtn',
-    citation: 'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
+    citation:
+      'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
     url: 'https://www.cornnratecalc.org/',
     confidence: 'low',
     unit: 'lb N/ac',
-    edition: 'CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; ratio 0.10 ($0.45/lb N : $4.50/bu corn)',
-    applicableRange: 'corn after corn, central Iowa; profitable range 185-218, MRTN 202',
+    edition:
+      'CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; ratio 0.10 ($0.45/lb N : $4.50/bu corn)',
+    applicableRange:
+      'corn after corn, central Iowa; profitable range 185-218, MRTN 202',
     testId: 'nutrient-recommendation-band',
     owner: 'agronomy',
   },
@@ -994,27 +1000,32 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'manure-profile-nutrient-bands',
     source: 'user_supplied_iowa_framework',
-    citation: 'Plan 29 §B species/storage nutrient values and first-year N bands',
+    citation:
+      'Plan 29 §B species/storage nutrient values and first-year N bands',
     tolerancePct: 5,
     retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'lb/1,000 gal or lb/ton; fraction of total N',
-    edition: 'Story County / Central Iowa calibrated build, 2024/2025 & 2025/2026',
-    applicableRange: 'swine pit, beef feedlot, dairy slurry, dry poultry litter',
+    edition:
+      'Story County / Central Iowa calibrated build, 2024/2025 & 2025/2026',
+    applicableRange:
+      'swine pit, beef feedlot, dairy slurry, dry poultry litter',
     testId: 'manure-profile-bands',
     owner: 'environmental-systems',
   },
   {
     constantId: 'manure-setback-ft',
     source: 'iowa_code_459_567_iac_65',
-    citation: 'Plan 29 §B setbacks: 200 ft high-quality water, 50 ft mitigated, 800 ft Outstanding Iowa Waters',
+    citation:
+      'Plan 29 §B setbacks: 200 ft high-quality water, 50 ft mitigated, 800 ft Outstanding Iowa Waters',
     tolerancePct: 1,
     retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'ft',
-    edition: 'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
+    edition:
+      'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
     applicableRange: 'central Iowa manure application near water and sinkholes',
     testId: 'manure-setback-bands',
     owner: 'environmental-systems',
@@ -1022,13 +1033,15 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'manure-winter-spread-rules',
     source: 'iowa_code_459_567_iac_65',
-    citation: 'Plan 29 §B winter rules: snow Dec 21-Apr 1, frozen Feb 1-Apr 1, liquid CFO >500 AU, DNR variance',
+    citation:
+      'Plan 29 §B winter rules: snow Dec 21-Apr 1, frozen Feb 1-Apr 1, liquid CFO >500 AU, DNR variance',
     tolerancePct: 1,
     retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'crop-year day; cm snow cover; AU',
-    edition: 'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
+    edition:
+      'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
     applicableRange: 'central Iowa liquid CFO manure spreading',
     testId: 'manure-winter-rule',
     owner: 'environmental-systems',
@@ -1036,13 +1049,15 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'mmp-fee-calendar',
     source: 'iowa_code_459_567_iac_65',
-    citation: 'Plan 29 §B MMP fees, 4-year P-Index/soil tests, 1 sample per 10 acres, 5-year retention',
+    citation:
+      'Plan 29 §B MMP fees, 4-year P-Index/soil tests, 1 sample per 10 acres, 5-year retention',
     tolerancePct: 5,
     retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'cents; years; acres/sample',
-    edition: 'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
+    edition:
+      'Iowa Code §459 / 567 IAC Ch. 65 framework, 2024/2025 & 2025/2026 editions',
     applicableRange: 'central Iowa CFO design capacity above 500 AU',
     testId: 'mmp-fee-calendar',
     owner: 'environmental-systems',
@@ -1056,7 +1071,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     url: null,
     confidence: 'low',
     unit: 'cents/bu; cents/bu/month',
-    edition: 'Story County / Central Iowa calibrated build, 2024/2025 & 2025/2026',
+    edition:
+      'Story County / Central Iowa calibrated build, 2024/2025 & 2025/2026',
     applicableRange: 'elevator forward-family contracts; brokerage excluded',
     testId: 'contract-fee-bands',
     owner: 'marketing',
@@ -1064,7 +1080,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'rma-crop-profiles',
     source: 'rma_story_county_2025_2026',
-    citation: 'Plan 29 §C RMA RP prices, APH, enterprise premiums and deadlines',
+    citation:
+      'Plan 29 §C RMA RP prices, APH, enterprise premiums and deadlines',
     tolerancePct: 5,
     retrievedAtIso: null,
     url: null,
@@ -1092,7 +1109,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'calibrated-program-terms',
     source: 'nrcs_idals_crp_framework',
-    citation: 'Plan 29 §C EQIP/IDALS/CRP rates, caps, terms and reimbursement lag',
+    citation:
+      'Plan 29 §C EQIP/IDALS/CRP rates, caps, terms and reimbursement lag',
     tolerancePct: 5,
     retrievedAtIso: null,
     url: null,
@@ -1106,7 +1124,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'calibrated-tax-lender-land',
     source: 'irs_usda_finbin_framework',
-    citation: 'Plan 29 §C tax elections, lender limits/triggers, land and FINBIN benchmarks',
+    citation:
+      'Plan 29 §C tax elections, lender limits/triggers, land and FINBIN benchmarks',
     tolerancePct: 5,
     retrievedAtIso: null,
     url: null,
@@ -1134,7 +1153,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'weather-stochastic-bands',
     source: 'user_supplied_weather_framework',
-    citation: 'Plan 29 §D wet/dry Markov transitions, Gamma amounts, spatial decay',
+    citation:
+      'Plan 29 §D wet/dry Markov transitions, Gamma amounts, spatial decay',
     tolerancePct: 10,
     retrievedAtIso: null,
     url: null,
@@ -1162,7 +1182,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'calibrated-moisture-bands',
     source: 'user_supplied_harvest_moisture_framework',
-    citation: 'Plan 29 §D corn/soy targets, VPD drydown, soybean EMC and shatter',
+    citation:
+      'Plan 29 §D corn/soy targets, VPD drydown, soybean EMC and shatter',
     tolerancePct: 10,
     retrievedAtIso: null,
     url: null,
@@ -1183,7 +1204,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     confidence: 'low',
     unit: 'days; ratio; per day; kg/head/day',
     edition: 'Central Iowa calibrated build, 2024/2025 & 2025/2026',
-    applicableRange: 'swine, feedlot, cow-calf, broiler, layer, sheep enterprises',
+    applicableRange:
+      'swine, feedlot, cow-calf, broiler, layer, sheep enterprises',
     testId: 'calibrated-livestock-baselines',
     owner: 'livestock',
   },
@@ -1204,7 +1226,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'calibrated-apiary-rules',
     source: 'user_supplied_apiary_framework',
-    citation: 'Plan 29 §E bloom calendar, honey, Varroa, winter loss and contracts',
+    citation:
+      'Plan 29 §E bloom calendar, honey, Varroa, winter loss and contracts',
     tolerancePct: 10,
     retrievedAtIso: null,
     url: null,
@@ -1232,7 +1255,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'calibrated-machinery-values',
     source: 'isu_extension_nass_usda_framework',
-    citation: 'Plan 29 §E ISU rates, NASS wage, bin, fuel, GVW, axle and CDL rules',
+    citation:
+      'Plan 29 §E ISU rates, NASS wage, bin, fuel, GVW, axle and CDL rules',
     tolerancePct: 10,
     retrievedAtIso: null,
     url: null,
@@ -1260,7 +1284,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   {
     constantId: 'parcel-transfer-mechanics',
     source: 'user_supplied_land_transaction_framework',
-    citation: 'Plan 29 §F buy/closing, capital gains, flex trigger, 50/50 share, grazing, drainage',
+    citation:
+      'Plan 29 §F buy/closing, capital gains, flex trigger, 50/50 share, grazing, drainage',
     tolerancePct: 10,
     retrievedAtIso: null,
     url: null,
@@ -1281,7 +1306,8 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     confidence: 'low',
     unit: 'scope token',
     edition: 'Central Iowa calibrated build, 2024/2025 & 2025/2026',
-    applicableRange: 'zone and herd tool scope parsing; standard behavior unchanged',
+    applicableRange:
+      'zone and herd tool scope parsing; standard behavior unchanged',
     testId: 'enterprise-scope-all',
     owner: 'tools',
   },

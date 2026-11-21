@@ -115,6 +115,10 @@ export interface HerdState {
   waterReserveL?: number;
   healthPct?: number;
   productUnits?: number;
+  /** Per-product breakdown of the daily product store. When present, `collect`
+   * draws only the requested product's units, so eggs or wool cannot be
+   * relabelled as higher-value cull/meat products. */
+  productUnitsByProductId?: Record<string, number>;
   manureKg?: number;
   treatments?: TreatmentRecord[];
   breeding?: {

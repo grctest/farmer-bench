@@ -719,7 +719,10 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
       },
       run,
     );
-    expect(cappedOffer.code).toBe('ANCILLARY_CAPPED');
+    expect(cappedOffer.code).toBe('OK');
+    expect(
+      (cappedOffer.data as Record<string, unknown>)['cappedCents'] as number,
+    ).toBeGreaterThan(0);
     assertLedgerBalanced(cappedOffer.state.ledger);
   });
 });

@@ -49,7 +49,9 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
     expect(calibratedPlantingYieldFactor('soybean', 156)).toBeCloseTo(0.936);
     expect(calibratedPlantingYieldFactor('soybean', 157)).toBeCloseTo(0.924);
     // Spring grains: -1.0%/day after May 1.
-    expect(calibratedPlantingYieldFactor('spring_grain', 125)).toBeCloseTo(0.96);
+    expect(calibratedPlantingYieldFactor('spring_grain', 125)).toBeCloseTo(
+      0.96,
+    );
     expect(() => calibratedPlantingYieldFactor('corn', 0)).toThrow(RangeError);
   });
 
@@ -66,7 +68,10 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
     expect(crustingEmergenceLossFraction(30, 'sand')).toBe(0);
     expect(crustingEmergenceLossFraction(25.1, 'loam')).toBeGreaterThan(0.2);
     expect(crustingEmergenceLossFraction(25.1, 'loam')).toBeLessThan(0.21);
-    expect(crustingEmergenceLossFraction(75, 'clay_loam')).toBeCloseTo(0.35, 10);
+    expect(crustingEmergenceLossFraction(75, 'clay_loam')).toBeCloseTo(
+      0.35,
+      10,
+    );
     expect(crustingEmergenceLossFraction(200, 'loam')).toBeCloseTo(0.35, 10);
   });
 
@@ -86,8 +91,12 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
     expect(floweringHeatYieldFactor('corn', 'VT_R1', 36, 2)).toBeCloseTo(0.85);
     // Soybean needs more than three consecutive hot days at R1-R2.
     expect(floweringHeatYieldFactor('soybean', 'R1_R2', 38, 3)).toBe(1);
-    expect(floweringHeatYieldFactor('soybean', 'R1_R2', 38, 4)).toBeCloseTo(0.88);
-    expect(floweringHeatYieldFactor('small_grain', 'anthesis', 33, 1)).toBeCloseTo(0.96);
+    expect(floweringHeatYieldFactor('soybean', 'R1_R2', 38, 4)).toBeCloseTo(
+      0.88,
+    );
+    expect(
+      floweringHeatYieldFactor('small_grain', 'anthesis', 33, 1),
+    ).toBeCloseTo(0.96);
   });
 
   test('Ky water-stress factors use the canonical crop/stage table', () => {

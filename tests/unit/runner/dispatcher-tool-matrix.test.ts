@@ -56,6 +56,11 @@ describe('dispatcher tool matrix', () => {
     // One walking session: tools are covered as their phases become
     // available; budget exhaustion auto-advances the phase (M10-05 surface).
     const session = createSession(run);
+    await invokeTool(session, 'hire_worker', {
+      role: 'operator',
+      skill: 1,
+      hourlyWageCents: 2_000,
+    });
     const pending = new Set(dryRunTools.map((tool) => tool.name));
     for (let step = 0; step < 12 && pending.size > 0; step += 1) {
       for (const name of [...pending]) {

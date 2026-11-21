@@ -1,3 +1,4 @@
+import { uniqueNoticeId } from '../core/ids.ts';
 import { isEventActive } from './events.ts';
 
 export {
@@ -6,6 +7,7 @@ export {
   SPECIES_LIFECYCLE_BASELINES,
   survivorsAfterDays,
 } from './calibrated-livestock.ts';
+
 import { pastureGrowthKgHa } from './housing-grazing.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
 import { processorPickupOutcome } from './livestock-health.ts';
@@ -376,7 +378,10 @@ export function createLivestockSystem(
       const notices = [...state.notices];
       if (beddingShort && night) {
         notices.push({
-          id: `NOTICE-BEDDING-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          id: uniqueNoticeId(
+            `NOTICE-BEDDING-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+            notices,
+          ),
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,

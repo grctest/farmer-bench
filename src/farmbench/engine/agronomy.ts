@@ -20,6 +20,7 @@ import {
 } from './crop-quality.ts';
 import { advanceAllZones } from './crop-zones.ts';
 import { isEventActive } from './events.ts';
+import { zonedRotationPenaltyFactor } from './field-history.ts';
 import { intercropFactor } from './intercropping.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
@@ -57,7 +58,7 @@ import {
   stormTileBlowoutProbability,
   tileReopensField,
 } from './tile-drainage.ts';
-import { tillagePolicyFor } from './tillage-policy.ts';
+import { tillagePolicyFor, tillagePolicySettlement } from './tillage-policy.ts';
 import { frostKillFactor } from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import {
@@ -430,6 +431,7 @@ export function createAgronomySystem(
         // untouched no-op starting fixture stays byte-identical.
         const managedField =
           field.cropStand !== undefined || field.residueKgHa !== undefined;
+        const settledTillage = tillagePolicySettlement(field);
         const slopePct = field.soilClass.startsWith('C')
           ? 6
           : field.soilClass.startsWith('B')
@@ -558,7 +560,7 @@ export function createAgronomySystem(
         }
         const coverPct =
           (field.cropStand === undefined ? 0.1 : 0.6) +
-          Math.min(0.2, (field.residueKgHa ?? 0) / 20000);
+          Math.min(0.2, (settledTillage.residueKgHa ?? 0) / 20000);
         const soilAfterWeather = updateSoil(field.soil, {
           precipMm: drought ? 0 : localWeather.precipMm / 4,
           et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
@@ -614,11 +616,11 @@ export function createAgronomySystem(
         );
         const amendedSoil =
           amendmentCreditKgHa > 0
-            ? {
-                ...soilAfterRunoff,
-                nitrateNitrogenKgHa:
-                  soilAfterRunoff.nitrateNitrogenKgHa + amendmentCreditKgHa,
-              }
+            ? applyNutrientFlux(soilAfterRunoff, {
+                applied: { nitrogenKgHa: amendmentCreditKgHa },
+                cropUptake: {},
+                losses: {},
+              })
             : soilAfterRunoff;
         const cropNutrients =
           field.cropStand !== undefined && !expiredPerennial
@@ -689,7 +691,7 @@ export function createAgronomySystem(
               slopePct,
               annualRainMm: 900 + localWeather.precipMm * 10,
               coverPct,
-              residueKgHa: field.residueKgHa ?? 0,
+              residueKgHa: settledTillage.residueKgHa ?? 0,
             }) * tillagePolicyFor(field).erosionMultiplier
           : field.erosionLossKgHa;
         const blightPressure =
@@ -708,6 +710,10 @@ export function createAgronomySystem(
         const updated = {
           ...field,
           ...(drainage === field.drainage ? {} : { drainage }),
+          ...(settledTillage.residueKgHa === undefined ||
+          settledTillage.residueKgHa === field.residueKgHa
+            ? {}
+            : { residueKgHa: settledTillage.residueKgHa }),
           soil: cropNutrients.soil,
           trafficable,
           gddAccrued: field.gddAccrued + gdd,
@@ -723,13 +729,13 @@ export function createAgronomySystem(
           ...(erosionLossKgHa === undefined ? {} : { erosionLossKgHa }),
           // Freeze-thaw and biology slowly relieve compaction; spray damage
           // fades as tissue grows out (both provisional).
-          ...(field.compaction === undefined
+          ...(settledTillage.compaction === undefined
             ? {}
             : {
                 compaction:
                   context.completedClock.phase === 'night'
-                    ? field.compaction * 0.999
-                    : field.compaction,
+                    ? settledTillage.compaction * 0.999
+                    : settledTillage.compaction,
               }),
           ...(field.sprayDamage === undefined
             ? {}
@@ -798,7 +804,7 @@ export function createAgronomySystem(
                 stage: field.cropStand.stage,
                 nitrogenKgHa: cropNutrients.soil.nitrogenKgHa,
               });
-        const physicalQuality =
+        const physicalQualityRaw =
           (field.cropStand === undefined
             ? 1
             : (field.drainage === undefined
@@ -809,7 +815,9 @@ export function createAgronomySystem(
                     Math.max(0, Math.min(1, cropNutrients.soil.saturation)),
                     field.drainage,
                   )) *
-              (1 - 0.2 * Math.max(0, Math.min(1, field.compaction ?? 0))) *
+              (1 -
+                0.2 *
+                  Math.max(0, Math.min(1, settledTillage.compaction ?? 0))) *
               (1 - Math.max(0, Math.min(0.5, field.sprayDamage ?? 0))) *
               lodgingStressFactor(lodgingPct) *
               soilMemoryYieldFactor({
@@ -843,6 +851,7 @@ export function createAgronomySystem(
                 })
             : 1) *
           (floodActive ? 0.7 : 1);
+        const physicalQuality = Math.max(0, Math.min(1, physicalQualityRaw));
         // Kill gates: frost-kill at emergence/vegetative, drown-out when
         // saturated, winter-kill for wheat in hard frost, drought-kill of
         // seedlings after a dry establishment, and heat-kill of flowering
@@ -962,6 +971,11 @@ export function createAgronomySystem(
               : refinedRotationQualityFactor(
                   field.fieldHistory,
                   field.cropStand.cropId,
+                ) *
+                zonedRotationPenaltyFactor(
+                  field,
+                  field.cropStand.cropId,
+                  context.completedClock.yearIndex,
                 ) *
                 (field.cropStand.cropId === 'alfalfa'
                   ? alfalfaStandAgeFactor(

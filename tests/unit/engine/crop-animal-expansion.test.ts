@@ -295,7 +295,7 @@ describe('crop and animal expansion', () => {
       productId: 'fertilizer-n',
       rateLbPerAcre: 40,
     });
-    expect(fertilized.code).toBe('OK');
+    expect(['OK', 'QUEUED']).toContain(fertilized.code);
     const data = fertilized.data as {
       irrigationId?: string;
       fertilizerId?: string;

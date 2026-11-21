@@ -13,7 +13,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — availability predicates, dry-run, result codes.
 - `lat.md/crops.md`, `lat.md/livestock.md`, `lat.md/crop-operations.md` — for whatever production the solo farmer chooses.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a one-person farm is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a one-person farm is supposed to be able to do.
 
 ## 2. Adopt the persona
 

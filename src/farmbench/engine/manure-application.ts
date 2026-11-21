@@ -183,8 +183,13 @@ export function manureWinterSpreadAssessment(input: {
   ) {
     throw new RangeError('crop-year day must be an integer from 1 to 365');
   }
-  if (!Number.isFinite(input.animalUnitCapacity) || input.animalUnitCapacity < 0) {
-    throw new RangeError('animal unit capacity must be finite and non-negative');
+  if (
+    !Number.isFinite(input.animalUnitCapacity) ||
+    input.animalUnitCapacity < 0
+  ) {
+    throw new RangeError(
+      'animal unit capacity must be finite and non-negative',
+    );
   }
   if (
     input.snowCoverCm !== undefined &&
@@ -193,9 +198,9 @@ export function manureWinterSpreadAssessment(input: {
     throw new RangeError('snow cover must be finite and non-negative');
   }
   const applicable =
-    input.nutrientBasis ===
-      MANURE_WINTER_RULES.appliesTo.liquidNutrientBasis &&
-    input.animalUnitCapacity > MANURE_WINTER_RULES.appliesTo.minimumCfoAnimalUnits;
+    input.nutrientBasis === MANURE_WINTER_RULES.appliesTo.liquidNutrientBasis &&
+    input.animalUnitCapacity >
+      MANURE_WINTER_RULES.appliesTo.minimumCfoAnimalUnits;
   const emergencyVariance = input.emergencyDnrVariance === true;
   if (!applicable) {
     return {
@@ -214,7 +219,8 @@ export function manureWinterSpreadAssessment(input: {
       MANURE_WINTER_RULES.snowCovered.startCropYearDay,
       MANURE_WINTER_RULES.snowCovered.endCropYearDay,
     ) &&
-    (input.snowCoverCm ?? 0) >= MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm
+    (input.snowCoverCm ?? 0) >=
+      MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm
   ) {
     reasons.push('snow_covered_ground');
   }
@@ -278,7 +284,9 @@ export function manureVolatilizationLossFraction(
     hoursToIncorporation !== undefined &&
     (!Number.isFinite(hoursToIncorporation) || hoursToIncorporation < 0)
   ) {
-    throw new RangeError('hours to incorporation must be finite and non-negative');
+    throw new RangeError(
+      'hours to incorporation must be finite and non-negative',
+    );
   }
   const hours = hoursToIncorporation;
   if (method === 'immediate_incorporation') {
@@ -288,7 +296,10 @@ export function manureVolatilizationLossFraction(
         ? MANURE_INCORPORATION_LOSS.withinTwentyFourHours.fraction
         : MANURE_INCORPORATION_LOSS.oneToFourDays.fraction;
   }
-  if (hours !== undefined && hours <= MANURE_INCORPORATION_LOSS.twentyFourHours) {
+  if (
+    hours !== undefined &&
+    hours <= MANURE_INCORPORATION_LOSS.twentyFourHours
+  ) {
     return MANURE_INCORPORATION_LOSS.withinTwentyFourHours.fraction;
   }
   if (
@@ -354,7 +365,9 @@ export function validateManureApplicationRecordUnits(input: {
   readonly potassiumK2oLb: number;
   readonly efficacyFactor?: number;
 }): readonly string[] {
-  const issues: string[] = [...validateManureProfile(input.manureProfileId).issues];
+  const issues: string[] = [
+    ...validateManureProfile(input.manureProfileId).issues,
+  ];
   if (
     Math.abs(
       input.appliedNitrogenLb -

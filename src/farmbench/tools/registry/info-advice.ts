@@ -182,6 +182,8 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           fidelityMultiplier *
           stalenessMultiplier;
         const observation = adviceObservation(source.id, truth, noise);
+        const { truth: _hiddenTruth, ...publishedObservation } = observation;
+        void _hiddenTruth;
         const ledger =
           visitCostCents <= 0
             ? state.ledger
@@ -245,7 +247,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             bias: source.bias,
             conflictOfInterest: source.sellsRecommendation,
             observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
-            observation,
+            observation: publishedObservation,
           },
         };
       },

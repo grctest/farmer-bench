@@ -19,7 +19,11 @@ import {
   marketPrice,
   sellSpotLot,
 } from './markets.ts';
-import { recordDefaultReputation } from './reputation.ts';
+import {
+  counterpartyReputationMultipliers,
+  recordDefaultReputation,
+  recordSaleReputation,
+} from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
 
@@ -664,6 +668,14 @@ export function settleDueForwardContracts(
           : effectiveType === 'min_price'
             ? Math.max(contract.priceCentsPerUnit, deliverySpot)
             : contract.priceCentsPerUnit;
+    // Reputation is read from persisted state, never from a caller: a trusted
+    // buyer pays a small premium and earns friendlier shortfall terms. Neutral
+    // (50) multipliers are exactly 1.0, so default runs are unchanged.
+    const reputation = counterpartyReputationMultipliers(next, contract.buyer);
+    const reputationBasePrice = Math.max(
+      1,
+      Math.round(effectiveBasePrice * reputation.price),
+    );
     let remaining = contract.quantity;
     let deliveredQuantity = 0;
     let grossDeliveredQuantity = 0;
@@ -757,7 +769,7 @@ export function settleDueForwardContracts(
             )
           : 0;
       const priceCentsPerUnit = qualityAdjustedPriceCents(
-        effectiveBasePrice,
+        reputationBasePrice,
         lot.grade ?? 'US No. 1',
       );
       const sale = sellSpotLot(
@@ -795,7 +807,13 @@ export function settleDueForwardContracts(
         next.market ?? createMarketState(),
         marketCrop(contract.cropId),
       ) || contract.priceCentsPerUnit;
-    const buybackPrice = spotPrice + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT;
+    const shortfallAdder = Math.max(
+      0,
+      Math.round(
+        FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT * (2 - reputation.terms),
+      ),
+    );
+    const buybackPrice = spotPrice + shortfallAdder;
     const penaltyCents = Math.round(shortfallQuantity * buybackPrice);
     if (!Number.isSafeInteger(penaltyCents)) {
       throw new RangeError(`forward contract ${contract.id} penalty is unsafe`);
@@ -868,6 +886,9 @@ export function settleDueForwardContracts(
         contract.buyer,
         defaultOutcome.netLossCents,
       );
+    }
+    if (revenueCents > 0 && shortfallQuantity === 0) {
+      next = recordSaleReputation(next, contract.buyer, revenueCents);
     }
     const settlementCents = revenueCents - penaltyCents;
     if (!Number.isSafeInteger(settlementCents)) {

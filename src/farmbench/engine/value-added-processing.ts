@@ -12,7 +12,16 @@ import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
 
 // @lat: [[crop-operations#Value-added processing]]
-/** Published value-added lines with provisional yield and cost bands. */
+/** Pounds per kilogram, used when a raw lot is booked for a kg-denominated line. */
+export const LB_PER_KG = 2.2046226218;
+
+/** Published value-added lines with provisional yield and cost bands.
+ *
+ * `salePriceCentsPerKg` is a provisional finished-good price register: the
+ * product catalog has no `processed_*` rows yet. Each price is calibrated to
+ * recover the raw input plus labour/energy for a conforming batch sold inside
+ * its shelf life, leaving a modest margin when the line is run well.
+ */
 export const PROCESSING_LINES = {
   cheese: {
     label: 'Farmhouse cheese',
@@ -24,6 +33,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 60,
     grade: 'artisan',
     inputProductId: 'milk',
+    salePriceCentsPerKg: 8_500,
   },
   butter: {
     label: 'Cultured butter',
@@ -35,6 +45,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 45,
     grade: 'artisan',
     inputProductId: 'milk',
+    salePriceCentsPerKg: 9_500,
   },
   canning: {
     label: 'Canning line',
@@ -46,6 +57,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 365,
     grade: 'preserved',
     inputProductId: 'produce',
+    salePriceCentsPerKg: 1_200,
   },
   freezing: {
     label: 'Blast freezer',
@@ -57,6 +69,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 180,
     grade: 'frozen',
     inputProductId: 'produce',
+    salePriceCentsPerKg: 1_500,
   },
   curing: {
     label: 'Curing and smoking',
@@ -68,11 +81,43 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 90,
     grade: 'cured',
     inputProductId: 'meat',
+    salePriceCentsPerKg: 3_000,
   },
 } as const;
 
 /** One value-added line id. */
 export type ProcessingLineId = keyof typeof PROCESSING_LINES;
+
+/** Raw input ids accepted by the processing gate. */
+export type RawInputProductId =
+  (typeof PROCESSING_LINES)[ProcessingLineId]['inputProductId'];
+
+/** Engine-controlled sale price per kg for a finished-good product id. */
+export function finishedGoodPriceCentsPerKg(
+  productId: string,
+): number | undefined {
+  if (!productId.startsWith('processed_')) return undefined;
+  const kind = productId.slice('processed_'.length);
+  return isProcessingLineId(kind)
+    ? PROCESSING_LINES[kind].salePriceCentsPerKg
+    : undefined;
+}
+
+/** Maps a real raw product id (e.g. `milk`, `pork`) to a line input id. */
+export function rawInputProductId(
+  productId: string,
+): RawInputProductId | undefined {
+  if (productId === 'milk') return 'milk';
+  if (
+    productId === 'pork' ||
+    productId === 'lamb' ||
+    productId === 'graded-carcass' ||
+    productId === 'meat-chicken'
+  ) {
+    return 'meat';
+  }
+  return undefined;
+}
 
 /** Upper bound on owned processing lines. */
 export const MAX_PROCESSING_LINES = 6;
@@ -112,6 +157,10 @@ export interface ProcessingBatchState {
 export interface ValueAddedState {
   readonly lines: readonly ProcessingLineState[];
   readonly batches: readonly ProcessingBatchState[];
+  /** Day key (`yearIndex-day`) the per-line capacity counters apply to. */
+  readonly processedDayKey?: string;
+  /** Raw kilograms already booked per line on `processedDayKey`. */
+  readonly processedTodayKgByLine?: Readonly<Record<string, number>>;
 }
 
 /** Augmentation: value-added lines are optional and canonically omitted. */
@@ -128,7 +177,11 @@ export type ValueAddedResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents?: number };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, number>>;
+    };
 
 /** Buys a processing line and records it as a NAV-bearing structure. */
 export function buildProcessingLine(
@@ -219,8 +272,23 @@ export function processValueAddedBatch(
   if (source.productId !== profile.inputProductId) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  if (source.quantity > profile.capacityKgPerDay) {
-    return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  const dayKey = `${clock.yearIndex}-${clock.day}`;
+  const processedKg =
+    valueAdded?.processedDayKey === dayKey
+      ? (valueAdded.processedTodayKgByLine?.[lineId] ?? 0)
+      : 0;
+  if (
+    source.quantity > profile.capacityKgPerDay ||
+    processedKg + source.quantity > profile.capacityKgPerDay
+  ) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        capacityKgPerDay: profile.capacityKgPerDay,
+        remainingKg: Math.max(0, profile.capacityKgPerDay - processedKg),
+      },
+    };
   }
   const batches = valueAdded?.batches ?? [];
   if (batches.length >= MAX_PROCESSING_BATCHES) {
@@ -238,8 +306,12 @@ export function processValueAddedBatch(
   }
   const outputKg = Math.round(source.quantity * profile.yieldRatio * 100) / 100;
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  const valuePerKg = source.valueCents / source.quantity;
-  const outputValueCents = Math.round(valuePerKg * outputKg);
+  // Value the finished lot at its published sale price rather than at the raw
+  // per-kg value: the raw-per-kg rule destroyed value on high-yield-loss lines
+  // (cheese turned 42,000c of milk into a 4,620c lot). The finished lot is now
+  // booked at what a conforming batch realises, so processing can pay for
+  // its own labour and energy.
+  const outputValueCents = Math.round(profile.salePriceCentsPerKg * outputKg);
   const inventory = consumeInventoryQuantity(
     state.inventory,
     lotId,
@@ -303,6 +375,13 @@ export function processValueAddedBatch(
         valueAdded: {
           lines: valueAdded?.lines ?? [],
           batches: [...batches, batch],
+          processedDayKey: dayKey,
+          processedTodayKgByLine: {
+            ...(valueAdded?.processedDayKey === dayKey
+              ? valueAdded.processedTodayKgByLine
+              : {}),
+            [lineId]: processedKg + source.quantity,
+          },
         },
       },
     },

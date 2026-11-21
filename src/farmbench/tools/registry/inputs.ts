@@ -1,9 +1,11 @@
 /** Defines agent tools for ordering and managing farm input products. */
+
 import {
   applyPremiumMultiplier,
   seedProductIdForVariety,
   varietyOrderAvailability,
 } from '../../catalog/varieties.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   cancelInputOrder,
   placeInputOrder,
@@ -263,7 +265,10 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               notices: [
                 ...result.state.notices,
                 {
-                  id: `NOTICE-INPUT-ETA-${state.clock.yearIndex}-${state.clock.day}`,
+                  id: uniqueNoticeId(
+                    `NOTICE-INPUT-ETA-${state.clock.yearIndex}-${state.clock.day}`,
+                    result.state.notices,
+                  ),
                   day: result.state.clock.day,
                   yearIndex: result.state.clock.yearIndex,
                   phase: result.state.clock.phase,

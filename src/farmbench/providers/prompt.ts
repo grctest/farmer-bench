@@ -178,7 +178,7 @@ export function buildDayPrompt(
     .filter(
       (entry) => entry.yearIndex === clock.yearIndex && entry.day === clock.day,
     )
-    .slice(-10)
+    .slice(-5)
     .map((entry) => ({
       phase: entry.phase,
       round: entry.round,
@@ -223,6 +223,7 @@ export function buildDayPrompt(
         : []),
       `Available tools: ${availableTools(session)
         .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
+        .slice(0, 200)
         .join(', ')}.`,
       ...(options.includeToolSignatures === true
         ? (() => {
@@ -275,13 +276,13 @@ export function buildDayPrompt(
         if (
           options.transcript === undefined ||
           tail === undefined ||
-          tail.length <= 10
+          tail.length <= 5
         ) {
           return null;
         }
         return {
           ...value,
-          activity: { ...value.activity, transcript: tail.slice(-10) },
+          activity: { ...value.activity, transcript: tail.slice(-5) },
         };
       },
     },

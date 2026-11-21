@@ -58,7 +58,7 @@ describe('canonical starting farm', () => {
     expect(accountBalanceCents(run.state.ledger, 'owner_equity')).toBe(
       10_308_000,
     );
-    expect(snapshot(run).navCents).toBe(34_656_000);
+    expect(snapshot(run).navCents).toBe(27_486_000);
     expect(snapshot(run).navCents).toBe(
       scoreFarmRun(run.state, run.state).opening.total,
     );

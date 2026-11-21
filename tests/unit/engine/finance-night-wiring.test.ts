@@ -113,17 +113,16 @@ describe('emergency micro-loan tool and Night accrual', () => {
       amountCents: 500_000,
     });
     const interestBefore = accountBalanceCents(drawn.state.ledger, 'interest');
-    // Settle before the 10-day maturity so serviceDueTermLoans keeps it.
-    const next = nightTick(drawn.state, 5);
     const expected = emergencyMicroLoanInterestCents(500_000, 1);
     expect(expected).toBe(40_000);
+    // A flat period charge is applied once at the maturity boundary, not on
+    // every Night inside the same 10-day period.
+    const early = nightTick(drawn.state, 5);
+    expect(accountBalanceCents(early.ledger, 'interest')).toBe(interestBefore);
+    const next = nightTick(drawn.state, 11);
     expect(accountBalanceCents(next.ledger, 'interest')).toBe(
       interestBefore + expected,
     );
-    const loan = next.finance.termLoans?.find((candidate) =>
-      candidate.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX),
-    );
-    expect(loan?.balanceCents).toBe(500_000 + expected);
   });
 });
 

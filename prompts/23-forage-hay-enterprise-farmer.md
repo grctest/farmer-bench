@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/information-programs.md` — Physical letters and light triage (lab-result latency); `lat.md/weather.md` — rain during cure.
 - `lat.md/scheduler.md` — work orders; `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — forage tool groups.
 
-From these documents first, understand how the world, rulesets (`standard` and `realism_v1`), the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a forage enterprise is supposed to be able to do.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a forage enterprise is supposed to be able to do.
 
 ## 2. Adopt the persona
 
