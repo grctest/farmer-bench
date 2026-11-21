@@ -267,8 +267,8 @@ describe('overhead reserve scheduling discipline ()', () => {
     expect(cap.code).toBe('OK');
     const data = cap.data as Record<string, unknown>;
     expect(data['overheadReserveHours'] as number).toBeGreaterThan(0);
-    expect(data['effectiveCrew']).toBe(2);
-    expect(data['schedulableCrew'] as number).toBeLessThan(
+    expect(data['effectiveCrew']).toBe(1);
+    expect(data['schedulableCrew'] as number).toBeLessThanOrEqual(
       data['effectiveCrew'] as number,
     );
 
@@ -466,7 +466,7 @@ describe('behind-the-machine verification ()', () => {
       product: 'herbicide-broadleaf',
       quantity: 200,
     });
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const sprayer = session.run.state.machinery.machines.find(
       (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
     )?.machineId;

@@ -439,6 +439,88 @@ function invokeRotatePasture(
   };
 }
 
+function invokeCheckRotation(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  const paddock = (state.paddocks ?? []).find(
+    (candidate) => candidate.id === paddockId,
+  );
+  if (paddock === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const tMinC = numberArg(input, 'tMinC', 10);
+  const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
+  return rotation.ok
+    ? {
+        state,
+        code: 'OK',
+        data: { paddockId, canRotate: true, restDays: paddock.restDays },
+      }
+    : {
+        state,
+        code:
+          rotation.code === 'FENCE_DOWN' ? 'FENCE_DOWN' : 'VALIDATION_ERROR',
+        data: { paddockId, reason: rotation.code, message: rotation.message },
+      };
+}
+
+function invokeGrazePaddock(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
+  const paddockIndex = (state.paddocks ?? []).findIndex(
+    (candidate) => candidate.id === paddockId,
+  );
+  const paddock = state.paddocks?.[paddockIndex];
+  const found = findHerd(state, herdId);
+  if (paddock === undefined || found === null) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId, herdId } };
+  }
+  const tMinC = numberArg(input, 'tMinC', 10);
+  const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
+  if (!rotation.ok) {
+    return {
+      state,
+      code: rotation.code === 'FENCE_DOWN' ? 'FENCE_DOWN' : 'VALIDATION_ERROR',
+      data: { paddockId, reason: rotation.code, message: rotation.message },
+    };
+  }
+  const days = numberArg(input, 'days', 1);
+  const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
+  const graze = grazePaddock(grazingPaddockFor(paddock), {
+    head: found.herd.head,
+    auPerHead,
+    dailyForageKgPerAu:
+      dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
+    days: Number.isSafeInteger(days) && days > 0 ? days : 1,
+  });
+  const paddocks = [...(state.paddocks ?? [])];
+  paddocks[paddockIndex] = {
+    ...paddock,
+    restDays: graze.paddock.restDays,
+    forageKgHa: Math.round(graze.paddock.forageKgHa * 1000) / 1000,
+    residualCm: Math.round(graze.paddock.residualCm * 1000) / 1000,
+    parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
+  };
+  return {
+    state: { ...state, paddocks },
+    code: 'OK',
+    data: {
+      paddockId,
+      herdId,
+      intakeKg: graze.intakeKg,
+      demandKg: graze.demandKg,
+      overgrazed: graze.overgrazed,
+    },
+  };
+}
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared housing tool entries constant used across housing calculations. */
 export const housingToolEntries: readonly OrderedToolDefinition[] = [
@@ -500,6 +582,30 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.',
       invoke: (state, args) => invokeRotatePasture(state, args),
+    },
+  },
+  {
+    order: 81.7,
+    tool: {
+      name: 'check_rotation',
+      domain: 'livestock',
+      action: 'check_rotation',
+      phase: 'M/A/E',
+      description:
+        'Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.',
+      invoke: (state, args) => invokeCheckRotation(state, args),
+    },
+  },
+  {
+    order: 81.8,
+    tool: {
+      name: 'graze_paddock',
+      domain: 'livestock',
+      action: 'graze_paddock',
+      phase: 'M/A/E',
+      description:
+        'Graze a paddock with one herd for one or more days; gates on fence, water and rest, depletes forage and reports overgrazing.',
+      invoke: (state, args) => invokeGrazePaddock(state, args),
     },
   },
 ];

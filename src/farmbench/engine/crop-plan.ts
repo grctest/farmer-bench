@@ -21,6 +21,7 @@ export interface CropPlan {
   readonly fertilizerCostCentsPerAcre: number;
   readonly chemicalCostCentsPerAcre: number;
   readonly expectedPriceCentsPerBu: number;
+  readonly tillageSystem?: string;
   readonly notes?: string;
 }
 
@@ -46,10 +47,36 @@ export interface CropPlanBudget {
   readonly expectedRevenueCents: number;
   readonly expectedMarginCents: number;
   readonly breakEvenCentsPerBu: number;
+  readonly assumptionOnly: true;
+  readonly basis: 'agent assumptions';
+  readonly priceVsReferencePct?: number | null;
+  readonly yieldVsReferencePct?: number | null;
+}
+
+export interface CropPlanReference {
+  readonly priceCentsPerBu?: number;
+  readonly yieldBuPerAcre?: number;
+}
+
+function variancePct(
+  value: number,
+  reference: number | undefined,
+): number | null {
+  if (
+    reference === undefined ||
+    !Number.isFinite(reference) ||
+    reference <= 0
+  ) {
+    return null;
+  }
+  return Math.round(((value - reference) / reference) * 10_000) / 100;
 }
 
 /** Computes a transparent break-even budget; no hidden state is consulted. */
-export function cropPlanBudget(plan: CropPlan): CropPlanBudget {
+export function cropPlanBudget(
+  plan: CropPlan,
+  reference?: CropPlanReference,
+): CropPlanBudget {
   const costCentsPerAcre = Math.max(
     0,
     Math.round(
@@ -79,6 +106,20 @@ export function cropPlanBudget(plan: CropPlan): CropPlanBudget {
       plan.targetYieldBuPerAcre > 0
         ? Math.round(costCentsPerAcre / plan.targetYieldBuPerAcre)
         : 0,
+    assumptionOnly: true,
+    basis: 'agent assumptions',
+    ...(reference === undefined
+      ? {}
+      : {
+          priceVsReferencePct: variancePct(
+            plan.expectedPriceCentsPerBu,
+            reference.priceCentsPerBu,
+          ),
+          yieldVsReferencePct: variancePct(
+            plan.targetYieldBuPerAcre,
+            reference.yieldBuPerAcre,
+          ),
+        }),
   };
 }
 
@@ -93,7 +134,8 @@ export function recordCropPlan(
       readonly ok: false;
       readonly code: string;
     } {
-  if (!state.fields.some((field) => field.id === plan.fieldId)) {
+  const field = state.fields.find((candidate) => candidate.id === plan.fieldId);
+  if (field === undefined) {
     return { ok: false, code: 'UNKNOWN_FIELD' };
   }
   if (plan.fieldId.length === 0 || plan.cropId.length === 0) {
@@ -111,13 +153,18 @@ export function recordCropPlan(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const plans = state.extendedSystems?.cropPlans?.plans ?? [];
-  if (plans.length >= MAX_CROP_PLANS) {
+  const retained = plans.filter(
+    (prior) =>
+      prior.fieldId !== plan.fieldId || prior.yearIndex !== clock.yearIndex,
+  );
+  if (retained.length >= MAX_CROP_PLANS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const recorded: CropPlan = {
     ...plan,
     id: `CROPPLAN-${clock.yearIndex}-${plans.length + 1}`,
     yearIndex: clock.yearIndex,
+    tillageSystem: field.tillageSystem ?? 'conventional',
     ...(plan.notes === undefined ? {} : { notes: plan.notes.slice(0, 500) }),
   };
   return {
@@ -127,7 +174,7 @@ export function recordCropPlan(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        cropPlans: { plans: [...plans, recorded] },
+        cropPlans: { plans: [...retained, recorded] },
       },
     },
   };

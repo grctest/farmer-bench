@@ -5,8 +5,16 @@
  * prices and post their costs through the ledger. State is additive, so farms
  * that never build a pond or clip wool remain byte-identical.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  AQUACULTURE_SEASON_CHAIN,
+  POND_SEASON_END_DAY,
+  POND_SEASON_START_DAY,
+} from './lifecycle-chains.ts';
+import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published wool yield and price (provisional). */
@@ -24,6 +32,17 @@ export const FISH_CENTS_PER_LB = 180;
 
 /** Upper bound on fish ponds. */
 export const MAX_FISH_PONDS = 20;
+
+/** Published husbandry limits for ponds (provisional, non-price). */
+export const MAX_FINGERLINGS_PER_ACRE = 500;
+export const FISH_DAILY_MORTALITY_RATE = 0.005;
+export const POND_WATER_L_PER_ACRE_DAY = 2_000;
+
+/** Minimum health needed for each market grade at harvest. */
+export const FISH_GRADE_HEALTH_THRESHOLDS = [
+  { grade: 'A', minHealthPct: 85 },
+  { grade: 'B', minHealthPct: 70 },
+] as const;
 
 /** Default cull/processing product per species, matching the sale aliases. */
 export const CULL_PRODUCT_BY_SPECIES: Readonly<Record<string, string>> = {
@@ -77,12 +96,19 @@ export function livestockProductLotAmounts(input: {
 /** One fish pond. */
 export interface FishPondState {
   readonly id: string;
+  readonly fieldId: string;
   readonly acres: number;
   readonly installedYearIndex: number;
   readonly installedDay: number;
   readonly fingerlings?: number;
   readonly stockedYearIndex?: number;
   readonly stockedDay?: number;
+  readonly growthDays?: number;
+  readonly healthPct?: number;
+  readonly survivalPct?: number;
+  readonly lastCareYearIndex?: number;
+  readonly lastCareDay?: number;
+  readonly waterLPerAcreToday?: number;
 }
 
 /** Aquaculture collection on extended state. */
@@ -104,8 +130,14 @@ export type AnimalEnterpriseResult =
       readonly state: FarmState;
       readonly quantity: number;
       readonly revenueCents: number;
+      readonly pondId?: string;
+      readonly workOrderId?: string;
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly enablingTool?: string;
+    };
 
 /** Takes one annual wool clip and creates a saleable wool lot. */
 export function shearWool(
@@ -149,21 +181,220 @@ export function shearWool(
   };
 }
 
-/** Builds a fish pond as a capital structure. */
+/** Finds one pond by id without exposing the collection shape to callers. */
+function pondById(state: FarmState, pondId: string): FishPondState | undefined {
+  return (state.extendedSystems?.aquaculture?.ponds ?? []).find(
+    (pond) => pond.id === pondId,
+  );
+}
+
+/** Derives the sale grade from recorded pond health instead of a fixed label. */
+export function fishGrade(healthPct: number | undefined): 'A' | 'B' | 'C' {
+  const health = healthPct ?? 100;
+  for (const threshold of FISH_GRADE_HEALTH_THRESHOLDS) {
+    if (health >= threshold.minHealthPct) return threshold.grade;
+  }
+  return 'C';
+}
+
+/** Read-only grow-out status used by the pond status tool and observation. */
+export function fishPondStatus(pond: FishPondState, clock: SimClock) {
+  const daysGrowing =
+    (clock.yearIndex - (pond.stockedYearIndex ?? clock.yearIndex)) * 365 +
+    (clock.day - (pond.stockedDay ?? clock.day));
+  const growthDays = Math.max(pond.growthDays ?? 0, daysGrowing);
+  return {
+    id: pond.id,
+    fieldId: pond.fieldId,
+    acres: pond.acres,
+    fingerlings: pond.fingerlings ?? 0,
+    daysGrowing,
+    growthDays,
+    daysRemaining: Math.max(0, FISH_GROWTH_DAYS - growthDays),
+    harvestReady:
+      pond.fingerlings !== undefined && growthDays >= FISH_GROWTH_DAYS,
+    healthPct: pond.healthPct ?? 100,
+    survivalPct: pond.survivalPct ?? 100,
+  };
+}
+
+/** Books a harvest work order so pond harvests obey the scheduler. */
+export function createFishHarvestWorkOrder(
+  state: FarmState,
+  pondId: string,
+  clock: SimClock,
+): AnimalEnterpriseResult {
+  const pond = pondById(state, pondId);
+  if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (pond.fieldId.length === 0) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_FIELD',
+      enablingTool: 'build_fish_pond',
+    };
+  }
+  const id = uniqueNoticeId(
+    `WO-FISH-${pondId}-${clock.yearIndex}-${clock.day}`,
+    state.workOrders,
+  );
+  const order = createWorkOrder({
+    id,
+    operation: 'harvest',
+    fieldId: pond.fieldId,
+    acres: pond.acres,
+    createdTick: clock.ticks,
+    effectData: { kind: 'harvest_crop', cropId: 'fish' },
+    plan: {
+      passes: 1,
+      distanceKm: 0,
+      fieldEfficiency: 1,
+      areaRateHaH: 0,
+      areaRateAcH: pond.acres,
+      timeHours: pond.acres,
+    },
+  });
+  return {
+    ok: true,
+    state: { ...state, workOrders: [...state.workOrders, order] },
+    quantity: 0,
+    revenueCents: 0,
+    workOrderId: id,
+  };
+}
+
+/** Overnight growth, survival and health for stocked ponds; additive for pond-free runs. */
+export function advanceAquacultureNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  const aquaculture = state.extendedSystems?.aquaculture;
+  if (aquaculture === undefined || aquaculture.ponds.length === 0) return state;
+  const stocked = aquaculture.ponds.some(
+    (pond) => pond.fingerlings !== undefined,
+  );
+  if (!stocked) return state;
+
+  const notices = [...state.notices];
+  const addNotice = (code: string, message: string): void => {
+    const id = uniqueNoticeId(
+      `NOTICE-POND-${clock.yearIndex}-${clock.day}-${code}`,
+      notices,
+    );
+    notices.push({
+      id,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code,
+      message,
+    });
+  };
+  if (
+    clock.day === POND_SEASON_START_DAY ||
+    clock.day === POND_SEASON_END_DAY
+  ) {
+    addNotice(
+      'POND_SEASON',
+      `${AQUACULTURE_SEASON_CHAIN.title} ${clock.day === POND_SEASON_START_DAY ? 'opened' : 'is closing'}`,
+    );
+  }
+
+  const ponds = aquaculture.ponds.map((pond) => {
+    if (pond.fingerlings === undefined) return pond;
+    const coordinate = rngPhaseCoordinate(
+      clock.yearIndex,
+      'night',
+      'pond',
+      pond.id,
+    );
+    const weather = uniform(seed, 'weather', clock.day, coordinate, 0);
+    const caredRecently =
+      pond.lastCareYearIndex === clock.yearIndex &&
+      clock.day - (pond.lastCareDay ?? -30) <= 3;
+    const healthPct = Math.max(
+      30,
+      Math.min(100, (pond.healthPct ?? 100) + (caredRecently ? 3 : -2)),
+    );
+    const stress = (100 - healthPct) / 100 + (weather < 0.2 ? 0.5 : 0);
+    const mortality = FISH_DAILY_MORTALITY_RATE * (1 + stress);
+    const survivalPct = Math.max(
+      40,
+      Math.min(100, (pond.survivalPct ?? 100) * (1 - mortality)),
+    );
+    const growthDays = Math.min(
+      FISH_GROWTH_DAYS,
+      (pond.growthDays ?? 0) + (healthPct >= 50 ? 1 : 0),
+    );
+    return {
+      ...pond,
+      healthPct,
+      survivalPct,
+      growthDays,
+      waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
+    };
+  });
+
+  for (const pond of ponds) {
+    if (pond.fingerlings === undefined) continue;
+    const careOverdue = !(
+      pond.lastCareYearIndex === clock.yearIndex &&
+      clock.day - (pond.lastCareDay ?? -30) <= 3
+    );
+    if (pond.growthDays === FISH_GROWTH_DAYS) {
+      addNotice('POND_HARVEST_READY', `${pond.id} is ready to harvest`);
+    } else if ((pond.survivalPct ?? 100) < 70 || (pond.healthPct ?? 100) < 60) {
+      addNotice('POND_HEALTH_ALERT', `${pond.id} needs care`);
+    } else if (careOverdue) {
+      addNotice('POND_CARE_DUE', `${pond.id} needs feed and water`);
+    }
+  }
+
+  return {
+    ...state,
+    notices,
+    extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
+  };
+}
+
+/** Builds a fish pond on an owned field as a capital structure. */
 export function buildFishPond(
   state: FarmState,
+  fieldId: string,
   acres: number,
   clock: SimClock,
 ): AnimalEnterpriseResult {
   if (!Number.isFinite(acres) || acres <= 0) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
+  const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+  if (ponds.length >= MAX_FISH_PONDS) {
+    return { ok: false, code: 'POND_LIMIT_REACHED' };
+  }
+  const field = state.fields.find((entry) => entry.id === fieldId);
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (field.energyUse !== undefined || field.enterpriseUse !== undefined) {
+    return { ok: false, code: 'FIELD_UNAVAILABLE' };
+  }
+  if (ponds.some((pond) => pond.fieldId === fieldId)) {
+    return { ok: false, code: 'FIELD_ALREADY_PONDED' };
+  }
+  if (acres > field.acres) return { ok: false, code: 'CAPACITY_EXCEEDED' };
   const capitalCents = Math.round(acres * POND_CAPITAL_CENTS_PER_ACRE);
   if (state.finance.cashCents < capitalCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      enablingTool: 'borrow_operating_line',
+    };
   }
   const pond: FishPondState = {
-    id: `POND-${clock.yearIndex}-${(state.extendedSystems?.aquaculture?.ponds ?? []).length + 1}`,
+    id: uniqueNoticeId(`POND-${clock.yearIndex}-${ponds.length + 1}`, [
+      ...state.structures,
+      ...ponds,
+    ]),
+    fieldId,
     acres,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
@@ -176,6 +407,7 @@ export function buildFishPond(
     ok: true,
     quantity: acres,
     revenueCents: 0,
+    pondId: pond.id,
     state: {
       ...state,
       ledger,
@@ -191,14 +423,12 @@ export function buildFishPond(
           capacity: Math.round(acres),
           capacityUnit: 'acres',
           condition: 100,
-          resaleValueCents: Math.round(capitalCents * 0.5),
+          resaleValueCents: capitalCents,
         },
       ],
       extendedSystems: {
         ...state.extendedSystems,
-        aquaculture: {
-          ponds: [...(state.extendedSystems?.aquaculture?.ponds ?? []), pond],
-        },
+        aquaculture: { ponds: [...ponds, pond] },
       },
     },
   };
@@ -221,10 +451,22 @@ export function stockFishPond(
   if (!Number.isSafeInteger(fingerlings) || fingerlings < 1) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
+  const perAcreCap = Math.floor(pond.acres * MAX_FINGERLINGS_PER_ACRE);
+  if (fingerlings > perAcreCap) {
+    return {
+      ok: false,
+      code: 'FINGERLING_CAP_EXCEEDED',
+      enablingTool: 'build_fish_pond',
+    };
+  }
   const costCents =
     fingerlings * (FINGERLING_COST_CENTS + FISH_FEED_CENTS_PER_FINGERLING);
   if (state.finance.cashCents < costCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      enablingTool: 'borrow_operating_line',
+    };
   }
   const ledger = postLedgerEntry(state.ledger, clock, `Stocking ${pondId}`, [
     { accountId: 'livestock', direction: 'debit', amountCents: costCents },
@@ -236,11 +478,17 @@ export function stockFishPond(
     fingerlings,
     stockedYearIndex: clock.yearIndex,
     stockedDay: clock.day,
+    growthDays: 0,
+    healthPct: 100,
+    survivalPct: 100,
+    lastCareYearIndex: clock.yearIndex,
+    lastCareDay: clock.day,
   };
   return {
     ok: true,
     quantity: fingerlings,
     revenueCents: 0,
+    pondId,
     state: {
       ...state,
       ledger,
@@ -256,15 +504,14 @@ export function stockFishPond(
   };
 }
 
-/** Harvests a mature pond into a saleable fish lot. */
+/** Harvests a mature pond into a saleable fish lot against a harvest work order. */
 export function harvestFishPond(
   state: FarmState,
   pondId: string,
   clock: SimClock,
+  workOrderId?: string,
 ): AnimalEnterpriseResult {
-  const pond = (state.extendedSystems?.aquaculture?.ponds ?? []).find(
-    (entry) => entry.id === pondId,
-  );
+  const pond = pondById(state, pondId);
   if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (
     pond.fingerlings === undefined ||
@@ -273,28 +520,59 @@ export function harvestFishPond(
   ) {
     return { ok: false, code: 'POND_NOT_STOCKED' };
   }
-  const daysGrowing =
-    (clock.yearIndex - pond.stockedYearIndex) * 365 +
-    (clock.day - pond.stockedDay);
-  if (daysGrowing < FISH_GROWTH_DAYS) {
-    return { ok: false, code: 'NOT_READY' };
+  const order = state.workOrders.find((entry) => entry.id === workOrderId);
+  if (workOrderId === undefined || order === undefined) {
+    return {
+      ok: false,
+      code: 'WORK_ORDER_REQUIRED',
+      enablingTool: 'start_fish_harvest_work_order',
+    };
   }
-  const quantityLb = Math.round(pond.fingerlings * FISH_LB_PER_FINGERLING);
+  if (
+    order.operation !== 'harvest' ||
+    order.fieldId !== pond.fieldId ||
+    !['proposed', 'reserved', 'active'].includes(order.status)
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_WORK_ORDER',
+      enablingTool: 'start_fish_harvest_work_order',
+    };
+  }
+  const status = fishPondStatus(pond, clock);
+  if (!status.harvestReady) return { ok: false, code: 'NOT_READY' };
+  const surviving = Math.round(pond.fingerlings * (status.survivalPct / 100));
+  const growthFactor = Math.min(1, status.growthDays / FISH_GROWTH_DAYS);
+  const quantityLb = Math.max(
+    0,
+    Math.round(surviving * FISH_LB_PER_FINGERLING * growthFactor),
+  );
+  if (quantityLb <= 0) return { ok: false, code: 'NO_SURVIVORS' };
+  const lotId = uniqueNoticeId(
+    `FISH-${pondId}-${clock.yearIndex}-${clock.day}`,
+    state.inventory,
+  );
+  const workOrders = state.workOrders.map((entry) =>
+    entry.id === order.id ? { ...entry, status: 'complete' as const } : entry,
+  );
   return {
     ok: true,
     quantity: quantityLb,
     revenueCents: 0,
+    pondId,
+    workOrderId: order.id,
     state: {
       ...state,
+      workOrders,
       inventory: [
         ...state.inventory,
         {
-          id: `FISH-${pondId}-${clock.yearIndex}`,
+          id: lotId,
           productId: 'fish',
           quantity: quantityLb,
           unit: 'lb',
           valueCents: quantityLb * FISH_CENTS_PER_LB,
-          grade: 'A',
+          grade: fishGrade(pond.healthPct),
         },
       ],
       extendedSystems: {
@@ -303,10 +581,76 @@ export function harvestFishPond(
           ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
             (entry) => {
               if (entry.id !== pondId) return entry;
-              const { fingerlings: _harvested, ...rest } = entry;
+              const {
+                fingerlings: _harvested,
+                growthDays: _growth,
+                healthPct: _health,
+                survivalPct: _survival,
+                lastCareYearIndex: _careYear,
+                lastCareDay: _careDay,
+                waterLPerAcreToday: _water,
+                ...rest
+              } = entry;
               void _harvested;
+              void _growth;
+              void _health;
+              void _survival;
+              void _careYear;
+              void _careDay;
+              void _water;
               return rest;
             },
+          ),
+        },
+      },
+    },
+  };
+}
+
+/** Records a husbandry visit that improves pond health for the grow-out. */
+export function careForFishPond(
+  state: FarmState,
+  pondId: string,
+  clock: SimClock,
+): AnimalEnterpriseResult {
+  const pond = pondById(state, pondId);
+  if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (pond.fingerlings === undefined) {
+    return { ok: false, code: 'POND_NOT_STOCKED' };
+  }
+  const cared: FishPondState = {
+    ...pond,
+    healthPct: Math.min(100, (pond.healthPct ?? 100) + 10),
+    lastCareYearIndex: clock.yearIndex,
+    lastCareDay: clock.day,
+  };
+  const id = uniqueNoticeId(
+    `NOTICE-POND-CARE-${clock.yearIndex}-${clock.day}-${pondId}`,
+    state.notices,
+  );
+  return {
+    ok: true,
+    quantity: 0,
+    revenueCents: 0,
+    pondId,
+    state: {
+      ...state,
+      notices: [
+        ...state.notices,
+        {
+          id,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'POND_CARE',
+          message: `${pondId} fed, watered and checked`,
+        },
+      ],
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (entry) => (entry.id === pondId ? cared : entry),
           ),
         },
       },

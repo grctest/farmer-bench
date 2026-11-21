@@ -41,6 +41,16 @@
       "supplier_id": "chemical_dealer",
       "notes": "Provisional; label rate 0.75 L/ac.",
       "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "fungicide-blight",
+      "name": "Potato blight fungicide",
+      "category": "crop_protection",
+      "base_price": { "amount_cents": 4800, "unit": "L" },
+      "price_index": "chemical",
+      "supplier_id": "chemical_dealer",
+      "notes": "Provisional; labelled for potato only, vegetative through flowering, 1.2 L/ac, 7-day PHI, 4h rainfast, 20m buffer.",
+      "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]
 }

@@ -150,6 +150,7 @@ describe('observation leakage', () => {
     );
     expect(observation.deadlines.map((deadline) => deadline.id)).toEqual([
       'scheduled:loan-due',
+      'lease_rent:obligation-rent-due',
       'obligation:rent-due',
       'insurance:rma:dec10_cutoff',
     ]);

@@ -26,6 +26,14 @@ Also closed: perennial fruit sales, standard-ruleset VRA/zones, new specialty-co
 
 Still requiring external economic data or a product decision: fixed-cost/yield calibration (the reference still loses ~$50k on every seed with no profitability floor), the six oversized-file gate, perennial years-to-bearing versus the 365-day horizon, and a few advisory-only seams noted in the v2 `findings-and-fixes.md`.
 
+## Final remediation pass (current implemented state)
+
+A final pass closed the remaining locally implementable v2 findings. Only items needing external economic data or a product decision remain open.
+
+The pass covered forage work-order settlement, settled-value direct sales, state-derived IP identity gates and non-crop loss derivation, the root-crop disease/observability stack, the cow/crew/solo/aquaculture reachability clusters, two-enterprise and diversified seams, and the precision/value-added/regenerative/perennial dead seams. New tools include `sell_forage`, `relicense_seed`, `rest_until_fit`, `advance_one_day`, fish-pond tools, `get_contractor_market`, `sample_lot`, `file_acreage_report` and `sell_bulk_lot`; new result codes map domain rejections to `rejected` via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]].
+
+Only items requiring external economic data or product decisions remain open: profitability floors and fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in [[agent-readiness-v2/README.md]] rather than implemented with arbitrary constants.
+
 ## Certified and ecosystem-services farmer
 
 The certification/credit loop is reachable and settles real cash, but its headline organic premium and FSA income are constrained by horizon and spot-check rules.

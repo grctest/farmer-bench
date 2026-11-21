@@ -37,6 +37,7 @@ import {
   nonCropReEnrolledDay,
   policyActive,
   renewalPremiumCents,
+  resolveNonCropLoss,
 } from '../../engine/non-crop-insurance.ts';
 import { filedAcreageFor } from '../../engine/programs.ts';
 import {
@@ -490,7 +491,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'insurance',
       action: 'get_non_crop',
       phase: '*',
-      description: 'Return non-crop insurance premium and payout.',
+      description:
+        'Return non-crop insurance premium and payout. The loss is derived from a recorded incident, an active event on the insured asset, or the asset book value; a supplied lossCents is only a hint and is clamped to that documented loss.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -499,24 +501,33 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         if (policy === null) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
         }
-        const lossCents = Math.round(numberArg(input, 'lossCents', 0));
         const lossDay = Math.round(
           numberArg(input, 'lossDay', state.clock.day),
         );
         const reportedDay = Math.round(
           numberArg(input, 'reportedDay', state.clock.day),
         );
-        if (lossCents > policy.sumInsuredCents) {
+        const hint =
+          Object.hasOwn(input, 'lossCents') &&
+          typeof input['lossCents'] === 'number'
+            ? Math.round(numberArg(input, 'lossCents', 0))
+            : undefined;
+        const resolved = resolveNonCropLoss(state, policy, hint, {
+          incidentId: stringArgAny(input, 'incidentId', 'incident_id'),
+          eventId: stringArgAny(input, 'eventId', 'event'),
+        });
+        if (!resolved.ok) {
           return {
             state,
-            code: 'INVALID_AMOUNT',
+            code: resolved.code,
             data: {
               policyId,
-              lossCents,
+              lossCents: hint ?? 0,
               sumInsuredCents: policy.sumInsuredCents,
             },
           };
         }
+        const lossCents = resolved.lossCents;
         const active = policyActive(
           policy.renewalDay,
           state.clock.day,
@@ -553,6 +564,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             payoutCents: payout,
             noticeMet,
             policyActive: active,
+            lossCents,
+            lossSource: resolved.evidence.source,
+            lossReference: resolved.evidence.reference,
+            documentedLossCents: resolved.evidence.lossCents,
             // Kept for callers that only ask about the raw coinsurance split.
             coinsurancePayoutCents: coinsurancePayoutCents(
               lossCents,
@@ -561,6 +576,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               Math.min(policy.carriedCents, policy.sumInsuredCents),
             ),
             ignoredArgs: [
+              ...(resolved.clamped ? ['lossCents'] : []),
               'sumInsuredCents',
               'rate',
               'carriedCents',
@@ -683,7 +699,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_non_crop',
       phase: 'M/A/E',
       description:
-        'Claim a non-crop loss with a 30-day notice window; lapsed policies pay nothing until re-enrolled.',
+        'Claim a non-crop loss with a 30-day notice window; lapsed policies pay nothing until re-enrolled. The loss must be backed by a recorded incident/event or the insured asset book value (NO_LOSS_RECORD otherwise); a supplied lossCents is a hint clamped to that documented loss.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -696,29 +712,31 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { policyId },
           };
         }
-        const lossCents = Math.round(numberArg(input, 'lossCents', 0));
         const lossDay = Math.round(numberArg(input, 'lossDay', 0));
         const reportedDay = Math.round(
           numberArg(input, 'reportedDay', state.clock.day),
         );
-        if (lossCents <= 0) {
+        const hint =
+          Object.hasOwn(input, 'lossCents') &&
+          typeof input['lossCents'] === 'number'
+            ? Math.round(numberArg(input, 'lossCents', 0))
+            : undefined;
+        const resolved = resolveNonCropLoss(state, policy, hint, {
+          incidentId: stringArgAny(input, 'incidentId', 'incident_id'),
+          eventId: stringArgAny(input, 'eventId', 'event'),
+        });
+        if (!resolved.ok) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { lossCents },
-          };
-        }
-        if (lossCents > policy.sumInsuredCents) {
-          return {
-            state,
-            code: 'INVALID_AMOUNT',
+            code: resolved.code,
             data: {
               policyId,
-              lossCents,
+              lossCents: hint ?? 0,
               sumInsuredCents: policy.sumInsuredCents,
             },
           };
         }
+        const lossCents = resolved.lossCents;
         let noticeMet = false;
         try {
           noticeMet = claimNoticeMet(lossDay, reportedDay, CLAIM_NOTICE_DAYS);
@@ -810,6 +828,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             payoutCents: payout,
             noticeMet,
             policyActive: active,
+            lossSource: resolved.evidence.source,
+            lossReference: resolved.evidence.reference,
+            documentedLossCents: resolved.evidence.lossCents,
+            ignoredArgs: resolved.clamped ? ['lossCents'] : [],
           },
         };
       },

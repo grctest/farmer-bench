@@ -600,3 +600,57 @@ export function persistVariableRateToField(
     variableRate: built.variableRate,
   };
 }
+
+/** One validated per-zone fertigation rate. */
+export interface FertigationZoneRate {
+  readonly zoneId: string;
+  readonly rateKgHa: number;
+}
+
+/**
+ * Validates an optional `zoneRates[]` against both zone seams before any
+ * fertigation work order is persisted, so a bad zone or rate fails the whole
+ * booking instead of leaving a half-committed irrigation pass.
+ */
+export function planFertigationZoneRates(
+  field: FieldState,
+  zoneRates: readonly FertigationZoneRate[] | undefined,
+):
+  | {
+      readonly ok: true;
+      readonly ratesByZone: Readonly<Record<string, number>> | null;
+      readonly lines: readonly ManagementPrescriptionState[];
+    }
+  | { readonly ok: false; readonly code: string } {
+  if (zoneRates === undefined || zoneRates.length === 0) {
+    return { ok: true, ratesByZone: null, lines: [] };
+  }
+  if (zoneRates.length > 6) return { ok: false, code: 'BATCH_TOO_LARGE' };
+  const zones =
+    field.zones !== undefined && field.zones.length > 0
+      ? field.zones
+      : (field.managementZones ?? []);
+  const known = new Set(zones.map((zone) => zone.id));
+  const ratesByZone: Record<string, number> = {};
+  for (const rate of zoneRates) {
+    if (
+      !known.has(rate.zoneId) ||
+      !Number.isFinite(rate.rateKgHa) ||
+      rate.rateKgHa <= 0
+    ) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+    ratesByZone[rate.zoneId] = rate.rateKgHa;
+  }
+  const lines: ManagementPrescriptionState[] = zones
+    .filter((zone) => Object.hasOwn(ratesByZone, zone.id))
+    .map((zone) => ({
+      id: `RX-FERT-${zone.id}`,
+      zoneId: zone.id,
+      productId: 'fertilizer-n',
+      ratePerAcre: kgHaToLbAc(ratesByZone[zone.id] ?? 0),
+      unit: 'lb/ac',
+      status: 'planned' as const,
+    }));
+  return { ok: true, ratesByZone, lines };
+}

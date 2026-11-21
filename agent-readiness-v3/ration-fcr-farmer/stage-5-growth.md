@@ -1,0 +1,26 @@
+# Stage 5 — Growth
+
+## Intended behavior
+
+Every kilogram of feed should become a visible kilogram of gain along a species curve. `lat.md/livestock-systems#Nutrition and growth` cites `SPECIES_GROWTH_CURVES`, `weightAtAgeKg` and calibrated FCR in `SPECIES_LIFECYCLE_BASELINES` / `feedForGainKg`; `lat.md/nutrient-herd-detail#Body condition and hazards` cites `bodyConditionScore` and `bcsTrend`.
+
+## What works now
+
+- `SPECIES_GROWTH_CURVES` (`src/farmbench/engine/livestock-growth.ts:37-124`) publishes birth/wean/market/mature weights, days-to-market, peak daily gain and FCR for seven species; `weightAtAgeKg` (`:142-166`) is a normalized Gompertz-like curve that reaches market weight exactly; `dailyGainCeilingKg` (`:169-180`) and `feedConversionAtWeight` (`:183-194`) shape intake and gain by live weight.
+- The live tick settles real gain. `feedConversionGainKg(consumedPerHead, ratio)` divides intake by FCR, `cohortGrowthPotentialKg` (`src/farmbench/engine/livestock-health.ts:199-212`) caps daily gain biologically, and `discipline.gainMultiplier` (ration completeness × phase × bunk × cold-wet × heat) scales it (`src/farmbench/engine/livestock-tick.ts:843-863`). Probe: a 15-head swine herd fed 1,000 kg, watered, went from 7.00 kg to 7.833 kg in one day: 37.5 kg consumed / 15 = 2.5 kg per head, ÷ FCR 3 = 0.833 kg gain — exactly the observed change. A following probe grew a herd to the 140 kg market cap by ~day 180.
+- Calibrated FCR is wired in: `CALIBRATED_SPECIES_BY_ID` maps herd species to `SPECIES_LIFECYCLE_BASELINES`, and the tick reads `feedConversionRatio` from it (`src/farmbench/engine/livestock-tick.ts:726-731`; `src/farmbench/engine/calibrated-livestock.ts:41-89`). `feedForGainKg` and `survivorsAfterDays` are the published helpers (`:83-101`).
+- Body condition is derived from live vs target weight (`bodyConditionScore`, `src/farmbench/engine/livestock-depth.ts:9-16`), used in tick mortality (`src/farmbench/engine/livestock-tick.ts:692-700`), and tracked as a bounded history with `bcsTrend` (`:35-68`); `track_condition` and `get_welfare_report` expose the score/trend (`src/farmbench/tools/registry/animal-care.ts:487,527`). `conditionDrift` (`src/farmbench/engine/livestock-reserves.ts:124-170`) converts feed/water/thermal shortfalls into condition and health deltas inside `updateLivestock` (`src/farmbench/engine/livestock.ts:252`).
+- `cohortStatus` publishes `stage`, `dailyGainKg`, `daysToMarket`, `readyForMarket`, `FCR` and `dailyMortalityRate` (`src/farmbench/engine/livestock-health.ts:229-265`), reachable via the `growth_curve` action in the probe.
+
+## What is broken or missing now
+
+- **RF-8 (Low, NEW): FCR changes time-to-market, not an efficiency score.** `scoreFarmRun`/`computeNav` (`lat.md/scoring#NAV and outcomes`, `src/farmbench/engine/scoring.ts`) have no nutrition-efficiency bucket; gain is capped at `CAP_WEIGHT_KG` (`src/farmbench/engine/livestock-tick.ts:860-863`), after which further feed is pure cost until sale. In the 365-day probe the herd sat at 140 kg for ~185 days while feed continued to be delivered and cash kept falling. There is no `kg gain / kg feed` metric in observation or NAV, so "feed conversion is the whole edge" is a production-rate mechanic, not a rewarded strategy.
+- **RF-9 (Low, NEW): species-key divergence between tables.** `SPECIES_GROWTH_CURVES` uses `swine` and `feedlot` (`src/farmbench/engine/livestock-growth.ts:52-75`), while `SPECIES_LIFECYCLE_BASELINES` uses `swine_finish` and `beef_feedlot` (`src/farmbench/engine/calibrated-livestock.ts:41-79`) and `conceptionProbability` lives in the ration module. An agent reading calibration constants and calling `weightAtAgeKg('swine_finish', age)` gets 0 because there is no such curve; the tick bridges the gap through `CALIBRATED_SPECIES_BY_ID` but the public helpers do not.
+- `daysToMarket` from `speciesStageReport` (probe: 261 days for a 7 kg swine using current 0.51 kg/day ceiling) conflicts with the calibrated `daysToMarket: 120` for `swine_finish` (`src/farmbench/engine/calibrated-livestock.ts:45`); the two published numbers are not reconciled for the agent.
+- `avgWeightKg` is present in `HerdObservation` but `readyForMarket`, `stage` and `FCR` from `cohortStatus` are not (`src/farmbench/engine/observe.ts:684-724`), so an agent must call `growth_curve` explicitly to know when gain stops.
+
+## Exact fixes
+
+1. Add a cumulative `feedKg` / `gainKg` ledger to the herd seam and a `feedEfficiency` metric (gain per kg feed) to `HerdObservation` and NAV, so efficient rations are scored rather than merely faster (`src/farmbench/engine/livestock-tick.ts:843-863`, `src/farmbench/engine/observe.ts:684-724`, `src/farmbench/engine/scoring.ts#computeNav`).
+2. Normalize species aliases in the public helpers: have `weightAtAgeKg`, `speciesStageReport` and `feedForGainKg` route `swine_finish → swine`, `beef_feedlot → feedlot` through a shared canonical mapping (RF-9; `src/farmbench/engine/livestock-growth.ts:142,219`, `src/farmbench/engine/calibrated-livestock.ts:83`).
+3. Publish `cohortStatus.readyForMarket`, `stage` and `FCR` on `HerdObservation` and add a `market_ready` opportunity in `src/farmbench/engine/profit-opportunities.ts` so the agent stops feeding at the cap.

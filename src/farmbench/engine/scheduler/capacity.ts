@@ -4,6 +4,10 @@ import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import { machineDelivered, machineGrounded } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
+import {
+  ownerCapacityMultiplier,
+  SUSTAINABLE_DAILY_HOURS,
+} from '../wellbeing-system.ts';
 
 // @lat: [[scheduler#Work scheduling#Capacity]]
 /**
@@ -21,6 +25,8 @@ export interface CapacityResources {
   readonly machines: number;
   readonly trucks: number;
   readonly nightLights?: boolean;
+  /** Owner productive-capacity factor (0 immobile, 1 fit). */
+  readonly ownerCapacityMultiplier?: number;
   /**
    * Daily overhead reserve hours held back before scheduling. When undefined
    * the published upkeep reserve is computed from the farm and clamped to a
@@ -62,9 +68,12 @@ export function capacityResourcesForState(
   ).length;
   return {
     ...base,
-    crew: Math.max(base.crew, 1 + employed),
+    crew: 1 + employed,
     machines: Math.max(base.machines, serviceableMachines),
     trucks: base.trucks,
+    ownerCapacityMultiplier:
+      base.ownerCapacityMultiplier ??
+      ownerCapacityMultiplier(state.extendedSystems?.ownerInjury),
   };
 }
 
@@ -94,6 +103,10 @@ export function phaseCapacity(
   ) {
     throw new RangeError('capacity resources must be non-negative integers');
   }
+  const multiplier = resources.ownerCapacityMultiplier ?? 1;
+  if (!Number.isFinite(multiplier) || multiplier < 0 || multiplier > 1) {
+    throw new RangeError('owner capacity multiplier must be within [0, 1]');
+  }
   const window = phaseWindow(clock.phase);
   const windowHours = (window.endHour - window.startHour + 24) % 24;
   const daylightHours = daylightHoursForRunDay(clock.day);
@@ -107,7 +120,9 @@ export function phaseCapacity(
     windowHours,
     daylightHours,
     fieldHours,
-    crewHours: windowHours * resources.crew,
+    crewHours:
+      windowHours *
+      (resources.crew === 0 ? 0 : resources.crew - 1 + multiplier),
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };
@@ -144,6 +159,20 @@ export function overheadReserveHoursForState(
     MIN_OVERHEAD_RESERVE_HOURS_PER_DAY,
     Math.round(computed * 1000) / 1000,
   );
+}
+
+/** Owner daily-hours readout derived from wellbeing, never from caller input. */
+export function ownerHoursForState(state: FarmState): {
+  readonly ownerHoursBudget: number;
+  readonly ownerHoursUsed: number;
+} {
+  return {
+    ownerHoursBudget: SUSTAINABLE_DAILY_HOURS,
+    ownerHoursUsed: Math.max(
+      0,
+      Math.min(24, state.extendedSystems?.wellbeing?.workedHoursToday ?? 0),
+    ),
+  };
 }
 
 /** Daily reserve apportioned to one phase window. */

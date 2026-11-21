@@ -110,7 +110,15 @@ describe('soil-test tools', () => {
       compositeAreasAcres: [20, 20],
       costCents: 3_000,
     });
-    expect(session.run.state.fields[0]?.soil).toEqual(originalSoil);
+    const credited = (submitted.data as { appliedNitrateCreditKgHa?: number })
+      .appliedNitrateCreditKgHa;
+    expect(credited !== undefined && credited > 0).toBe(true);
+    const soilAfter = session.run.state.fields[0]?.soil;
+    expect(soilAfter?.nitrateNitrogenKgHa).toBeCloseTo(
+      originalSoil.nitrateNitrogenKgHa + (credited ?? 0),
+      2,
+    );
+    expect(soilAfter?.phosphorusKgHa).toBe(originalSoil.phosphorusKgHa);
     expect(session.run.state.fields[0]?.soilTests).toHaveLength(1);
     assertLedgerBalanced(session.run.state.ledger);
     assertStateInvariants(session.run.state);
@@ -179,7 +187,10 @@ describe('soil-test tools', () => {
         ],
       },
     ]);
-    expect(session.run.state.fields[0]?.soil).toEqual(originalSoil);
+    expect(
+      (session.run.state.fields[0]?.soil?.nitrateNitrogenKgHa ?? 0) >
+        originalSoil.nitrateNitrogenKgHa,
+    ).toBe(true);
     assertStateInvariants(session.run.state);
   });
 

@@ -71,7 +71,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 6,
     hoursSavedPerDay: 4,
     labourHoursStillRequiredPerDay: 1.5,
-    minScale: 60,
+    minScale: 40,
     scaleBasis: 'head',
     ruleKind: 'set_milking',
   },

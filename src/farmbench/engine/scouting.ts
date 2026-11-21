@@ -172,6 +172,7 @@ export function scoutingObservation(input: {
   readonly clock: SimClock;
   readonly focus: ScoutingFocus;
   readonly noiseMultiplier: number;
+  readonly climate?: FarmState['climate'];
 }): ScoutingObservation {
   if (!Number.isFinite(input.noiseMultiplier)) {
     throw new RangeError('scouting noise multiplier must be finite');
@@ -182,6 +183,7 @@ export function scoutingObservation(input: {
     input.clock,
     input.focus,
     input.seed,
+    input.climate,
   );
   const profile = ERROR_PROFILES[input.focus];
   const phase = rngPhaseCoordinate(
@@ -233,6 +235,7 @@ export function createScoutingRecord(input: {
   readonly focus: ScoutingFocus;
   readonly seed: string;
   readonly noiseMultiplier: number;
+  readonly climate?: FarmState['climate'];
 }): ScoutingRecord {
   if (input.id.length === 0) {
     throw new RangeError('scouting record id must not be empty');

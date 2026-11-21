@@ -16,7 +16,7 @@ describe('current-day transcript window', () => {
     // Day 1 activity that must not leak into day 2's transcript view.
     const day1 = await invokeTool(session, 'get_fields');
     expect(day1.code).toBe('OK');
-    const advanced = await invokeTool(session, 'end_day');
+    const advanced = await invokeTool(session, 'advance_one_day');
     expect(advanced.code).toBe('OK');
     expect(session.run.state.clock.day).toBe(2);
     // First observation of day 2 records itself; the second sees that entry.

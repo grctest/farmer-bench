@@ -330,6 +330,22 @@ export function adviceConflictDiscount(sourceId: string): number {
   return source.sellsRecommendation ? 0.9 : 1;
 }
 
+/**
+ * Fidelity multiplier for an advice source, folding both source quality and
+ * conflict of interest into the sensor/subscription multiplier computed by
+ * callers. Biased or conflicted sources tighten the published error band less
+ * than clean, accurate ones.
+ */
+export function adviceQualityMultiplier(sourceId: string): number {
+  const source = adviceSource(sourceId);
+  const biasScore = adviceBiasScore(source.accuracy, source.bias);
+  const conflict = adviceConflictDiscount(sourceId);
+  return Math.max(
+    0.15,
+    Math.min(1, Math.round(biasScore * conflict * 1000) / 1000),
+  );
+}
+
 /** An event the owner can attend for hours, money and a knowledge flag. */
 export interface AttendedEvent {
   readonly eventId: string;

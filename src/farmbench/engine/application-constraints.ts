@@ -37,7 +37,9 @@ export type LabelViolationReason =
   | 'PLANT_BACK'
   | 'MAX_RATE'
   | 'ANNUAL_RATE'
-  | 'RUP_UNCERTIFIED';
+  | 'RUP_UNCERTIFIED'
+  | 'CROP_UNLABELED'
+  | 'STAGE_WINDOW';
 
 /** A product label's published operational limits. */
 export interface ProductLabel {
@@ -66,6 +68,8 @@ export interface ProductLabel {
   readonly maxTemperatureF?: number;
   /** Pollinator-protective label: no application while bloom/foraging. */
   readonly bloomRestricted?: boolean;
+  readonly crops?: readonly string[];
+  readonly stageWindow?: readonly [string, string];
 }
 
 /** Conditions at the moment the application or harvest is requested. */
@@ -89,6 +93,7 @@ export interface ApplicationConditions {
   /** Current crop stage and the stage ladder it is compared against. */
   readonly cropStage?: string;
   readonly stageLadder?: readonly string[];
+  readonly cropId?: string;
   /** Bloom present and colonies foraging on the field. */
   readonly bloomActive?: boolean;
   readonly coloniesForaging?: boolean;
@@ -222,6 +227,29 @@ export function stageAllowed(
   const cutoffIndex = stageLadder.indexOf(stageCutoffStage);
   if (currentIndex < 0 || cutoffIndex < 0) return true;
   return currentIndex <= cutoffIndex;
+}
+
+export function cropLabeledForProduct(
+  crops: readonly string[] | undefined,
+  cropId: string | undefined,
+): boolean {
+  if (crops === undefined || crops.length === 0) return true;
+  if (cropId === undefined) return true;
+  return crops.includes(cropId);
+}
+
+export function stageWithinWindow(
+  cropStage: string | undefined,
+  stageLadder: readonly string[] | undefined,
+  stageWindow: readonly [string, string] | undefined,
+): boolean {
+  if (stageWindow === undefined) return true;
+  if (cropStage === undefined || stageLadder === undefined) return true;
+  const current = stageLadder.indexOf(cropStage);
+  const first = stageLadder.indexOf(stageWindow[0]);
+  const last = stageLadder.indexOf(stageWindow[1]);
+  if (current < 0 || first < 0 || last < 0) return true;
+  return current >= first && current <= last;
 }
 
 /** Whether the plant-back interval has elapsed since the previous crop. */
@@ -382,6 +410,24 @@ export function checkApplicationLabel(
       `crop stage ${conditions.cropStage ?? 'unknown'} is past the labelled cut-off`,
     );
   }
+  if (!cropLabeledForProduct(label.crops, conditions.cropId)) {
+    return refuse(
+      'CROP_UNLABELED',
+      `${conditions.cropId ?? 'unknown'} is not a labelled crop for ${label.productId}`,
+    );
+  }
+  if (
+    !stageWithinWindow(
+      conditions.cropStage,
+      conditions.stageLadder,
+      label.stageWindow,
+    )
+  ) {
+    return refuse(
+      'STAGE_WINDOW',
+      `crop stage ${conditions.cropStage ?? 'unknown'} is outside the labelled window`,
+    );
+  }
   if (!plantBackMet(conditions.plantBackElapsedDays, label.plantBackDays)) {
     return refuse(
       'PLANT_BACK',
@@ -461,6 +507,8 @@ export interface ProtectionLabel {
   readonly minTemperatureF?: number;
   readonly maxTemperatureF?: number;
   readonly restrictedUse?: boolean;
+  readonly crops?: readonly string[];
+  readonly stageWindow?: readonly [string, string];
 }
 
 /** Shared crop protection labels constant used across application constraints calculations. */
@@ -522,7 +570,44 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       minTemperatureF: 40,
       maxTemperatureF: 90,
     },
+    'fungicide-blight': {
+      maxRateLPerAcre: 1.2,
+      phiDays: 7,
+      maxWindMs: 5.0,
+      bloomRestricted: true,
+      rainfastHours: 4,
+      bufferM: 20,
+      stageCutoffStage: 'flowering',
+      stageWindow: ['vegetative', 'flowering'],
+      plantBackDays: 0,
+      annualMaxRateLPerAcre: 3.6,
+      minTemperatureF: 45,
+      maxTemperatureF: 90,
+      crops: ['potato'],
+    },
   };
+
+export const CROP_PROTECTION_LABELS_BY_CROP: Readonly<
+  Record<string, readonly string[]>
+> = Object.freeze(
+  Object.entries(CROP_PROTECTION_LABELS).reduce<Record<string, string[]>>(
+    (index, [productId, label]) => {
+      for (const cropId of label.crops ?? []) {
+        const existing = index[cropId];
+        if (existing === undefined) index[cropId] = [productId];
+        else existing.push(productId);
+      }
+      return index;
+    },
+    {},
+  ),
+);
+
+export function labeledProtectionProductsForCrop(
+  cropId: string,
+): readonly string[] {
+  return CROP_PROTECTION_LABELS_BY_CROP[cropId] ?? [];
+}
 
 /** Crop stage ladder used for labelled stage cut-offs. */
 export const CROP_STAGE_LADDER = [
@@ -565,6 +650,10 @@ export function protectionProductLabel(
     ...(label.maxTemperatureF === undefined
       ? {}
       : { maxTemperatureF: label.maxTemperatureF }),
+    ...(label.crops === undefined ? {} : { crops: label.crops }),
+    ...(label.stageWindow === undefined
+      ? {}
+      : { stageWindow: label.stageWindow }),
     bloomRestricted: label.bloomRestricted,
   };
 }
@@ -1053,6 +1142,18 @@ export function applicationViolationReasons(
   ) {
     reasons.push('STAGE_CUTOFF');
   }
+  if (!cropLabeledForProduct(label.crops, conditions.cropId)) {
+    reasons.push('CROP_UNLABELED');
+  }
+  if (
+    !stageWithinWindow(
+      conditions.cropStage,
+      conditions.stageLadder,
+      label.stageWindow,
+    )
+  ) {
+    reasons.push('STAGE_WINDOW');
+  }
   if (!plantBackMet(conditions.plantBackElapsedDays, label.plantBackDays)) {
     reasons.push('PLANT_BACK');
   }
@@ -1247,4 +1348,53 @@ export function scoutingVisibleResistance(
 /** Efficacy multiplier when an antagonistic over-mix shares the tank. */
 export function tankMixAntagonismEfficacyFactor(conflict: boolean): number {
   return conflict ? 0.7 : 1;
+}
+
+const ROOT_GRADE_LADDER = [
+  'US No. 1',
+  'US No. 2',
+  'US No. 3',
+  'sample',
+] as const;
+
+const ROOT_WEIGHT_UNITS: ReadonlySet<string> = new Set([
+  'cwt',
+  't',
+  'short_ton',
+]);
+
+const ROOT_CROP_IDS: ReadonlySet<string> = new Set(['potato', 'sugar_beet']);
+
+export function regradedRootGrade(
+  grade: string | null | undefined,
+  storageLossPct: number,
+): string | null {
+  if (grade === null || grade === undefined) return null;
+  if (!Number.isFinite(storageLossPct)) {
+    throw new RangeError('storage loss must be finite');
+  }
+  const index = ROOT_GRADE_LADDER.indexOf(
+    grade as (typeof ROOT_GRADE_LADDER)[number],
+  );
+  if (index < 0) return grade;
+  const loss = Math.max(0, Math.min(1, storageLossPct));
+  const steps = loss >= 0.2 ? 2 : loss >= 0.1 ? 1 : 0;
+  return (
+    ROOT_GRADE_LADDER[Math.min(ROOT_GRADE_LADDER.length - 1, index + steps)] ??
+    grade
+  );
+}
+
+export function isRootWeightLot(productId: string, unit: string): boolean {
+  return (
+    [...ROOT_CROP_IDS].some((cropId) => productId.includes(cropId)) &&
+    ROOT_WEIGHT_UNITS.has(unit)
+  );
+}
+
+export function rootAwareSaleRedirect(
+  productId: string,
+  unit: string,
+): readonly string[] | null {
+  return isRootWeightLot(productId, unit) ? ['sell_spot'] : null;
 }

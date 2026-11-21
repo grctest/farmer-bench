@@ -45,7 +45,7 @@ export const TILLAGE_POLICIES: Readonly<Record<TillageSystem, TillagePolicy>> =
     },
     no_till: {
       label: 'No till',
-      fuelMultiplier: 0,
+      fuelMultiplier: 0.05,
       erosionMultiplier: 0.25,
       residueRetention: 0.9,
       compactionFactor: 0.7,

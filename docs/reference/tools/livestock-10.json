@@ -1,14 +1,14 @@
 [
   {
-    "name": "register_species_detail",
-    "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.",
+    "name": "run_herd_diagnostic",
+    "description": "Run one scheduled herd-health diagnostic or vaccination. Charges the veterinary account, requires operator skill, and records a bounded noisy result.",
     "domain": "livestock",
-    "action": "register_species_detail",
+    "action": "run_herd_diagnostic",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "register_species_detailInput",
-      "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.",
+      "title": "run_herd_diagnosticInput",
+      "description": "Run one scheduled herd-health diagnostic or vaccination. Charges the veterinary account, requires operator skill, and records a bounded noisy result.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -82,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -161,6 +164,7 @@
         "inventoryLotId": {
           "type": "string"
         },
+        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -198,6 +202,7 @@
         "operatorId": {
           "type": "string"
         },
+        "operatorSkill": {},
         "operator_id": {
           "type": "string"
         },
@@ -280,12 +285,14 @@
         "supplier_id": {
           "type": "string"
         },
+        "task": {},
         "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,16 +322,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "register_species_detailOutput",
+      "title": "run_herd_diagnosticOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +360,15 @@
     }
   },
   {
-    "name": "perform_species_chore",
-    "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
+    "name": "get_herd_health_status",
+    "description": "Report one herd's scheduled health tasks, results, overdue work and programme coverage. Read-only. Defaults to the first owned herd.",
     "domain": "livestock",
-    "action": "perform_species_chore",
-    "phase": "M/A/E",
+    "action": "get_herd_health_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "perform_species_choreInput",
-      "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
+      "title": "get_herd_health_statusInput",
+      "description": "Report one herd's scheduled health tasks, results, overdue work and programme coverage. Read-only. Defaults to the first owned herd.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -403,10 +415,6 @@
           "type": "number"
         },
         "channel": {},
-        "chore": {},
-        "choreId": {
-          "type": "string"
-        },
         "claimId": {
           "type": "string"
         },
@@ -434,6 +442,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -638,6 +649,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -667,16 +679,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "perform_species_choreOutput",
+      "title": "get_herd_health_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

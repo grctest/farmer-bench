@@ -771,21 +771,22 @@ function enforceFuturesMaintenance(
 }
 
 /**
- * Applies a counterparty's reputation to a quoted sale price. A neutral
- * counterparty leaves the price unchanged; trusted buyers pay a small premium
- * and blacklisted ones discount or refuse elsewhere.
+ * Applies a counterparty's reputation to the state-derived market quote for a
+ * crop. The base always comes from market state, never from a caller, so a
+ * trusted buyer's premium and a blacklisted buyer's discount cannot be forged.
  */
 export function counterpartySalePriceCents(
-  basePriceCents: number,
   state: FarmState,
   counterpartyId: string,
+  crop: string,
 ): number {
-  if (!Number.isSafeInteger(basePriceCents) || basePriceCents < 0) {
-    throw new RangeError('base price must be non-negative whole cents');
+  const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
+  if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
+    return 0;
   }
   const score = getReputationScore(state, counterpartyId);
   return Math.max(
-    0,
+    1,
     Math.round(basePriceCents * reputationPriceMultiplier(score)),
   );
 }

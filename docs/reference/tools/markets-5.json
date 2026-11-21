@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_transaction_friction",
-    "description": "Return round-trip loss.",
+    "name": "get_contractor_rate",
+    "description": "Return contractor rate.",
     "domain": "markets",
-    "action": "get_friction",
+    "action": "get_contractor_rate",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_transaction_frictionInput",
-      "description": "Return round-trip loss.",
+      "title": "get_contractor_rateInput",
+      "description": "Return contractor rate.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,6 +39,9 @@
         "assetId": {
           "type": "string"
         },
+        "baseCents": {
+          "type": "number"
+        },
         "batchId": {
           "type": "string"
         },
@@ -47,9 +50,6 @@
         },
         "bin_id": {
           "type": "string"
-        },
-        "buyCents": {
-          "type": "number"
         },
         "callPct": {
           "type": "number"
@@ -86,6 +86,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -110,9 +113,6 @@
         },
         "evidenceComplete": {},
         "feeCentsPerUnit": {},
-        "feesCents": {
-          "type": "number"
-        },
         "fieldId": {
           "type": "string"
         },
@@ -250,6 +250,9 @@
           "type": "number"
         },
         "reason": {},
+        "remainingCapacityPct": {
+          "type": "number"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -257,9 +260,6 @@
           "type": "number"
         },
         "scheduledDay": {
-          "type": "number"
-        },
-        "sellCents": {
           "type": "number"
         },
         "sessionId": {
@@ -295,6 +295,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -324,6 +325,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -337,7 +339,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_transaction_frictionOutput",
+      "title": "get_contractor_rateOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -361,15 +363,15 @@
     }
   },
   {
-    "name": "place_limit_order",
-    "description": "Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.",
+    "name": "price_hta",
+    "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
     "domain": "markets",
-    "action": "place_limit",
+    "action": "price_hta",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "place_limit_orderInput",
-      "description": "Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.",
+      "title": "price_htaInput",
+      "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -444,6 +446,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -467,9 +472,6 @@
           "type": "string"
         },
         "evidenceComplete": {},
-        "expiresDay": {
-          "type": "number"
-        },
         "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
@@ -650,6 +652,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -679,6 +682,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -692,7 +696,7 @@
       }
     },
     "outputSchema": {
-      "title": "place_limit_orderOutput",
+      "title": "price_htaOutput",
       "type": "object",
       "properties": {
         "ok": {

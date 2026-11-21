@@ -54,7 +54,7 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
         },
       },
     };
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const after = session.run.state.extendedSystems?.wellbeing;
     expect(after?.workedHoursToday).toBe(0);
     expect(after?.fatigue ?? 0).toBeGreaterThan(0);

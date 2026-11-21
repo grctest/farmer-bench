@@ -1,14 +1,14 @@
 [
   {
     "name": "spray_field",
-    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
+    "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
     "domain": "field_work",
     "action": "spray",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "spray_fieldInput",
-      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
+      "description": "Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -107,6 +107,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -484,6 +487,7 @@
         "trafficLaneId": {
           "type": "string"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -537,6 +541,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneAcres": {
           "type": "number"
         },
@@ -563,7 +568,11 @@
         },
         "zones": {},
         "rateLbPerAc": {},
-        "operator": {}
+        "operator": {},
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
       },
       "allOf": [
         {

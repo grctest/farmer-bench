@@ -61,9 +61,24 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           case 'weight': {
-            const species = stringArgAny(input, 'species');
-            if (species !== 'cattle' && species !== 'hog') {
-              return { state, code: 'VALIDATION_ERROR', data: { species } };
+            const speciesArg = stringArgAny(input, 'species');
+            const species =
+              speciesArg === 'cattle' ||
+              speciesArg === 'feedlot' ||
+              speciesArg === 'beef_cow_calf' ||
+              speciesArg === 'dairy_cow'
+                ? ('cattle' as const)
+                : speciesArg === 'hog' ||
+                    speciesArg === 'swine' ||
+                    speciesArg === 'pig'
+                  ? ('hog' as const)
+                  : undefined;
+            if (species === undefined) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { species: speciesArg },
+              };
             }
             const weightKg = numberArg(input, 'weightKg', 0);
             return {
@@ -71,6 +86,9 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK' as const,
               data: {
                 species,
+                ...(speciesArg === species
+                  ? {}
+                  : { requestedSpecies: speciesArg }),
                 weightKg,
                 ...weightClassAdvice(weightKg, species),
               },

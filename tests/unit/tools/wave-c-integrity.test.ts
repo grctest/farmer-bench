@@ -151,8 +151,12 @@ describe('honest no-op tools and bounded capacity', () => {
       'RAW-MILK-B',
       state.clock,
     );
-    expect(second.ok).toBe(false);
-    if (second.ok) return;
-    expect(second.code).toBe('CAPACITY_EXCEEDED');
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(
+      second.state.extendedSystems?.valueAdded?.processedTodayKgByLine?.[
+        'VAL-LINE-1'
+      ],
+    ).toBeGreaterThan(0);
   });
 });

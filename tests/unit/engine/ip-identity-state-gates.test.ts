@@ -1,0 +1,401 @@
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  deliverDueInputOrders,
+  mintOrderedSeedLot,
+  placeInputOrder,
+} from '../../../src/farmbench/engine/input-market.ts';
+import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  cleanoutHoursLoggedFromRecords,
+  IP_ISOLATION_REQUIRED_M,
+  offTypePctFromSeedPurity,
+  SAVED_TRAIT_SEED_FINE_CENTS,
+  specialtyIdentityFailures,
+  specialtyIdentityGates,
+} from '../../../src/farmbench/engine/specialty-contracts.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+
+type Session = ReturnType<typeof createSession>;
+
+interface StageOptions {
+  readonly sku?: string;
+  readonly purity?: number;
+  readonly traitLicensed?: boolean;
+  readonly refugeAcres?: number;
+  readonly refugeTotalAcres?: number;
+  readonly cleanout?: boolean;
+  readonly harvestReport?: {
+    readonly proteinPct?: number;
+    readonly germinationPct?: number;
+  };
+  readonly productId?: string;
+}
+
+async function stageSession(seed: string, options: StageOptions = {}) {
+  const run = await createRun({ seed });
+  const state = run.state;
+  const field = state.fields[0];
+  if (field === undefined) throw new TypeError('no field in opening state');
+  const makeOrder = (
+    id: string,
+    operation: 'plant' | 'harvest',
+    effectData: NonNullable<WorkOrderState['effectData']>,
+  ): WorkOrderState => ({
+    id,
+    operation,
+    fieldId: field.id,
+    acres: field.acres,
+    machineId: null,
+    operatorId: null,
+    priority: 0,
+    createdTick: 0,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 0,
+    startedTick: 0,
+    lastProgressTick: 0,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData,
+  });
+  const seedLot = mintOrderedSeedLot('L-SEED-IP', state.clock, {
+    purity: options.purity ?? 0.99,
+    traitLicensed: options.traitLicensed ?? true,
+  }).seedLot;
+  if (seedLot === undefined) throw new TypeError('seed lot not minted');
+  const plantOrder = makeOrder('WO-PLANT-IP', 'plant', {
+    kind: 'plant_crop',
+    cropId: options.productId === 'barley' ? 'barley' : 'corn',
+    seedUnits: 100,
+    seedUnit: 'lb',
+    populationFactor: 1,
+    seedLotId: 'L-SEED-IP',
+  });
+  const harvestOrder = makeOrder('HARVEST-IP', 'harvest', {
+    kind: 'harvest_crop',
+    cropId: options.productId ?? 'corn',
+  });
+  const grainLot = {
+    id: 'L-HARVEST-IP',
+    productId: options.productId ?? 'corn',
+    quantity: 1_000,
+    unit: 'bu',
+    valueCents: 500_000,
+    grade: 'grade_1',
+    ...(options.harvestReport === undefined
+      ? {}
+      : {
+          harvestReport: {
+            yieldPotentialPerAcre: 0,
+            biologicalYieldPerAcre: 0,
+            harvestedYieldPerAcre: 0,
+            cumulativeDailyQuality: 0,
+            qualityHistory: [],
+            ...(options.harvestReport.proteinPct === undefined
+              ? {}
+              : { proteinPct: options.harvestReport.proteinPct }),
+            ...(options.harvestReport.germinationPct === undefined
+              ? {}
+              : { germinationPct: options.harvestReport.germinationPct }),
+          },
+        }),
+  };
+  const contract = {
+    id: 'SPEC-TEST-IP',
+    programmeId: options.productId === 'barley' ? 'malting_barley' : 'ip_corn',
+    status: 'signed' as const,
+    signedYearIndex: state.clock.yearIndex,
+    signedDay: state.clock.day,
+    deliverySlot: null,
+    priceBasis: null,
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'malting_spec',
+    ],
+    settledLotIds: [],
+  };
+  const next: FarmState = {
+    ...state,
+    clock: { ...state.clock, phase: 'evening' },
+    inventory: [
+      {
+        id: 'L-SEED-IP',
+        productId: options.sku ?? 'seed-corn',
+        quantity: 100,
+        unit: 'bag',
+        valueCents: 100_000,
+        seedLot,
+        specialtyIdentity: {
+          approvedSkuId: options.sku ?? 'seed-corn',
+          ...(options.refugeAcres === undefined
+            ? {}
+            : { refugeAcres: options.refugeAcres }),
+          ...(options.refugeTotalAcres === undefined
+            ? {}
+            : { refugeTotalAcres: options.refugeTotalAcres }),
+          stewardshipAuditPassed: (options.traitLicensed ?? true) !== false,
+        },
+      },
+      grainLot,
+    ],
+    workOrders: [plantOrder, harvestOrder],
+    extendedSystems: {
+      ...state.extendedSystems,
+      signedSpecialtyContracts: { contracts: [contract] },
+      sprayerHygiene: {
+        machines: [
+          {
+            machineId: 'M-IP-SPRAY',
+            ...(options.cleanout === false
+              ? {}
+              : {
+                  lastCleanoutYearIndex: state.clock.yearIndex,
+                  lastCleanoutDay: state.clock.day,
+                }),
+          },
+        ],
+        rinsate: [],
+        notices: [],
+        storage: [],
+        contaminationByField: {},
+      },
+    },
+  };
+  return createSession({ ...run, state: next });
+}
+
+function settledLot(session: Session) {
+  return session.run.state.inventory.find((lot) => lot.id === 'L-HARVEST-IP');
+}
+
+describe('state-derived IP identity evidence', () => {
+  test('pure helpers publish purity, cleanout and failure names', () => {
+    expect(offTypePctFromSeedPurity(0.99)).toBe(0.01);
+    expect(offTypePctFromSeedPurity(0.95)).toBe(0.05);
+    expect(cleanoutHoursLoggedFromRecords(3, 2)).toBe(8);
+    expect(IP_ISOLATION_REQUIRED_M).toBeGreaterThan(0);
+    const failed = specialtyIdentityGates('ip_corn', {
+      approvedSkuId: 'seed-soybean',
+      cleanoutHoursLogged: 1,
+      cleanoutHoursRequired: 8,
+      offTypePct: 0.05,
+      stewardshipAuditPassed: false,
+    });
+    expect(specialtyIdentityFailures(failed)).toEqual([
+      'approvedSku',
+      'isolation',
+      'cleanout',
+      'offType',
+      'audit',
+    ]);
+  });
+
+  test('sample_lot persists seed, cleanout and refuge evidence from state', async () => {
+    const session = await stageSession('ip-sample-state', {
+      refugeAcres: 20,
+      refugeTotalAcres: 100,
+    });
+    const sampled = await invokeTool(session, 'sample_lot', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      offTypePct: 99,
+      cleanoutHoursLogged: 0,
+    });
+    expect(sampled.code).toBe('OK');
+    const data = sampled.data as Record<string, unknown>;
+    const identity = data['identity'] as Record<string, unknown>;
+    expect(identity['approvedSkuId']).toBe('seed-corn');
+    expect(identity['offTypePct']).toBe(0.01);
+    expect(identity['refugeAcres']).toBe(20);
+    expect(identity['isolationRequiredM']).toBe(IP_ISOLATION_REQUIRED_M);
+    expect(data['gates']).toMatchObject({ allMet: true });
+    expect(settledLot(session)?.specialtyIdentity?.approvedSkuId).toBe(
+      'seed-corn',
+    );
+    expect(session.run.state.fields[0]?.specialtyIdentity?.offTypePct).toBe(
+      0.01,
+    );
+  });
+
+  test('caller booleans cannot pay the IP premium on a failing contract', async () => {
+    const good = await stageSession('ip-good-state', {
+      refugeAcres: 20,
+      refugeTotalAcres: 100,
+    });
+    const goodSettle = await invokeTool(good, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      quantity: 100,
+      passedSpec: true,
+      ipPremiumCentsPerBu: 100,
+    });
+    const bad = await stageSession('ip-bad-state', {
+      sku: 'seed-soybean',
+      refugeAcres: 5,
+      refugeTotalAcres: 100,
+      cleanout: false,
+    });
+    const badSettle = await invokeTool(bad, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      quantity: 100,
+      passedSpec: true,
+      cleanoutHoursLogged: 10,
+      cleanoutHoursRequired: 0,
+      offTypePct: 0,
+      ipPremiumCentsPerBu: 100,
+    });
+    expect(goodSettle.code).toBe('OK');
+    expect(badSettle.code).toBe('OK');
+    const goodData = goodSettle.data as Record<string, unknown>;
+    const badData = badSettle.data as Record<string, unknown>;
+    expect(badData['payableCents']).toBeLessThan(
+      goodData['payableCents'] as number,
+    );
+    expect(badData['identityFailures']).toEqual(
+      expect.arrayContaining(['approvedSku', 'cleanout', 'refuge']),
+    );
+    expect(badData['ignoredArgs']).toEqual(
+      expect.arrayContaining([
+        'passedSpec',
+        'cleanoutHoursLogged',
+        'offTypePct',
+      ]),
+    );
+  });
+
+  test('a saved trait seed licence breach fines cash and records the audit', async () => {
+    const session = await stageSession('ip-saved-seed', {
+      traitLicensed: false,
+      sku: 'seed-corn',
+    });
+    const cashBefore = session.run.state.finance.cashCents;
+    const refused = await invokeTool(session, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      quantity: 100,
+    });
+    expect(refused.code).toBe('PLANTING_BLOCKED');
+    const data = refused.data as Record<string, unknown>;
+    expect(data['fineCents']).toBe(SAVED_TRAIT_SEED_FINE_CENTS);
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - SAVED_TRAIT_SEED_FINE_CENTS,
+    );
+    expect(
+      session.run.state.ledger.postings.some(
+        (posting) =>
+          posting.memo.includes('licence fine') &&
+          posting.entries.some(
+            (entry) =>
+              entry.accountId === 'losses' &&
+              entry.amountCents === SAVED_TRAIT_SEED_FINE_CENTS,
+          ),
+      ),
+    ).toBe(true);
+    expect(settledLot(session)?.specialtyIdentity?.stewardshipAuditPassed).toBe(
+      false,
+    );
+  });
+
+  test('settlement records the approved seed SKU on the lot', async () => {
+    const session = await stageSession('ip-sku-record', {
+      refugeAcres: 20,
+      refugeTotalAcres: 100,
+    });
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      quantity: 100,
+    });
+    expect(settled.code).toBe('OK');
+    expect(settledLot(session)?.specialtyIdentity).toMatchObject({
+      approvedSkuId: 'seed-corn',
+      programmeId: 'ip_corn',
+    });
+  });
+
+  test('malting germination and protein come from the lot, not caller marks', async () => {
+    const session = await stageSession('ip-malt-germ', {
+      productId: 'barley',
+      sku: 'seed-barley',
+      harvestReport: { proteinPct: 11, germinationPct: 96 },
+    });
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      contractKind: 'malting_barley',
+      quantity: 100,
+      proteinPct: 14,
+      germinationPct: 99,
+      moisturePct: 12,
+    });
+    expect(settled.code).toBe('OK');
+    const data = settled.data as Record<string, unknown>;
+    expect(data['maltingSpecsMet']).toBe(true);
+    expect(data['grade']).toBe('malting');
+    expect(data['ignoredArgs']).toEqual(
+      expect.arrayContaining(['proteinPct', 'germinationPct']),
+    );
+  });
+
+  test('seed orders persist refuge and audit evidence on delivered lots', async () => {
+    const run = await createRun({ seed: 'ip-input-evidence' });
+    const state: FarmState = {
+      ...run.state,
+      clock: { ...run.state.clock, phase: 'morning' },
+      finance: { ...run.state.finance, cashCents: 10_000_000 },
+    };
+    const product = {
+      id: 'seed-corn',
+      category: 'seed',
+      base_price: { amount_cents: 1_000, unit: 'bag' },
+      unit: 'bag',
+    };
+    const supplier = {
+      id: 'dealer',
+      product_categories: ['seed'],
+      delivery: 'next_morning',
+      bulk_discounts: [],
+    };
+    const placed = placeInputOrder(
+      state,
+      product as never,
+      supplier as never,
+      10,
+      { refugeAcres: 25, refugeTotalAcres: 100, traitLicensed: true },
+    );
+    expect(placed.code).toBe('OK');
+    const order = placed.state.scheduled.find(
+      (item) =>
+        item.kind === 'input_delivery' && item.productId === 'seed-corn',
+    );
+    expect(order?.specialtyIdentity).toMatchObject({
+      approvedSkuId: 'seed-corn',
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
+      stewardshipAuditPassed: true,
+    });
+    const dueState: FarmState = {
+      ...placed.state,
+      clock: { ...placed.state.clock, day: 5 },
+      scheduled: placed.state.scheduled.filter((item) => item.id === order?.id),
+    };
+    const delivered = deliverDueInputOrders(dueState);
+    expect(
+      delivered.inventory.find((lot) => lot.id === order?.inventoryLotId)
+        ?.specialtyIdentity,
+    ).toMatchObject({ approvedSkuId: 'seed-corn', refugeAcres: 25 });
+  });
+});

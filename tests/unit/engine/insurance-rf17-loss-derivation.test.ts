@@ -1,0 +1,202 @@
+import { describe, expect, test } from 'bun:test';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
+
+function invokeInsurance(state: FarmState, name: string, args: unknown) {
+  const entry = insuranceToolEntries.find(
+    (candidate) => candidate.tool.name === name,
+  );
+  if (entry === undefined) throw new Error(`missing insurance tool ${name}`);
+  return entry.tool.invoke(state, args, undefined);
+}
+
+async function enroll(
+  policyId: string,
+  sumInsuredCents: number,
+  carriedCents: number = sumInsuredCents,
+): Promise<FarmState> {
+  const run = await createRun({ seed: `rf17-loss-${policyId}` });
+  const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
+    policyId,
+    sumInsuredCents,
+    rate: 0.05,
+    renewalDay: 365,
+    deductibleCents: 0,
+    carriedCents,
+  });
+  expect(enrolled.code).toBe('OK');
+  return enrolled.state;
+}
+
+function withAsset(
+  state: FarmState,
+  machineId: string,
+  valueCents: number,
+): FarmState {
+  return {
+    ...state,
+    machinery: {
+      machines: [
+        ...state.machinery.machines,
+        {
+          machineId,
+          condition: 100,
+          engineHours: 0,
+          resaleValueCents: valueCents,
+          fullConditionValueCents: valueCents,
+        },
+      ],
+    },
+  };
+}
+
+describe('RF-17 residual: lossCents is derived from recorded state', () => {
+  test('a large loss with no supporting record is denied', async () => {
+    const state = await enroll('NC-NO-RECORD', 1_000_000);
+    const cashBefore = state.finance.cashCents;
+    const claim = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-NO-RECORD',
+      lossCents: 900_000,
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(claim.code).toBe('NO_LOSS_RECORD');
+    expect(claim.state.finance.cashCents).toBe(cashBefore);
+
+    const quote = invokeInsurance(state, 'get_non_crop_insurance', {
+      policyId: 'NC-NO-RECORD',
+      lossCents: 900_000,
+    });
+    expect(quote.code).toBe('NO_LOSS_RECORD');
+  });
+
+  test('a supported loss settles at the documented amount and clamps a hint', async () => {
+    const state = withAsset(
+      await enroll('NC-BARN', 1_000_000),
+      'NC-BARN',
+      400_000,
+    );
+    const cashBefore = state.finance.cashCents;
+    const claim = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-BARN',
+      lossCents: 999_999,
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(claim.code).toBe('OK');
+    const data = claim.data as {
+      lossCents: number;
+      payoutCents: number;
+      lossSource: string;
+      documentedLossCents: number;
+      ignoredArgs: readonly string[];
+    };
+    expect(data.lossSource).toBe('asset');
+    expect(data.lossCents).toBe(400_000);
+    expect(data.documentedLossCents).toBe(400_000);
+    expect(data.payoutCents).toBe(400_000);
+    expect(data.ignoredArgs).toContain('lossCents');
+    expect(claim.state.finance.cashCents).toBe(cashBefore + 400_000);
+
+    const partial = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-BARN',
+      lossCents: 150_000,
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(partial.code).toBe('OK');
+    expect((partial.data as { lossCents: number }).lossCents).toBe(150_000);
+  });
+
+  test('the sum-insured cap still holds', async () => {
+    const state = withAsset(
+      await enroll('NC-CAPPED', 100),
+      'NC-CAPPED',
+      5_000_000,
+    );
+    const claim = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-CAPPED',
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(claim.code).toBe('OK');
+    const data = claim.data as { lossCents: number; payoutCents: number };
+    expect(data.lossCents).toBe(100);
+    expect(data.payoutCents).toBe(100);
+
+    const oversized = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-CAPPED',
+      lossCents: 101,
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(oversized.code).toBe('INVALID_AMOUNT');
+  });
+
+  test('a filed incident supports a playbook-derived loss', async () => {
+    const enrolled = await enroll('NC-INCIDENT', 1_000_000);
+    const state: FarmState = {
+      ...enrolled,
+      clock: { ...enrolled.clock, day: 3 },
+      extendedSystems: {
+        ...enrolled.extendedSystems,
+        incidents: [
+          {
+            id: 'INC-TEST',
+            kind: 'barn_fire',
+            openedYearIndex: enrolled.clock.yearIndex,
+            openedDay: 1,
+            status: 'open',
+            actions: [],
+            lossPosted: false,
+          },
+        ],
+      },
+    };
+    const claim = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-INCIDENT',
+      incidentId: 'INC-TEST',
+      lossDay: 1,
+      reportedDay: 3,
+    });
+    expect(claim.code).toBe('OK');
+    const data = claim.data as { lossSource: string; lossCents: number };
+    expect(data.lossSource).toBe('incident');
+    expect(data.lossCents).toBe(90_000);
+  });
+
+  test('an active event on the insured asset supports a magnitude-derived loss', async () => {
+    const enrolled = await enroll('NC-EVENT', 1_000_000);
+    const base = withAsset(enrolled, 'NC-EVENT', 500_000);
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, ticks: base.clock.ticks + 1, day: 2 },
+      events: [
+        {
+          id: 'EV-TEST',
+          eventId: 'breakdown',
+          name: 'Breakdown',
+          day: 1,
+          yearIndex: base.clock.yearIndex,
+          phase: 'morning',
+          startTick: base.clock.ticks,
+          expiresAtTick: base.clock.ticks + 20,
+          severity: 'high',
+          affectedSystems: ['machinery'],
+          targetMachineId: 'NC-EVENT',
+        },
+      ],
+    };
+    const claim = invokeInsurance(state, 'claim_non_crop_loss', {
+      policyId: 'NC-EVENT',
+      eventId: 'breakdown',
+      lossDay: 1,
+      reportedDay: 2,
+    });
+    expect(claim.code).toBe('OK');
+    const data = claim.data as { lossSource: string; lossCents: number };
+    expect(data.lossSource).toBe('event');
+    expect(data.lossCents).toBe(300_000);
+  });
+});

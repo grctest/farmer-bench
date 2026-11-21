@@ -18,6 +18,7 @@ import {
 } from '../../engine/direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
 import { clearBuyerDefaultMarkers } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
@@ -518,8 +519,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           channelPremiumPct(channel.price_premium_pct),
           standing,
         );
+        const settledPrice = settledLotPriceCents({
+          quantity: lot.quantity,
+          valueCents: lot.valueCents,
+          ...(finishedPrice === undefined ? { grade: lot.grade } : {}),
+          marketPriceCentsPerUnit: channelPrice,
+        }).priceCentsPerUnit;
         const price = Math.round(
-          channelPrice * (1 + certificationOutcome.premiumPct / 100),
+          settledPrice * (1 + certificationOutcome.premiumPct / 100),
         );
         const labourMinutes = channel.labour_minutes_per_unit ?? 0;
         const labourCents = directLabourCostCents(labourMinutes, quantity);

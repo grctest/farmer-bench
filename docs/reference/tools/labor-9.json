@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_workforce",
-    "description": "Workforce depth: book a standing care duty with a rotation, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, or pay for a seeded certification exam.",
+    "name": "set_workers_comp",
+    "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
     "domain": "labor",
-    "action": "manage_workforce",
+    "action": "comp",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_workforceInput",
-      "description": "Workforce depth: book a standing care duty with a rotation, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, or pay for a seeded certification exam.",
+      "title": "set_workers_compInput",
+      "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,7 +39,6 @@
         "assetId": {
           "type": "string"
         },
-        "assignees": {},
         "batchId": {
           "type": "string"
         },
@@ -55,10 +54,7 @@
         "cancelFeeCents": {
           "type": "number"
         },
-        "cert": {},
-        "certification": {},
         "channel": {},
-        "chore": {},
         "claimId": {
           "type": "string"
         },
@@ -82,14 +78,19 @@
           "type": "number"
         },
         "coverageLevel": {},
+        "covered": {},
         "crewSize": {},
         "crop": {},
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -102,13 +103,6 @@
           "type": "number"
         },
         "dueYearIndex": {},
-        "duty": {},
-        "dutyId": {
-          "type": "string"
-        },
-        "duty_id": {
-          "type": "string"
-        },
         "endDay": {
           "type": "number"
         },
@@ -127,6 +121,9 @@
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -165,22 +162,17 @@
         "insuredAcres": {
           "type": "number"
         },
-        "intervalDays": {
-          "type": "number"
-        },
         "inventoryLotId": {
           "type": "string"
         },
         "laborCents": {
           "type": "number"
         },
-        "limitCents": {
-          "type": "number"
-        },
-        "limit_cents": {
-          "type": "number"
-        },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -228,6 +220,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -236,6 +231,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -270,7 +268,6 @@
         "sourceLotId": {
           "type": "string"
         },
-        "specialty": {},
         "species": {},
         "speciesId": {
           "type": "string"
@@ -287,10 +284,13 @@
         "supplier_id": {
           "type": "string"
         },
-        "task": {},
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -307,13 +307,23 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
         "worker_id": {
           "type": "string"
         },
+        "workersComp": {},
+        "workersCompCovered": {},
+        "workers_comp": {},
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -327,7 +337,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_workforceOutput",
+      "title": "set_workers_compOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -351,15 +361,15 @@
     }
   },
   {
-    "name": "assign_report",
-    "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
+    "name": "train_worker",
+    "description": "Train a hired worker: $125 cost, +0.1 skill (cap 2.0), and optionally earns a named certification. Competence is earned rather than assumed at hire.",
     "domain": "labor",
-    "action": "assign_report",
+    "action": "train",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "assign_reportInput",
-      "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
+      "title": "train_workerInput",
+      "description": "Train a hired worker: $125 cost, +0.1 skill (cap 2.0), and optionally earns a named certification. Competence is earned rather than assumed at hire.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -405,6 +415,7 @@
         "cancelFeeCents": {
           "type": "number"
         },
+        "certification": {},
         "channel": {},
         "claimId": {
           "type": "string"
@@ -434,9 +445,13 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -467,6 +482,9 @@
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -511,7 +529,11 @@
         "laborCents": {
           "type": "number"
         },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -527,12 +549,6 @@
           "type": "string"
         },
         "machine_id": {
-          "type": "string"
-        },
-        "managerId": {
-          "type": "string"
-        },
-        "manager_id": {
           "type": "string"
         },
         "mode": {},
@@ -565,6 +581,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -573,6 +592,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -626,6 +648,10 @@
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -642,6 +668,9 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -649,6 +678,10 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -662,7 +695,7 @@
       }
     },
     "outputSchema": {
-      "title": "assign_reportOutput",
+      "title": "train_workerOutput",
       "type": "object",
       "properties": {
         "ok": {

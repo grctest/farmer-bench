@@ -6,12 +6,15 @@
  * the existing compliance records, so no second nutrient ledger is created.
  */
 // @lat: [[environmental-systems#Manure storage and valorization]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
 import { manureForDays } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { freightCostCents, TRUCK_PAYLOAD_LB } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { calculateManureNutrients } from './manure-application.ts';
+import { applyNutrients, type NutrientApplication } from './soil.ts';
 import { applySoilAmendment } from './soil-amendments.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -90,7 +93,12 @@ export type ManureResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly lotId?: string;
+        readonly nutrients?: NutrientApplication;
+      };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
 
@@ -374,14 +382,40 @@ export function haulManure(
     'storage',
     revenueCents,
   );
+  const lotId = sell
+    ? uniqueNoticeId(
+        `L-MANURE-${clock.yearIndex}-${clock.day}-${current.hauls.length}`,
+        paid.inventory,
+      )
+    : undefined;
   return {
     ok: true,
-    state: withStorage(paid, {
-      facilities,
-      windrows: current.windrows,
-      hauls: [...current.hauls, record],
-    }),
-    data: { id: record.id, costCents: costCents - revenueCents },
+    state: {
+      ...withStorage(paid, {
+        facilities,
+        windrows: current.windrows,
+        hauls: [...current.hauls, record],
+      }),
+      ...(lotId === undefined
+        ? {}
+        : {
+            inventory: [
+              ...paid.inventory,
+              {
+                id: lotId,
+                productId: 'manure',
+                quantity: Math.floor(kg),
+                unit: 'kg',
+                valueCents: revenueCents,
+              },
+            ],
+          }),
+    },
+    data: {
+      id: record.id,
+      costCents: costCents - revenueCents,
+      ...(lotId === undefined ? {} : { lotId }),
+    },
   };
 }
 
@@ -488,18 +522,42 @@ export function applyFinishedCompost(
     return { ok: false, state, code: 'NOT_FOUND' };
   }
   if (!windrow.cured) return { ok: false, state, code: 'NOT_READY' };
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   const applied = applySoilAmendment(state, fieldId, 'compost', clock);
   if (!applied.ok) return { ok: false, state, code: applied.code };
+  const nutrients = calculateManureNutrients({
+    speciesId: 'beef_cow_calf',
+    manureKg: Math.max(1, windrow.feedstockKg * COMPOST_FINISHED_SHARE),
+    acres: field.acres,
+    fieldAcres: field.acres,
+    applicationMethod: 'immediate_incorporation',
+  });
+  const fields =
+    nutrients === null
+      ? applied.state.fields
+      : applied.state.fields.map((candidate) =>
+          candidate.id === fieldId
+            ? {
+                ...candidate,
+                soil: applyNutrients(candidate.soil, nutrients.soilApplication),
+              }
+            : candidate,
+        );
   return {
     ok: true,
-    state: withStorage(applied.state, {
-      facilities: current.facilities,
-      windrows: current.windrows.filter((item) => item.id !== windrowId),
-      hauls: current.hauls,
-    }),
+    state: withStorage(
+      { ...applied.state, fields },
+      {
+        facilities: current.facilities,
+        windrows: current.windrows.filter((item) => item.id !== windrowId),
+        hauls: current.hauls,
+      },
+    ),
     data: {
       id: windrowId,
-      costCents: Math.round(windrow.feedstockKg * COMPOST_FINISHED_SHARE),
+      costCents: applied.data.costCents,
+      ...(nutrients === null ? {} : { nutrients: nutrients.soilApplication }),
     },
   };
 }

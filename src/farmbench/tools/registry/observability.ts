@@ -9,11 +9,11 @@
 
 import { barleyProteinPctFromNitrogen } from '../../engine/crop-nutrients.ts';
 import {
+  describeManagementZoneSeam,
   stripGuideText,
   ZONE_GDD_TARGETS,
   ZONE_SAFE_MOISTURE_PCT,
 } from '../../engine/crop-zones.ts';
-import { describeFieldZones } from '../../engine/field-zones.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import {
   isPerennialCropId,
@@ -45,6 +45,11 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+import { observeToolEntries } from './observe.ts';
+
+const soilReportTool = observeToolEntries.find(
+  (entry) => entry.tool.name === 'get_soil_report',
+)?.tool;
 
 /** Read cursor limit. */
 function readCursorLimit(input: Record<string, unknown>): {
@@ -121,24 +126,17 @@ const getFieldStatus: OrderedToolDefinition = {
       ) {
         return { state, code: 'UNKNOWN_ID', data: { fields: [] } };
       }
-      const described = describeFieldZones(state);
+      const described = describeManagementZoneSeam(state);
       const rows = fields.map((field) => {
         const detail = described.fields.find(
           (candidateField) => candidateField.fieldId === field.id,
         );
         const zones = includeZones
-          ? (
-              (field.zones ?? []) as readonly {
-                readonly id: string;
-                readonly acres: number;
-                readonly cropId?: string;
-                readonly yieldPotentialPct?: number;
-              }[]
-            ).map((zone) => ({
+          ? detail?.zones.map((zone) => ({
               zoneId: zone.id,
               acres: zone.acres,
-              cropId: zone.cropId ?? null,
-              yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+              cropId: zone.cropId,
+              yieldPotentialPct: zone.yieldPotentialPct,
             }))
           : undefined;
         const prescriptions = includeZones
@@ -167,11 +165,27 @@ const getFieldStatus: OrderedToolDefinition = {
           crop: field.cropStand
             ? { id: field.cropStand.cropId, stage: field.cropStand.stage }
             : null,
+          blightPressure: field.cropQuality?.blightPressure ?? null,
+          cropQuality:
+            field.cropQuality === undefined ? null : { ...field.cropQuality },
+          fieldHistory: (field.fieldHistory ?? []).slice(-4).map((entry) => ({
+            cropId: entry.cropId,
+            yearIndex: entry.yearIndex,
+            ...(entry.yieldPerAcre === undefined
+              ? {}
+              : { yieldPerAcre: entry.yieldPerAcre }),
+          })),
+          plowRequiredNext: field.plowRequiredNext === true,
           zoneCount: detail?.zoneCount ?? 0,
           headlandAcres:
-            detail !== undefined
-              ? Math.round(detail.headlandAcres * 100) / 100
-              : 0,
+            Math.round(
+              Math.max(
+                0,
+                field.acres -
+                  (detail?.zones.reduce((sum, zone) => sum + zone.acres, 0) ??
+                    0),
+              ) * 100,
+            ) / 100,
           ...(zones === undefined ? {} : { zones }),
           ...(prescriptions === undefined ? {} : { prescriptions }),
           sensor: sensorScopeNote(sensors, field.id).note,
@@ -1184,10 +1198,31 @@ const getMaltingNGuidance: OrderedToolDefinition = {
   },
 };
 
+const getSoilStatus: OrderedToolDefinition = {
+  order: 1.8,
+  tool: {
+    name: 'get_soil_status',
+    domain: 'observe',
+    action: 'get_soil_report',
+    phase: '*',
+    description:
+      'Alias of get_soil_report: soil-test history, completed results and a low-confidence texture prior. Accepts the same fieldId/field_id argument.',
+    invoke: (state, args, context) =>
+      soilReportTool === undefined
+        ? {
+            state,
+            code: 'TOOL_NOT_AVAILABLE',
+            data: { reason: 'get_soil_report is not registered' },
+          }
+        : soilReportTool.invoke(state, args, context),
+  },
+};
+
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getFieldStatus,
+  getSoilStatus,
   getZoneDetail,
   getGridStatus,
   variableRateApply,

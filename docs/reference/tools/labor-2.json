@@ -1,14 +1,14 @@
 [
   {
-    "name": "set_worker_schedule",
-    "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
+    "name": "rest_until_fit",
+    "description": "Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable.",
     "domain": "labor",
-    "action": "schedule",
+    "action": "rest_until_fit",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_worker_scheduleInput",
-      "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
+      "title": "rest_until_fitInput",
+      "description": "Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,10 +83,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -102,8 +104,6 @@
         "endDay": {
           "type": "number"
         },
-        "escalationContact": {},
-        "escalation_contact": {},
         "eventId": {
           "type": "string"
         },
@@ -119,9 +119,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -143,7 +140,6 @@
         "horizonDays": {
           "type": "number"
         },
-        "housing": {},
         "id": {
           "type": "string"
         },
@@ -167,11 +163,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -219,9 +211,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -230,9 +219,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -260,9 +246,6 @@
           "type": "string"
         },
         "shares": {},
-        "shiftHours": {
-          "type": "number"
-        },
         "site": {},
         "siteId": {
           "type": "string"
@@ -286,15 +269,10 @@
         "supplier_id": {
           "type": "string"
         },
-        "timeOffDays": {
-          "type": "number"
-        },
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -311,9 +289,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -321,9 +296,7 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -337,7 +310,7 @@
       }
     },
     "outputSchema": {
-      "title": "set_worker_scheduleOutput",
+      "title": "rest_until_fitOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -361,15 +334,15 @@
     }
   },
   {
-    "name": "assign_task",
-    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+    "name": "advance_one_day",
+    "description": "Explicitly advance the simulation by one full day through the normal phase cascade (morning → afternoon → evening → night → next morning). Use this outside reflection; end_day is reserved for closing the reflection window and reports the day it would skip.",
     "domain": "labor",
-    "action": "assign",
+    "action": "advance_one_day",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "assign_taskInput",
-      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+      "title": "advance_one_dayInput",
+      "description": "Explicitly advance the simulation by one full day through the normal phase cascade (morning → afternoon → evening → night → next morning). Use this outside reflection; end_day is reserved for closing the reflection window and reports the day it would skip.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -444,10 +417,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -460,12 +435,9 @@
           "type": "number"
         },
         "dueYearIndex": {},
-        "duration": {},
         "endDay": {
           "type": "number"
         },
-        "escalationContact": {},
-        "escalation_contact": {},
         "eventId": {
           "type": "string"
         },
@@ -481,9 +453,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -505,9 +474,6 @@
         "horizonDays": {
           "type": "number"
         },
-        "hours": {
-          "type": "number"
-        },
         "id": {
           "type": "string"
         },
@@ -522,23 +488,16 @@
           "type": "string"
         },
         "inspectorSignoff": {},
-        "instruction": {},
-        "instructionText": {},
         "insuredAcres": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -586,9 +545,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -597,9 +553,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -644,27 +597,16 @@
         "startDay": {
           "type": "number"
         },
-        "stopRule": {},
-        "stop_rule": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
-        "targetId": {
-          "type": "string"
-        },
-        "target_id": {
-          "type": "string"
-        },
-        "task": {},
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -681,9 +623,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -691,9 +630,7 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -707,7 +644,59 @@
       }
     },
     "outputSchema": {
-      "title": "assign_taskOutput",
+      "title": "advance_one_dayOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_hire_market",
+    "description": "Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.",
+    "domain": "labor",
+    "action": "get_hire_market",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_hire_marketInput",
+      "description": "Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seasonPhase": {
+          "type": "string"
+        },
+        "season_phase": {
+          "type": "string"
+        },
+        "index": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_hire_marketOutput",
       "type": "object",
       "properties": {
         "ok": {

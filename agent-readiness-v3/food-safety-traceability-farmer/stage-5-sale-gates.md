@@ -1,0 +1,28 @@
+# Stage 5 — Sale gates
+
+**Question:** Are withdrawal and quarantine gates on animal sales, inspection defect reveals on grain, and failed-test consequences live (not notice-only)?
+
+## Intended behavior (lat.md)
+
+`lat.md/livestock-systems.md#Livestock systems#Disease and health` says `checkLivestockSaleAllowed` enforces withdrawal, `withdrawalTicksRemaining` gates on the longest course, and `herdQuarantined` blocks movement; `saleGateForHerd` is the cohort/individual sale check. `lat.md/livestock-systems.md#Movement, processing, and reportables` states that `send_to_processing` "applies the same withdrawal and quarantine sale gates as `sell_product`." `lat.md/marketing-channels.md#Elevator and freight` cites `inspectionDefectReveal` for defects and says sale paths pay settled lot value. `lat.md/compliance-trade.md#Food safety` frames residue failure as a fine.
+
+## What works now
+
+- **Withdrawal hard-blocks processing. Verified:** after treating a beef-cow-calf herd with `antibiotic-la` (72-tick withdrawal), `send_to_processing` returned `WITHDRAWAL_BLOCKED` with `withdrawalTicksRemaining:72, blockingTreatmentId:"TRT-H-002-0"` (`src/farmbench/tools/registry/markets.ts:1409-1425`). The handler checks `herdQuarantined` first (`:1398-1408`), then `checkLivestockSaleAllowed` (`:1409`), then `saleGateForHerd` (`:1426-1437`). No receivable is booked on a block.
+- **Withdrawal hard-blocks live sales and milk collection.** `manage_livestock action=sell` uses `checkLivestockSaleAllowed` (`src/farmbench/tools/livestock/registry-livestock.ts:1272-1283`); milk `collect` uses the same gate plus `saleGateForHerd` and the unified `milkAndBlock` (`:662-757`, codes `WITHDRAWAL_BLOCKED`/`SCC_DUMPED`/`COOLER_FAILURE`). Verified: an arrival standstill (`STANDSTILL_BLOCK`, 6 days) also blocks a fresh live sale before withdrawal is even relevant.
+- **Quarantine blocks sales and processing.** `herdQuarantined` (`src/farmbench/engine/livestock-disease.ts:19`) is checked in `sell_product` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:362-372`, `QUARANTINE_BLOCK`), live sell (`src/farmbench/tools/livestock/registry-livestock.ts:1265`), and processing (`:1398`).
+- **Residue failure is a real, settled consequence** — `RESIDUE_REJECTED`, $300 fine, violation, buyer-standing loss, no sale (verified; see [Stage 3](stage-3-residue-testing.md)).
+- **Grain inspection defect reveal is wired and functional.** `inspectionDefectReveal` (`src/farmbench/engine/elevator.ts:590-648`) is opt-in via `settle_elevator input.inspect === true` (`src/farmbench/tools/registry/logistics.ts:771-800`); the dockage is posted against cash and `inspect` is present in the generated input schema (verified). The tool description advertises the flag. It can only *downgrade*, with `INSPECTION_DEFECT_DOCKAGE_SHARE = 0.02` (`:574`).
+- **Grade/settled value reaches cash.** `GRADE_DISCOUNTS` and `qualityAdjustedPriceCents` (`src/farmbench/engine/market-sale-paths.ts:21,60`) price graded lots; `settle_elevator` computes `settledValueCentsPerUnit` from the lot's carried value/grade (`:124-160`) and `sellSpotLot` posts cash. Post-v2 fixes (settled-value sale paths, caller-price removal) are intact.
+
+## What is broken or missing now
+
+- **Residue test runs before the quarantine gate (FS-4).** In `sell_product`, `residueTestOutcome` is evaluated at `src/farmbench/tools/livestock/registry-livestock-sales.ts:267-278` and a failing result returns `RESIDUE_REJECTED` with a fine at `:279-345`, but the `herdQuarantined` check that would return `QUARANTINE_BLOCK` is at `:362-372` — *after* the fine. A product from a quarantined, withdrawal-active herd is therefore fined for residue even though the sale would be blocked by quarantine anyway. Ordering should put the non-negotiable movement block first.
+- **No proactive quarantine action (FS-6).** `manage_livestock action='quarantine'` returns `VALIDATION_ERROR` (verified). Quarantine arises only from seeded disease progression (`advanceHerdDisease`), not from an agent decision. The `livestock-herd/acquire` chain duty says "check health papers and quarantine arrivals" (`src/farmbench/engine/lifecycle-chains.ts:245-249`), but the agent has no tool to do so; arrival standstill is automatic instead.
+- **Meat/egg withdrawals are probabilistic, not hard gates** (FS-8, see Stage 3). `sell_product` does not call `checkLivestockSaleAllowed` for a meat/egg product; it relies on the 65% residue draw. A guardian must wait out withdrawal voluntarily to be sure of never being blocked/fined.
+
+## Exact fixes
+
+- FS-4 — In `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:263-372`), move the `welfareHerds.some(herdQuarantined(...))` block above the `residueTestOutcome` block so `QUARANTINE_BLOCK` takes precedence and no fine is posted for a sale that cannot legally occur. Add a test with a quarantined, withdrawal-active herd asserting `QUARANTINE_BLOCK` and an unchanged cash balance. Cite from `lat.md/livestock-systems.md#Disease and health`.
+- FS-6 — Add a `quarantine` action to the `manage_livestock` handler table in `src/farmbench/tools/livestock/registry-livestock-followups.ts` that calls the existing `src/farmbench/engine/livestock-reportable.ts#orderStandstill` / sets `herd.disease.quarantined` with a bounded record, and expose `release_quarantine` for the all-clear. Update the `livestock-herd/acquire` duty in `lat.md/livestock-systems.md` to cite the new tool.
+- FS-8 — If a hard gate is desired for meat/egg products, call `checkLivestockSaleAllowed` for the species supplying the product in `sellLivestockProduct` and return `WITHDRAWAL_BLOCKED` before the residue draw; otherwise keep the probabilistic design but document it (Stage 3 fix).

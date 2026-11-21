@@ -9,18 +9,31 @@ import {
   weekdayForRunDay,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { activeDomains, domainCapabilityMap } from './active-domains.ts';
+import { fishPondStatus } from './animal-enterprises.ts';
 import { careStatus } from './care.ts';
 import { clockAtTick, type Phase } from './clock.ts';
+import { competitorArenaSummary } from './competitor-arena.ts';
 import { complianceAppliedDay, complianceFiledDay } from './compliance.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
   scheduledComplianceDueDay,
 } from './compliance-system.ts';
+import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
 import { ORG_OWNER_ID, orgChart } from './delegation.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
+import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
+import { BREEDING_WINDOWS } from './livestock-breeding.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
+import {
+  decodeNonCropPolicy,
+  nonCropReEnrolledDay,
+  policyActive,
+} from './non-crop-insurance.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
+import { reputationBand } from './reputation.ts';
+import { capacityResourcesForState } from './scheduler/capacity.ts';
 import { operatorQualifiedForOperation } from './scheduler/index.ts';
 
 /** Maximum notice records exposed to an agent; older notices stay in state. */
@@ -54,9 +67,13 @@ function observationCacheKey(options: ObservationOptions): string {
               `${entry.tick}:${entry.round}:${entry.errorCode ?? ''}:${entry.toolCalls.join(',')}`,
           )
           .join('|')}`;
+  const rounds = options.rounds;
   return [
     options.includeYesterday === false ? 'yesterday:off' : 'yesterday:on',
     options.navCents === undefined ? 'nav:auto' : `nav:${options.navCents}`,
+    rounds === undefined
+      ? 'rounds:none'
+      : `rounds:${rounds.used}:${rounds.left}:${rounds.max}:${rounds.phase}`,
     transcriptKey,
   ].join('|');
 }
@@ -133,6 +150,7 @@ import type {
 import { TASK_KIND_SPECS } from './task-assignments.ts';
 import type { ValueAddedState } from './value-added-processing.ts';
 import { waterOpsAlerts } from './water-operations.ts';
+import { ownerRecoveryGuidance } from './wellbeing-system.ts';
 import { wildlifeAlerts } from './wildlife.ts';
 import { workWindowAlerts } from './work-windows.ts';
 import {
@@ -159,6 +177,12 @@ export interface FieldObservation {
     readonly id: string;
     readonly stage: string;
   };
+  readonly tillageSystem?: string;
+  readonly compaction?: number;
+  readonly soilNitrateKgHa?: number;
+  readonly residueKgHa?: number;
+  readonly amendmentCount?: number;
+  readonly intercropCompanion?: string;
 }
 
 /** Named herd observation variant used across observe. */
@@ -194,6 +218,18 @@ export interface ApiaryObservation {
   readonly buyerStanding: string | null;
   readonly placement: string | null;
   readonly inBloom: boolean;
+}
+
+/** Compact fish-pond view for aquaculture-only decisions. */
+export interface PondObservation {
+  readonly id: string;
+  readonly fieldId: string;
+  readonly acres: number;
+  readonly fingerlings: number;
+  readonly daysGrowing: number;
+  readonly daysRemaining: number;
+  readonly harvestReady: boolean;
+  readonly healthPct: number;
 }
 
 /** Compact hired-crew capability view used to plan delegated work. */
@@ -232,7 +268,19 @@ export interface HerdCareObservation {
 /** Named work order observation variant used across observe. */
 export type WorkOrderObservation = Pick<
   WorkOrderState,
-  'id' | 'operation' | 'fieldId' | 'status' | 'progressPct' | 'pausedReason'
+  | 'id'
+  | 'operation'
+  | 'fieldId'
+  | 'status'
+  | 'progressPct'
+  | 'pausedReason'
+  | 'priority'
+  | 'dueDay'
+  | 'machineId'
+  | 'operatorId'
+  | 'acres'
+  | 'domain'
+  | 'enterpriseId'
 > & {
   /** Additive zone truth, absent in standard; populated by zoneWorkOrderSlice. */
   readonly zoneId?: string;
@@ -248,6 +296,8 @@ export interface AlertObservation {
   readonly severity?: EventState['severity'];
   readonly status?: WorkOrderState['status'];
   readonly expiresAtTick?: number;
+  /** Reduction or lever that resolves this alert, when one applies. */
+  readonly requires?: string;
 }
 
 /** Structured notice observation exchanged between observe callers. */
@@ -396,6 +446,25 @@ export interface Observation {
   readonly cashCents: number;
   /** Publicly visible revenue/cost-saving levers with labels and prerequisites. */
   readonly opportunities?: readonly OpportunityObservation[];
+  /** Active enterprise domains derived from state presence. */
+  readonly domains: readonly string[];
+  /** Live scheduler slots and queue depth derived from the same capacity model. */
+  readonly capacity: {
+    readonly active: number;
+    readonly queued: number;
+    readonly paused: number;
+    readonly machineSlots: number;
+    readonly crewSlots: number;
+  };
+  /** Whether the run permits hiring or delegating to outside labour. */
+  readonly allowExternalLabor: boolean;
+  /** Remaining tool rounds in the current (or reflection) phase. */
+  readonly rounds?: {
+    readonly used: number;
+    readonly left: number;
+    readonly max: number;
+    readonly phase: Phase;
+  };
   readonly crewHired?: number;
   readonly crewHint?: string;
   readonly fieldCount: number;
@@ -433,6 +502,43 @@ export interface Observation {
   readonly herds: readonly HerdObservation[];
   /** Colony-condition slices; present only when an apiary exists. */
   readonly apiary?: readonly ApiaryObservation[];
+  /** Fish-pond grow-out slices; present only when a pond exists. */
+  readonly ponds?: readonly PondObservation[];
+  /** Co-op equity/terms view; present only when a co-op seam exists. */
+  readonly coop?: {
+    readonly equityCents: number;
+    readonly membershipShares: number;
+    readonly capitalCallCents: number;
+    readonly cashPatronageCents?: number;
+  };
+  /** Counterparty reputation scores and bands; present only with a seam. */
+  readonly reputation?: readonly {
+    readonly counterpartyId: string;
+    readonly score: number;
+    readonly band: string;
+  }[];
+  /** Market-report opt-in state; present only when the seam is enabled. */
+  readonly marketReport?: {
+    readonly enabled: boolean;
+    readonly appliedReports: number;
+  };
+  /** Diversified-enterprise counts; present only when the seam exists. */
+  readonly diversified?: {
+    readonly events: number;
+    readonly energySites: number;
+    readonly digesters: number;
+  };
+  /** Contractor bookings and shared NPC capacity. */
+  readonly contractor: {
+    readonly bookings: readonly {
+      readonly id: string;
+      readonly kind: string;
+      readonly dueDay: number;
+      readonly dueYearIndex: number;
+      readonly amountCents: number | null;
+    }[];
+    readonly npcContractorCapacityPct: number;
+  };
   /** Compact crew and herd-care readiness for delegation and daily chores. */
   readonly readiness: {
     readonly crew: readonly CrewReadinessObservation[];
@@ -452,6 +558,9 @@ export interface Observation {
     readonly coverageHint?: string;
     readonly blockedCapabilities: readonly string[];
     readonly alternatives: readonly string[];
+    readonly condition?: string;
+    readonly capacityMultiplier?: number;
+    readonly expectedRecoveryDay?: number;
   };
   /** Present when value-added processing state exists; never synthesized. */
   readonly valueAdded?: {
@@ -485,6 +594,13 @@ export interface ObservationOptions {
   readonly transcript?: readonly TranscriptObservation[];
   /** Precomputed run NAV from the session snapshot; avoids a full rescore. */
   readonly navCents?: number;
+  /** Tool-round budget from the session, projected into the observation. */
+  readonly rounds?: {
+    readonly used: number;
+    readonly left: number;
+    readonly max: number;
+    readonly phase: Phase;
+  };
 }
 
 /** Structured record changes exchanged between observe callers. */
@@ -545,6 +661,24 @@ export function buildObservation(
               stage: field.cropStand.stage,
             },
           }),
+      ...(field.tillageSystem === undefined
+        ? {}
+        : { tillageSystem: field.tillageSystem }),
+      ...(field.compaction === undefined
+        ? {}
+        : { compaction: field.compaction }),
+      ...(field.soil.nitrateNitrogenKgHa === undefined
+        ? {}
+        : { soilNitrateKgHa: field.soil.nitrateNitrogenKgHa }),
+      ...(field.residueKgHa === undefined
+        ? {}
+        : { residueKgHa: field.residueKgHa }),
+      ...(field.amendments === undefined
+        ? {}
+        : { amendmentCount: field.amendments.length }),
+      ...(field.intercrop === undefined
+        ? {}
+        : { intercropCompanion: field.intercrop.companionId }),
     }))
     .sort(byId);
   const herds = state.livestock
@@ -704,6 +838,15 @@ export function buildObservation(
         status: order.status,
         progressPct: order.progressPct,
         pausedReason: order.pausedReason,
+        priority: order.priority,
+        dueDay: order.dueDay,
+        machineId: order.machineId,
+        operatorId: order.operatorId,
+        acres: order.acres,
+        ...(order.domain === undefined ? {} : { domain: order.domain }),
+        ...(order.enterpriseId === undefined
+          ? {}
+          : { enterpriseId: order.enterpriseId }),
         ...zoneWorkOrderSlice(order),
       }),
     )
@@ -725,6 +868,8 @@ export function buildObservation(
         (order) =>
           order.status === 'paused_weather' ||
           order.status === 'paused_operator' ||
+          order.status === 'paused_zone_blocked' ||
+          order.status === 'queued' ||
           order.status === 'proposed',
       )
       .map((order) => ({
@@ -736,9 +881,13 @@ export function buildObservation(
             : order.status === 'paused_operator' &&
                 order.pausedReason === 'machine breakdown'
               ? `${order.operation} order ${order.id} is paused by a machine breakdown — call repair_machine, then activate_work_order with machine_id and operator to resume`
-              : order.status === 'paused_weather'
-                ? `${order.operation} order ${order.id} is paused by weather — check conditions and call activate_work_order to resume`
-                : (order.pausedReason ?? order.status),
+              : order.status === 'paused_zone_blocked'
+                ? `${order.operation} order ${order.id} is paused by a zone block — call get_zone_status and resume_work_order to continue`
+                : order.status === 'queued'
+                  ? `${order.operation} order ${order.id} is queued (priority ${order.priority}, due ${order.dueDay ?? 'unscheduled'}) — free a machine/operator slot or call get_action_capacity`
+                  : order.status === 'paused_weather'
+                    ? `${order.operation} order ${order.id} is paused by weather — check conditions and call activate_work_order to resume`
+                    : (order.pausedReason ?? order.status),
         status: order.status,
       })),
   ].sort(
@@ -789,6 +938,7 @@ export function buildObservation(
     ...harvestLogisticsAlerts(state),
     ...herdWorkAlerts(state),
     ...valueAddedAlerts(state),
+    ...enterpriseAlerts(state),
   ].sort(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
@@ -930,15 +1080,58 @@ export function buildObservation(
 
   const crewHired =
     state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
+  const capacityResources = capacityResourcesForState(state);
+  const capacity = {
+    active: workOrders.filter((order) => order.status === 'active').length,
+    queued: workOrders.filter((order) => order.status === 'queued').length,
+    paused: workOrders.filter((order) => order.status.startsWith('paused_'))
+      .length,
+    machineSlots: capacityResources.machines,
+    crewSlots: capacityResources.crew,
+  };
   const visibleOpportunities = visibleProfitOpportunities(state);
-  const prioritizedOpportunities =
-    state.apiary.length > 0 &&
-    visibleOpportunities.some((item) => item.id === 'bees')
-      ? [
-          ...visibleOpportunities.filter((item) => item.id === 'bees'),
-          ...visibleOpportunities.filter((item) => item.id !== 'bees'),
-        ]
-      : visibleOpportunities;
+  const ponds =
+    state.extendedSystems?.aquaculture === undefined
+      ? undefined
+      : state.extendedSystems.aquaculture.ponds.map((pond) => {
+          const status = fishPondStatus(pond, clock);
+          return {
+            id: status.id,
+            fieldId: status.fieldId,
+            acres: status.acres,
+            fingerlings: status.fingerlings,
+            daysGrowing: status.daysGrowing,
+            daysRemaining: status.daysRemaining,
+            harvestReady: status.harvestReady,
+            healthPct: status.healthPct,
+          };
+        });
+  const coop = state.extendedSystems?.coop;
+  const reputation =
+    state.reputation === undefined
+      ? undefined
+      : Object.entries(state.reputation.counterparties)
+          .sort(([left], [right]) => compareCodeUnits(left, right))
+          .map(([counterpartyId, record]) => ({
+            counterpartyId,
+            score: record.score,
+            band: reputationBand(record.score),
+          }));
+  const marketRhythm = state.extendedSystems?.marketRhythm;
+  const diversified = state.extendedSystems?.diversified;
+  const contractor = {
+    bookings: state.scheduled
+      .filter((item) => item.kind === 'contractor_booking')
+      .map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        dueDay: item.dueDay,
+        dueYearIndex: item.dueYearIndex ?? clock.yearIndex,
+        amountCents: item.amountCents,
+      })),
+    npcContractorCapacityPct: competitorArenaSummary(state.competitors)
+      .npcContractorCapacityPct,
+  };
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -946,7 +1139,7 @@ export function buildObservation(
     tick: clock.ticks,
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
-    opportunities: prioritizedOpportunities
+    opportunities: visibleOpportunities
       .slice(0, MAX_OBSERVED_OPPORTUNITIES)
       .map((item) => ({
         id: item.id,
@@ -954,13 +1147,12 @@ export function buildObservation(
         label: item.label,
         requires: item.requires,
       })),
+    domains: activeDomains(state),
+    capacity,
+    allowExternalLabor: externalLaborAllowed(state),
+    ...(options.rounds === undefined ? {} : { rounds: options.rounds }),
     crewHired,
-    ...(crewHired === 0
-      ? {
-          crewHint:
-            'crew: 0 hired — work with the owner or call hire_worker before delegating work',
-        }
-      : {}),
+    crewHint: crewStrategyHint(state),
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
     noticeCount: state.notices.length,
@@ -982,6 +1174,38 @@ export function buildObservation(
     fields,
     herds,
     ...(state.apiary.length > 0 ? { apiary } : {}),
+    ...(ponds === undefined ? {} : { ponds }),
+    ...(coop === undefined
+      ? {}
+      : {
+          coop: {
+            equityCents: coop.equityCents,
+            membershipShares: coop.membershipShares ?? 0,
+            capitalCallCents: coop.capitalCallCents ?? 0,
+            ...(coop.cashPatronageCents === undefined
+              ? {}
+              : { cashPatronageCents: coop.cashPatronageCents }),
+          },
+        }),
+    ...(reputation === undefined ? {} : { reputation }),
+    ...(marketRhythm === undefined
+      ? {}
+      : {
+          marketReport: {
+            enabled: true,
+            appliedReports: marketRhythm.appliedReports.length,
+          },
+        }),
+    ...(diversified === undefined
+      ? {}
+      : {
+          diversified: {
+            events: diversified.events.length,
+            energySites: diversified.energySites.length,
+            digesters: diversified.digesters.length,
+          },
+        }),
+    contractor,
     readiness: { crew: crewReadiness, herdCare },
     ...(criticalUnreviewed.length === 0
       ? {}
@@ -1005,6 +1229,7 @@ export function buildObservation(
               ? 0
               : 1;
           const coverage = 1 - laborFactor;
+          const guidance = ownerRecoveryGuidance(state);
           return {
             owner: {
               status,
@@ -1018,11 +1243,10 @@ export function buildObservation(
                 : {}),
               blockedCapabilities: [...blocked],
               alternatives:
-                blocked.length > 0
-                  ? crewHired === 0
-                    ? ['get_owner_status', 'end_day']
-                    : ['assign_task', 'delegate_work_order', 'hire_worker']
-                  : [],
+                blocked.length > 0 ? [...guidance.alternatives] : [],
+              condition: guidance.owner.condition,
+              capacityMultiplier: guidance.owner.capacityMultiplier,
+              expectedRecoveryDay: guidance.expectedRecoveryDay,
             },
           };
         })()),
@@ -1393,6 +1617,7 @@ function namedDeadlines(
     dueYearIndex: number,
     dueDay: number,
     amountCents: number | null,
+    enablingTool?: string,
   ) => {
     deadlines.push({
       id,
@@ -1401,6 +1626,7 @@ function namedDeadlines(
       dueDay,
       daysUntil: daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day),
       amountCents,
+      ...(enablingTool === undefined ? {} : { enablingTool }),
     });
   };
   for (const contract of state.market?.contracts ?? []) {
@@ -1493,7 +1719,33 @@ function namedDeadlines(
       null,
     );
   }
+  for (const item of upcomingObligationItems(state, NAMED_DEADLINE_HORIZON_DAYS)
+    .items) {
+    if (item.kind !== 'lease_rent') continue;
+    push(
+      `lease_rent:${item.id}`,
+      'lease_rent',
+      item.dueYearIndex,
+      item.dueDay,
+      item.amountCents,
+      'get_upcoming_obligations',
+    );
+  }
   const applications = state.programsState?.applications ?? [];
+  for (const application of applications) {
+    const policy = decodeNonCropPolicy(application);
+    if (policy === null) continue;
+    const reEnrolled = nonCropReEnrolledDay(applications, policy.policyId);
+    if (!policyActive(policy.renewalDay, day, reEnrolled)) continue;
+    push(
+      `insurance:${policy.policyId}:non_crop_renewal`,
+      'insurance_non_crop_renewal',
+      yearIndex,
+      policy.renewalDay,
+      null,
+      'enroll_non_crop_policy',
+    );
+  }
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
     const appliedDay = complianceAppliedDay(applications, requirement.id);
     if (appliedDay === null) continue;
@@ -1516,6 +1768,124 @@ function namedDeadlines(
     );
   }
   return deadlines;
+}
+
+/** Enterprise alerts derived only from live domain state, never hidden truth. */
+function enterpriseAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  const clock = state.clock;
+  for (const capability of domainCapabilityMap(state)) {
+    if (!capability.enabled || capability.present) continue;
+    alerts.push({
+      id: `domain:${capability.domain}`,
+      kind: 'event',
+      severity: 'high',
+      message: `active domain ${capability.domain} is not configured: ${capability.note}`,
+    });
+  }
+  for (const herd of state.livestock) {
+    if (herd.speciesId === 'dairy_cow') {
+      const coolerFailure = state.notices.some(
+        (notice) =>
+          notice.code === 'COOLER_FAILURE' && notice.day === clock.day,
+      );
+      const dump = tankDumpNotice({
+        herdId: herd.id,
+        isDairy: true,
+        night: true,
+        coolerFailure,
+        dumpShare: 0,
+        productUnits: herd.productUnits ?? 0,
+        tankTempC: herd.tankTempC ?? 3,
+      });
+      if (dump !== null && ((herd.tankTempC ?? 3) > 3 || coolerFailure)) {
+        alerts.push({
+          id: `dairy:${herd.id}:${dump.idSuffix}`,
+          kind: 'finance',
+          severity: 'high',
+          message: dump.message,
+        });
+      }
+      if (herd.lactationDay !== undefined && shouldDryOff(herd.lactationDay)) {
+        alerts.push({
+          id: `dairy:${herd.id}:dry_off`,
+          kind: 'event',
+          severity: 'medium',
+          message: `${herd.id} is due for dry-off at ${herd.lactationDay} days in milk; call manage_livestock to dry off`,
+        });
+      }
+    }
+    const breeding = herd.breeding;
+    if (breeding?.status === 'bred') {
+      const gestationDays =
+        BREEDING_WINDOWS[breeding.species]?.gestationDays ?? 0;
+      const daysRemaining = gestationDays - breeding.daysBred;
+      if (daysRemaining <= 14) {
+        alerts.push({
+          id: `calving:${herd.id}:due`,
+          kind: 'event',
+          severity: daysRemaining <= 0 ? 'high' : 'medium',
+          message: `${herd.id} is ${daysRemaining} day(s) from calving; check colostrum and housing`,
+        });
+      }
+    }
+    if (
+      herd.head > 0 &&
+      (herd.disease !== undefined || (herd.healthPct ?? 100) < 40)
+    ) {
+      alerts.push({
+        id: `herd:${herd.id}:attrition_risk`,
+        kind: 'event',
+        severity: 'high',
+        message: `${herd.id} has active disease or critical health; call get_herd_status and treat to avoid attrition`,
+      });
+    }
+  }
+  for (const item of state.scheduled) {
+    if (item.kind !== 'parturition') continue;
+    const dueDay = (item.dueYearIndex ?? clock.yearIndex) * 365 + item.dueDay;
+    const now = clock.yearIndex * 365 + clock.day;
+    if (dueDay - now > 14 || dueDay - now < 0) continue;
+    alerts.push({
+      id: `calving:${item.id}:scheduled`,
+      kind: 'event',
+      severity: 'medium',
+      message: `Scheduled calving ${item.id} is due in ${dueDay - now} day(s)`,
+    });
+  }
+  for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
+    const status = fishPondStatus(pond, clock);
+    if (status.harvestReady) {
+      alerts.push({
+        id: `pond:${pond.id}:harvest_ready`,
+        kind: 'event',
+        severity: 'medium',
+        message: `Fish pond ${pond.id} is harvest-ready; call harvest_fish_pond`,
+        requires: 'harvest_fish_pond',
+      });
+    } else if (
+      status.fingerlings > 0 &&
+      (pond.fingerlings !== undefined ? status.healthPct : 100) < 60
+    ) {
+      alerts.push({
+        id: `pond:${pond.id}:health`,
+        kind: 'event',
+        severity: 'medium',
+        message: `Fish pond ${pond.id} health is ${status.healthPct}%; call care_for_fish_pond`,
+      });
+    }
+  }
+  for (const field of state.fields) {
+    if (field.intercrop === undefined) continue;
+    alerts.push({
+      id: `field:${field.id}:cover_ready`,
+      kind: 'work_order',
+      severity: 'medium',
+      message: `Cover crop ${field.intercrop.companionId} is standing on ${field.id}; terminate to bank nitrogen`,
+      requires: 'terminate_intercrop',
+    });
+  }
+  return alerts;
 }
 
 /** Spoilage alert sourced only from an existing value-added seam. */

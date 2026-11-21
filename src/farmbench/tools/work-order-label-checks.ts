@@ -106,6 +106,7 @@ export function applySprayLabelChecks(input: {
   const windMph = weather.windMs * 2.2369362920544;
   const temperatureF = (weather.tMaxC * 9) / 5 + 32;
   const stage = input.field.cropStand?.stage;
+  const cropId = input.field.cropStand?.cropId;
   const hoursSinceRain = weather.precipMm > 0 ? 0 : 48;
   // Calm clear mornings are the classic inversion window for droplets.
   const inversion =
@@ -151,6 +152,7 @@ export function applySprayLabelChecks(input: {
     temperatureF,
     day: input.state.clock.day,
     ...(stage === undefined || stage === 'failed' ? {} : { cropStage: stage }),
+    ...(cropId === undefined ? {} : { cropId }),
     stageLadder: CROP_STAGE_LADDER,
     bloomActive: stage === 'flowering',
     coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering',

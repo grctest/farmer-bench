@@ -84,6 +84,7 @@ export interface LetterRecord {
   readonly opened: boolean;
   readonly flagged: boolean;
   readonly routedTo?: string;
+  readonly dispatched?: boolean;
 }
 
 /** Optional farm-level mail state. */
@@ -106,6 +107,17 @@ export type LetterResult =
       readonly data: { readonly letter: LetterRecord };
     }
   | { readonly ok: false; readonly code: string };
+
+/** One tool invocation requested by routing a letter. */
+export interface LetterDispatchRequest {
+  readonly toolName: string;
+  readonly args: Readonly<Record<string, unknown>>;
+}
+
+/** Injected tool dispatcher; returns the state after the tool ran. */
+export type LetterActionDispatcher = (
+  request: LetterDispatchRequest,
+) => FarmState;
 
 /** Returns the current letters, empty when the seam is absent. */
 export function lettersFor(state: FarmState): readonly LetterRecord[] {
@@ -229,29 +241,68 @@ export function flagLetter(
   };
 }
 
+/** Dispatch arguments for a routed letter's required action. */
+export function letterDispatchRequest(
+  letter: LetterRecord,
+  toolName: string,
+): LetterDispatchRequest | null {
+  if (
+    toolName.length === 0 ||
+    toolName === 'none' ||
+    toolName !== letter.requiredAction
+  ) {
+    return null;
+  }
+  return {
+    toolName,
+    args: {
+      letterId: letter.id,
+      action: letter.requiredAction,
+      reliability: letter.reliability,
+    },
+  };
+}
+
 /**
- * Routes one opened letter to an existing tool name. The engine records the
- * routing decision only; the agent still invokes the target tool itself.
+ * Routes one opened letter to the tool named by its required action. When a
+ * dispatcher is injected, matching routes actually invoke that tool and the
+ * returned state is kept; without one the engine only records routing intent.
  */
 export function routeLetter(
   state: FarmState,
   letterId: string,
   toolName: string,
+  dispatch?: LetterActionDispatcher,
 ): LetterResult {
   const found = findLetter(state, letterId);
   if (found === undefined) return { ok: false, code: 'NOT_FOUND' };
   if (!found.letter.opened) return { ok: false, code: 'PREREQUISITE' };
   if (toolName.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
-  const letters = [...lettersFor(state)];
-  letters[found.index] = {
-    ...found.letter,
+  const request = letterDispatchRequest(found.letter, toolName);
+  let base = state;
+  let dispatched = false;
+  if (dispatch !== undefined && request !== null) {
+    try {
+      base = dispatch(request);
+      dispatched = true;
+    } catch {
+      return { ok: false, code: 'DISPATCH_FAILED' };
+    }
+  }
+  const letters = [...lettersFor(base)];
+  const index = letters.findIndex((letter) => letter.id === letterId);
+  const target = letters[index];
+  if (target === undefined) return { ok: false, code: 'DISPATCH_FAILED' };
+  letters[index] = {
+    ...target,
     routedTo: toolName,
     flagged: false,
+    ...(dispatched ? { dispatched: true } : {}),
   };
   return {
     ok: true,
-    state: withLetters(state, letters),
-    data: { letter: letters[found.index] as LetterRecord },
+    state: withLetters(base, letters),
+    data: { letter: letters[index] as LetterRecord },
   };
 }
 

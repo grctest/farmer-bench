@@ -1,14 +1,14 @@
 [
   {
-    "name": "set_labour_reserve",
-    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+    "name": "set_autonomy_policy",
+    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
     "domain": "labor",
-    "action": "reserve",
+    "action": "set_autonomy_policy",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_labour_reserveInput",
-      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+      "title": "set_autonomy_policyInput",
+      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,6 +39,7 @@
         "assetId": {
           "type": "string"
         },
+        "autoVerify": {},
         "batchId": {
           "type": "string"
         },
@@ -47,12 +48,6 @@
         },
         "bin_id": {
           "type": "string"
-        },
-        "bondCents": {
-          "type": "number"
-        },
-        "bond_cents": {
-          "type": "number"
         },
         "callPct": {
           "type": "number"
@@ -88,6 +83,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -201,8 +199,6 @@
         "offerId": {
           "type": "string"
         },
-        "onCallHead": {},
-        "on_call_head": {},
         "operatorId": {
           "type": "string"
         },
@@ -255,6 +251,7 @@
         "reportedDay": {
           "type": "number"
         },
+        "reviewThreshold": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
@@ -294,6 +291,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -323,6 +321,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -336,7 +335,7 @@
       }
     },
     "outputSchema": {
-      "title": "set_labour_reserveOutput",
+      "title": "set_autonomy_policyOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -360,15 +359,15 @@
     }
   },
   {
-    "name": "resolve_night_emergency",
-    "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+    "name": "get_worker_performance",
+    "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
     "domain": "labor",
-    "action": "emergency",
-    "phase": "M/A/E",
+    "action": "get_worker_performance",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "resolve_night_emergencyInput",
-      "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+      "title": "get_worker_performanceInput",
+      "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -443,6 +442,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -501,8 +503,6 @@
         "horizonDays": {
           "type": "number"
         },
-        "hoursNeeded": {},
-        "hours_needed": {},
         "id": {
           "type": "string"
         },
@@ -523,7 +523,6 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -649,6 +648,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -657,8 +657,6 @@
         "units": {
           "type": "number"
         },
-        "wageCentsPerHour": {},
-        "wage_cents_per_hour": {},
         "waterCheckPassed": {},
         "wearCents": {
           "type": "number"
@@ -680,6 +678,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -693,7 +692,7 @@
       }
     },
     "outputSchema": {
-      "title": "resolve_night_emergencyOutput",
+      "title": "get_worker_performanceOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -43,6 +43,7 @@ import {
   VERIFY_CHECK_KINDS,
   type VerifyCheckKind,
 } from '../../engine/state/foundation-seams.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   appendInstructionAudit,
   nextAuditId,
@@ -53,6 +54,7 @@ import {
   checkKindForOperation,
   evaluateVerificationCheck,
 } from '../../engine/verification.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
@@ -96,6 +98,47 @@ const WORK_ORDER_ID_ANY_OF = {
     },
   ],
 } as const;
+
+function resumeForecastForOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  seed: string,
+): readonly {
+  readonly tick: number;
+  readonly observed: {
+    readonly soilTempC: number;
+    readonly soilMoistureMm: number;
+    readonly windMps: number;
+    readonly rainNextTicks: number;
+  };
+}[] {
+  const field = state.fields.find(
+    (candidate) => candidate.id === order.fieldId,
+  );
+  const soilTempC = field?.soil.temperatureC ?? 10;
+  const soilMoistureMm = field?.soil.waterMm ?? 0;
+  const startOrdinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
+  const weather = Array.from({ length: 7 }, (_, offset) => {
+    const ordinal = startOrdinal + offset;
+    const day = ((ordinal - 1) % 365) + 1;
+    return dailyWeather(seed, day);
+  });
+  return weather.map((wx, index) => ({
+    tick: index,
+    observed: {
+      soilTempC,
+      soilMoistureMm:
+        soilMoistureMm +
+        weather
+          .slice(0, index + 1)
+          .reduce((total, entry) => total + entry.precipMm, 0),
+      windMps: wx.windMs,
+      rainNextTicks: weather
+        .slice(index + 1)
+        .reduce((total, entry) => total + entry.precipMm, 0),
+    },
+  }));
+}
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared scheduler tool entries constant used across scheduler calculations. */
@@ -150,7 +193,14 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             id: order.id,
             status: order.status,
             pausedDay: order.pausedDay,
-            predictedClearTick: predictedClearTick(order, []),
+            predictedClearTick: predictedClearTick(
+              order,
+              resumeForecastForOrder(
+                state,
+                order,
+                typeof context?.seed === 'string' ? context.seed : 'farmbench',
+              ),
+            ),
           }));
         return {
           state,

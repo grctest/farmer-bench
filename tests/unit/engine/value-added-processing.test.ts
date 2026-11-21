@@ -85,7 +85,7 @@ describe('value-added processing', () => {
     expect(processed.state.finance.cashCents).toBeLessThan(cashBefore);
   });
 
-  test('wrong product, unknown line and over-capacity lots are refused', () => {
+  test('wrong product and unknown line are refused; oversized lots process up to the daily cap', () => {
     const { state, lineId } = lineAndLot();
     expect(
       processValueAddedBatch(state, lineId, 'LOT-NOPE', state.clock),
@@ -112,12 +112,30 @@ describe('value-added processing', () => {
         },
       ],
     };
+    const partial = processValueAddedBatch(
+      wrong,
+      lineId,
+      'LOT-WRONG',
+      state.clock,
+    );
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) throw new TypeError('partial processing failed');
+    expect(partial.data.processedKg).toBe(120);
     expect(
-      processValueAddedBatch(wrong, lineId, 'LOT-WRONG', state.clock),
-    ).toMatchObject({
-      ok: false,
-      code: 'CAPACITY_EXCEEDED',
-    });
+      partial.state.inventory.find((lot) => lot.id === 'LOT-WRONG')?.quantity,
+    ).toBe(380);
+    expect(
+      partial.state.extendedSystems?.valueAdded?.processedTodayKgByLine?.[
+        lineId
+      ],
+    ).toBe(120);
+    const second = processValueAddedBatch(
+      partial.state,
+      lineId,
+      'LOT-WRONG',
+      state.clock,
+    );
+    expect(second).toMatchObject({ ok: false, code: 'CAPACITY_EXCEEDED' });
   });
 
   test('finished goods spoil once after their shelf life', () => {

@@ -228,9 +228,7 @@ describe('dry-run boundary', () => {
   test('unsupported dry_run is rejected and night previews are gated', async () => {
     const run = await createRun({ seed: 'wave-h-dryrun' });
     const session = createSession(run);
-    const unsupported = await invokeTool(session, 'plant_field', {
-      fieldId: 'F-001',
-      crop: 'corn',
+    const unsupported = await invokeTool(session, 'get_observation', {
       dry_run: true,
     });
     expect(unsupported.code).toBe('VALIDATION_ERROR');
@@ -274,7 +272,7 @@ describe('owner-injury and day-end transparency', () => {
     });
     expect(result.code).toBe('OWNER_CAPABILITY_BLOCKED');
     expect(result.data).toMatchObject({
-      alternatives: ['get_owner_status', 'end_day'],
+      alternatives: ['get_owner_status', 'rest_until_fit', 'end_day'],
     });
     expect(
       (result.data as { expectedRecoveryDay: number }).expectedRecoveryDay,
@@ -284,7 +282,7 @@ describe('owner-injury and day-end transparency', () => {
   test('end_day outside reflection reports the skipped-day preview', async () => {
     const run = await createRun({ seed: 'wave-h-endday' });
     const session = createSession(run);
-    const result = await invokeTool(session, 'end_day');
+    const result = await invokeTool(session, 'advance_one_day');
     expect(result.code).toBe('OK');
     expect(result.data).toMatchObject({
       skippedDay: { enablingTool: 'end_phase' },

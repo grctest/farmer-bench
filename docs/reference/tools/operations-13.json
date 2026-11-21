@@ -1,14 +1,14 @@
 [
   {
-    "name": "enroll_land_enterprise",
-    "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+    "name": "investigate_security_alarm",
+    "description": "Investigate one open alarm at a real labour cost and clear its alert.",
     "domain": "operations",
-    "action": "enroll_land_enterprise",
+    "action": "investigate_security_alarm",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "enroll_land_enterpriseInput",
-      "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+      "title": "investigate_security_alarmInput",
+      "description": "Investigate one open alarm at a real labour cost and clear its alert.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -16,6 +16,12 @@
           "type": "number"
         },
         "action": {
+          "type": "string"
+        },
+        "alarmId": {
+          "type": "string"
+        },
+        "alarm_id": {
           "type": "string"
         },
         "amountCents": {
@@ -83,6 +89,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -101,12 +110,6 @@
         "dueYearIndex": {},
         "endDay": {
           "type": "number"
-        },
-        "enrollmentId": {
-          "type": "string"
-        },
-        "enrollment_id": {
-          "type": "string"
         },
         "eventId": {
           "type": "string"
@@ -167,7 +170,6 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -293,6 +295,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -322,16 +325,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "enroll_land_enterpriseOutput",
+      "title": "investigate_security_alarmOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -355,15 +363,15 @@
     }
   },
   {
-    "name": "terminate_land_enterprise",
-    "description": "End an active land enterprise early and repay the published share of its annual payment.",
+    "name": "get_security_status",
+    "description": "Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.",
     "domain": "operations",
-    "action": "terminate_land_enterprise",
-    "phase": "M/A/E",
+    "action": "get_security_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "terminate_land_enterpriseInput",
-      "description": "End an active land enterprise early and repay the published share of its annual payment.",
+      "title": "get_security_statusInput",
+      "description": "Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -438,10 +446,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -456,12 +466,6 @@
         "dueYearIndex": {},
         "endDay": {
           "type": "number"
-        },
-        "enrollmentId": {
-          "type": "string"
-        },
-        "enrollment_id": {
-          "type": "string"
         },
         "eventId": {
           "type": "string"
@@ -478,9 +482,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -525,11 +526,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -577,9 +574,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -588,9 +582,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -644,9 +635,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -663,9 +652,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -673,19 +659,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "terminate_land_enterpriseOutput",
+      "title": "get_security_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

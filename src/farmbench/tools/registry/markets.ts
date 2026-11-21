@@ -41,6 +41,7 @@ import {
 } from '../../engine/livestock-welfare.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
 import {
+  counterpartySalePriceCents,
   deliveryEnforcementEnabled,
   futuresSettlementEntries,
 } from '../../engine/market-system.ts';
@@ -56,7 +57,7 @@ import {
   sellSpot,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import { recordSaleReputation } from '../../engine/reputation.ts';
+import { COUNTERPARTY, recordSaleReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   spotSaleFrictionCents,
@@ -199,8 +200,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'qty', 0),
         );
         const marketCrop = crop === 'corn_early' ? 'corn' : crop;
-        const quote = marketPrice(
-          state.market ?? createMarketState(),
+        const quote = counterpartySalePriceCents(
+          state,
+          COUNTERPARTY.elevator,
           marketCrop,
         );
         const cropDefinition = context?.catalog?.crops.crops.find(

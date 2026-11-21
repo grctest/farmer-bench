@@ -13,6 +13,7 @@ import {
   type Observation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
+import { visibleProfitOpportunities } from '../engine/profit-opportunities.ts';
 import {
   availableTools,
   type BatchCall,
@@ -94,6 +95,7 @@ const PROMPT_TEMPLATE_LINES = [
   'Plant inside the crop window; a freeze forecast needs frostOverride on planting.',
   'Reflection blocks end_phase; call end_day or reflect to resume farming.',
   'Batch reads in one calls array; every round is charged (morning allows 5).',
+  'sell_spot requires crop === lot.productId; pass lotId and scheduleHaul to settle a specific graded lot.',
 ] as const;
 
 /** Compact argument cheat-sheet for the core farming mutations. */
@@ -118,7 +120,7 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   terminate_crop: ['field_id', 'machine_id', 'operator'],
   start_work_order: ['operation', 'field_id'],
   activate_work_order: ['id', 'machineId', 'operatorId'],
-  sell_spot: ['crop', 'qty'],
+  sell_spot: ['crop', 'lotId', 'qty', 'scheduleHaul'],
   order_input: ['product', 'qty'],
   store_grain: ['lotId', 'structureId'],
   haul_load: ['lotId', 'quantity'],
@@ -137,6 +139,42 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   enroll_insurance: ['crop', 'insuredAcres'],
   record_farm_plan: ['plannedRevenueCents', 'plannedExpenseCents'],
 };
+
+/** Maximum tool names emitted in the text prompt; native schemas remain complete. */
+const MAX_PROMPT_TOOL_NAMES = 200;
+
+/** Strategy-critical tools that must never fall past the text-prompt cut. */
+const EXPANSION_TOOL_NAMES: readonly string[] = [
+  'manage_greenhouse',
+  'build_postharvest_line',
+  'process_harvest_lot',
+  'get_postharvest_status',
+  'build_protected_structure',
+  'get_protected_structure_status',
+  'raise_transplants',
+  'plant_transplants',
+  'build_fish_pond',
+  'stock_fish_pond',
+  'harvest_fish_pond',
+  'care_for_fish_pond',
+  'get_fish_pond_status',
+  'terminate_intercrop',
+  'plant_intercrop',
+];
+
+/** Curates the visible tool-name slice so expansion tools are discoverable. */
+function visibleToolNames(session: ToolSession): readonly string[] {
+  const available = availableTools(session).filter(
+    (name) => !PLACEHOLDER_TOOL_NAMES.has(name),
+  );
+  const priority = new Set<string>(EXPANSION_TOOL_NAMES);
+  for (const lever of visibleProfitOpportunities(session.run.state)) {
+    priority.add(lever.tool);
+  }
+  const head = available.filter((name) => priority.has(name));
+  const tail = available.filter((name) => !priority.has(name));
+  return [...head, ...tail].slice(0, MAX_PROMPT_TOOL_NAMES);
+}
 
 /** Serialized observation bodies keyed by state identity + view version. */
 const OBSERVATION_BODY_CACHE = new WeakMap<object, Map<string, string>>();
@@ -168,19 +206,31 @@ export function buildDayPrompt(
   const observability =
     options.observability ?? session.observability ?? 'full';
   const perturbation = options.perturbation ?? 'baseline';
+  const clock = session.run.state.clock;
+  const maxRounds = session.reflectionPhase
+    ? MAX_REFLECTION_ROUNDS
+    : PHASE_WINDOWS[clock.phase].maxRounds;
+  const roundsUsed = session.reflectionPhase
+    ? session.reflectionRoundsUsed
+    : session.roundsUsed;
   const observation = applyObservability(
     cachedObservation(session.run.state, {
       ...(options.transcript === undefined
         ? {}
         : { transcript: options.transcript }),
       navCents: navSnapshot(session.run).navCents,
+      rounds: {
+        used: roundsUsed,
+        left: Math.max(0, maxRounds - roundsUsed),
+        max: maxRounds,
+        phase: clock.phase,
+      },
     }),
     {
       level: observability,
       seed: session.run.seed,
     },
   );
-  const clock = session.run.state.clock;
   const stanceLine = stancePromptLine(stance);
   const todayTranscript = transcript
     .filter(
@@ -218,7 +268,7 @@ export function buildDayPrompt(
       PROMPT_TEMPLATE_LINES[0]
         .replace('{version}', PROMPT_TEMPLATE_VERSION)
         .replace('{hash}', PROMPT_TEMPLATE_HASH),
-      `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}/${session.reflectionPhase ? MAX_REFLECTION_ROUNDS : PHASE_WINDOWS[clock.phase].maxRounds}; batch reads to conserve rounds.`,
+      `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}/${maxRounds}; batch reads to conserve rounds.`,
       ...(session.reflectionPhase === true
         ? [
             'Reflection pending: call `reflect` or `end_day`; farming tools unlock after reflection.',
@@ -229,10 +279,7 @@ export function buildDayPrompt(
             'Night is passive (no tool calls): `manage_water_ops` frost arms, `set_automation` irrigation timers and standing drying/manure rules resolve on the Night tick. Commit them before end_phase.',
           ]
         : []),
-      `Available tools: ${availableTools(session)
-        .filter((name) => !PLACEHOLDER_TOOL_NAMES.has(name))
-        .slice(0, 200)
-        .join(', ')}.`,
+      `Available tools: ${visibleToolNames(session).join(', ')}.`,
       ...(options.includeToolSignatures === true
         ? (() => {
             const core = renderCoreToolSignatures(availableTools(session));

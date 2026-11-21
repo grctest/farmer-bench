@@ -7,6 +7,11 @@ import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
+import {
+  diseaseIntervalInoculum,
+  ROTATION_INTERVAL_YEARS,
+  yearsSinceCrop,
+} from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import {
   isHeterogeneousField,
@@ -14,6 +19,11 @@ import {
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
+import {
+  postStewardshipFine,
+  programmeIdForContract,
+  seedSkuGateMet,
+} from '../engine/specialty-contracts.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   finalPlantingDayForCrop,
@@ -21,7 +31,7 @@ import {
   replantEconomics,
   timingSlopeForCrop,
 } from '../engine/timing-curves.ts';
-import { varietiesForCrop } from '../engine/varieties.ts';
+import { germinationFactor, varietiesForCrop } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
 import { dailyWeather } from '../engine/weather.ts';
 import {
@@ -396,11 +406,13 @@ export function createPlantingWorkOrder(
       return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
     }
     if (lot.seedLot?.traitLicensed === false) {
+      const fined = postStewardshipFine(state, state.clock, true);
       return {
-        state,
+        state: fined.state,
         code: 'LICENSE_REQUIRED',
         data: {
           seedLotId,
+          fineCents: fined.audit.fineCents,
           reason: 'saving patented trait seed is a licence breach',
         },
       };
@@ -467,6 +479,28 @@ export function createPlantingWorkOrder(
       : tenderRaw === true || tenderRaw === 'true' || tenderRaw === 1;
   const contractId =
     stringArgAny(input, 'contractId', 'contract_id', 'contract') || undefined;
+  const programmeId = programmeIdForContract(state, contractId);
+  if (programmeId !== undefined) {
+    const skuId =
+      (seedLotId === undefined
+        ? undefined
+        : state.inventory.find((candidate) => candidate.id === seedLotId)
+            ?.productId) ?? seedProductId;
+    if (!seedSkuGateMet(programmeId, skuId)) {
+      return {
+        state,
+        code: 'UNKNOWN_PRODUCT',
+        data: {
+          fieldId,
+          cropId,
+          contractId,
+          programmeId,
+          seedSkuId: skuId,
+          reason: 'seed SKU is not approved for the signed programme',
+        },
+      };
+    }
+  }
   const finalOverrideRaw =
     input['finalPlantingOverride'] ?? input['final_planting_override'];
   const finalPlantingOverride =
@@ -549,9 +583,48 @@ export function createPlantingWorkOrder(
   // cold seedbed and off-window planting reduce germination/fitness downstream.
   // Per-crop seedbed gate from the planting-slopes table (flat 4 C fallback
   // for crops without a published gate): cold soil warns, never blocks.
-  const coldGateC = timingSlopeForCrop(crop.id)?.slope.minSoilTempC ?? 4;
+  const timingSlope = timingSlopeForCrop(crop.id);
+  const coldGateC = timingSlope?.slope.minSoilTempC ?? 4;
   if (Number.isFinite(soilTempC) && soilTempC < coldGateC) {
     warnings.push(`cold_seedbed:${soilTempC.toFixed(1)}C`);
+  }
+  const coldGerminationMinC = coldGateC - (variety?.coldTolerance ?? 0) * 4;
+  const predictedSeedQuality =
+    timingSlope !== null && Number.isFinite(soilTempC)
+      ? germinationFactor(soilTempC, coldGerminationMinC, 1)
+      : 1;
+  const isRootCrop = crop.id === 'potato' || crop.id === 'sugar_beet';
+  if (predictedSeedQuality <= 0 && isRootCrop) {
+    return {
+      state,
+      code: 'COLD_SEEDBED_ZERO_YIELD',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        soilTempC,
+        minGerminationTempC: coldGerminationMinC,
+        predictedSeedQuality,
+        advice: `wait for soil temperature of at least ${coldGerminationMinC.toFixed(1)}C`,
+      },
+    };
+  }
+  const rotationIntervalYears = ROTATION_INTERVAL_YEARS[crop.id] ?? 1;
+  const yearsSinceHere = yearsSinceCrop(
+    field.fieldHistory,
+    crop.id,
+    state.clock.yearIndex,
+  );
+  const rotationInoculum = diseaseIntervalInoculum({
+    history: field.fieldHistory,
+    cropId: crop.id,
+    currentYearIndex: state.clock.yearIndex,
+  });
+  const rotationViolated =
+    yearsSinceHere !== null && yearsSinceHere < rotationIntervalYears;
+  if (rotationViolated) {
+    warnings.push(
+      `rotation_interval_short:${crop.id}:${yearsSinceHere}of${rotationIntervalYears}y:inoculum_${rotationInoculum.toFixed(2)}`,
+    );
   }
   // Priced free will, surfaced up front.
   if (field.plowRequiredNext === true) {
@@ -744,6 +817,13 @@ export function createPlantingWorkOrder(
       ...asRecord(result.data),
       seedCostCents,
       seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
+      rotationInterval: {
+        cropId: crop.id,
+        intervalYears: rotationIntervalYears,
+        yearsSince: yearsSinceHere,
+        inoculum: rotationInoculum,
+        violated: rotationViolated,
+      },
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(crpWarnings.length > 0 ? { crpWarnings } : {}),
     },
@@ -888,6 +968,29 @@ function createZonedPlantingWorkOrder(
             acres: zone.acres,
           })),
         };
+  const zoneContractId =
+    stringArgAny(input, 'contractId', 'contract_id', 'contract') || undefined;
+  const zoneProgrammeId = programmeIdForContract(state, zoneContractId);
+  if (zoneProgrammeId !== undefined) {
+    const seedSkuId =
+      typeof input['seedSkuId'] === 'string'
+        ? input['seedSkuId']
+        : `seed-${cropId}`;
+    if (!seedSkuGateMet(zoneProgrammeId, seedSkuId)) {
+      return {
+        state,
+        code: 'UNKNOWN_PRODUCT',
+        data: {
+          fieldId,
+          cropId,
+          contractId: zoneContractId,
+          programmeId: zoneProgrammeId,
+          seedSkuId,
+          reason: 'seed SKU is not approved for the signed programme',
+        },
+      };
+    }
+  }
   const effectData: WorkOrderEffectData = {
     kind: 'plant_crop',
     cropId,

@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_livestock_movements",
-    "description": "Return premises-ID movement records, certificates and standstill orders.",
+    "name": "manage_herd_work",
+    "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.",
     "domain": "livestock",
-    "action": "get_movements",
-    "phase": "*",
+    "action": "manage_herd_work",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_livestock_movementsInput",
-      "description": "Return premises-ID movement records, certificates and standstill orders.",
+      "title": "manage_herd_workInput",
+      "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,11 +83,17 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
+        "day": {
+          "type": "number"
+        },
         "daysLate": {},
+        "daysSinceFec": {},
         "deniedCents": {
           "type": "number"
         },
@@ -106,6 +112,7 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "fecEpg": {},
         "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
@@ -117,9 +124,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -161,14 +165,11 @@
         "inventoryLotId": {
           "type": "string"
         },
+        "kind": {},
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -216,9 +217,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -227,9 +225,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -254,6 +249,9 @@
           "type": "number"
         },
         "sessionId": {
+          "type": "string"
+        },
+        "session_id": {
           "type": "string"
         },
         "shares": {},
@@ -283,9 +281,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -302,9 +298,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -312,19 +305,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "get_livestock_movementsOutput",
+      "title": "manage_herd_workOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +343,15 @@
     }
   },
   {
-    "name": "give_colostrum",
-    "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
+    "name": "get_herd_status",
+    "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
     "domain": "livestock",
-    "action": "colostrum",
+    "action": "get_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "give_colostrumInput",
-      "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
+      "title": "get_herd_statusInput",
+      "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -399,7 +394,6 @@
         "callPct": {
           "type": "number"
         },
-        "calves": {},
         "cancelFeeCents": {
           "type": "number"
         },
@@ -432,6 +426,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -441,6 +438,7 @@
           "type": "number"
         },
         "description": {},
+        "detail": {},
         "distanceKm": {
           "type": "number"
         },
@@ -517,8 +515,6 @@
         "lineId": {
           "type": "string"
         },
-        "litres": {},
-        "litresPerCalf": {},
         "loan_id": {
           "type": "string"
         },
@@ -546,6 +542,7 @@
         "offerId": {
           "type": "string"
         },
+        "offset": {},
         "operatorId": {
           "type": "string"
         },
@@ -637,6 +634,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -666,16 +664,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "give_colostrumOutput",
+      "title": "get_herd_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

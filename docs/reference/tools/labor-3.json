@@ -1,14 +1,14 @@
 [
   {
-    "name": "fire_worker",
-    "description": "Terminate employment for a hired worker (releases future capacity).",
+    "name": "set_worker_schedule",
+    "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
     "domain": "labor",
-    "action": "fire",
+    "action": "schedule",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "fire_workerInput",
-      "description": "Terminate employment for a hired worker (releases future capacity).",
+      "title": "set_worker_scheduleInput",
+      "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,6 +83,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -102,6 +105,8 @@
         "endDay": {
           "type": "number"
         },
+        "escalationContact": {},
+        "escalation_contact": {},
         "eventId": {
           "type": "string"
         },
@@ -141,6 +146,7 @@
         "horizonDays": {
           "type": "number"
         },
+        "housing": {},
         "id": {
           "type": "string"
         },
@@ -257,6 +263,9 @@
           "type": "string"
         },
         "shares": {},
+        "shiftHours": {
+          "type": "number"
+        },
         "site": {},
         "siteId": {
           "type": "string"
@@ -280,12 +289,16 @@
         "supplier_id": {
           "type": "string"
         },
+        "timeOffDays": {
+          "type": "number"
+        },
         "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,6 +328,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -328,7 +342,7 @@
       }
     },
     "outputSchema": {
-      "title": "fire_workerOutput",
+      "title": "set_worker_scheduleOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -352,15 +366,15 @@
     }
   },
   {
-    "name": "pay_bonus",
-    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+    "name": "assign_task",
+    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
     "domain": "labor",
-    "action": "bonus",
+    "action": "assign",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "pay_bonusInput",
-      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+      "title": "assign_taskInput",
+      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -400,12 +414,6 @@
         "bin_id": {
           "type": "string"
         },
-        "bonusCents": {
-          "type": "number"
-        },
-        "bonus_cents": {
-          "type": "number"
-        },
         "callPct": {
           "type": "number"
         },
@@ -441,6 +449,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -457,9 +468,12 @@
           "type": "number"
         },
         "dueYearIndex": {},
+        "duration": {},
         "endDay": {
           "type": "number"
         },
+        "escalationContact": {},
+        "escalation_contact": {},
         "eventId": {
           "type": "string"
         },
@@ -499,6 +513,9 @@
         "horizonDays": {
           "type": "number"
         },
+        "hours": {
+          "type": "number"
+        },
         "id": {
           "type": "string"
         },
@@ -513,12 +530,15 @@
           "type": "string"
         },
         "inspectorSignoff": {},
+        "instruction": {},
+        "instructionText": {},
         "insuredAcres": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
+        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -595,12 +615,6 @@
           "type": "number"
         },
         "quantityL": {},
-        "raisePct": {
-          "type": "number"
-        },
-        "raise_pct": {
-          "type": "number"
-        },
         "rate": {
           "type": "number"
         },
@@ -638,18 +652,28 @@
         "startDay": {
           "type": "number"
         },
+        "stopRule": {},
+        "stop_rule": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
+        "targetId": {
+          "type": "string"
+        },
+        "target_id": {
+          "type": "string"
+        },
+        "task": {},
         "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -679,6 +703,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -692,7 +717,7 @@
       }
     },
     "outputSchema": {
-      "title": "pay_bonusOutput",
+      "title": "assign_taskOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -46,6 +46,7 @@ import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
 import {
   isOwnerUnavailable,
+  ownerCapacityMultiplier,
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
@@ -336,6 +337,48 @@ export function runScheduler(
     }
     availableSlots -= 1;
 
+    const boundOperator = order.operatorId;
+    const knownOperator =
+      boundOperator === 'W-owner' ||
+      (boundOperator !== null &&
+        (state.labour?.workers.some((worker) => worker.id === boundOperator) ??
+          false));
+    if (
+      knownOperator &&
+      boundOperator !== null &&
+      !operatorQualifiedForOperation(
+        state,
+        boundOperator,
+        order.operation,
+        order,
+      )
+    ) {
+      const ownerInjured =
+        boundOperator === 'W-owner' &&
+        isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
+        );
+      const reason = ownerInjured
+        ? 'paused_owner_injury'
+        : 'operator no longer qualified';
+      const pausedOrder = pauseWorkOrder(
+        order,
+        'operator',
+        reason,
+        completedClock.day,
+        completedClock.yearIndex,
+      );
+      byId.set(order.id, pausedOrder);
+      paused.push(order.id);
+      effects.push({
+        type: 'emit',
+        code: ownerInjured ? 'PAUSED_OWNER_INJURY' : 'WORK_ORDER_PAUSED',
+        message: `${order.id} paused: ${reason}`,
+      });
+      continue;
+    }
+
     const field = fieldById.get(order.fieldId);
     if (
       field === undefined ||
@@ -381,8 +424,15 @@ export function runScheduler(
     // Slip coupling: fatigue/sleep/stress shave productive hours off the
     // nameplate rate, so hero schedules slow down instead of running free.
     const slip = slipForOperator(state, order.operatorId, hours);
+    const ownerFactor =
+      order.operatorId === 'W-owner'
+        ? ownerCapacityMultiplier(state.extendedSystems?.ownerInjury)
+        : 1;
     const productiveHours =
-      hours * machineWorkRateFactor(machine.condition) * (1 - slip);
+      hours *
+      machineWorkRateFactor(machine.condition) *
+      (1 - slip) *
+      ownerFactor;
     const advanced = {
       ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
       lastProgressHours: hours,
@@ -958,14 +1008,31 @@ export function createSchedulerSystem(
       ) {
         const notices = [...working.notices];
         let idleWhilePausedHours = 0;
+        const ownerUnavailable = isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
+        );
         const workOrders = working.workOrders.map((order) => {
           let carried = order;
+          const ownerPaused =
+            carried.status === 'paused_operator' &&
+            carried.pausedReason === 'paused_owner_injury';
           if (
             carried.status === 'paused_operator' &&
             carried.pausedDay !== null &&
-            completedClock.day - carried.pausedDay >= AUTO_CANCEL_PAUSED_DAYS
+            completedClock.day - carried.pausedDay >= AUTO_CANCEL_PAUSED_DAYS &&
+            !(ownerPaused && ownerUnavailable)
           ) {
             carried = cancelWorkOrder(carried, 'stale_paused_order');
+          }
+          if (ownerPaused && carried.status === 'paused_operator') {
+            carried = ownerUnavailable
+              ? {
+                  ...carried,
+                  pausedDay: completedClock.day,
+                  pausedYearIndex: completedClock.yearIndex,
+                }
+              : { ...carried, pausedReason: 'owner recovered' };
           }
           carried = nightlyOperatorRelease(carried);
           carried = releaseStaleMachine(carried, completedClock.day);
@@ -1015,10 +1082,16 @@ export function createSchedulerSystem(
           return carried;
         });
         working = { ...working, workOrders, notices };
+        const resumableOperators = availableOperatorIds(
+          working,
+          capacity.windowHours,
+        );
         const resumePlan = autoResumePlan(workOrders, (order) => ({
           currentDay: completedClock.day,
           windowOpen: true,
-          operatorAvailable: order.operatorId !== null,
+          operatorAvailable:
+            resumableOperators.length > 0 &&
+            !(order.operatorId === 'W-owner' && ownerUnavailable),
         }));
         const plannedResumes = resumePlan.filter(
           (entry) => entry.decision.action === 'resume',

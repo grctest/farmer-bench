@@ -14,7 +14,10 @@ import {
   reputationBand,
   reputationReport,
 } from '../../engine/reputation.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import type {
+  FarmState,
+  RentRenegotiationState,
+} from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -527,20 +530,44 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             data: { leaseId },
           };
         }
+        const renegotiations = state.landAuctions?.renegotiations ?? [];
+        const request: RentRenegotiationState = {
+          id: `RENEG-COMMUNITY-${state.clock.yearIndex}-${state.clock.day}-${renegotiations.length + 1}`,
+          leaseId,
+          requestedYearIndex: state.clock.yearIndex,
+          requestedDay: state.clock.day,
+          currentRentCents: agreement.annualRentCents,
+          proposedRentCents: agreement.annualRentCents,
+          status: 'pending',
+        };
         const landlord = getCounterpartyReputation(state, 'landlord');
         const discountPct =
           landlord.score >= 65 ? Math.min(5, (landlord.score - 60) / 5) : 0;
         if (discountPct <= 0) {
           return {
-            state: adjustReputation(
-              state,
-              'landlord',
-              -2,
-              'lease renegotiation refused',
-              state.clock,
-            ),
+            state: {
+              ...adjustReputation(
+                state,
+                'landlord',
+                -2,
+                'lease renegotiation refused',
+                state.clock,
+              ),
+              landAuctions: {
+                ...(state.landAuctions ?? {}),
+                renegotiations: [
+                  ...renegotiations,
+                  {
+                    ...request,
+                    status: 'refused' as const,
+                    decidedYearIndex: state.clock.yearIndex,
+                    decidedDay: state.clock.day,
+                  },
+                ],
+              },
+            },
             code: 'RENEGOTIATION_REFUSED',
-            data: { leaseId, landlordScore: landlord.score },
+            data: { leaseId, landlordScore: landlord.score, request },
           };
         }
         const discountCents = Math.round(
@@ -572,6 +599,19 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ),
             leases: { agreements },
             land: { ...state.land, parcels },
+            landAuctions: {
+              ...(state.landAuctions ?? {}),
+              renegotiations: [
+                ...renegotiations,
+                {
+                  ...request,
+                  proposedRentCents: updated.annualRentCents,
+                  status: 'accepted' as const,
+                  decidedYearIndex: state.clock.yearIndex,
+                  decidedDay: state.clock.day,
+                },
+              ],
+            },
           },
           code: 'OK',
           data: {
@@ -580,6 +620,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             discountCents,
             annualRentCents: updated.annualRentCents,
             installments: updated.installments,
+            request: {
+              ...request,
+              proposedRentCents: updated.annualRentCents,
+              status: 'accepted' as const,
+            },
           },
         };
       },

@@ -54,6 +54,8 @@ import { advanceManureStorageNight } from './manure-storage.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
 import type { TickSystem } from './tick.ts';
 
+export const ANCILLARY_DOMINANCE_NOTICE_CODE = 'ANCILLARY_DOMINANCE';
+
 export { DEFAULT_INSPECTION_PROBABILITY } from './finance/night-context.ts';
 export { createInsurancePolicy } from './insurance-engine.ts';
 export { createLeaseAgreement } from './lease-engine.ts';

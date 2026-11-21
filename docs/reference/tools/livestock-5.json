@@ -1,14 +1,14 @@
 [
   {
-    "name": "husbandry_task",
-    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "name": "check_rotation",
+    "description": "Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.",
     "domain": "livestock",
-    "action": "husbandry",
+    "action": "check_rotation",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "husbandry_taskInput",
-      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "title": "check_rotationInput",
+      "description": "Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,16 +83,17 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
         },
         "description": {},
-        "disposalMethod": {},
         "distanceKm": {
           "type": "number"
         },
@@ -118,9 +119,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -156,8 +154,6 @@
           "type": "string"
         },
         "inspectorSignoff": {},
-        "instruction": {},
-        "instructionText": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -167,11 +163,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -189,7 +181,6 @@
         "machine_id": {
           "type": "string"
         },
-        "method": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -214,14 +205,10 @@
         "outputProductId": {
           "type": "string"
         },
-        "pathogen": {},
         "policyId": {
           "type": "string"
         },
         "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
           "type": "string"
         },
         "priceCents": {
@@ -232,9 +219,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -285,17 +269,13 @@
         "supplier_id": {
           "type": "string"
         },
-        "task": {},
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
-        "type": {},
         "unit": {},
         "unitStructure": {},
         "units": {
@@ -309,9 +289,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -319,19 +296,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "husbandry_taskOutput",
+      "title": "check_rotationOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -355,15 +334,15 @@
     }
   },
   {
-    "name": "get_welfare_report",
-    "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "name": "graze_paddock",
+    "description": "Graze a paddock with one herd for one or more days; gates on fence, water and rest, depletes forage and reports overgrazing.",
     "domain": "livestock",
-    "action": "get_welfare",
-    "phase": "*",
+    "action": "graze_paddock",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_welfare_reportInput",
-      "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "title": "graze_paddockInput",
+      "description": "Graze a paddock with one herd for one or more days; gates on fence, water and rest, depletes forage and reports overgrazing.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -438,10 +417,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -472,9 +453,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -519,11 +497,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -571,9 +545,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -582,9 +553,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -638,9 +606,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -657,9 +623,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -667,19 +630,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "get_welfare_reportOutput",
+      "title": "graze_paddockOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -14,6 +14,8 @@ import {
 /** Canonical sorted tool-name union across every registry module. */
 const EXPECTED_TOOL_NAMES = [
   'activate_work_order',
+  'advance_aquaculture_night',
+  'advance_one_day',
   'appeal_contract_default',
   'appeal_insurance_denial',
   'apply_certification',
@@ -49,6 +51,7 @@ const EXPECTED_TOOL_NAMES = [
   'cancel_forward_contract',
   'cancel_input_order',
   'cancel_work_order',
+  'check_rotation',
   'claim_disaster_aid',
   'claim_force_majeure',
   'claim_non_crop_loss',
@@ -80,6 +83,7 @@ const EXPECTED_TOOL_NAMES = [
   'euthanize_livestock',
   'fence_check',
   'fertilise_field',
+  'file_acreage_report',
   'file_complaint',
   'file_labour_compliance',
   'file_lender_package',
@@ -100,6 +104,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_climate',
   'get_community',
   'get_competitors',
+  'get_contractor_market',
   'get_contractor_rate',
   'get_coop_equity',
   'get_coop_status',
@@ -121,6 +126,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_fields',
   'get_finance',
   'get_financial_report',
+  'get_fish_pond_status',
   'get_force_majeure',
   'get_forecast_calibration',
   'get_fsa_payment',
@@ -183,6 +189,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_sensors',
   'get_shared_market',
   'get_soil_report',
+  'get_soil_status',
   'get_soybean_nitrogen_guidance',
   'get_specialty_terms',
   'get_species_status',
@@ -215,6 +222,7 @@ const EXPECTED_TOOL_NAMES = [
   'give_colostrum',
   'give_lease_notice',
   'graze_cover_crop',
+  'graze_paddock',
   'harvest_field',
   'harvest_fish_pond',
   'harvest_perennial_block',
@@ -239,6 +247,7 @@ const EXPECTED_TOOL_NAMES = [
   'make_negotiation_offer',
   'manage_bees',
   'manage_consultation',
+  'manage_fish_pond',
   'manage_forage',
   'manage_greenhouse',
   'manage_harvest',
@@ -327,12 +336,15 @@ const EXPECTED_TOOL_NAMES = [
   'request_task_clarification',
   'resolve_night_emergency',
   'respond_to_incident',
+  'rest_until_fit',
   'resume_work_order',
+  'retire_enterprise',
   'roll_forward_contract',
   'rotate_pasture',
   'run_herd_diagnostic',
   'run_security_patrol',
   'run_strip_trial',
+  'sample_lot',
   'schedule_coop_capital_call',
   'schedule_delivery',
   'schedule_fertigation',
@@ -343,6 +355,7 @@ const EXPECTED_TOOL_NAMES = [
   'scout_field',
   'scout_field_visit',
   'scout_wildlife',
+  'sell_bulk_lot',
   'sell_direct',
   'sell_fish',
   'sell_forage',
@@ -413,7 +426,8 @@ describe('tool registry inventory', () => {
 
   test('dry-run previews stay scoped to mutating domains', () => {
     expect(toolAcceptsDryRun('borrow_operating_line')).toBe(true);
-    expect(toolAcceptsDryRun('plant_field')).toBe(false);
+    expect(toolAcceptsDryRun('plant_field')).toBe(true);
+    expect(toolAcceptsDryRun('get_owner_status')).toBe(false);
     expect(toolAcceptsDryRun('get_observation')).toBe(false);
   });
 });

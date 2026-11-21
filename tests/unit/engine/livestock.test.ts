@@ -161,7 +161,7 @@ describe('livestock', () => {
     const waterShort = updateLivestock({ ...group, waterReserveL: 0 }, update);
 
     expect(fullySupplied.productUnits).toBe(20);
-    expect(feedShort.productUnits).toBe(10);
+    expect(feedShort.productUnits).toBe(9);
     expect(waterShort.productUnits).toBe(0);
   });
 });

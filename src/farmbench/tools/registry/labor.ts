@@ -12,6 +12,8 @@ import type { WorkerState } from '../../engine/labor.ts';
 import {
   applyCertificationInspection,
   compileInspectionPacket,
+  crewStrategyHint,
+  externalLaborAllowed,
   HIRE_MARKET_BASE_COST_CENTS,
   hireMarketCandidate,
   hireMarketPoolSize,
@@ -39,7 +41,11 @@ import {
   unattendedLossCoverFactor,
   upsertWorkerSeam,
 } from '../../engine/task-assignments.ts';
-import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
+import {
+  isOwnerUnavailable,
+  ownerRecoveryGuidance,
+} from '../../engine/wellbeing-system.ts';
+import { workerSkillFactor } from '../../engine/workforce.ts';
 import {
   asRecord,
   numberArg,
@@ -68,6 +74,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'hire',
       phase: 'M/A/E',
+      available: externalLaborAllowed,
       description:
         'Hire a worker (role operator/field/livestock/logistics/foreman — foremen supervise hands and may review delegated work; skill 0.3-2.0, or draw a seeded market candidate with index and no explicit skill; wage within catalog bands; optional certifications like sprayer_applicator, cdl, equipment_training). $50 hiring cost, 14-day onboarding ramp for skill<0.8.',
       invoke: (state, args, context) => {
@@ -431,6 +438,49 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 47.1,
+    tool: {
+      name: 'rest_until_fit',
+      domain: 'labor',
+      action: 'rest_until_fit',
+      phase: 'M/A/E',
+      available: (state) =>
+        isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
+        ),
+      description:
+        'Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable.',
+      invoke: (state) => {
+        const guidance = ownerRecoveryGuidance(state);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...guidance,
+            message: `Resting until owner recovery (${guidance.owner.recoveryDaysRemaining} nights remaining)`,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 47.15,
+    tool: {
+      name: 'advance_one_day',
+      domain: 'labor',
+      action: 'advance_one_day',
+      phase: 'M/A/E',
+      description:
+        'Explicitly advance the simulation by one full day through the normal phase cascade (morning → afternoon → evening → night → next morning). Use this outside reflection; end_day is reserved for closing the reflection window and reports the day it would skip.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: { phase: state.clock.phase, day: state.clock.day },
+      }),
+    },
+  },
+  {
     order: 47.2,
     tool: {
       name: 'get_hire_market',
@@ -476,7 +526,13 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: { seasonPhase, weekIndex, poolSize, candidates },
+          data: {
+            seasonPhase,
+            weekIndex,
+            poolSize,
+            candidates,
+            crewHint: crewStrategyHint(state),
+          },
         };
       },
     },
@@ -620,7 +676,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'assign',
       phase: 'M/A/E',
       available: (state) =>
-        state.labour?.workers.some((worker) => worker.employed) ?? false,
+        externalLaborAllowed(state) &&
+        (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
         'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
       invoke: (state, args, context) => {
@@ -737,6 +794,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             stringArg(input, 'escalationContact') ||
             stringArg(input, 'escalation_contact') ||
             undefined,
+          skillFactor: workerSkillFactor(state, worker.id),
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
         });
         if (!planned.ok) {

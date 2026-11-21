@@ -108,6 +108,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -484,6 +487,7 @@
         "trafficLaneId": {
           "type": "string"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -535,6 +539,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneAcres": {
           "type": "number"
         },
@@ -561,7 +566,11 @@
         },
         "zones": {},
         "rateLPerAc": {},
-        "operator": {}
+        "operator": {},
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
       },
       "allOf": [
         {

@@ -36,11 +36,11 @@ export function setWorkerSchedule(
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Hiring, morale, and comp]]
-/** Estimates the likelihood that a worker will resign under current conditions. */
-export function resignationRisk(fatigue: number, payLate: boolean): number {
-  const base = fatigue / 100;
-  return payLate ? Math.min(1, base + 0.25) : base;
-}
+export {
+  type MoraleBand,
+  moraleBand,
+  resignationRisk,
+} from './crew-morale.ts';
 
 import { ONBOARDING_PEAK_PHASES } from './labour-ramp.ts';
 
@@ -114,15 +114,29 @@ export const TRAINING_SKILL_GAIN = 0.1;
 /** Hard ceiling on worker skill. */
 export const MAX_WORKER_SKILL = 2;
 
-/** Morale band surfaced to the agent. */
-export type MoraleBand = 'engaged' | 'steady' | 'strained' | 'quit-risk';
+declare module './state/advanced-systems-state.ts' {
+  interface RunConfigState {
+    readonly allowExternalLabor?: boolean;
+  }
+}
 
-/** Maps a 0..100 morale score to its published band. */
-export function moraleBand(morale: number): MoraleBand {
-  if (morale >= 70) return 'engaged';
-  if (morale >= 45) return 'steady';
-  if (morale >= 20) return 'strained';
-  return 'quit-risk';
+/** True when the run permits hiring or delegating to outside labour. */
+export function externalLaborAllowed(state: FarmState): boolean {
+  return state.runConfig?.allowExternalLabor !== false;
+}
+
+/** Strategy-aware one-line crew guidance derived from farm state. */
+export function crewStrategyHint(state: FarmState): string {
+  const employed =
+    state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
+  if (!externalLaborAllowed(state)) {
+    return employed === 0
+      ? 'crew: external labor disabled by run config; use owner hours and rest_until_fit'
+      : `crew: ${employed} hired; external labor disabled by run config`;
+  }
+  return employed === 0
+    ? 'crew: 0 hired; a solo run is viable — hire_worker and delegation are optional'
+    : `crew: ${employed} hired — hire_worker, get_org_chart and delegate_work_order are available`;
 }
 
 /**

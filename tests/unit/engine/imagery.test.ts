@@ -119,10 +119,12 @@ describe('precision imagery and decision support', () => {
   test('prescription refuses unzoned fields and stale readings', () => {
     const image = ordered();
     const orderId = image.extendedSystems?.imagery?.orders[0]?.id ?? '';
-    expect(applyImageryPrescription(image, orderId, image.clock)).toEqual({
-      ok: false,
-      code: 'PRECONDITION_FAILED',
-    });
+    const unzoned = applyImageryPrescription(image, orderId, image.clock);
+    expect(unzoned.ok).toBe(false);
+    if (unzoned.ok) throw new TypeError('expected rejection');
+    expect(unzoned.code).toBe('NO_MANAGEMENT_ZONES');
+    expect(unzoned.data?.enablingTool).toBe('soil_test');
+    expect(unzoned.data?.args).toEqual({ samplingMode: 'precision_grid' });
     const later = { ...image, clock: { ...image.clock, day: 300 } };
     expect(applyImageryPrescription(later, orderId, later.clock)).toEqual({
       ok: false,

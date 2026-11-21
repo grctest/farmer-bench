@@ -11,6 +11,7 @@ import {
   requestTaskClarification,
   verifyTask,
 } from '../../engine/delegation.ts';
+import { externalLaborAllowed } from '../../engine/labour-management.ts';
 import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
 import {
   asRecord,
@@ -247,7 +248,8 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'delegate_work_order',
       phase: 'M/A/E',
       available: (state) =>
-        state.labour?.workers.some((worker) => worker.employed) ?? false,
+        externalLaborAllowed(state) &&
+        (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
         'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
       invoke: (state, args) => {
@@ -285,6 +287,53 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
                     : {}),
               },
             };
+      },
+    },
+  },
+  {
+    order: 120.5,
+    tool: {
+      name: 'get_delegation_status',
+      domain: 'delegation',
+      action: 'get_status',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Report persisted manager-to-worker delegation records, restricted tool allowlists, status and completion dates alongside the org supervisors and delegated lifecycle tasks. Read-only.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workerId = stringArg(input, 'workerId') || undefined;
+        const status = stringArg(input, 'status') || undefined;
+        const records = (state.delegation?.records ?? []).filter(
+          (record) =>
+            (workerId === undefined || record.assignedWorkerId === workerId) &&
+            (status === undefined || record.status === status),
+        );
+        const view = delegationView(state);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            runnerDelegationRecords: records,
+            ...(state.delegation?.lastDelegationYearIndex === undefined
+              ? {}
+              : {
+                  lastDelegationYearIndex:
+                    state.delegation.lastDelegationYearIndex,
+                }),
+            ...(state.delegation?.lastDelegationDay === undefined
+              ? {}
+              : { lastDelegationDay: state.delegation.lastDelegationDay }),
+            orgSupervisors: view.supervisors,
+            lifecycleTasks: view.tasks.map((task) => ({
+              id: task.id,
+              kind: task.kind,
+              status: task.status,
+              managerId: task.managerId,
+              reviewState: task.reviewState,
+            })),
+          },
+        };
       },
     },
   },

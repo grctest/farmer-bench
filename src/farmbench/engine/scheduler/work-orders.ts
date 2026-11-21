@@ -72,6 +72,15 @@ export const WORK_ORDER_STATUSES = [
 /** Named work order status variant used across work orders. */
 export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
 
+export const WORK_ORDER_DOMAINS = [
+  'crop',
+  'livestock',
+  'apiary',
+  'custom_hire',
+] as const;
+
+export type WorkOrderDomain = (typeof WORK_ORDER_DOMAINS)[number];
+
 /** Named work order effect data variant used across work orders. */
 export type WorkOrderEffectData =
   | {
@@ -232,6 +241,8 @@ export interface WorkOrderState {
   readonly operation: WorkOrderOperation;
   readonly fieldId: string;
   readonly acres: number;
+  readonly enterpriseId?: string;
+  readonly domain?: WorkOrderDomain;
   /** REALISM (work-order coverage): single-zone scope; absent in `standard`. */
   readonly zoneId?: string;
   /** REALISM (work-order coverage): single-zone acres; absent in `standard`. */
@@ -291,6 +302,8 @@ export interface CreateWorkOrderInput {
   readonly fieldId: string;
   readonly acres: number;
   readonly plan: OperationPlan;
+  readonly enterpriseId?: string;
+  readonly domain?: WorkOrderDomain;
   readonly priority?: number;
   readonly dueDay?: number | null;
   readonly createdTick: number;
@@ -342,6 +355,15 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
   ) {
     throw new RangeError('work order due day must be a positive day or null');
   }
+  if (
+    input.domain !== undefined &&
+    !(WORK_ORDER_DOMAINS as readonly string[]).includes(input.domain)
+  ) {
+    throw new RangeError(`unknown work order domain: ${String(input.domain)}`);
+  }
+  if (input.enterpriseId !== undefined && input.enterpriseId.length === 0) {
+    throw new RangeError('work order enterprise id must be non-empty');
+  }
   const zones = normaliseZoneInput(input);
   const zoneProgress =
     zones === undefined
@@ -357,6 +379,8 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     operation: input.operation,
     fieldId: input.fieldId,
     acres: input.acres,
+    enterpriseId: input.enterpriseId ?? input.fieldId,
+    domain: input.domain ?? 'crop',
     ...(zones === undefined ? {} : { zones }),
     ...(resolvedZoneId === undefined ? {} : { zoneId: resolvedZoneId }),
     ...(resolvedZoneAcres === undefined
@@ -1040,24 +1064,68 @@ export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
   };
 }
 
-/** Orders eligible work deterministically: priority, due day, creation tick, then id. */
+function compareWorkOrderUrgency(
+  left: WorkOrderState,
+  right: WorkOrderState,
+): number {
+  if (left.priority !== right.priority) {
+    return right.priority - left.priority;
+  }
+  const leftDue = left.dueDay ?? Number.POSITIVE_INFINITY;
+  const rightDue = right.dueDay ?? Number.POSITIVE_INFINITY;
+  if (leftDue !== rightDue) {
+    return leftDue - rightDue;
+  }
+  if (left.createdTick !== right.createdTick) {
+    return left.createdTick - right.createdTick;
+  }
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
 export function sortWorkOrders(
   orders: readonly WorkOrderState[],
 ): WorkOrderState[] {
-  return [...orders].sort((left, right) => {
-    if (left.priority !== right.priority) {
-      return right.priority - left.priority;
+  const urgent = [...orders].sort(compareWorkOrderUrgency);
+  const byPriority = new Map<number, WorkOrderState[]>();
+  for (const order of urgent) {
+    const bucket = byPriority.get(order.priority);
+    if (bucket === undefined) {
+      byPriority.set(order.priority, [order]);
+    } else {
+      bucket.push(order);
     }
-    const leftDue = left.dueDay ?? Number.POSITIVE_INFINITY;
-    const rightDue = right.dueDay ?? Number.POSITIVE_INFINITY;
-    if (leftDue !== rightDue) {
-      return leftDue - rightDue;
+  }
+  const result: WorkOrderState[] = [];
+  for (const priority of [...byPriority.keys()].sort((a, b) => b - a)) {
+    const bucket = byPriority.get(priority) ?? [];
+    const byEnterprise = new Map<string, WorkOrderState[]>();
+    const enterprises: string[] = [];
+    for (const order of bucket) {
+      const enterpriseId = order.enterpriseId ?? order.fieldId;
+      let queue = byEnterprise.get(enterpriseId);
+      if (queue === undefined) {
+        queue = [];
+        byEnterprise.set(enterpriseId, queue);
+        enterprises.push(enterpriseId);
+      }
+      queue.push(order);
     }
-    if (left.createdTick !== right.createdTick) {
-      return left.createdTick - right.createdTick;
+    const cursors = new Map(enterprises.map((id) => [id, 0]));
+    let remaining = bucket.length;
+    while (remaining > 0) {
+      for (const enterpriseId of enterprises) {
+        if (remaining === 0) break;
+        const queue = byEnterprise.get(enterpriseId) ?? [];
+        const cursor = cursors.get(enterpriseId) ?? 0;
+        const order = queue[cursor];
+        if (order === undefined) continue;
+        result.push(order);
+        cursors.set(enterpriseId, cursor + 1);
+        remaining -= 1;
+      }
     }
-    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-  });
+  }
+  return result;
 }
 
 const TERMINAL_ORDER_STATUSES: ReadonlySet<WorkOrderStatus> = new Set([
@@ -1171,7 +1239,10 @@ export function selectNextQueuedOrder(
   const head = sortWorkOrders(queued)[0];
   if (head === undefined) return null;
   const topPriority = queued.filter(
-    (order) => order.priority === head.priority,
+    (order) =>
+      order.priority === head.priority &&
+      (order.enterpriseId ?? order.fieldId) ===
+        (head.enterpriseId ?? head.fieldId),
   );
   return longestWaitingQueued(topPriority, currentTick) ?? head;
 }

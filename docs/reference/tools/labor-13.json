@@ -1,14 +1,14 @@
 [
   {
-    "name": "reinstruct_task",
-    "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+    "name": "request_task_clarification",
+    "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
     "domain": "labor",
-    "action": "reinstruct_task",
+    "action": "request_task_clarification",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "reinstruct_taskInput",
-      "description": "Re-instruct a refused or blocked task with specific wording; instruction quality is scored again and audited.",
+      "title": "request_task_clarificationInput",
+      "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,6 +83,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -151,8 +154,6 @@
           "type": "string"
         },
         "inspectorSignoff": {},
-        "instruction": {},
-        "instructionText": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -180,10 +181,345 @@
         "machine_id": {
           "type": "string"
         },
-        "managerId": {
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
           "type": "string"
         },
-        "manager_id": {
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "question": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "trainingSystem": {},
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "weatherRecord": {},
+        "windowDays": {
+          "type": "number"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "yieldScore": {},
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "request_task_clarificationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "refuse_task",
+    "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+    "domain": "labor",
+    "action": "refuse_task",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "refuse_taskInput",
+      "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed": {},
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "index": {},
+        "inputProductId": {
+          "type": "string"
+        },
+        "inspectorSignoff": {},
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
           "type": "string"
         },
         "mode": {},
@@ -283,6 +619,7 @@
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -306,6 +643,7 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -319,348 +657,7 @@
       }
     },
     "outputSchema": {
-      "title": "reinstruct_taskOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "delegate_work_order",
-    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
-    "domain": "labor",
-    "action": "delegate_work_order",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "delegate_work_orderInput",
-      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified worker and a work order id; over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acres": {
-          "type": "number"
-        },
-        "action": {
-          "type": "string"
-        },
-        "amountCents": {
-          "type": "number"
-        },
-        "animalId": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationId": {
-          "type": "string"
-        },
-        "application_id": {
-          "type": "string"
-        },
-        "assetId": {
-          "type": "string"
-        },
-        "batchId": {
-          "type": "string"
-        },
-        "binId": {
-          "type": "string"
-        },
-        "bin_id": {
-          "type": "string"
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "channel": {},
-        "claimId": {
-          "type": "string"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "colonyId": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "completed": {},
-        "contractId": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number"
-        },
-        "coverageLevel": {},
-        "crewSize": {},
-        "crop": {},
-        "cropId": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "daysLate": {},
-        "deniedCents": {
-          "type": "number"
-        },
-        "description": {},
-        "distanceKm": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {},
-        "endDay": {
-          "type": "number"
-        },
-        "eventId": {
-          "type": "string"
-        },
-        "evidenceComplete": {},
-        "feeCentsPerUnit": {},
-        "fieldId": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "filed": {},
-        "focus": {},
-        "force": {},
-        "fromDay": {
-          "type": "number"
-        },
-        "fuelCents": {
-          "type": "number"
-        },
-        "head": {},
-        "headCount": {
-          "type": "number"
-        },
-        "herdId": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "hiveCount": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "id": {
-          "type": "string"
-        },
-        "implementId": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "index": {},
-        "inputProductId": {
-          "type": "string"
-        },
-        "inspectorSignoff": {},
-        "insuredAcres": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "laborCents": {
-          "type": "number"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "lossDay": {
-          "type": "number"
-        },
-        "lotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machineId": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "managerId": {
-          "type": "string"
-        },
-        "manager_id": {
-          "type": "string"
-        },
-        "mode": {},
-        "moisturePct": {
-          "type": "number"
-        },
-        "nightMove": {},
-        "notes": {},
-        "offerId": {
-          "type": "string"
-        },
-        "operatorId": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "orderId": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "outputProductId": {
-          "type": "string"
-        },
-        "policyId": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "priceCents": {
-          "type": "number"
-        },
-        "product": {},
-        "productId": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "quantity": {},
-        "quantityKg": {
-          "type": "number"
-        },
-        "quantityL": {},
-        "rate": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "reason": {},
-        "reportedDay": {
-          "type": "number"
-        },
-        "salePriceCentsPerKg": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "shares": {},
-        "site": {},
-        "siteId": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "species": {},
-        "speciesId": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "supplierId": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "travelCents": {
-          "type": "number"
-        },
-        "unit": {},
-        "unitStructure": {},
-        "units": {
-          "type": "number"
-        },
-        "waterCheckPassed": {},
-        "wearCents": {
-          "type": "number"
-        },
-        "weatherRecord": {},
-        "windowDays": {
-          "type": "number"
-        },
-        "workOrderId": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "workerId": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "zoneId": {
-          "type": "string"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "delegate_work_orderOutput",
+      "title": "refuse_taskOutput",
       "type": "object",
       "properties": {
         "ok": {

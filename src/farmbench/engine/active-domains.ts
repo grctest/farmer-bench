@@ -28,6 +28,9 @@ export function activeDomains(state: FarmState): readonly string[] {
   ) {
     domains.push('manure');
   }
+  if ((state.extendedSystems?.aquaculture?.ponds.length ?? 0) > 0) {
+    domains.push('aquaculture');
+  }
   return domains;
 }
 
@@ -80,6 +83,16 @@ export function domainCapabilityMap(
         state.extendedSystems?.compliance?.manureManagementPlan
           ?.initialFiledAt !== undefined,
       note: has('manure') ? 'MMP filed' : 'no MMP (legacy)',
+    },
+    {
+      domain: 'aquaculture',
+      enabled: has('aquaculture'),
+      present: (state.extendedSystems?.aquaculture?.ponds.length ?? 0) > 0,
+      note: has('aquaculture')
+        ? 'fish ponds present'
+        : state.extendedSystems?.aquaculture !== undefined
+          ? 'aquaculture seam present with no ponds'
+          : 'no aquaculture seam (legacy)',
     },
     {
       domain: 'extendedSystems',

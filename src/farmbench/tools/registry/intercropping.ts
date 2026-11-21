@@ -47,6 +47,8 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'field_work',
       action: 'graze_cover_crop',
       phase: 'M/A/E',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       description:
         'Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.',
       invoke: (state, args) => {

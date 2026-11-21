@@ -90,7 +90,16 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     seed: 'scenario-custom-hire-operator',
     driverId: 'custom_hire_year',
     days: 365,
-    note: 'Service-enterprise season probe over the custom-hire driver; capital-payback opening is selected separately.',
+    difficulty: 'standard',
+    note: 'Service-enterprise season probe; the explicit standard config seeds the NPC competitor arena so contractor capacity is observable.',
+  },
+  {
+    id: 'two-enterprise-integration-year',
+    title: 'Two-enterprise integration year',
+    seed: 'scenario-two-enterprise',
+    driverId: 'scripted_farm_year',
+    days: 365,
+    note: 'Two-enterprise probe: retire the seeded layer herd with retire_enterprise before committing to the chosen second enterprise.',
   },
   {
     id: 'dairy-week',

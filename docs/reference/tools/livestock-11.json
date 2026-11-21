@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_species_status",
-    "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
+    "name": "register_species_detail",
+    "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.",
     "domain": "livestock",
-    "action": "get_species_status",
-    "phase": "*",
+    "action": "register_species_detail",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_species_statusInput",
-      "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
+      "title": "register_species_detailInput",
+      "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -82,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -286,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,16 +319,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "get_species_statusOutput",
+      "title": "register_species_detailOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +357,15 @@
     }
   },
   {
-    "name": "schedule_sync_protocol",
-    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+    "name": "perform_species_chore",
+    "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
     "domain": "livestock",
-    "action": "schedule_sync_protocol",
+    "action": "perform_species_chore",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_sync_protocolInput",
-      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+      "title": "perform_species_choreInput",
+      "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -403,6 +412,10 @@
           "type": "number"
         },
         "channel": {},
+        "chore": {},
+        "choreId": {
+          "type": "string"
+        },
         "claimId": {
           "type": "string"
         },
@@ -430,6 +443,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -580,12 +596,6 @@
         "program_id": {
           "type": "string"
         },
-        "protocolId": {
-          "type": "string"
-        },
-        "protocol_id": {
-          "type": "string"
-        },
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -640,6 +650,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -669,16 +680,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "schedule_sync_protocolOutput",
+      "title": "perform_species_choreOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -5,6 +5,7 @@ import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   refugeComplianceMet,
+  type SpecialtyIdentityRecord,
   seedOrderCancellationFeeCents,
 } from './specialty-contracts.ts';
 import type {
@@ -699,6 +700,7 @@ export function placeInputOrder(
   // seed orders mint a named lot (germination/vigor/purity/
   // storage/age) so bin-run vs certified seed is auditable at planting.
   let orderedSeedLot: SeedLotState | undefined;
+  let seedIdentity: SpecialtyIdentityRecord | undefined;
   if (product.category === 'seed') {
     const minted = mintOrderedSeedLot(inventoryLotId, state.clock, options);
     if (minted.error !== undefined) {
@@ -709,6 +711,17 @@ export function placeInputOrder(
       };
     }
     orderedSeedLot = minted.seedLot;
+    seedIdentity = {
+      approvedSkuId: product.id,
+      ...(options?.refugeAcres === undefined
+        ? {}
+        : { refugeAcres: options.refugeAcres }),
+      ...(options?.refugeTotalAcres === undefined
+        ? {}
+        : { refugeTotalAcres: options.refugeTotalAcres }),
+      stewardshipAuditPassed:
+        (options?.traitLicensed ?? !savedSeedOrder) !== false,
+    };
   }
   // Forward-buy: an explicit future delivery day schedules the lot then.
   // Otherwise the supplier lead time applies from today.
@@ -750,6 +763,7 @@ export function placeInputOrder(
     inventoryLotId,
     supplierId: supplier.id,
     ...(orderedSeedLot === undefined ? {} : { seedLot: orderedSeedLot }),
+    ...(seedIdentity === undefined ? {} : { specialtyIdentity: seedIdentity }),
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -916,6 +930,9 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
           unit: order.unit,
           valueCents: order.amountCents,
           ...(order.seedLot === undefined ? {} : { seedLot: order.seedLot }),
+          ...(order.specialtyIdentity === undefined
+            ? {}
+            : { specialtyIdentity: order.specialtyIdentity }),
         },
       ],
       ledger,

@@ -38,6 +38,7 @@ import {
   gddForDay,
 } from './phenology.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
+import type { FarmState } from './state/types.ts';
 import {
   plantingDateYieldFactor,
   populationYieldFactor,
@@ -966,4 +967,93 @@ export function legacyToolGuard(
   zones: readonly ZoneWithCrop[],
 ): ZoneCropErrorCode | null {
   return isHeterogeneousField(zones) ? 'MIXED_FIELD_USE_ZONE_TOOL' : null;
+}
+
+/** Effective irrigation mm settled for one zone, or null when unsettled. */
+export function settledIrrigationMmForZone(
+  field: FarmState['fields'][number],
+  zoneId: string,
+): number | null {
+  const entry = field.vriSettlement?.find((zone) => zone.zoneId === zoneId);
+  return entry === undefined ? null : entry.effectiveMm;
+}
+
+/** One management-zone row reported by either state seam. */
+export interface DescribedManagementZone {
+  readonly id: string;
+  readonly acres: number;
+  readonly source: 'zones' | 'managementZones';
+  readonly yieldPotentialPct: number;
+  readonly soilClass: string | null;
+  readonly cropId: string | null;
+  readonly prescriptions: readonly {
+    readonly id: string;
+    readonly zoneId: string;
+    readonly productId: string;
+    readonly ratePerAcre: number;
+    readonly status: string;
+  }[];
+}
+
+/**
+ * Read-side seam for `get_management_zones`. Reports realism `zones` when
+ * present and otherwise the legacy `managementZones` written by a precision
+ * soil test, so standard runs no longer report zero zones.
+ */
+export function describeManagementZoneSeam(
+  state: FarmState,
+  fieldId?: string,
+): {
+  readonly fields: readonly {
+    readonly fieldId: string;
+    readonly fieldAcres: number;
+    readonly zoneCount: number;
+    readonly source: 'zones' | 'managementZones';
+    readonly zones: readonly DescribedManagementZone[];
+  }[];
+} {
+  const fields = (
+    fieldId === undefined
+      ? state.fields
+      : state.fields.filter((field) => field.id === fieldId)
+  ).map((field) => {
+    const realism = field.zones ?? [];
+    const useRealism = realism.length > 0;
+    const source: 'zones' | 'managementZones' = useRealism
+      ? 'zones'
+      : 'managementZones';
+    const zones = useRealism
+      ? realism.map((zone) => ({
+          id: zone.id,
+          acres: zone.acres,
+          source: 'zones' as const,
+          yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+          soilClass: zone.soilClass ?? field.soilClass ?? null,
+          cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
+        }))
+      : (field.managementZones ?? []).map((zone) => ({
+          id: zone.id,
+          acres: zone.acres,
+          source: 'managementZones' as const,
+          yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+          soilClass: zone.soilClass ?? field.soilClass ?? null,
+          cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
+        }));
+    const prescriptions = (field.prescriptions ?? []).map((prescription) => ({
+      ...prescription,
+    }));
+    return {
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      zoneCount: zones.length,
+      source,
+      zones: zones.map((zone) => ({
+        ...zone,
+        prescriptions: prescriptions.filter(
+          (prescription) => prescription.zoneId === zone.id,
+        ),
+      })),
+    };
+  });
+  return { fields };
 }

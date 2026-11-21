@@ -127,7 +127,7 @@ describe('label wiring', () => {
       quantity: 200,
     });
     expect(['OK', 'PARTIAL_FILL']).toContain(order.code);
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const spray = await invokeTool(session, 'spray_field', {
       field_id: field.id,
       product_id: 'herbicide-broadleaf',

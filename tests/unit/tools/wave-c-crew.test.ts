@@ -121,7 +121,7 @@ describe('Wave C: crew organization mechanics', () => {
       expect(['present', 'late']).toContain(
         (assigned.data as { attendance: string }).attendance,
       );
-      const day = await invokeTool(session, 'end_day', {});
+      const day = await invokeTool(session, 'advance_one_day', {});
       expect(day.code).toBe('OK');
       return {
         task: session.run.state.taskAssignments?.find(

@@ -83,6 +83,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -286,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,6 +319,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -352,15 +357,15 @@
     }
   },
   {
-    "name": "coop_capital_call",
-    "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
+    "name": "file_acreage_report",
+    "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
     "domain": "finance",
-    "action": "coop_capital_call",
+    "action": "file_acreage_report",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "coop_capital_callInput",
-      "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
+      "title": "file_acreage_reportInput",
+      "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -400,7 +405,6 @@
         "bin_id": {
           "type": "string"
         },
-        "call": {},
         "callPct": {
           "type": "number"
         },
@@ -436,10 +440,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -470,9 +476,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -517,11 +520,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -569,9 +568,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -580,9 +576,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -636,9 +629,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -655,9 +646,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -665,9 +653,7 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -681,7 +667,7 @@
       }
     },
     "outputSchema": {
-      "title": "coop_capital_callOutput",
+      "title": "file_acreage_reportOutput",
       "type": "object",
       "properties": {
         "ok": {

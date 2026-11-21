@@ -11,6 +11,7 @@ import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { powerAvailable } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -127,6 +128,14 @@ export const MAX_ENERGY_SITES = 20;
 /** Minimum herd size to justify a digester. */
 export const DIGESTER_MIN_HEAD = 100;
 
+export const MAX_AGRITOURISM_HEADS_PER_DAY = 80;
+
+export const MAX_AGRITOURISM_OWNER_HOURS_PER_DAY = 8;
+
+export const DIVERSIFIED_RESALE_SHARE = 0.6;
+
+export const DIVERSIFIED_DECOMMISSION_SHARE = 0.1;
+
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -162,8 +171,45 @@ export type EnterpriseResult =
       readonly ok: true;
       readonly state: FarmState;
       readonly revenueCents: number;
+      readonly data?: Record<string, unknown>;
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Record<string, unknown>;
+    };
+
+export function energyPaybackYears(technology: EnergyTechnology): number {
+  const economics = ENERGY_ECONOMICS[technology];
+  return economics.capitalCentsPerAcre / economics.annualRevenueCentsPerAcre;
+}
+
+export function energyNavDeltaCentsPerAcre(
+  technology: EnergyTechnology,
+): number {
+  const economics = ENERGY_ECONOMICS[technology];
+  const resale = Math.round(
+    economics.capitalCentsPerAcre * DIVERSIFIED_RESALE_SHARE,
+  );
+  const decommission = Math.round(
+    economics.capitalCentsPerAcre * DIVERSIFIED_DECOMMISSION_SHARE,
+  );
+  return (
+    resale +
+    economics.annualRevenueCentsPerAcre -
+    economics.capitalCentsPerAcre -
+    decommission
+  );
+}
+
+export function diversifiedDecommissionLiabilityCents(
+  state: FarmState,
+): number {
+  return collection(state).energySites.reduce(
+    (total, site) => total + site.decommissionLiabilityCents,
+    0,
+  );
+}
 
 /** Hosts one agritourism event, charging labour and paying a gross revenue. */
 export function hostAgritourism(
@@ -189,9 +235,46 @@ export function hostAgritourism(
   }
   // Large public events need active non-crop liability cover, not a crop policy.
   if (!nonCropCoverageForAgritourism(state, heads)) {
-    return { ok: false, code: 'INSURANCE_REQUIRED' };
+    return {
+      ok: false,
+      code: 'INSURANCE_REQUIRED',
+      data: { enablingTool: 'enroll_non_crop_policy' },
+    };
   }
   const current = collection(state);
+  const todaysEvents = current.events.filter(
+    (event) => event.yearIndex === clock.yearIndex && event.day === clock.day,
+  );
+  const bookedHeads = todaysEvents.reduce(
+    (total, event) => total + event.heads,
+    0,
+  );
+  const bookedOwnerHours = todaysEvents.reduce(
+    (total, event) =>
+      total +
+      (AGRITOURISM_OFFERINGS[event.offeringId].labourMinutesPerHead *
+        event.heads) /
+        60,
+    0,
+  );
+  const ownerHours = (offering.labourMinutesPerHead * heads) / 60;
+  if (
+    bookedHeads + heads > MAX_AGRITOURISM_HEADS_PER_DAY ||
+    bookedOwnerHours + ownerHours > MAX_AGRITOURISM_OWNER_HOURS_PER_DAY
+  ) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        day: clock.day,
+        heads,
+        bookedHeads,
+        maxHeadsPerDay: MAX_AGRITOURISM_HEADS_PER_DAY,
+        ownerHours,
+        maxOwnerHoursPerDay: MAX_AGRITOURISM_OWNER_HOURS_PER_DAY,
+      },
+    };
+  }
   if (current.events.length >= MAX_AGRITOURISM_EVENTS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -278,7 +361,11 @@ export function convertFieldToEnergy(
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   if (field.cropStand !== undefined) {
-    return { ok: false, code: 'FIELD_HAS_CROP' };
+    return {
+      ok: false,
+      code: 'FIELD_HAS_CROP',
+      data: { enablingTool: 'terminate_crop' },
+    };
   }
   if (field.energyUse !== undefined) {
     return { ok: false, code: 'ALREADY_CONVERTED' };
@@ -294,13 +381,33 @@ export function convertFieldToEnergy(
   const annualRevenueCents = Math.round(
     field.acres * economics.annualRevenueCentsPerAcre,
   );
-  const ledger = postLedgerEntry(
+  const decommissionLiabilityCents = Math.round(
+    capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
+  );
+  let ledger = postLedgerEntry(
     state.ledger,
     clock,
     `Field conversion to ${technology}: ${fieldId}`,
     [
       { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
       { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
+    ],
+  );
+  ledger = postLedgerEntry(
+    ledger,
+    clock,
+    `Decommission liability: ${fieldId}`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: decommissionLiabilityCents,
+      },
+      {
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents: decommissionLiabilityCents,
+      },
     ],
   );
   const site: EnergySite = {
@@ -312,7 +419,7 @@ export function convertFieldToEnergy(
     installedDay: clock.day,
     capitalCents,
     annualRevenueCents,
-    decommissionLiabilityCents: Math.round(capitalCents * 0.1),
+    decommissionLiabilityCents,
   };
   const fields = [...state.fields];
   fields[index] = {
@@ -337,7 +444,7 @@ export function convertFieldToEnergy(
           capacity: Math.round(field.acres),
           capacityUnit: 'acres',
           condition: 100,
-          resaleValueCents: Math.round(capitalCents * 0.6),
+          resaleValueCents: Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE),
         },
       ],
       ledger,
@@ -353,6 +460,21 @@ export function convertFieldToEnergy(
         },
       },
     },
+    data: {
+      siteId: site.id,
+      technology,
+      capitalCents,
+      annualRevenueCents,
+      paybackYears: energyPaybackYears(technology),
+      navDeltaCents: energyNavDeltaCentsPerAcre(technology) * field.acres,
+      decommissionLiabilityCents,
+      decommissionLiabilityTotalCents:
+        decommissionLiabilityCents +
+        current.energySites.reduce(
+          (total, existing) => total + existing.decommissionLiabilityCents,
+          0,
+        ),
+    },
   };
 }
 
@@ -365,7 +487,15 @@ export function settleEnergyContracts(
   const due = current.energySites.filter(
     (site) => site.lastSettledYearIndex !== clock.yearIndex,
   );
-  if (due.length === 0) return { ok: false, code: 'ALREADY_SETTLED' };
+  if (due.length === 0) {
+    return current.energySites.length === 0
+      ? {
+          ok: false,
+          code: 'NO_ENERGY_SITES',
+          data: { enablingTool: 'convert_field_to_energy' },
+        }
+      : { ok: false, code: 'ALREADY_SETTLED' };
+  }
   const revenueCents = due.reduce(
     (total, site) => total + site.annualRevenueCents,
     0,
@@ -415,7 +545,31 @@ export function buildDigester(
   clock: SimClock,
 ): EnterpriseResult {
   const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
-  if (head < DIGESTER_MIN_HEAD) return { ok: false, code: 'SCALE_NOT_MET' };
+  if (head < DIGESTER_MIN_HEAD) {
+    return {
+      ok: false,
+      code: 'SCALE_NOT_MET',
+      data: {
+        requiredHead: DIGESTER_MIN_HEAD,
+        currentHead: head,
+        navDeltaCents:
+          400_000 +
+          Math.round(6_000_000 * DIVERSIFIED_RESALE_SHARE) -
+          6_000_000,
+        enablingTool: 'buy_livestock',
+      },
+    };
+  }
+  if (!powerAvailable(state)) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        reason: 'power_unavailable',
+        enablingTool: 'report_grid_outage',
+      },
+    };
+  }
   const current = collection(state);
   if (current.digesters.length > 0) {
     return { ok: false, code: 'ALREADY_BUILT' };
@@ -453,13 +607,22 @@ export function buildDigester(
           capacity: head,
           capacityUnit: 'head',
           condition: 100,
-          resaleValueCents: Math.round(capitalCents * 0.6),
+          resaleValueCents: Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE),
         },
       ],
       extendedSystems: {
         ...state.extendedSystems,
         diversified: { ...current, digesters: [digester] },
       },
+    },
+    data: {
+      digesterId: digester.id,
+      capitalCents,
+      annualRevenueCents: digester.annualRevenueCents,
+      navDeltaCents:
+        digester.annualRevenueCents +
+        Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE) -
+        capitalCents,
     },
   };
 }
@@ -471,7 +634,13 @@ export function settleBiogasRevenue(
 ): EnterpriseResult {
   const current = collection(state);
   const digester = current.digesters[0];
-  if (digester === undefined) return { ok: false, code: 'PRECONDITION_FAILED' };
+  if (digester === undefined) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: { enablingTool: 'build_digester' },
+    };
+  }
   if (digester.lastSettledYearIndex === clock.yearIndex) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
@@ -520,7 +689,11 @@ export function applyDigestate(
   clock: SimClock,
 ): EnterpriseResult {
   if (collection(state).digesters.length === 0) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: { enablingTool: 'build_digester' },
+    };
   }
   const index = state.fields.findIndex((field) => field.id === fieldId);
   const field = state.fields[index];

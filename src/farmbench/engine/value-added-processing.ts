@@ -6,6 +6,7 @@
  * byte-identical.
  */
 import type { SimClock } from './clock.ts';
+import { matchingWithdrawalActive } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -33,6 +34,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 60,
     grade: 'artisan',
     inputProductId: 'milk',
+    inputAliases: ['milk'],
     salePriceCentsPerKg: 8_500,
   },
   butter: {
@@ -45,6 +47,7 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 45,
     grade: 'artisan',
     inputProductId: 'milk',
+    inputAliases: ['milk'],
     salePriceCentsPerKg: 9_500,
   },
   canning: {
@@ -57,6 +60,17 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 365,
     grade: 'preserved',
     inputProductId: 'produce',
+    inputAliases: [
+      'produce',
+      'potato',
+      'tomato',
+      'carrot',
+      'onion',
+      'cabbage',
+      'lettuce',
+      'pumpkin',
+      'sugar_beet',
+    ],
     salePriceCentsPerKg: 1_200,
   },
   freezing: {
@@ -69,6 +83,17 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 180,
     grade: 'frozen',
     inputProductId: 'produce',
+    inputAliases: [
+      'produce',
+      'potato',
+      'tomato',
+      'carrot',
+      'onion',
+      'cabbage',
+      'lettuce',
+      'pumpkin',
+      'sugar_beet',
+    ],
     salePriceCentsPerKg: 1_500,
   },
   curing: {
@@ -81,6 +106,18 @@ export const PROCESSING_LINES = {
     shelfLifeDays: 90,
     grade: 'cured',
     inputProductId: 'meat',
+    inputAliases: [
+      'meat',
+      'pork',
+      'lamb',
+      'graded-carcass',
+      'meat-chicken',
+      'beef',
+      'beef-calf',
+      'cull-cow',
+      'spent-hens',
+      'broiler',
+    ],
     salePriceCentsPerKg: 3_000,
   },
 } as const;
@@ -103,20 +140,50 @@ export function finishedGoodPriceCentsPerKg(
     : undefined;
 }
 
+const PRODUCE_INPUT_IDS: ReadonlySet<string> = new Set([
+  'produce',
+  'potato',
+  'tomato',
+  'carrot',
+  'onion',
+  'cabbage',
+  'lettuce',
+  'pumpkin',
+  'sugar_beet',
+]);
+
+const MEAT_INPUT_IDS: ReadonlySet<string> = new Set([
+  'meat',
+  'pork',
+  'lamb',
+  'graded-carcass',
+  'meat-chicken',
+  'beef',
+  'beef-calf',
+  'cull-cow',
+  'spent-hens',
+  'broiler',
+]);
+
 /** Maps a real raw product id (e.g. `milk`, `pork`) to a line input id. */
 export function rawInputProductId(
   productId: string,
 ): RawInputProductId | undefined {
   if (productId === 'milk') return 'milk';
-  if (
-    productId === 'pork' ||
-    productId === 'lamb' ||
-    productId === 'graded-carcass' ||
-    productId === 'meat-chicken'
-  ) {
-    return 'meat';
-  }
+  if (PRODUCE_INPUT_IDS.has(productId)) return 'produce';
+  if (MEAT_INPUT_IDS.has(productId)) return 'meat';
   return undefined;
+}
+
+const RAW_UNIT_KG: Readonly<Record<string, number>> = {
+  kg: 1,
+  lb: 1 / LB_PER_KG,
+  cwt: 100 / LB_PER_KG,
+};
+
+export function rawLotQuantityKg(unit: string, quantity: number): number {
+  const perUnit = RAW_UNIT_KG[unit];
+  return perUnit === undefined ? 0 : Math.max(0, quantity * perUnit);
 }
 
 /** Upper bound on owned processing lines. */
@@ -146,11 +213,13 @@ export interface ProcessingBatchState {
   readonly id: string;
   readonly lineId: string;
   readonly outputLotId: string;
+  readonly sourceLotId?: string;
   readonly kind: ProcessingLineId;
   readonly producedYearIndex: number;
   readonly producedDay: number;
   readonly shelfLifeDays: number;
   readonly spoiled: boolean;
+  readonly processedKg?: number;
 }
 
 /** Optional farm-level value-added state. */
@@ -170,12 +239,23 @@ declare module './state/types.ts' {
   }
 }
 
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly processedFromLotId?: string;
+  }
+}
+
 /** Result of a value-added action. */
 export type ValueAddedResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents?: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents?: number;
+        readonly processedKg?: number;
+        readonly sourceLotId?: string;
+      };
     }
   | {
       readonly ok: false;
@@ -222,7 +302,7 @@ export function buildProcessingLine(
     capacity: profile.capacityKgPerDay,
     capacityUnit: 'kg/day',
     condition: 100,
-    resaleValueCents: Math.round(profile.capitalCents / 2),
+    resaleValueCents: profile.capitalCents,
   };
   return {
     ok: true,
@@ -268,51 +348,53 @@ export function processValueAddedBatch(
   const source = state.inventory.find((lot) => lot.id === lotId);
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  if (source.unit !== 'kg' && source.unit !== 'lb') {
-    return { ok: false, code: 'INVALID_QUANTITY' };
-  }
+  const sourceQuantityKg = rawLotQuantityKg(source.unit, source.quantity);
+  if (sourceQuantityKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const acceptedInputId =
     rawInputProductId(source.productId) ?? source.productId;
-  if (acceptedInputId !== profile.inputProductId) {
+  const aliases = profile.inputAliases as readonly string[];
+  if (
+    acceptedInputId !== profile.inputProductId &&
+    !aliases.includes(acceptedInputId) &&
+    !aliases.includes(source.productId)
+  ) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  const sourceQuantityKg =
-    source.unit === 'lb' ? source.quantity / LB_PER_KG : source.quantity;
+  if (
+    matchingWithdrawalActive(state.livestock, source.productId, clock.ticks)
+  ) {
+    return { ok: false, code: 'WITHDRAWAL_BLOCKED' };
+  }
   const dayKey = `${clock.yearIndex}-${clock.day}`;
   const processedKg =
     valueAdded?.processedDayKey === dayKey
       ? (valueAdded.processedTodayKgByLine?.[lineId] ?? 0)
       : 0;
-  if (
-    sourceQuantityKg > profile.capacityKgPerDay ||
-    processedKg + sourceQuantityKg > profile.capacityKgPerDay
-  ) {
+  const remainingKg = Math.max(0, profile.capacityKgPerDay - processedKg);
+  if (remainingKg <= 0) {
     return {
       ok: false,
       code: 'CAPACITY_EXCEEDED',
       data: {
         capacityKgPerDay: profile.capacityKgPerDay,
-        remainingKg:
-          Math.round((profile.capacityKgPerDay - processedKg) * 100) / 100,
+        remainingKg: 0,
       },
     };
   }
+  const batchKg = Math.min(sourceQuantityKg, remainingKg);
   const batches = valueAdded?.batches ?? [];
   if (batches.length >= MAX_PROCESSING_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const labourCostCents = Math.round(
-    (sourceQuantityKg * profile.labourMinutesPerKg * 25) / 60,
+    (batchKg * profile.labourMinutesPerKg * 25) / 60,
   );
-  const energyCostCents = Math.round(
-    sourceQuantityKg * profile.energyCentsPerKg,
-  );
+  const energyCostCents = Math.round(batchKg * profile.energyCentsPerKg);
   const totalCostCents = labourCostCents + energyCostCents;
   if (state.finance.cashCents < totalCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const outputKg =
-    Math.round(sourceQuantityKg * profile.yieldRatio * 100) / 100;
+  const outputKg = Math.round(batchKg * profile.yieldRatio * 100) / 100;
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   // Value the finished lot at its published sale price rather than at the raw
   // per-kg value: the raw-per-kg rule destroyed value on high-yield-loss lines
@@ -320,21 +402,24 @@ export function processValueAddedBatch(
   // booked at what a conforming batch realises, so processing can pay for
   // its own labour and energy.
   const outputValueCents = Math.round(profile.salePriceCentsPerKg * outputKg);
+  const consumedUnits = (source.quantity * batchKg) / sourceQuantityKg;
   const inventory = consumeInventoryQuantity(
     state.inventory,
     lotId,
-    source.quantity,
+    consumedUnits,
   );
   const outputLotId = `VAL-LOT-${lineId}-${clock.yearIndex}-${clock.day}-${batches.length + 1}`;
   const batch: ProcessingBatchState = {
     id: `VAL-BATCH-${batches.length + 1}`,
     lineId,
     outputLotId,
+    sourceLotId: source.id,
     kind: line.kind,
     producedYearIndex: clock.yearIndex,
     producedDay: clock.day,
     shelfLifeDays: profile.shelfLifeDays,
     spoiled: false,
+    processedKg: Math.round(batchKg * 100) / 100,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -371,6 +456,7 @@ export function processValueAddedBatch(
           unit: 'kg',
           valueCents: outputValueCents,
           grade: profile.grade,
+          processedFromLotId: source.id,
         },
       ],
       ledger,
@@ -388,12 +474,17 @@ export function processValueAddedBatch(
             ...(valueAdded?.processedDayKey === dayKey
               ? valueAdded.processedTodayKgByLine
               : {}),
-            [lineId]: Math.round((processedKg + sourceQuantityKg) * 100) / 100,
+            [lineId]: Math.round((processedKg + batchKg) * 100) / 100,
           },
         },
       },
     },
-    data: { id: batch.id, costCents: totalCostCents },
+    data: {
+      id: batch.id,
+      costCents: totalCostCents,
+      processedKg: Math.round(batchKg * 100) / 100,
+      sourceLotId: source.id,
+    },
   };
 }
 
@@ -428,6 +519,7 @@ export function advanceProcessingNight(
     extendedSystems: {
       ...state.extendedSystems,
       valueAdded: {
+        ...state.extendedSystems?.valueAdded,
         lines: state.extendedSystems?.valueAdded?.lines ?? [],
         batches: batches.map((batch) =>
           spoiledIds.has(batch.outputLotId)

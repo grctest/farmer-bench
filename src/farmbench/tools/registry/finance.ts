@@ -1,5 +1,6 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   ancillaryDominanceGuard,
   ancillaryIncomeCents,
@@ -36,6 +37,7 @@ import {
   issueTermLoan,
   repayOperatingLine,
 } from '../../engine/finance.ts';
+import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
 import { fsaPaymentCents } from '../../engine/fsa.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -55,12 +57,14 @@ import {
   marketPrice,
 } from '../../engine/markets.ts';
 import {
+  acreageReportKey,
   acreageSpotCheck,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ACREAGE_SPOT_TOLERANCE_PCT,
   FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   filedAcreageFor,
+  parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -86,6 +90,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
@@ -1277,6 +1282,99 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 36.11,
+    tool: {
+      name: 'file_acreage_report',
+      domain: 'finance',
+      action: 'file_acreage_report',
+      phase: 'M/A/E',
+      description:
+        'File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const crop = marketCrop(
+          stringArgAny(input, 'crop', 'commodity', 'programId') ||
+            stringArgAny(input, 'cropId'),
+        );
+        const filedAcres = numberArg(
+          input,
+          'filedAcres',
+          numberArg(input, 'acres', 0),
+        );
+        const yearIndex = Math.round(
+          numberArg(
+            input,
+            'year',
+            numberArg(input, 'yearIndex', state.clock.yearIndex),
+          ),
+        );
+        if (
+          crop.length === 0 ||
+          !Number.isFinite(filedAcres) ||
+          filedAcres <= 0 ||
+          !Number.isSafeInteger(yearIndex) ||
+          yearIndex < 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { crop, filedAcres, yearIndex },
+          };
+        }
+        const applications = state.programsState?.applications ?? [];
+        const prior = applications
+          .map(parseAcreageReportKey)
+          .find(
+            (report) =>
+              report !== null &&
+              report.yearIndex === yearIndex &&
+              report.crop === crop,
+          );
+        if (
+          prior !== null &&
+          prior !== undefined &&
+          prior.filedAcres === filedAcres
+        ) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: { crop, filedAcres, yearIndex },
+          };
+        }
+        const key = acreageReportKey({ yearIndex, crop, filedAcres });
+        const nextApplications = [
+          ...applications.filter((application) => {
+            const parsed = parseAcreageReportKey(application);
+            return !(
+              parsed !== null &&
+              parsed.yearIndex === yearIndex &&
+              parsed.crop === crop
+            );
+          }),
+          key,
+        ];
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            crop,
+            filedAcres,
+            yearIndex,
+            key,
+            deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            filedDay: state.clock.day,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 36,
     tool: {
       name: 'get_coop_equity',
@@ -1832,8 +1930,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const phase = (
           state.clock.phase === 'night' ? 'evening' : state.clock.phase
         ) as 'morning' | 'afternoon' | 'evening';
-        // Dominance check: a gross at or above the phase cap trips the
-        // guard (reported in data; the cap still truncates the posting).
         const dominanceTripped = ancillaryDominanceGuard(grossCents, phase);
         const prior = state.extendedSystems?.ancillary;
         const samePhase =
@@ -1845,8 +1941,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           : 0;
         const capCents = phaseAncillaryCapCents(phase);
         const remainingCap = Math.max(0, capCents - alreadyRecorded);
+        const dominanceBlocked = dominanceTripped && remainingCap === 0;
         const capped = cappedAncillaryIncomeCents(grossCents, phase);
-        const recordedCents = Math.min(capped.incomeCents, remainingCap);
+        const recordedCents = dominanceBlocked
+          ? 0
+          : Math.min(capped.incomeCents, remainingCap);
+        const seasonIncomeCents = prior?.incomeCents ?? 0;
         const fuelCents = Math.max(
           0,
           Math.round(numberArg(input, 'fuelCents', 0)),
@@ -1916,6 +2016,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               netCents: 0,
               cappedCents: grossCents,
               dominanceTripped,
+              dominanceBlocked,
+              phaseCapCents: capCents,
+              seasonIncomeCents,
             },
           };
         }
@@ -2005,6 +2108,24 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             cashCents: accountBalanceCents(ledger, 'cash'),
           },
           ledger,
+          notices:
+            dominanceTripped && !dominanceBlocked && alreadyRecorded === 0
+              ? [
+                  ...state.notices,
+                  {
+                    id: uniqueNoticeId(
+                      `NOTICE-ANCILLARY-DOMINANCE-${state.clock.yearIndex}-${state.clock.day}`,
+                      state.notices,
+                    ),
+                    day: state.clock.day,
+                    yearIndex: state.clock.yearIndex,
+                    phase: state.clock.phase,
+                    code: ANCILLARY_DOMINANCE_NOTICE_CODE,
+                    message:
+                      'high-severity: ancillary income reached the phase dominance ceiling; further capped work this phase earns nothing',
+                  },
+                ]
+              : state.notices,
           extendedSystems: {
             ...state.extendedSystems,
             ancillary: {
@@ -2038,6 +2159,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             netCents,
             cappedCents: grossCents - recordedCents,
             dominanceTripped,
+            dominanceBlocked,
+            phaseCapCents: capCents,
+            seasonIncomeCents,
             liabilityCents,
             ...(standingHit > 0 ? { standingHit, clientId } : {}),
           },

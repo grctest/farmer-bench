@@ -1,14 +1,14 @@
 [
   {
-    "name": "verify_task",
-    "description": "Review a delegated lifecycle task as ok or bad. Only the owner or the task foreman may review; critical unreviewed work fails closed at Night.",
+    "name": "manage_workforce",
+    "description": "Workforce depth: book a standing care duty with a rotation, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, or pay for a seeded certification exam.",
     "domain": "labor",
-    "action": "verify_task",
+    "action": "manage_workforce",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "verify_taskInput",
-      "description": "Review a delegated lifecycle task as ok or bad. Only the owner or the task foreman may review; critical unreviewed work fails closed at Night.",
+      "title": "manage_workforceInput",
+      "description": "Workforce depth: book a standing care duty with a rotation, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, or pay for a seeded certification exam.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,6 +39,7 @@
         "assetId": {
           "type": "string"
         },
+        "assignees": {},
         "batchId": {
           "type": "string"
         },
@@ -54,7 +55,10 @@
         "cancelFeeCents": {
           "type": "number"
         },
+        "cert": {},
+        "certification": {},
         "channel": {},
+        "chore": {},
         "claimId": {
           "type": "string"
         },
@@ -83,6 +87,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -98,6 +105,13 @@
           "type": "number"
         },
         "dueYearIndex": {},
+        "duty": {},
+        "dutyId": {
+          "type": "string"
+        },
+        "duty_id": {
+          "type": "string"
+        },
         "endDay": {
           "type": "number"
         },
@@ -154,10 +168,19 @@
         "insuredAcres": {
           "type": "number"
         },
+        "intervalDays": {
+          "type": "number"
+        },
         "inventoryLotId": {
           "type": "string"
         },
         "laborCents": {
+          "type": "number"
+        },
+        "limitCents": {
+          "type": "number"
+        },
+        "limit_cents": {
           "type": "number"
         },
         "lineId": {
@@ -199,7 +222,6 @@
         "order_id": {
           "type": "string"
         },
-        "outcome": {},
         "outputProductId": {
           "type": "string"
         },
@@ -234,12 +256,6 @@
         "reportedDay": {
           "type": "number"
         },
-        "reviewerId": {
-          "type": "string"
-        },
-        "reviewer_id": {
-          "type": "string"
-        },
         "salePriceCentsPerKg": {
           "type": "number"
         },
@@ -257,6 +273,7 @@
         "sourceLotId": {
           "type": "string"
         },
+        "specialty": {},
         "species": {},
         "speciesId": {
           "type": "string"
@@ -273,15 +290,11 @@
         "supplier_id": {
           "type": "string"
         },
-        "taskId": {
-          "type": "string"
-        },
-        "task_id": {
-          "type": "string"
-        },
+        "task": {},
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -305,6 +318,7 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -318,7 +332,7 @@
       }
     },
     "outputSchema": {
-      "title": "verify_taskOutput",
+      "title": "manage_workforceOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -342,15 +356,15 @@
     }
   },
   {
-    "name": "get_org_chart",
-    "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
+    "name": "assign_report",
+    "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
     "domain": "labor",
-    "action": "get_org_chart",
-    "phase": "*",
+    "action": "assign_report",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_org_chartInput",
-      "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
+      "title": "assign_reportInput",
+      "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -424,6 +438,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -520,6 +537,12 @@
         "machine_id": {
           "type": "string"
         },
+        "managerId": {
+          "type": "string"
+        },
+        "manager_id": {
+          "type": "string"
+        },
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -611,6 +634,7 @@
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -634,6 +658,7 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -647,7 +672,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_org_chartOutput",
+      "title": "assign_reportOutput",
       "type": "object",
       "properties": {
         "ok": {

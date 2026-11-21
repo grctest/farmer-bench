@@ -8,6 +8,8 @@
  * and a claim raises the next premium.
  */
 import type { SimClock } from './clock.ts';
+import { INCIDENT_PLAYBOOKS } from './emergency-response.ts';
+import { eventLossCents } from './events-breadth.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -356,6 +358,156 @@ export function findNonCropPolicy(
     if (record !== null && record.policyId === policyId) return record;
   }
   return null;
+}
+
+/** Where a non-crop loss amount was derived from. */
+export type NonCropLossSource = 'incident' | 'event' | 'asset';
+
+/** A loss amount derived from recorded state rather than caller input. */
+export interface NonCropLossEvidence {
+  readonly lossCents: number;
+  readonly source: NonCropLossSource;
+  readonly reference: string;
+}
+
+/** Outcome of validating a caller loss hint against recorded evidence. */
+export type NonCropLossResolution =
+  | {
+      readonly ok: true;
+      readonly lossCents: number;
+      readonly clamped: boolean;
+      readonly evidence: NonCropLossEvidence;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'NO_LOSS_RECORD' | 'VALIDATION_ERROR' | 'INVALID_AMOUNT';
+    };
+
+/** Book value of the asset a policy insures, matched by asset id. */
+function insuredAssetValueCents(
+  state: FarmState,
+  policyId: string,
+): { readonly valueCents: number; readonly reference: string } | null {
+  for (const machine of state.machinery?.machines ?? []) {
+    if (machine.machineId !== policyId && machine.equipmentId !== policyId) {
+      continue;
+    }
+    const value = machine.fullConditionValueCents ?? machine.resaleValueCents;
+    if (Number.isSafeInteger(value) && value > 0) {
+      return { valueCents: value, reference: machine.machineId };
+    }
+  }
+  for (const structure of state.structures ?? []) {
+    if (structure.id !== policyId) continue;
+    const value = structure.resaleValueCents;
+    if (Number.isSafeInteger(value) && value > 0) {
+      return { valueCents: value, reference: structure.id };
+    }
+  }
+  return null;
+}
+
+/** Derives the documented loss for a policy from an incident, event or asset. */
+export function deriveNonCropLossCents(
+  state: FarmState,
+  policy: NonCropPolicyRecord,
+  recordIds: {
+    readonly incidentId?: string;
+    readonly eventId?: string;
+  } = {},
+): NonCropLossEvidence | null {
+  const asset = insuredAssetValueCents(state, policy.policyId);
+  const incidentId = recordIds.incidentId ?? '';
+  if (incidentId.length > 0) {
+    const incident = (state.extendedSystems?.incidents ?? []).find(
+      (candidate) => candidate.id === incidentId,
+    );
+    if (incident !== undefined) {
+      const playbook = INCIDENT_PLAYBOOKS[incident.kind];
+      const elapsedDays = Math.max(
+        0,
+        state.clock.yearIndex * 365 +
+          state.clock.day -
+          (incident.openedYearIndex * 365 + incident.openedDay),
+      );
+      const lossCents = Math.min(
+        playbook.lossPerDayCents * Math.max(1, elapsedDays),
+        asset?.valueCents ?? policy.sumInsuredCents,
+        policy.sumInsuredCents,
+      );
+      if (lossCents > 0) {
+        return {
+          lossCents,
+          source: 'incident',
+          reference: incident.id,
+        };
+      }
+    }
+  }
+  const eventId = recordIds.eventId ?? '';
+  if (eventId.length > 0 && asset !== null) {
+    const event = (state.events ?? []).find(
+      (candidate) =>
+        candidate.eventId === eventId &&
+        candidate.yearIndex === state.clock.yearIndex &&
+        state.clock.ticks >= candidate.startTick &&
+        state.clock.ticks <= candidate.expiresAtTick &&
+        candidate.targetMachineId === policy.policyId,
+    );
+    if (event !== undefined) {
+      const lossCents = Math.min(
+        eventLossCents({
+          eventId: event.eventId,
+          severity: event.severity,
+          exposureCents: asset.valueCents,
+        }),
+        asset.valueCents,
+        policy.sumInsuredCents,
+      );
+      if (lossCents > 0) {
+        return { lossCents, source: 'event', reference: event.id };
+      }
+    }
+  }
+  if (asset !== null) {
+    const lossCents = Math.min(asset.valueCents, policy.sumInsuredCents);
+    if (lossCents > 0) {
+      return { lossCents, source: 'asset', reference: asset.reference };
+    }
+  }
+  return null;
+}
+
+/** Resolves a caller loss hint against the state-derived loss for a policy. */
+export function resolveNonCropLoss(
+  state: FarmState,
+  policy: NonCropPolicyRecord,
+  hint: number | undefined,
+  recordIds: {
+    readonly incidentId?: string;
+    readonly eventId?: string;
+  } = {},
+): NonCropLossResolution {
+  if (hint !== undefined) {
+    if (!Number.isSafeInteger(hint) || hint <= 0) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+    if (hint > policy.sumInsuredCents) {
+      return { ok: false, code: 'INVALID_AMOUNT' };
+    }
+  }
+  const evidence = deriveNonCropLossCents(state, policy, recordIds);
+  if (evidence === null) return { ok: false, code: 'NO_LOSS_RECORD' };
+  const lossCents =
+    hint === undefined
+      ? evidence.lossCents
+      : Math.min(hint, evidence.lossCents);
+  return {
+    ok: true,
+    lossCents,
+    clamped: lossCents !== (hint ?? evidence.lossCents),
+    evidence,
+  };
 }
 
 /** Latest re-enrolment day recorded for a policy, if any. */

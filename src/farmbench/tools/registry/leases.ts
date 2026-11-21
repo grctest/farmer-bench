@@ -516,6 +516,16 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (structure === 'flex') {
           const cycle = numberArg(input, 'commodityCycleIndex', 1);
           const flexPct = numberArg(input, 'flexSharePct', 50);
+          const rawRevenue = input['revenueCents'];
+          const rawTrigger = input['triggerCents'];
+          const bonusSharePct = numberArg(input, 'bonusSharePct', flexPct);
+          const hasTrigger =
+            typeof rawRevenue === 'number' &&
+            Number.isSafeInteger(rawRevenue) &&
+            rawRevenue >= 0 &&
+            typeof rawTrigger === 'number' &&
+            Number.isSafeInteger(rawTrigger) &&
+            rawTrigger >= 0;
           let landlordCents = 0;
           try {
             landlordCents = leaseStructureSettlement({
@@ -523,6 +533,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               annualRentCents: agreement.annualRentCents,
               commodityCycleIndex: cycle,
               flexSharePct: flexPct,
+              ...(hasTrigger
+                ? {
+                    revenueCents: rawRevenue,
+                    triggerCents: rawTrigger,
+                    bonusSharePct,
+                  }
+                : {}),
             }).landlordCents;
           } catch (error) {
             return {
@@ -825,20 +842,32 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll_crp',
       phase: 'M/A/E',
       description:
-        'Enroll an owned parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled.',
+        'Enroll a parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled. A leased parcel needs an active leaseId.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
         const held = state.land.parcels.find(
           (candidate) => candidate.parcelId === parcelId,
         );
-        if (held === undefined || held.tenure !== 'owned') {
+        const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
+        const signedLease = (state.leases?.agreements ?? []).find(
+          (candidate) =>
+            candidate.leaseId === leaseId &&
+            candidate.parcelId === parcelId &&
+            !candidate.terminated,
+        );
+        const eligible =
+          held !== undefined &&
+          (held.tenure === 'owned' ||
+            (held.tenure === 'leased' && signedLease !== undefined));
+        if (!eligible) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: {
               parcelId,
-              reason: 'CRP enrollment requires an owned parcel',
+              reason:
+                'CRP enrollment requires an owned parcel or a leased parcel with an active leaseId',
             },
           };
         }
@@ -862,7 +891,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             parcelId,
-            annualPaymentCents: held.acres * CRP_PAYMENT_CENTS_PER_ACRE,
+            annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE,
           },
         };
       },

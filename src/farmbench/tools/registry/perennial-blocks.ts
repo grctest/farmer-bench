@@ -21,6 +21,15 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+const TRAINING_SYSTEM_FACTORS: Readonly<
+  Record<string, { readonly yieldFactor: number; readonly costFactor: number }>
+> = {
+  open_center: { yieldFactor: 1, costFactor: 1 },
+  vertical_shoot: { yieldFactor: 1.08, costFactor: 1.05 },
+  pergola: { yieldFactor: 1.15, costFactor: 1.18 },
+  spur_pruned: { yieldFactor: 0.96, costFactor: 0.92 },
+};
+
 /** Care-window disclosure attached to care successes and rejections. */
 function careWindowData(
   state: FarmState,
@@ -264,6 +273,13 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               ),
               noMonetizationPath: profile.bearingAgeYears > 1,
               yearsToBearing: profile.bearingAgeYears,
+              trainingSystems: Object.entries(TRAINING_SYSTEM_FACTORS).map(
+                ([system, factors]) => ({
+                  system,
+                  trainingSystemYieldFactor: factors.yieldFactor,
+                  trainingSystemCostFactor: factors.costFactor,
+                }),
+              ),
             }),
           ),
         },
@@ -297,11 +313,15 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               profile === undefined
                 ? null
                 : Math.max(0, profile.bearingAgeYears - ageYears);
+            const trainingFactors =
+              TRAINING_SYSTEM_FACTORS[block.trainingSystem];
             const salvageValueCents =
               profile === undefined
                 ? null
                 : Math.round(
-                    field.acres * profile.establishmentCostCentsPerAcre,
+                    field.acres *
+                      profile.establishmentCostCentsPerAcre *
+                      (trainingFactors?.costFactor ?? 1),
                   );
             const costVsRealizableValue =
               profile === undefined
@@ -317,6 +337,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
             return {
               fieldId: field.id,
               ...block,
+              trainingSystemYieldFactor: trainingFactors?.yieldFactor ?? null,
+              trainingSystemCostFactor: trainingFactors?.costFactor ?? null,
               yearsToBearing,
               salvageValueCents,
               costVsRealizableValue,

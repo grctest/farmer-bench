@@ -1,0 +1,24 @@
+# Stage 5 — Efficacy (decay, expiry, and stage-weighted damage)
+
+## Intended behavior
+
+`lat.md/precision-agronomy#Vertebrate pests` says `controlEfficacy` decays and expires a control, and `wildlifeFieldFactor` applies stage-weighted damage reduced by active control efficacy, feeding `fieldPestQuality` as an optional trailing factor. Profiles carry season windows (peak day, spread) in `WILDLIFE_PROFILES` (`src/farmbench/engine/wildlife.ts:21-72`) and per-species vulnerable day windows. `lat.md/crops#Yield and harvest` is the receiving settlement: quality factors reduce realized yield.
+
+## What works now
+
+- `controlEfficacy` (`src/farmbench/engine/wildlife.ts:213-232`) computes elapsed days from install, returns 0 past `persistenceDays`, and subtracts `elapsed × habituationPerDay` (rounded to 0.001). Seed-1 probe after 35 days: `deer_fence 0.78` (no habituation), `bird_netting 0.683` (0.7 − 35×0.0005), `repellent 0` (30-day expiry), `rodent_control 0.55` (0.62 − 35×0.002). `get_wildlife_status` reports the same values.
+- `wildlifeFieldFactor` (`src/farmbench/engine/wildlife.ts:235-277`) computes per-species `pressure × damagePerAnimalDay × bestSuppression` only inside each species' `vulnerableFromDay..vulnerableToDay` window (days since planting), sums them, caps at `MAX_WILDLIFE_DAMAGE_SHARE = 0.4` (line 135), and returns `1 - capped` rounded to 0.001. Probe on planted corn: factor `1` before any control and `0.971` after `deer_fence` — a real, nonzero quality reduction.
+- The factor is wired into settlement: `fieldPestQuality` takes a `wildlifeFactor` argument (`src/farmbench/engine/agronomy.ts:260`), ranges it 0..1 (line 263-269), multiplies quality (line 275-276), and the agronomy system passes `wildlifeFieldFactor(field, completedClock, seed)` on every tick (`src/farmbench/engine/agronomy.ts:820`). So damage reaches `dailyQuality`/`cumulativeQuality` and therefore yield; it is not a no-op.
+- Pressure is stream-isolated (`rngPhaseCoordinate(yearIndex,'wildlife','field',field.id)` + `uniform(seed,'wildlife',clock.day,phase,index)`, `src/farmbench/engine/wildlife.ts:164-181`) with seasonal bands keyed to `clock.day`, so the same seed replays identically. There is no separate wildlife night system — correct, because pressure is drawn on demand and there is no per-tick wildlife state to advance (`src/farmbench/engine/tick.ts:18` `CANONICAL_SYSTEM_ORDER` has no wildlife slot).
+
+## What is broken or missing now
+
+- **WF-02 (High): expiry without replacement.** Expired controls remain in the array with efficacy 0, but the 4-record cap (`src/farmbench/engine/wildlife.ts:126,351`) blocks re-installation. Probe: after `repellent` expired at day 89, reinstall returned `RECORD_CAP_EXCEEDED`. The persona's "watch efficacy decay and re-install before damage peaks" is structurally impossible once four slots are used.
+- **WF-05 (Medium): damage only exists when a control exists.** `wildlifeFieldFactor` early-returns 1 when the seam is absent, when nothing is planted, **or when `controls.length === 0`** (`src/farmbench/engine/wildlife.ts:242,246`). A scout-only field takes zero damage; an unprotected-by-choice field takes zero damage; only a field with at least one installed control enters the damage model. For species with no matching control, `bestSuppression` stays 1, so those species deal full damage (`src/farmbench/engine/wildlife.ts:257-273`). Consequence: doing nothing is never punished by wildlife, and buying a mismatched control can make yield worse than doing nothing.
+- **WF-08 (Info): low materiality.** Observed damage at day 54 was 2.9% with one control and ~1.1% with all four; even the theoretical sum of all `damagePerAnimalDay` values is 0.185 (18.5%) before the 0.4 cap, and actual seeded pressures are lower. Against a 208,000-cent deer fence this is a weak economic signal; no profitability floor exists (see [stage-7-profit.md](stage-7-profit.md)).
+
+## Exact fixes
+
+1. **WF-02:** prune expired controls in `installWildlifeControl` before the cap check and allow replacement (exact patch in [stage-4-installation.md](stage-4-installation.md)).
+2. **WF-05:** decide and document the intended baseline. To make exclusion meaningful, compute damage from a fresh observation-based "unprotected" baseline even with zero controls, then reduce only targeted species by their control efficacy; this makes "do nothing" risky and each matched control strictly beneficial. If zero-control neutrality is intentional, state it explicitly in `lat.md/precision-agronomy#Vertebrate pests` and in the `install_wildlife_control` description, and consider charging no benefit to mismatched controls.
+3. **WF-08:** calibrate `damagePerAnimalDay`/seasonal bands (or lower control costs) against a reference year so a defended field beats an undefended one by a margin larger than control cost; leave unchanged until economic data exists, consistent with the known post-v2 calibration gap.

@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_poultry",
-    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+    "name": "transfer_embryo",
+    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
     "domain": "livestock",
-    "action": "manage_poultry",
+    "action": "transfer_embryo",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_poultryInput",
-      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+      "title": "transfer_embryoInput",
+      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -40,9 +40,6 @@
           "type": "string"
         },
         "batchId": {
-          "type": "string"
-        },
-        "batch_id": {
           "type": "string"
         },
         "binId": {
@@ -86,9 +83,13 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -97,11 +98,16 @@
         "distanceKm": {
           "type": "number"
         },
+        "donorHerdId": {
+          "type": "string"
+        },
+        "donor_id": {
+          "type": "string"
+        },
         "dueDay": {
           "type": "number"
         },
         "dueYearIndex": {},
-        "eggs": {},
         "endDay": {
           "type": "number"
         },
@@ -122,6 +128,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "fuelCents": {
           "type": "number"
         },
@@ -139,9 +148,6 @@
           "type": "number"
         },
         "horizonDays": {
-          "type": "number"
-        },
-        "hours": {
           "type": "number"
         },
         "id": {
@@ -167,7 +173,11 @@
         "laborCents": {
           "type": "number"
         },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -215,6 +225,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -223,6 +236,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -237,6 +253,12 @@
           "type": "number"
         },
         "reason": {},
+        "recipientHerdId": {
+          "type": "string"
+        },
+        "recipient_id": {
+          "type": "string"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -276,6 +298,10 @@
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -292,6 +318,9 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -299,16 +328,24 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "manage_poultryOutput",
+      "title": "transfer_embryoOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -332,15 +369,15 @@
     }
   },
   {
-    "name": "manage_predation",
-    "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+    "name": "get_advanced_reproduction_status",
+    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
     "domain": "livestock",
-    "action": "manage_predation",
-    "phase": "M/A/E",
+    "action": "get_advanced_reproduction_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_predationInput",
-      "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+      "title": "get_advanced_reproduction_statusInput",
+      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -406,12 +443,6 @@
         "contract_id": {
           "type": "string"
         },
-        "controlId": {
-          "type": "string"
-        },
-        "control_id": {
-          "type": "string"
-        },
         "costCents": {
           "type": "number"
         },
@@ -421,9 +452,13 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -454,6 +489,9 @@
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -498,7 +536,11 @@
         "laborCents": {
           "type": "number"
         },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -516,7 +558,6 @@
         "machine_id": {
           "type": "string"
         },
-        "method": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -541,11 +582,13 @@
         "outputProductId": {
           "type": "string"
         },
-        "permit": {},
         "policyId": {
           "type": "string"
         },
         "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
           "type": "string"
         },
         "priceCents": {
@@ -556,6 +599,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -609,6 +655,10 @@
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -625,6 +675,9 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -632,16 +685,24 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "manage_predationOutput",
+      "title": "get_advanced_reproduction_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,14 +1,14 @@
 [
   {
-    "name": "apply_imagery_prescription",
-    "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+    "name": "terminate_intercrop",
+    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
     "domain": "field_work",
-    "action": "apply_imagery_prescription",
+    "action": "terminate_intercrop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "apply_imagery_prescriptionInput",
-      "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+      "title": "terminate_intercropInput",
+      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,10 +83,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -117,9 +119,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -164,11 +163,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -216,9 +211,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -227,9 +219,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -283,9 +272,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -302,9 +289,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -312,19 +296,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "apply_imagery_prescriptionOutput",
+      "title": "terminate_intercropOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +334,15 @@
     }
   },
   {
-    "name": "get_imagery_status",
-    "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+    "name": "raise_transplants",
+    "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
     "domain": "field_work",
-    "action": "get_imagery_status",
-    "phase": "*",
+    "action": "raise_transplants",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_imagery_statusInput",
-      "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+      "title": "raise_transplantsInput",
+      "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -402,6 +388,7 @@
         "cancelFeeCents": {
           "type": "number"
         },
+        "cells": {},
         "channel": {},
         "claimId": {
           "type": "string"
@@ -430,6 +417,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -617,6 +607,7 @@
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -640,16 +631,21 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "get_imagery_statusOutput",
+      "title": "raise_transplantsOutput",
       "type": "object",
       "properties": {
         "ok": {

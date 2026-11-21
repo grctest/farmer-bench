@@ -12,6 +12,8 @@ import {
   milkAndBlock,
   milkComponentPricing,
   milkGrade,
+  milkSettlementValueCents,
+  milkSpoilageShare,
 } from '../../engine/dairy-operations.ts';
 import {
   matchingWithdrawalActive,
@@ -74,6 +76,21 @@ export function speciesForLivestockProduct(productId: string): string | null {
       return 'broiler';
     default:
       return null;
+  }
+}
+
+export function speciesIdsForLivestockProduct(
+  productId: string,
+): readonly string[] {
+  switch (productId) {
+    case 'cull-cow':
+      return ['dairy_cow', 'beef_cow_calf'];
+    case 'graded-carcass':
+      return ['feedlot', 'beef_cow_calf'];
+    default: {
+      const primary = speciesForLivestockProduct(productId);
+      return primary === null ? [] : [primary];
+    }
   }
 }
 
@@ -264,11 +281,45 @@ export function sellLivestockProduct(
     const buyerStanding =
       prior?.counterpartyStanding?.['livestock_buyer'] ?? 70;
     const rejected = recordViolation(state, { kind: 'residue_test' });
+    const fineCents = Number.isSafeInteger(residueTest.fineCents)
+      ? Math.max(0, residueTest.fineCents)
+      : 0;
+    const fined =
+      fineCents > 0 && rejected.finance.cashCents >= fineCents
+        ? postLedgerEntry(
+            rejected.ledger,
+            rejected.clock,
+            `Residue test fine: ${productId}`,
+            [
+              {
+                accountId: 'fines',
+                direction: 'debit',
+                amountCents: fineCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: fineCents,
+              },
+            ],
+          )
+        : null;
+    const finedState =
+      fined === null
+        ? rejected
+        : {
+            ...rejected,
+            ledger: fined,
+            finance: {
+              ...rejected.finance,
+              cashCents: accountBalanceCents(fined, 'cash'),
+            },
+          };
     return {
       state: {
-        ...rejected,
+        ...finedState,
         extendedSystems: {
-          ...rejected.extendedSystems,
+          ...finedState.extendedSystems,
           marketSalePaths: {
             contracts: prior?.contracts ?? 0,
             ...prior,
@@ -285,7 +336,8 @@ export function sellLivestockProduct(
         quantity,
         reason: residueTest.reason,
         riskPct: residueTest.riskPct,
-        fineCents: residueTest.fineCents,
+        fineCents,
+        finePosted: fined !== null,
         lotId: testedLot === undefined ? null : traceabilityLotId(testedLot),
         buyerStanding: Math.max(0, buyerStanding - 10),
       },
@@ -303,17 +355,17 @@ export function sellLivestockProduct(
   });
   state = certificationOutcome.state;
   const certificationPremiumPct = certificationOutcome.premiumPct;
-  const productSpecies = speciesForLivestockProduct(productId);
-  const welfareHerds = productSpecies
-    ? state.livestock.filter((herd) => herd.speciesId === productSpecies)
-    : [];
+  const productSpeciesIds = speciesIdsForLivestockProduct(productId);
+  const welfareHerds = state.livestock.filter((herd) =>
+    productSpeciesIds.includes(herd.speciesId),
+  );
   if (welfareHerds.some((herd) => herdQuarantined(herd))) {
     return {
       state,
       code: 'QUARANTINE_BLOCK',
       data: {
         productId,
-        species: productSpecies,
+        species: productSpeciesIds,
         reason: 'herd is under a disease quarantine',
       },
     };
@@ -493,14 +545,59 @@ export function sellLivestockProduct(
       }).grade,
     };
   }
-  const revenueCents = Math.round(
+  const baseRevenueCents = Math.round(
     ((product.base_price.amount_cents * quantity) / unitsPerPriceUnit) *
       (1 + certificationPremiumPct / 100) *
       welfareMultiplier *
-      (milkPricing?.netMultiplier ?? 1) *
       (honeyGate?.priceMultiplier ?? 1) *
       productQualityMultiplier,
   );
+  let revenueCents = baseRevenueCents;
+  let milkSpoilageShareApplied = 0;
+  if (milkPricing !== undefined) {
+    revenueCents = milkSettlementValueCents(
+      baseRevenueCents,
+      milkPricing.netMultiplier,
+    );
+    const dairyHerds = welfareHerds.filter(
+      (herd) => herd.speciesId === 'dairy_cow',
+    );
+    const totalHead = dairyHerds.reduce(
+      (total, herd) => total + Math.max(1, herd.head),
+      0,
+    );
+    const tankTempC =
+      input['tankTempC'] === undefined
+        ? totalHead > 0
+          ? dairyHerds.reduce(
+              (total, herd) =>
+                total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
+              0,
+            ) / totalHead
+          : 3
+        : numberArg(input, 'tankTempC', 3);
+    const lastMilkOrdinals = dairyHerds
+      .filter((herd) => herd.lastMilkDay !== undefined)
+      .map(
+        (herd) =>
+          (herd.lastMilkYear ?? state.clock.yearIndex) * 365 +
+          (herd.lastMilkDay ?? 0),
+      );
+    const daysUncollected =
+      lastMilkOrdinals.length === 0
+        ? 0
+        : Math.max(
+            0,
+            state.clock.yearIndex * 365 +
+              state.clock.day -
+              Math.max(...lastMilkOrdinals),
+          );
+    milkSpoilageShareApplied = milkSpoilageShare(
+      tankTempC,
+      daysUncollected * 24,
+    );
+    revenueCents = Math.round(revenueCents * (1 - milkSpoilageShareApplied));
+  }
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
       state,
@@ -619,6 +716,7 @@ export function sellLivestockProduct(
             milkComponentMultiplier: milkPricing.componentMultiplier,
             milkSccDiscount: milkPricing.sccDiscount,
             milkNetPriceMultiplier: milkPricing.netMultiplier,
+            milkSpoilageShare: milkSpoilageShareApplied,
             milkGrade: milkPricing.grade,
           }),
       ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),

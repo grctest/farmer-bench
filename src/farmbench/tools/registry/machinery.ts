@@ -2,7 +2,9 @@
 
 import {
   bookContractor,
+  CONTRACTOR_CANCELLATION_PCT,
   type ContractorService,
+  cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
   contractorQuotedRateCents,
   contractorWeekQuote,
@@ -31,10 +33,6 @@ import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import {
-  CONTRACTOR_SPEC_CANCELLATION_PCT,
-  contractorSpecPenaltyCents,
-} from '../../engine/task-assignments.ts';
 import {
   asRecord,
   numberArg,
@@ -755,6 +753,49 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   },
   calibrateToolEntry,
   {
+    order: 71.9,
+    tool: {
+      name: 'get_contractor_market',
+      domain: 'machinery',
+      action: 'get_contractor_market',
+      phase: '*',
+      description:
+        'Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates and the next week with room for every service. Does not book or spend cash.',
+      invoke: (state, _args, context) => {
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const weekCount = 8;
+        const firstWeek = Math.floor((state.clock.day - 1) / 7);
+        const quotes = CONTRACTOR_SERVICES.map((service) => {
+          const weeks = Array.from({ length: weekCount }, (_unused, offset) =>
+            contractorWeekQuote(seed, service, firstWeek + offset),
+          );
+          const next = nextWeekWithCapacity(
+            weeks.map((quote) => quote.remainingCapacityPct),
+            0,
+          );
+          return {
+            service,
+            weeks,
+            nextWeekWithCapacity: next === null ? null : firstWeek + next,
+          };
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            firstWeek,
+            weekCount,
+            quotes,
+            contractorScore: getCounterpartyReputation(state, 'contractor')
+              .score,
+            cancellationPct: CONTRACTOR_CANCELLATION_PCT,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 72,
     tool: {
       name: 'hire_contractor',
@@ -938,7 +979,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             input['cancellationPct'] ?? input['cancellation_pct'];
           if (
             cancellationRaw !== undefined &&
-            cancellationRaw !== CONTRACTOR_SPEC_CANCELLATION_PCT
+            cancellationRaw !== CONTRACTOR_CANCELLATION_PCT
           ) {
             return {
               state,
@@ -946,7 +987,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 field: 'cancellationPct',
                 reason: 'the published cancellation term is 25%',
-                documentedCancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+                documentedCancellationPct: CONTRACTOR_CANCELLATION_PCT,
               },
             };
           }
@@ -1055,9 +1096,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 startQuote,
                 contractorContext(state, service, startWeek),
               ),
-              cancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+              cancellationPct: CONTRACTOR_CANCELLATION_PCT,
               cancellationPenaltyCents:
-                contractorSpecPenaltyCents(lockedCostCents),
+                cancellationPenaltyFromCostCents(lockedCostCents),
             },
           };
         }
@@ -1315,7 +1356,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_BOOKING', data: { bookingId } };
         }
         const lockedCostCents = item.amountCents ?? 0;
-        const penaltyCents = contractorSpecPenaltyCents(lockedCostCents);
+        const penaltyCents = cancellationPenaltyFromCostCents(lockedCostCents);
         if (penaltyCents > state.finance.cashCents) {
           return {
             state,
@@ -1359,7 +1400,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             fieldId: item.supplierId ?? null,
             lockedCostCents,
             penaltyCents,
-            cancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
+            cancellationPct: CONTRACTOR_CANCELLATION_PCT,
           },
         };
       },

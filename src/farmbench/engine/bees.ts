@@ -353,6 +353,10 @@ const REQUIRED_HIVES_PER_ACRE: Readonly<Record<string, number>> = {
   cucumber: 1.0,
   melon: 1.0,
   berry: 1.0,
+  alfalfa: 0.5,
+  dry_bean: 0.5,
+  sugar_beet: 0.25,
+  cover_mix: 0.25,
 };
 
 const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
@@ -367,6 +371,10 @@ const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
   cucumber: 0.9,
   melon: 0.9,
   berry: 0.9,
+  alfalfa: 0.7,
+  dry_bean: 0.6,
+  sugar_beet: 0.35,
+  cover_mix: 0.3,
 };
 
 /** Returns the configured hive density for a crop, or zero when it has no requirement. */
@@ -419,14 +427,37 @@ export function pollinationFactor(input: {
   return Math.max(min, Math.min(max, factor));
 }
 
-/** Rain-only provisional proxy until forage temperature and wind response is calibrated. */
-export function forageWeatherFactor(precipMm: number): number {
-  if (!Number.isFinite(precipMm) || precipMm < 0) {
+export interface ForageWeatherInput {
+  readonly precipMm: number;
+  readonly tMinC?: number;
+  readonly tMaxC?: number;
+  readonly windMs?: number;
+}
+
+export function forageWeatherFactor(
+  input: number | ForageWeatherInput,
+): number {
+  const weather: ForageWeatherInput =
+    typeof input === 'number' ? { precipMm: input } : input;
+  if (!Number.isFinite(weather.precipMm) || weather.precipMm < 0) {
     throw new RangeError(
       'forage precipitation must be finite and non-negative',
     );
   }
-  return precipMm === 0 ? 1 : 0;
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const tMin = weather.tMinC ?? 25;
+  const tMax = weather.tMaxC ?? tMin;
+  if (!Number.isFinite(tMin) || !Number.isFinite(tMax)) {
+    throw new RangeError('forage temperature must be finite');
+  }
+  if (weather.windMs !== undefined && !Number.isFinite(weather.windMs)) {
+    throw new RangeError('forage wind must be finite');
+  }
+  const meanC = (tMin + tMax) / 2;
+  const temperature = 0.25 + 0.75 * clamp01((meanC - 5) / 20);
+  const rain = 1 - 0.75 * clamp01(weather.precipMm / 20);
+  const wind = 1 - 0.6 * clamp01(((weather.windMs ?? 0) - 3) / 9);
+  return Math.round(temperature * rain * wind * 1000) / 1000;
 }
 
 /** Collects colony IDs committed to pollination on the requested crop-year day. */

@@ -258,7 +258,7 @@ describe('calibration debits bite through dispatcher work ()', () => {
       product: 'herbicide-broadleaf',
       quantity: 200,
     });
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const sprayer = session.run.state.machinery.machines.find(
       (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
     )?.machineId;
@@ -441,7 +441,7 @@ describe('fuel logistics through the dispatcher ()', () => {
       grade: 'winter',
     });
     expect(fuelled.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const order = session.run.state.workOrders.find(
       (candidate) => candidate.id === 'WO-001',
     );

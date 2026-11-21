@@ -57,7 +57,7 @@ describe('within-day memory scratchpad', () => {
       persistedStates,
     );
 
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
 
     expect(session.run.state.clock).toMatchObject({ day: 2, phase: 'morning' });
     expect(session.run.state.memory).toEqual({

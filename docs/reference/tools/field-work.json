@@ -109,6 +109,9 @@
         },
         "coverageLevel": {},
         "crewSize": {},
+        "cropLoadPct": {
+          "type": "number"
+        },
         "cursor": {},
         "cylinderConcave": {},
         "cylinderConcaveMm": {
@@ -483,6 +486,7 @@
         "trafficLaneId": {
           "type": "string"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -534,6 +538,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneAcres": {
           "type": "number"
         },
@@ -561,7 +566,11 @@
         "zones": {},
         "rateLPerAc": {},
         "rateLbPerAc": {},
-        "operator": {}
+        "operator": {},
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
       },
       "allOf": [
         {

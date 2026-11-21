@@ -3,6 +3,7 @@
  * manager review policy. All records live on the bounded worker seam, so runs
  * with no scored lifecycle tasks keep their existing state and hashes.
  */
+import { moraleBand, resignationRisk } from './crew-morale.ts';
 import type {
   TaskAssignmentState,
   WorkerSeamState,
@@ -57,14 +58,7 @@ export function delegationQuality(state: FarmState): number {
     if (task.reviewState === 'reviewed_ok') points += 1;
     else if (task.reviewState === 'reviewed_bad') points += 0.1;
     else if (task.status === 'verified') points += 0.6;
-    else if (task.status === 'done') {
-      points +=
-        task.workQuality === 'good'
-          ? 1
-          : task.workQuality === 'poor'
-            ? 0.4
-            : 0.7;
-    }
+    else if (task.status === 'done') points += 0.6;
   }
   return Math.round((points / tasks.length) * 100) / 100;
 }
@@ -289,11 +283,25 @@ export function advanceWorkerPerformanceNight(state: FarmState): FarmState {
 export function workerPerformanceReport(
   state: FarmState,
   workerId: string,
-): { readonly score: number; readonly tier: PerformanceTier } | null {
+): {
+  readonly score: number;
+  readonly tier: PerformanceTier;
+  readonly moraleBand: ReturnType<typeof moraleBand>;
+  readonly resignationRisk: number;
+} | null {
   const workers = state.labour?.workers ?? [];
-  if (!workers.some((worker) => worker.id === workerId)) return null;
+  const worker = workers.find((candidate) => candidate.id === workerId);
+  if (worker === undefined) return null;
   const score = performanceScore(
     state.workerSeams?.find((seam) => seam.workerId === workerId),
   );
-  return { score, tier: workerPerformanceTier(score) };
+  return {
+    score,
+    tier: workerPerformanceTier(score),
+    moraleBand: moraleBand(worker.morale ?? 75),
+    resignationRisk: resignationRisk(
+      worker.fatigue,
+      (state.labour?.payrollOverdueDays ?? 0) > 0,
+    ),
+  };
 }

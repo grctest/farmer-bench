@@ -1,14 +1,14 @@
 [
   {
-    "name": "transfer_embryo",
-    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+    "name": "get_species_status",
+    "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
     "domain": "livestock",
-    "action": "transfer_embryo",
-    "phase": "M/A/E",
+    "action": "get_species_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "transfer_embryoInput",
-      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+      "title": "get_species_statusInput",
+      "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,6 +83,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -94,12 +97,6 @@
         "description": {},
         "distanceKm": {
           "type": "number"
-        },
-        "donorHerdId": {
-          "type": "string"
-        },
-        "donor_id": {
-          "type": "string"
         },
         "dueDay": {
           "type": "number"
@@ -250,12 +247,6 @@
           "type": "number"
         },
         "reason": {},
-        "recipientHerdId": {
-          "type": "string"
-        },
-        "recipient_id": {
-          "type": "string"
-        },
         "reportedDay": {
           "type": "number"
         },
@@ -298,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -327,16 +319,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "transfer_embryoOutput",
+      "title": "get_species_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -360,15 +357,15 @@
     }
   },
   {
-    "name": "get_advanced_reproduction_status",
-    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
+    "name": "schedule_sync_protocol",
+    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
     "domain": "livestock",
-    "action": "get_advanced_reproduction_status",
-    "phase": "*",
+    "action": "schedule_sync_protocol",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_advanced_reproduction_statusInput",
-      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
+      "title": "schedule_sync_protocolInput",
+      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -442,6 +439,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -592,6 +592,12 @@
         "program_id": {
           "type": "string"
         },
+        "protocolId": {
+          "type": "string"
+        },
+        "protocol_id": {
+          "type": "string"
+        },
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -646,6 +652,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -675,16 +682,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "get_advanced_reproduction_statusOutput",
+      "title": "schedule_sync_protocolOutput",
       "type": "object",
       "properties": {
         "ok": {

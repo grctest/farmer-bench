@@ -1,14 +1,14 @@
 [
   {
-    "name": "send_to_processing",
-    "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
+    "name": "buy_futures",
+    "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
     "domain": "markets",
-    "action": "process",
+    "action": "buy_futures",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "send_to_processingInput",
-      "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
+      "title": "buy_futuresInput",
+      "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,11 +83,17 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
         "cursor": {},
         "daysLate": {},
+        "deliveryDay": {
+          "type": "number"
+        },
         "deniedCents": {
           "type": "number"
         },
@@ -232,7 +238,13 @@
         "program_id": {
           "type": "string"
         },
+        "qty": {
+          "type": "number"
+        },
         "quantity": {},
+        "quantityBu": {
+          "type": "number"
+        },
         "quantityKg": {
           "type": "number"
         },
@@ -257,6 +269,7 @@
           "type": "string"
         },
         "shares": {},
+        "side": {},
         "site": {},
         "siteId": {
           "type": "string"
@@ -286,7 +299,7 @@
         "to_day": {
           "type": "number"
         },
-        "transport": {},
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -316,6 +329,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -329,7 +343,7 @@
       }
     },
     "outputSchema": {
-      "title": "send_to_processingOutput",
+      "title": "buy_futuresOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -353,15 +367,15 @@
     }
   },
   {
-    "name": "get_input_market",
-    "description": "Return input market availability and discounts.",
+    "name": "close_position",
+    "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
     "domain": "markets",
-    "action": "get_input_market",
-    "phase": "*",
+    "action": "close_position",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_input_marketInput",
-      "description": "Return input market availability and discounts.",
+      "title": "close_positionInput",
+      "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -436,6 +450,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -445,9 +462,6 @@
           "type": "number"
         },
         "description": {},
-        "discountRate": {
-          "type": "number"
-        },
         "distanceKm": {
           "type": "number"
         },
@@ -572,6 +586,10 @@
         "policy_id": {
           "type": "string"
         },
+        "position": {},
+        "positionId": {
+          "type": "string"
+        },
         "premises_id": {
           "type": "string"
         },
@@ -603,8 +621,6 @@
         "reportedDay": {
           "type": "number"
         },
-        "reputation": {},
-        "requested": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
@@ -632,27 +648,23 @@
         "startDay": {
           "type": "number"
         },
-        "stock": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
-        "threshold": {},
         "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
         "unit": {},
-        "unitPriceCents": {
-          "type": "number"
-        },
         "unitStructure": {},
         "units": {
           "type": "number"
@@ -678,6 +690,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -691,7 +704,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_input_marketOutput",
+      "title": "close_positionOutput",
       "type": "object",
       "properties": {
         "ok": {

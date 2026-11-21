@@ -1,6 +1,7 @@
 /** Defines manure application using retained farm manure and provisional profiles. */
 
 import { recordViolation } from '../../engine/compliance.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
@@ -26,6 +27,97 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+
+function sellBulkLot(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+) {
+  const input = asRecord(args);
+  const lotId = stringArgAny(
+    input,
+    'inventoryLotId',
+    'lotId',
+    'inventory_lot_id',
+  );
+  const index = state.inventory.findIndex((lot) => lot.id === lotId);
+  const lot = state.inventory[index];
+  if (lot === undefined || lot.unit !== 'kg') {
+    return { state, code: 'UNKNOWN_ID', data: { inventoryLotId: lotId } };
+  }
+  const product = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === lot.productId,
+  );
+  if (
+    product === undefined ||
+    (product.category !== 'feed' && product.base_price.unit !== 'kg')
+  ) {
+    return {
+      state,
+      code: 'UNKNOWN_PRODUCT',
+      data: { productId: lot.productId },
+    };
+  }
+  const quantityKg = input['qty'] ?? input['quantityKg'] ?? input['quantity'];
+  if (
+    typeof quantityKg !== 'number' ||
+    !Number.isSafeInteger(quantityKg) ||
+    quantityKg <= 0 ||
+    quantityKg > lot.quantity ||
+    product.base_price.unit !== 'kg'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { inventoryLotId: lotId, quantityKg, availableKg: lot.quantity },
+    };
+  }
+  const revenueCents = Math.round(product.base_price.amount_cents * quantityKg);
+  if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
+    return { state, code: 'VALIDATION_ERROR', data: { revenueCents } };
+  }
+  const valueRemoved =
+    quantityKg === lot.quantity
+      ? lot.valueCents
+      : Math.round((lot.valueCents * quantityKg) / lot.quantity);
+  const inventory = [...state.inventory];
+  inventory[index] = {
+    ...lot,
+    quantity: lot.quantity - quantityKg,
+    valueCents: lot.valueCents - valueRemoved,
+  };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Bulk lot sale: ${lot.productId}`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: revenueCents,
+      },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      inventory,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    code: 'OK',
+    data: {
+      inventoryLotId: lotId,
+      productId: lot.productId,
+      quantityKg,
+      revenueCents,
+    },
+  };
+}
 
 /** Scales available (not total generated) nutrients by runoff efficacy. */
 function scaleNutrientsByEfficacy(
@@ -534,6 +626,18 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/animal_unit_capacity/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 AU). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
+    },
+  },
+  {
+    order: 19.2,
+    tool: {
+      name: 'sell_bulk_lot',
+      domain: 'markets',
+      action: 'sell_bulk_lot',
+      phase: 'M/A/E',
+      description:
+        'Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata.',
+      invoke: (state, args, context) => sellBulkLot(state, args, context),
     },
   },
 ];

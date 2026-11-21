@@ -17,8 +17,13 @@ import {
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { snapshot } from '../engine/facade.ts';
+import { ppeHazardFactor } from '../engine/labour-compliance.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
-import { requiredOwnerCapability } from '../engine/owner-exposure.ts';
+import {
+  type OwnerExposureKind,
+  requiredOwnerCapability,
+  resolveOwnerExposure,
+} from '../engine/owner-exposure.ts';
 import { quietDayHint } from '../engine/realism/zone-observation.ts';
 import {
   type CapacityResources,
@@ -46,7 +51,10 @@ import {
   standardSystemNames,
 } from '../engine/systems.ts';
 import type { TickSystemName } from '../engine/tick.ts';
-import { OWNER_RECOVERY_DAYS } from '../engine/wellbeing-system.ts';
+import {
+  OWNER_RECOVERY_DAYS,
+  ownerRecoveryGuidance,
+} from '../engine/wellbeing-system.ts';
 import type { RunCheckpoint, RunStore } from '../persistence/run-store.ts';
 import {
   availableToolsForState,
@@ -132,16 +140,77 @@ function maxRoundsForPhase(phase: SessionPhase): number {
     : PHASE_WINDOWS[phase].maxRounds;
 }
 
+const EMPLOYED_GATED_TOOLS: ReadonlySet<string> = new Set([
+  'assign_report',
+  'verify_task',
+  'assign_task',
+  'report_task_blocker',
+  'request_task_clarification',
+  'refuse_task',
+  'reinstruct_task',
+  'delegate_work_order',
+]);
+
+const OWNER_EXPOSURE_TOOL_KINDS: Readonly<Record<string, OwnerExposureKind>> = {
+  spray_field: 'chemical',
+  harvest_field: 'heavy_machinery',
+  manage_livestock: 'confined_space',
+  bin_entry: 'confined_space',
+};
+
+/** Derives one owner-exposure record from a completed hazardous tool call. */
+function ownerExposureForTool(
+  state: FarmState,
+  name: string,
+  args: unknown,
+):
+  | {
+      readonly id: string;
+      readonly kind: OwnerExposureKind;
+      readonly guarded: boolean;
+      readonly sourceId: string;
+    }
+  | undefined {
+  const kind = OWNER_EXPOSURE_TOOL_KINDS[name];
+  if (kind === undefined) return undefined;
+  const input = asRecord(args);
+  const operator =
+    input['operator'] ?? input['operatorId'] ?? input['operator_id'];
+  if (typeof operator === 'string' && operator !== 'W-owner') return undefined;
+  const guarded =
+    ppeHazardFactor(state) < 1 ||
+    input['ppe'] === true ||
+    input['guarded'] === true;
+  return {
+    id: `EXPOSURE-${name}-${state.clock.yearIndex}-${state.clock.day}`,
+    kind,
+    guarded,
+    sourceId: name,
+  };
+}
+
 /** With current round metadata. */
 function withCurrentRoundMetadata(
   result: ToolEnvelope,
   session: ToolSession,
 ): ToolEnvelope {
   const maxRounds = maxRoundsForPhase(sessionPhase(session));
+  const roundsLeft = Math.max(0, maxRounds - session.roundsUsed);
   return {
     ...result,
     roundsUsed: session.roundsUsed,
-    roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
+    roundsLeft,
+    phaseClosing: roundsLeft > 0 && roundsLeft <= 1,
+    ...(roundsLeft === 1
+      ? {
+          advisory: {
+            code: 'ROUND_BUDGET_LOW' as const,
+            roundsLeft,
+            message:
+              'one round remains; call end_phase before the budget closes the phase',
+          },
+        }
+      : {}),
   };
 }
 
@@ -230,6 +299,12 @@ interface ToolEnvelopeBase {
   readonly navCents: number;
   readonly roundsUsed: number;
   readonly roundsLeft: number;
+  readonly phaseClosing: boolean;
+  readonly advisory?: {
+    readonly code: 'ROUND_BUDGET_LOW';
+    readonly roundsLeft: number;
+    readonly message: string;
+  };
   readonly availableTools: readonly string[];
   readonly phaseClosed?: {
     readonly reason: 'round_budget_exhausted';
@@ -519,6 +594,7 @@ function envelope<TData>(
   const status = toolStatusForCode(code);
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
+  const roundsLeft = Math.max(0, maxRounds - session.roundsUsed);
   return {
     ok,
     status,
@@ -527,7 +603,18 @@ function envelope<TData>(
     stateHash: snap.stateHash,
     navCents: snap.navCents,
     roundsUsed: session.roundsUsed,
-    roundsLeft: Math.max(0, maxRounds - session.roundsUsed),
+    roundsLeft,
+    phaseClosing: roundsLeft > 0 && roundsLeft <= 1,
+    ...(roundsLeft === 1
+      ? {
+          advisory: {
+            code: 'ROUND_BUDGET_LOW' as const,
+            roundsLeft,
+            message:
+              'one round remains; call end_phase before the budget closes the phase',
+          },
+        }
+      : {}),
     availableTools: availableTools(session),
   } as ToolEnvelope<TData>;
 }
@@ -960,8 +1047,13 @@ export function invokeToolCore(
         capability: blockedCapability,
         alternatives:
           crewHired === 0
-            ? ['get_owner_status', 'end_day']
-            : ['assign_task', 'delegate_work_order', 'hire_worker'],
+            ? ['get_owner_status', 'rest_until_fit', 'end_day']
+            : [
+                'get_owner_status',
+                'rest_until_fit',
+                'assign_task',
+                'delegate_work_order',
+              ],
         expectedRecoveryDay: session.run.state.clock.day + recoveryDays,
       },
       { chargeRound: countRound },
@@ -1008,17 +1100,25 @@ export function invokeToolCore(
       (availableTool) => availableTool.name === name,
     )
   ) {
+    const hired =
+      session.run.state.labour?.workers.filter((worker) => worker.employed)
+        .length ?? 0;
+    const noCrew = hired === 0 && EMPLOYED_GATED_TOOLS.has(name);
+    const code =
+      noCrew && isKnownToolCode('NO_CREW')
+        ? ('NO_CREW' as ToolResultCode)
+        : 'PHASE_NOT_ALLOWED';
     const result = rejectedToolEnvelope(
       session,
-      'PHASE_NOT_ALLOWED',
+      code,
       {
         tool: name,
         phase,
-        ...(tool.domain === 'labor' &&
-        (session.run.state.labour?.workers.filter((worker) => worker.employed)
-          .length ?? 0) === 0
-          ? { enablingTool: 'hire_worker' }
-          : {}),
+        ...(noCrew
+          ? { reason: 'NO_CREW', enablingTool: 'hire_worker' }
+          : tool.domain === 'labor' && hired === 0
+            ? { enablingTool: 'hire_worker' }
+            : {}),
       },
       { chargeRound: countRound, readOnly: rejectionRead },
     );
@@ -1070,9 +1170,49 @@ export function invokeToolCore(
     return result;
   }
 
-  if (name === 'end_day') {
-    const wasReflecting = session.reflectionPhase;
-    if (session.reflectionPhase) {
+  if (name === 'advance_one_day' && asRecord(args)['dry_run'] === true) {
+    const result = envelope(session, true, 'OK', {
+      dryRun: true,
+      tool: name,
+      code: 'OK',
+      data: { phase: session.run.state.clock.phase },
+      stateChanged: false,
+      previewDigest: snapshotCached(session).stateHash,
+      previewChanges: [],
+    });
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  if (name === 'end_day' && !session.reflectionPhase) {
+    const clock = session.run.state.clock;
+    const nextAbsoluteDay = absoluteRunDay(clock.yearIndex, clock.day) + 1;
+    const code = isKnownToolCode('NOT_IN_REFLECTION')
+      ? ('NOT_IN_REFLECTION' as ToolResultCode)
+      : 'PHASE_NOT_ALLOWED';
+    const result = rejectedToolEnvelope(
+      session,
+      code,
+      {
+        tool: name,
+        reason: 'NOT_IN_REFLECTION',
+        skippedDay: {
+          cause: 'end_day only closes the reflection window',
+          phase: 'morning',
+          day: (nextAbsoluteDay % DAYS_PER_CROP_YEAR) + 1,
+          yearIndex: Math.floor(nextAbsoluteDay / DAYS_PER_CROP_YEAR),
+          enablingTool: 'advance_one_day',
+        },
+      },
+      { chargeRound: false },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  if (name === 'end_day' || name === 'advance_one_day') {
+    const wasReflecting = name === 'end_day';
+    if (wasReflecting) {
       rememberReflectionResolution(session);
       persistReflectionResolution(session, 'end_day');
       session.reflectionPhase = false;
@@ -1109,12 +1249,45 @@ export function invokeToolCore(
         ? {}
         : {
             skippedDay: {
-              cause: 'end_day outside reflection advances a full day',
+              cause: 'advance_one_day advances a full day',
               phase: session.run.state.clock.phase,
               day: session.run.state.clock.day,
               enablingTool: 'end_phase',
             },
           }),
+    });
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
+  if (name === 'rest_until_fit') {
+    const before = ownerRecoveryGuidance(session.run.state);
+    const recoveryNights = before.owner.recoveryDaysRemaining;
+    const request = clampSleepToHorizon(session, {
+      wakeInDays: Math.min(30, Math.max(2, recoveryNights)),
+      interrupt: 'critical',
+    });
+    const outcome = advanceSleepDays(session, session.run, request);
+    session.run = outcome.run;
+    session.reflectionPhase = false;
+    session.reflectionDay = null;
+    session.reflectionYearIndex = null;
+    session.roundsUsed = 0;
+    session.reflectionRoundsUsed = 0;
+    session.reflectionEligible = false;
+    session.reflectionRequested = false;
+    session.failureCounts.clear();
+    session.lockedCalls.clear();
+    session.idempotency.clear();
+    const result = envelope(session, true, 'OK', {
+      ...ownerRecoveryGuidance(session.run.state),
+      requestedNights: recoveryNights,
+      simulatedDays: outcome.simulatedDays,
+      reflectionsSkipped: outcome.reflectionsSkipped,
+      wakeReason: outcome.wakeReason,
+      ...(request.wakeInDays < recoveryNights
+        ? { clampedToDays: request.wakeInDays }
+        : {}),
     });
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -1193,6 +1366,16 @@ export function invokeToolCore(
     );
   }
   let nextState = result.state;
+  if (result.code === 'OK' && asRecord(args)['dry_run'] !== true) {
+    const exposure = ownerExposureForTool(nextState, name, args);
+    if (exposure !== undefined) {
+      nextState = resolveOwnerExposure(
+        nextState,
+        exposure,
+        session.run.state.clock,
+      );
+    }
+  }
   if (
     session.baitSeen &&
     !name.startsWith('get_') &&

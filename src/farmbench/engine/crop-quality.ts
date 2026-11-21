@@ -2,6 +2,10 @@
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
+import {
+  isRootWeightLot,
+  regradedRootGrade,
+} from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
@@ -432,10 +436,14 @@ export function advanceStoredCropQuality(
     if (targetLoss <= previousLoss + 1e-9) return lot;
     const keep = (1 - targetLoss) / (1 - previousLoss);
     changed = true;
+    const rootLot = isRootWeightLot(lot.productId, lot.unit);
     return {
       ...lot,
       quantity: Math.round(lot.quantity * keep),
       valueCents: Math.round(lot.valueCents * keep),
+      ...(rootLot && lot.grade !== null && lot.grade !== undefined
+        ? { grade: regradedRootGrade(lot.grade, targetLoss) }
+        : {}),
       storageQuality: { ...quality, storageLossPct: targetLoss },
     };
   });

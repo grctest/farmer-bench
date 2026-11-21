@@ -6,6 +6,7 @@ import { recordCareTask } from '../../engine/care.ts';
 import {
   deriveMilkComponents,
   milkAndBlock,
+  milkCollectValueCents,
   milkComponentPricing,
   milkGrade,
 } from '../../engine/dairy-operations.ts';
@@ -23,8 +24,11 @@ import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   assessBunkSpace,
   assessFeedHazard,
+  cattlePhaseForAgeDays,
+  cattlePhaseGainFactor,
   cullPriceCurve,
   evaluateRation,
+  homeGrownRationComponents,
   isRationProduct,
   sizeWater,
   sortingWastePct,
@@ -39,6 +43,11 @@ import {
   recordWelfareViolation,
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
+import { machineDelivered } from '../../engine/machinery.ts';
+import {
+  FEED_PHASES,
+  type FeedPhase,
+} from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   LB_PER_KG,
@@ -266,13 +275,10 @@ function feedLivestock(
   let lotId = stringArg(input, 'inventoryLotId');
   const quantityKg = numberArg(input, 'quantityKg', 0);
   if (lotId === '') {
-    const homeGrown = state.inventory.find(
-      (candidate) =>
-        candidate.unit === 'kg' &&
-        /^L-(FORAGE|PASTURE)-/.test(candidate.id) &&
-        (animal?.feed.includes(candidate.productId) ?? false),
+    const homeGrown = homeGrownRationComponents(state).find((candidate) =>
+      animal?.feed.includes(candidate.productId),
     );
-    if (homeGrown !== undefined) lotId = homeGrown.id;
+    if (homeGrown !== undefined) lotId = homeGrown.lotId;
   }
   const lotIndex = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[lotIndex];
@@ -373,12 +379,11 @@ function feedLivestock(
     abruptSwitch: abrupt,
   });
   const requestedPhase = stringArg(input, 'phase');
-  const phase =
-    requestedPhase === 'starter' ||
-    requestedPhase === 'grower' ||
-    requestedPhase === 'finisher'
-      ? requestedPhase
-      : priorLot?.phase;
+  const phase: FeedPhase | undefined = (
+    FEED_PHASES as readonly string[]
+  ).includes(requestedPhase)
+    ? (requestedPhase as FeedPhase)
+    : FEED_PHASES.find((candidate) => candidate === priorLot?.phase);
   // Bunk space per head rides the fill: crowded bunks discount intake on
   // the nightly curve (see herdDiscipline), recorded on the feed seam.
   const bunkCmPerHead = numberArg(
@@ -405,6 +410,17 @@ function feedLivestock(
     0,
     Math.round(quantityKg * (1 - sortingWaste) * 100) / 100,
   );
+  const isCattle =
+    herd.speciesId === 'dairy_cow' ||
+    herd.speciesId === 'beef_cow_calf' ||
+    herd.speciesId === 'feedlot';
+  const expectedCattlePhase = isCattle
+    ? cattlePhaseForAgeDays(herd.daysSinceBirth ?? 0)
+    : undefined;
+  const phaseGainFactor = isCattle
+    ? cattlePhaseGainFactor(phase, expectedCattlePhase ?? 'finisher')
+    : 1;
+  const gainCreditedKg = Math.round(creditedKg * phaseGainFactor * 100) / 100;
   const valueCents = Math.max(
     0,
     Math.round(
@@ -425,7 +441,7 @@ function feedLivestock(
   const fedTMR =
     herd.speciesId === 'dairy_cow' && lot.productId === 'tmr-ration';
   const untilDay = state.clock.day + 7;
-  const feedReserveKg = (herd.feedReserveKg ?? 0) + creditedKg;
+  const feedReserveKg = (herd.feedReserveKg ?? 0) + gainCreditedKg;
   const feedReserveValueCents = (herd.feedReserveValueCents ?? 0) + valueCents;
   const nowHazardHealth = herd.healthPct ?? 100;
   livestock[index] = {
@@ -491,6 +507,15 @@ function feedLivestock(
       rationCompleteness: completeness.completeness,
       missingComponents: completeness.missing,
       outputMultiplier: completeness.outputMultiplier,
+      ...(isCattle
+        ? {
+            feedPhase: phase ?? expectedCattlePhase,
+            expectedFeedPhase: expectedCattlePhase,
+            phaseGainFactor,
+            gainCreditedKg,
+            ...(bunk === null ? {} : { bunkAdequate: bunk.adequate }),
+          }
+        : {}),
       feedHazardCode,
       hazard: hazard.code,
       hazardNote: hazard.note,
@@ -575,7 +600,9 @@ function collectLivestock(
   // robotic milker (canonical gap now blocking instead of unmodeled).
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
     const hasParlor = state.machinery.machines.some(
-      (m) => m.equipmentId === 'milking_parlor',
+      (m) =>
+        m.equipmentId === 'milking_parlor' &&
+        machineDelivered(m, state.clock.yearIndex, state.clock.day),
     );
     const hasRobot = assetForRule(state, 'set_milking', herd.id) !== undefined;
     if (!hasParlor && !hasRobot) {
@@ -742,12 +769,18 @@ function collectLivestock(
   // Component/SCC pricing is applied once, at settlement in sellLivestockProduct.
   // Collect books a ledger-neutral lot at catalog value so the multiplier is
   // never compounded.
-  const valueCents = Math.max(
-    0,
-    Math.round(
-      (product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit,
-    ),
-  );
+  const valueCents =
+    herd.speciesId === 'dairy_cow' && productId === 'milk'
+      ? milkCollectValueCents(
+          product.base_price.amount_cents / unitsPerPriceUnit,
+          stockUnits,
+        )
+      : Math.max(
+          0,
+          Math.round(
+            (product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit,
+          ),
+        );
   if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
     return {
       state,

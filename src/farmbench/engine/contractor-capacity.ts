@@ -68,7 +68,7 @@ const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
 export const CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5;
 
 /** Fraction of a locked booking forfeited when the agent cancels before use. */
-export const CONTRACTOR_CANCELLATION_PCT = 0.15;
+export const CONTRACTOR_CANCELLATION_PCT = 0.25;
 
 // @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Returns the base rate in cents for a service. */
@@ -355,6 +355,12 @@ export function cancellationPenaltyCents(
 
 /** Alias for {@link cancellationPenaltyCents}. */
 export const contractorCancellationPenaltyCents = cancellationPenaltyCents;
+
+export function cancellationPenaltyFromCostCents(
+  lockedCostCents: number,
+): number {
+  return cancellationPenaltyCents(lockedCostCents, 1);
+}
 
 /** Applies the booked-share drawdown to a pool and returns the new remaining pct. */
 export function applyContractorBookings(

@@ -5,7 +5,10 @@ import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
-import { delegationView } from '../../engine/delegation.ts';
+import {
+  type ContractorService,
+  contractorWeekQuote,
+} from '../../engine/contractor-capacity.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
@@ -61,6 +64,15 @@ import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 /** Upper bound used when a subject has no engine mark and the caller supplies a fallback price. */
 const MAX_NEGOTIATION_FAIR_PRICE_CENTS = 1_000_000;
 
+/** Services used to describe the seeded regional contractor market. */
+const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
+  'till',
+  'plant',
+  'combine_harvest',
+  'spraying',
+  'hauling',
+];
+
 /** Redacts hidden reservation prices before any session reaches the agent. */
 function publicNegotiationSessions(state: FarmState, sessionId?: string) {
   return (state.negotiation?.sessions ?? [])
@@ -103,54 +115,6 @@ const negotiationTool: OrderedToolDefinition = {
           sessions: publicNegotiationSessions(state, sessionId),
           lastNegotiationYearIndex: state.negotiation?.lastNegotiationYearIndex,
           lastNegotiationDay: state.negotiation?.lastNegotiationDay,
-        },
-      };
-    },
-  },
-};
-
-const delegationTool: OrderedToolDefinition = {
-  order: 110,
-  tool: {
-    name: 'get_delegation_status',
-    domain: 'delegation',
-    action: 'get_status',
-    phase: '*',
-    readOnly: true,
-    description:
-      'Report persisted manager-to-worker delegation records, restricted tool allowlists, status and completion dates.',
-    invoke: (state, args) => {
-      const input = asRecord(args);
-      const workerId = stringArg(input, 'workerId') || undefined;
-      const status = stringArg(input, 'status') || undefined;
-      const records = (state.delegation?.records ?? []).filter(
-        (record) =>
-          (workerId === undefined || record.assignedWorkerId === workerId) &&
-          (status === undefined || record.status === status),
-      );
-      const view = delegationView(state);
-      return {
-        state,
-        code: 'OK',
-        data: {
-          records,
-          ...(state.delegation?.lastDelegationYearIndex === undefined
-            ? {}
-            : {
-                lastDelegationYearIndex:
-                  state.delegation.lastDelegationYearIndex,
-              }),
-          ...(state.delegation?.lastDelegationDay === undefined
-            ? {}
-            : { lastDelegationDay: state.delegation.lastDelegationDay }),
-          supervisors: view.supervisors,
-          tasks: view.tasks.map((task) => ({
-            id: task.id,
-            kind: task.kind,
-            status: task.status,
-            managerId: task.managerId,
-            reviewState: task.reviewState,
-          })),
         },
       };
     },
@@ -1719,17 +1683,32 @@ const competitorsTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report scripted NPC competitor farms, shared labour/contractor capacity and elevator bookings.',
-    invoke: (state: FarmState) => ({
-      state,
-      code: 'OK',
-      data: {
-        ...competitorArenaSummary(state.competitors),
-        competitors: publicCompetitorRows(state.competitors),
-        lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
-        lastUpdateDay: state.competitors?.lastUpdateDay,
-      },
-    }),
+      'Report scripted NPC competitor farms and elevator slots when an arena exists, plus the seeded regional contractor capacity and rates that are always available.',
+    invoke: (state: FarmState, _args, context) => {
+      const seed = context?.seed ?? 'farmbench';
+      const contractorWeekIndex = Math.max(
+        0,
+        Math.floor((state.clock.day - 1) / 7),
+      );
+      return {
+        state,
+        code: 'OK',
+        data: {
+          ...competitorArenaSummary(state.competitors),
+          competitors: publicCompetitorRows(state.competitors),
+          lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
+          lastUpdateDay: state.competitors?.lastUpdateDay,
+          contractorWeekIndex,
+          contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) =>
+            contractorWeekQuote(seed, service, contractorWeekIndex),
+          ),
+          contractorSource:
+            (state.competitors?.competitors?.length ?? 0) > 0
+              ? 'npc_arena'
+              : 'seeded_regional_market',
+        },
+      };
+    },
   },
 };
 
@@ -1737,7 +1716,6 @@ const competitorsTool: OrderedToolDefinition = {
 /** Shared advanced systems tool entries constant used across advanced systems calculations. */
 export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,
-  delegationTool,
   openNegotiationTool,
   makeNegotiationOfferTool,
   settleNegotiatedSaleTool,

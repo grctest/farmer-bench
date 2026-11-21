@@ -4,6 +4,10 @@ import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
 import type { MarketState } from './markets.ts';
+import {
+  cropShareFiftyFiftyCents,
+  flexLeaseRentWithTriggerCents,
+} from './parcel-transfers.ts';
 import { adjustReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -93,7 +97,7 @@ export function splitLeaseRent(
     return leaseInstallments({
       acres: 1,
       annualRentCentsPerAcre: annualRentCents,
-      installmentDays: [1, 215],
+      installmentDays: LEASE_INSTALLMENT_DAYS,
     });
   }
   return [Math.floor(annualRentCents / 2), Math.ceil(annualRentCents / 2)];
@@ -119,7 +123,7 @@ export function withLeaseAnnualRent(
 
 /** Checks whether the notice given ends a lease on the requested date. */
 export function leaseTerminatedByNotice(noticeDay: number | null): boolean {
-  return noticeDay !== null && noticeDay <= 185;
+  return noticeDay !== null && noticeDay <= LEASE_NOTICE_DAY;
 }
 
 /** Term bounds for a one-year lease running Days 1 through 365. */
@@ -165,7 +169,7 @@ export function leaseNoticeSchedule(yearCount: number): readonly number[] {
   if (!Number.isSafeInteger(yearCount) || yearCount < 1 || yearCount > 101) {
     throw new RangeError('lease notice schedule must cover 1 to 101 terms');
   }
-  return Array.from({ length: yearCount }, () => 185);
+  return Array.from({ length: yearCount }, () => LEASE_NOTICE_DAY);
 }
 
 /** Preserves contracted possession and crop rights through the current term. */
@@ -192,7 +196,7 @@ export function leaseRightsForTerm(
 export function leaseRentDueToday(
   agreement: LeaseAgreement,
   currentDay: number,
-  installmentDays: readonly [number, number] = [1, 215],
+  installmentDays: readonly [number, number] = LEASE_INSTALLMENT_DAYS,
 ): number {
   assertCropDay(currentDay, 'current day');
   const [firstAmount, secondAmount] = agreement.installments;
@@ -285,6 +289,21 @@ export function cropShareSettlement(
   landlordSharePct: number,
   inputCostCents: number,
 ): { landlordCents: number; tenantCents: number } {
+  if (
+    landlordSharePct === 0.5 &&
+    Number.isSafeInteger(grainRevenueCents) &&
+    Number.isSafeInteger(inputCostCents) &&
+    grainRevenueCents >= 0 &&
+    inputCostCents >= 0
+  ) {
+    return cropShareFiftyFiftyCents({
+      revenueCents: grainRevenueCents,
+      seedCents: 0,
+      fertilizerCents: inputCostCents,
+      chemicalCents: 0,
+      dryingCents: 0,
+    });
+  }
   const landlordCents = Math.round(grainRevenueCents * landlordSharePct);
   const tenantCents = grainRevenueCents - landlordCents - inputCostCents;
   return { landlordCents, tenantCents };
@@ -300,6 +319,9 @@ export interface LeaseStructureSettlementInput {
   readonly landlordInputSharePct?: number;
   readonly commodityCycleIndex?: number;
   readonly flexSharePct?: number;
+  readonly revenueCents?: number;
+  readonly triggerCents?: number;
+  readonly bonusSharePct?: number;
 }
 
 /**
@@ -323,6 +345,20 @@ export function leaseStructureSettlement(
     };
   }
   if (input.structure === 'flex') {
+    if (
+      input.revenueCents !== undefined &&
+      input.triggerCents !== undefined &&
+      Number.isSafeInteger(input.revenueCents) &&
+      Number.isSafeInteger(input.triggerCents)
+    ) {
+      const landlordCents = flexLeaseRentWithTriggerCents({
+        baseRentCents: input.annualRentCents,
+        revenueCents: input.revenueCents,
+        triggerCents: input.triggerCents,
+        bonusSharePct: input.bonusSharePct ?? input.flexSharePct ?? 50,
+      });
+      return { landlordCents, tenantCents: -landlordCents };
+    }
     const cycle = clampCommodityCycleIndex(input.commodityCycleIndex ?? 1);
     const share = Math.max(0, Math.min(100, input.flexSharePct ?? 50)) / 100;
     const landlordCents = Math.round(
@@ -424,7 +460,7 @@ export function leaseImprovementCompensationCents(input: {
 
 /** Reports whether a lease renews because no timely termination notice was given. */
 export function leaseRenewsAutomatically(noticeDay: number | null): boolean {
-  return noticeDay === null || noticeDay > 185;
+  return noticeDay === null || noticeDay > LEASE_NOTICE_DAY;
 }
 
 /** Shared lease auto renews constant used across lease engine calculations. */

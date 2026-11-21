@@ -19,6 +19,9 @@ import {
   recordCropPlan,
 } from '../../engine/crop-plan.ts';
 import { isEventActive } from '../../engine/events.ts';
+import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
+import { infoDate } from '../../engine/info-state.ts';
+import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -29,13 +32,18 @@ import {
 } from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import {
-  applyVariableRatePrescription,
-  buildManagementZones,
+  applyNutrientFlux,
   type SoilState,
   soilTestPpmToKgHa,
-  variableRatePrescription,
 } from '../../engine/soil.ts';
-import { createSoilTestRecord } from '../../engine/soil-test.ts';
+import {
+  createSoilTestRecord,
+  soilTestNitrateCredit,
+} from '../../engine/soil-test.ts';
+import {
+  persistVariableRateToField,
+  prescriptionRatesByZone,
+} from '../../engine/soil-variable-rate.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
@@ -63,6 +71,67 @@ import {
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
+
+declare module '../../engine/state/field-state.ts' {
+  interface ScoutingObservationState {
+    readonly treatment?: {
+      readonly treat: boolean;
+      readonly economicThreshold: number;
+      readonly currentPressure: number;
+      readonly profileId: string;
+    } | null;
+  }
+}
+
+/** How long a scouting threshold decision stays valid for spray gating. */
+const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
+
+/** Resistance level above which another chemistry pass is refused. */
+const SPRAY_RESISTANCE_GATE = 0.9;
+
+/** Refuses sprays contradicted by fresh scouting or extreme resistance. */
+function sprayThresholdBlock(
+  state: FarmState,
+  fieldId: string,
+): { readonly code: string; readonly data: Record<string, unknown> } | null {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined || field.cropStand === undefined) return null;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const latest = (field.scoutingHistory ?? []).find(
+    (entry) => now - (entry.yearIndex * 365 + entry.day) >= 0,
+  );
+  if (latest !== undefined) {
+    const age = now - (latest.yearIndex * 365 + latest.day);
+    if (age <= SPRAY_SCOUT_FRESHNESS_DAYS) {
+      const treatment = latest.treatment;
+      if (treatment !== undefined && treatment !== null && !treatment.treat) {
+        return {
+          code: 'BELOW_ACTION_THRESHOLD',
+          data: {
+            fieldId,
+            enablingTool: 'scout_field',
+            scoutedDay: latest.day,
+            reason:
+              'most recent scouting is below the economic treatment threshold',
+          },
+        };
+      }
+    }
+  }
+  const resistance = Math.min(1, (field.sprayApplications ?? 0) * 0.05);
+  if (resistance >= SPRAY_RESISTANCE_GATE) {
+    return {
+      code: 'RESISTANCE_LIMIT',
+      data: {
+        fieldId,
+        enablingTool: 'scout_field',
+        resistance,
+        reason: 'same-mode resistance too high for another spray pass',
+      },
+    };
+  }
+  return null;
+}
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
@@ -106,9 +175,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
-      invoke: (state, args, context) =>
-        createSprayWorkOrder(state, args, context),
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac; operator needs sprayer_applicator cert at activation. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+      invoke: (state, args, context) => {
+        const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        const blocked = sprayThresholdBlock(state, fieldId);
+        if (blocked !== null) {
+          return { state, code: blocked.code, data: blocked.data };
+        }
+        return createSprayWorkOrder(state, args, context);
+      },
     },
   },
   {
@@ -455,6 +530,25 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   : { catalog: context.catalog }),
               });
         const scoutSeed = context?.seed ?? 'farmbench';
+        const infoNetwork = state.extendedSystems?.infoNetwork;
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const noiseMultiplier = Math.max(
+          0.15,
+          Math.min(
+            1,
+            scoutingSensorMultiplier(
+              infoNetwork?.sensors,
+              'pest',
+              fieldId,
+              current,
+            ) *
+              scoutingSubscriptionMultiplier(
+                infoNetwork?.subscriptionRecords,
+                'pest',
+                current,
+              ),
+          ),
+        );
         const noiseFor = (key: string) =>
           1 +
           (uniform(
@@ -466,7 +560,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           ) *
             2 -
             1) *
-            0.12;
+            0.12 *
+            noiseMultiplier;
         const observed = {
           weeds: Math.min(1, Math.max(0, components.weeds * noiseFor('weeds'))),
           insects: Math.min(
@@ -482,6 +577,16 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           1,
           Math.max(0, quality * noiseFor('quality')),
         );
+        const cureBlightPressure = field.cropQuality?.blightPressure;
+        const observedBlightPressure =
+          cureBlightPressure === undefined
+            ? null
+            : Math.round(
+                Math.min(
+                  1,
+                  Math.max(0, cureBlightPressure * noiseFor('blight')),
+                ) * 1000,
+              ) / 1000;
         const observationId = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
         const scoutingEntry = {
           id: observationId,
@@ -497,6 +602,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ) / 1000,
           uncertainty: 0.08,
           source: 'walk' as const,
+          treatment:
+            epidemiology === undefined
+              ? null
+              : {
+                  treat: epidemiology.treatment.treat,
+                  economicThreshold: epidemiology.treatment.economicThreshold,
+                  currentPressure: epidemiology.treatment.currentPressure,
+                  profileId: epidemiology.profileId,
+                },
         };
         const scoutedState = {
           ...state,
@@ -520,9 +634,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ...(zoneId.length === 0 ? {} : { zoneId }),
             cropId: stand.cropId,
             stage: stand.stage,
+            noiseMultiplier,
             weeds: Math.round(observed.weeds * 100) / 100,
             insects: Math.round(observed.insects * 100) / 100,
             disease: Math.round(observed.disease * 100) / 100,
+            blightPressure: observedBlightPressure,
+            blightPressureSource:
+              cureBlightPressure === undefined ? null : 'blight_cure_model',
             pestQuality: Math.round(observedQuality * 1000) / 1000,
             expectedLossPct: Math.round((1 - observedQuality) * 100),
             recentlyTreated: treated,
@@ -661,6 +779,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           samplingMode === 'precision_grid'
             ? precisionGridPrescription(test, field)
             : undefined;
+        const replay = (field.soilTests ?? []).some(
+          (existing) => existing.id === testId,
+        );
+        const nitrateCredit = replay
+          ? null
+          : soilTestNitrateCredit(
+              test,
+              state.clock,
+              field.cropStand !== undefined,
+            );
+        const creditedKgHa =
+          nitrateCredit === undefined || nitrateCredit === null
+            ? 0
+            : Math.round(nitrateCredit.creditedKgHa * 1000) / 1000;
         return {
           state: {
             ...state,
@@ -673,6 +805,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? {
                     ...candidate,
+                    soil:
+                      creditedKgHa > 0
+                        ? applyNutrientFlux(candidate.soil, {
+                            applied: { nitrogenKgHa: creditedKgHa },
+                            cropUptake: {},
+                            losses: {},
+                          })
+                        : candidate.soil,
                     soilTests: [...(candidate.soilTests ?? []), test],
                     ...(zonePlan === undefined
                       ? {}
@@ -699,6 +839,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             turnaroundBusinessDays: test.turnaroundBusinessDays,
             availableAt: { ...test.availableAt },
             uncertaintyMultiplier: test.uncertaintyMultiplier,
+            appliedNitrateCreditKgHa: creditedKgHa,
             invalidatedAnalytes: [...(test.invalidatedAnalytes ?? [])],
             warnings: (test.warnings ?? []).map((warning) => ({
               ...warning,
@@ -710,6 +851,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   managementZones: zonePlan.zones,
                   prescriptions: zonePlan.prescriptions,
                   variableRate: zonePlan.variableRate,
+                  ratesByZone: zonePlan.ratesByZone,
                 }),
           },
         };
@@ -1182,61 +1324,31 @@ function precisionGridPrescription(
     ph: composite.analytes.ph,
     organicMatterPct: composite.analytes.organicMatterPct,
   }));
-  const zones = buildManagementZones({
-    acres: field.acres,
-    samples,
-    maxZones: 3,
-  });
-  const phosphorusPlan = variableRatePrescription({
-    zones,
-    nutrient: 'phosphorus',
-  });
-  const potassiumPlan = variableRatePrescription({
-    zones,
-    nutrient: 'potassium',
-  });
-  const lbPerAcre = (kgHa: number) => Math.round(kgHa * 0.892179 * 1000) / 1000;
+  const persisted = persistVariableRateToField(
+    field,
+    {
+      samples,
+      maxZones: 3,
+      nutrients: ['phosphorus', 'potassium'],
+      ...(field.soilClass === undefined ? {} : { soilClass: field.soilClass }),
+    },
+    'standard',
+  );
+  const phosphorus = persisted.variableRate['phosphorus'];
+  const potassium = persisted.variableRate['potassium'];
   return {
-    zones: zones.map((zone) => ({
-      id: zone.id,
-      name: `${zone.id} (${zone.sampleCount} samples)`,
-      acres: zone.acres,
-      soilClass: field.soilClass,
-      yieldPotentialPct: Math.round(
-        Math.max(70, Math.min(120, 75 + zone.phosphorusKgHa * 0.6)),
-      ),
-    })),
-    prescriptions: [
-      ...phosphorusPlan.zones.map((zone) => ({
-        id: `RX-P-${zone.zoneId}`,
-        zoneId: zone.zoneId,
-        productId: 'fertilizer-p2o5',
-        ratePerAcre: lbPerAcre(zone.rateKgHa),
-        unit: 'lb/ac',
-        status: 'planned' as const,
-      })),
-      ...potassiumPlan.zones.map((zone) => ({
-        id: `RX-K-${zone.zoneId}`,
-        zoneId: zone.zoneId,
-        productId: 'fertilizer-k2o',
-        ratePerAcre: lbPerAcre(zone.rateKgHa),
-        unit: 'lb/ac',
-        status: 'planned' as const,
-      })),
-    ],
-    variableRate: {
-      phosphorus: {
-        prescription: phosphorusPlan,
-        application: applyVariableRatePrescription({
-          prescription: phosphorusPlan,
-        }),
-      },
-      potassium: {
-        prescription: potassiumPlan,
-        application: applyVariableRatePrescription({
-          prescription: potassiumPlan,
-        }),
-      },
+    zones: persisted.field.managementZones ?? [],
+    prescriptions: persisted.field.prescriptions ?? [],
+    variableRate: persisted.variableRate,
+    ratesByZone: {
+      phosphorus:
+        phosphorus === undefined
+          ? {}
+          : prescriptionRatesByZone(phosphorus.prescription),
+      potassium:
+        potassium === undefined
+          ? {}
+          : prescriptionRatesByZone(potassium.prescription),
     },
   };
 }

@@ -242,6 +242,28 @@ export function normalizeToolArgKeys(args: unknown): unknown {
     copy ??= { ...record };
     copy[camel] = snakeValue;
   }
+  const legacyLotId = record['lot_id'];
+  if (
+    typeof legacyLotId === 'string' &&
+    legacyLotId.length > 0 &&
+    (typeof record['inventoryLotId'] !== 'string' ||
+      record['inventoryLotId'].length === 0)
+  ) {
+    copy ??= { ...record };
+    copy['inventoryLotId'] = legacyLotId;
+  }
+  const legacyQuantity = record['quantity'];
+  if (typeof legacyQuantity === 'number' && Number.isFinite(legacyQuantity)) {
+    const quantityKey =
+      record['action'] === 'water' ? 'quantityL' : 'quantityKg';
+    const explicit =
+      typeof record[quantityKey] === 'number' &&
+      Number.isFinite(record[quantityKey]);
+    if (!explicit) {
+      copy ??= { ...record };
+      copy[quantityKey] = legacyQuantity;
+    }
+  }
   return copy ?? args;
 }
 
@@ -274,7 +296,8 @@ export function toolStatusForCode(code: string): ToolStatus {
     isDomainRejectionCode(code) ||
     (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code) ||
     code === 'NOT_FOUND' ||
-    code === 'VALIDATION_ERROR'
+    code === 'VALIDATION_ERROR' ||
+    (isKnownToolCode(code) && !isHarnessFaultCode(code))
     ? 'rejected'
     : 'error';
 }

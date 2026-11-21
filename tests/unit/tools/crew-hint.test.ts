@@ -28,7 +28,7 @@ describe('crew availability hint', () => {
       workerId: 'W-1',
       managerId: 'W-owner',
     });
-    expect(result.code).toBe('PHASE_NOT_ALLOWED');
+    expect(result.code).toBe('NO_CREW');
     expect(result.data).toMatchObject({ enablingTool: 'hire_worker' });
   });
 });

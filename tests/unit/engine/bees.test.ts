@@ -8,6 +8,8 @@ import {
   effectiveHives,
   forageWeatherFactor,
   pollinationFactor,
+  pollinationSensitivity,
+  requiredHivesPerAcre,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -91,10 +93,20 @@ describe('pollination', () => {
     ).toBe(1);
   });
 
-  test('uses the provisional rain-only forage factor', () => {
+  test('grades forage weather by rain, temperature and wind', () => {
     expect(forageWeatherFactor(0)).toBe(1);
-    expect(forageWeatherFactor(0.1)).toBe(0);
+    expect(forageWeatherFactor(0.1)).toBeCloseTo(0.996, 3);
+    expect(forageWeatherFactor({ precipMm: 20 })).toBeCloseTo(0.25, 3);
+    expect(
+      forageWeatherFactor({ precipMm: 0, tMinC: 8, tMaxC: 12, windMs: 10 }),
+    ).toBeLessThan(0.5);
     expect(() => forageWeatherFactor(-1)).toThrow(RangeError);
+  });
+
+  test('knows pollination-sensitive broadacre and forage crops', () => {
+    expect(pollinationSensitivity('alfalfa')).toBeGreaterThan(0);
+    expect(requiredHivesPerAcre('dry_bean')).toBeGreaterThan(0);
+    expect(pollinationSensitivity('corn')).toBe(0);
   });
 
   test('keeps seasonal honey production in the supplied per-hive range', async () => {

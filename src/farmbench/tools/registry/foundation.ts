@@ -11,6 +11,7 @@ import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
+import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_PAGE_LIMIT,
   dairyPerCow,
@@ -189,6 +190,29 @@ function herdStatus(
               },
         daysOpen: herd.daysOpen ?? null,
         calvingIntervalDays: herd.calvingIntervalDays ?? null,
+        rebreedingPressure: herd.rebreedingPressure ?? null,
+        scc: herd.scc ?? null,
+        milkFatPct: herd.milkFatPct ?? null,
+        milkProteinPct: herd.milkProteinPct ?? null,
+        tankTempC: herd.tankTempC ?? null,
+        mastitis: herd.mastitis ?? null,
+        pickupMisses: herd.pickupMisses ?? null,
+        missedMilkings: herd.missedMilkings ?? null,
+        milkingsPerDay: herd.milkingsPerDay ?? null,
+        gestationDays:
+          herd.breeding === undefined
+            ? null
+            : (BREEDING_WINDOWS[herd.breeding.species]?.gestationDays ?? null),
+        calvingDate: (() => {
+          if (herd.breeding?.status !== 'bred') return null;
+          const gestationDays =
+            BREEDING_WINDOWS[herd.breeding.species]?.gestationDays;
+          if (gestationDays === undefined) return null;
+          return (
+            state.clock.day +
+            Math.max(0, gestationDays - herd.breeding.daysBred)
+          );
+        })(),
         calvingDue: (() => {
           const parturition = state.scheduled.find(
             (item) =>
@@ -274,6 +298,9 @@ function apiaryQuality(state: FarmState, colonyId: string) {
       queenStatus: entry.queenStatus ?? null,
       beeFeedTicksRemaining: entry.beeFeedTicksRemaining ?? null,
       honeyWithdrawalUntilTick: entry.honeyWithdrawalUntilTick ?? null,
+      honeyWithdrawalActive:
+        entry.honeyWithdrawalUntilTick !== undefined &&
+        entry.honeyWithdrawalUntilTick > state.clock.ticks,
       placement: entry.placement ?? null,
     };
   });

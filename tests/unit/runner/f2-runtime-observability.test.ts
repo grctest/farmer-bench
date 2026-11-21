@@ -204,7 +204,10 @@ describe('F2 run provenance, direct mode and delegation persistence', () => {
     const status = tool.invoke(session.run.state, { workerId: 'scout-f2' });
     expect(status).toMatchObject({ code: 'OK' });
     expect(status.state).toBe(session.run.state);
-    expect((status.data as { records: unknown[] }).records).toHaveLength(1);
+    expect(
+      (status.data as { runnerDelegationRecords: unknown[] })
+        .runnerDelegationRecords,
+    ).toHaveLength(1);
 
     const beforeForbidden = stateHash(session.run.state);
     const forbidden = await delegateTask(session, worker, {

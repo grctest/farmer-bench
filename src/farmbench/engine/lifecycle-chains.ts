@@ -314,6 +314,48 @@ const LIVESTOCK_HERD_CHAIN: LifecycleChain = {
   ],
 };
 
+/** Fish-pond season chain; kept separate until its catalog row is published. */
+export const AQUACULTURE_SEASON_CHAIN: LifecycleChain = {
+  id: 'aquaculture-season',
+  title: 'Fish pond season lifecycle',
+  seasonStartDay: 60,
+  seasonEndDay: 330,
+  duties: [
+    {
+      id: 'site-stock',
+      title: 'Build a pond on a free field and stock within the per-acre cap',
+      toolNames: ['build_fish_pond', 'stock_fish_pond', 'get_fish_pond_status'],
+      timeCostMinutes: 120,
+      consequence: 'Overstocking or a field conflict blocks a valid harvest.',
+    },
+    {
+      id: 'care',
+      title: 'Check health, feed and water through the grow-out',
+      toolNames: ['manage_fish_pond', 'get_fish_pond_status'],
+      timeCostMinutes: 45,
+      consequence: 'Neglected ponds lose survival and grade before harvest.',
+    },
+    {
+      id: 'harvest',
+      title: 'Book a harvest work order and take the pond at maturity',
+      toolNames: ['harvest_fish_pond', 'activate_work_order'],
+      timeCostMinutes: 180,
+      consequence: 'Early or unbooked harvests are refused.',
+    },
+    {
+      id: 'sell',
+      title: 'Sell fish lots at the published price',
+      toolNames: ['sell_fish'],
+      timeCostMinutes: 30,
+      consequence: 'Unsold fish ties up working capital.',
+    },
+  ],
+};
+
+/** Published pond season window shared with the nightly aquaculture lifecycle. */
+export const POND_SEASON_START_DAY = AQUACULTURE_SEASON_CHAIN.seasonStartDay;
+export const POND_SEASON_END_DAY = AQUACULTURE_SEASON_CHAIN.seasonEndDay;
+
 /** All lifecycle chains covered by the duty registry. */
 export const LIFECYCLE_CHAINS: readonly LifecycleChain[] = [
   CROP_SEASON_CHAIN,

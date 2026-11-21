@@ -2,6 +2,7 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import { canonicalHashCached } from '../core/canonical.ts';
+import { assertDomainCapabilities } from './active-domains.ts';
 import {
   createCompetitorArenaState,
   createCompetitorSystem,
@@ -151,6 +152,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     };
   }
   assertStateInvariants(state);
+  assertDomainCapabilities(state);
   return {
     seed: options.seed,
     catalogHash: catalog.hash,
@@ -206,6 +208,7 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
     })),
   };
   assertStateInvariants(state);
+  assertDomainCapabilities(state);
   return {
     seed: options.seed,
     catalogHash: catalog.hash,
@@ -265,6 +268,7 @@ export function endPhase(
     (run.validateAlways === true || run.state.clock.phase === 'night');
   if (validate) {
     assertStateInvariants(run.state);
+    assertDomainCapabilities(run.state);
   }
   if (
     isBankrupt(run.state) ||

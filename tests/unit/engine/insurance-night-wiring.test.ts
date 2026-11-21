@@ -327,10 +327,24 @@ describe('non-crop asset-policy registry and Night postings', () => {
       carriedCents: 800_000,
       requiredCents: 800_000,
     });
+    const insuredState: FarmState = {
+      ...enrolled.state,
+      structures: [
+        ...(enrolled.state.structures ?? []),
+        {
+          id: 'BLDG-3',
+          name: 'Insured building',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 1_000_000,
+        },
+      ],
+    };
     // Active on day 100 (renewal day): full coinsurance, minus deductible.
     const paidState: FarmState = {
-      ...enrolled.state,
-      clock: { ...enrolled.state.clock, day: 100 },
+      ...insuredState,
+      clock: { ...insuredState.clock, day: 100 },
     };
     const paid = invokeInsurance(paidState, 'claim_non_crop_loss', {
       policyId: 'BLDG-3',
@@ -342,8 +356,8 @@ describe('non-crop asset-policy registry and Night postings', () => {
     expect((paid.data as Record<string, unknown>)['payoutCents']).toBe(90_000);
     // Lapsed on day 200 with no re-enrolment: denied, nothing posts.
     const lapsedState: FarmState = {
-      ...enrolled.state,
-      clock: { ...enrolled.state.clock, day: 200 },
+      ...insuredState,
+      clock: { ...insuredState.clock, day: 200 },
     };
     const denied = invokeInsurance(lapsedState, 'claim_non_crop_loss', {
       policyId: 'BLDG-3',

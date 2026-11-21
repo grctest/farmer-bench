@@ -706,7 +706,7 @@ describe('tool dispatcher', () => {
     );
     expect(cashAfterOrder).toBe(run.state.finance.cashCents - 17_100);
 
-    const delivered = await invokeTool(session, 'end_day');
+    const delivered = await invokeTool(session, 'advance_one_day');
     expect(delivered.code).toBe('OK');
     expect(session.run.state.clock).toMatchObject({
       yearIndex: 1,

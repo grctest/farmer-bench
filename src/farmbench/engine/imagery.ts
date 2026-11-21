@@ -89,7 +89,16 @@ export type ImageryResult =
       readonly state: FarmState;
       readonly data: { readonly orderId: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: {
+        readonly fieldId?: string;
+        readonly enablingTool?: string;
+        readonly args?: Readonly<Record<string, string>>;
+        readonly reason?: string;
+      };
+    };
 
 /** Buys one imagery reading; hidden truth is never stored. */
 export function orderImagery(
@@ -223,8 +232,22 @@ export function applyImageryPrescription(
     (candidate) => candidate.id === order.fieldId,
   );
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
-  const zones = field.managementZones ?? [];
-  if (zones.length === 0) return { ok: false, code: 'PRECONDITION_FAILED' };
+  const zones =
+    field.managementZones !== undefined && field.managementZones.length > 0
+      ? field.managementZones
+      : (field.zones ?? []);
+  if (zones.length === 0) {
+    return {
+      ok: false,
+      code: 'NO_MANAGEMENT_ZONES',
+      data: {
+        fieldId: order.fieldId,
+        enablingTool: 'soil_test',
+        args: { samplingMode: 'precision_grid' },
+        reason: 'a precision-grid soil test must create management zones first',
+      },
+    };
+  }
   if (state.finance.cashCents < PRESCRIPTION_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }

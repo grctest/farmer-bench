@@ -94,6 +94,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -484,6 +487,7 @@
         "trafficLaneId": {
           "type": "string"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -536,6 +540,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneAcres": {
           "type": "number"
         },
@@ -560,7 +565,11 @@
             "type": "string"
           }
         },
-        "zones": {}
+        "zones": {},
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
       }
     },
     "outputSchema": {
@@ -670,6 +679,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -857,6 +869,7 @@
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -880,11 +893,16 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },

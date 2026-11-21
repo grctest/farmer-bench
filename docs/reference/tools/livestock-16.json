@@ -1,14 +1,14 @@
 [
   {
-    "name": "shear_wool",
-    "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
+    "name": "get_livestock_movements",
+    "description": "Return premises-ID movement records, certificates and standstill orders.",
     "domain": "livestock",
-    "action": "shear_wool",
-    "phase": "M/A/E",
+    "action": "get_movements",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "shear_woolInput",
-      "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
+      "title": "get_livestock_movementsInput",
+      "description": "Return premises-ID movement records, certificates and standstill orders.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,9 +83,13 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -116,6 +120,9 @@
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -160,7 +167,11 @@
         "laborCents": {
           "type": "number"
         },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -208,6 +219,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -216,6 +230,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -269,6 +286,10 @@
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -285,6 +306,9 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -292,16 +316,24 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "shear_woolOutput",
+      "title": "get_livestock_movementsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -325,15 +357,15 @@
     }
   },
   {
-    "name": "build_fish_pond",
-    "description": "Build a fish pond as a capital structure.",
+    "name": "give_colostrum",
+    "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
     "domain": "livestock",
-    "action": "build_fish_pond",
-    "phase": "M/A/E",
+    "action": "colostrum",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_fish_pondInput",
-      "description": "Build a fish pond as a capital structure.",
+      "title": "give_colostrumInput",
+      "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -376,6 +408,7 @@
         "callPct": {
           "type": "number"
         },
+        "calves": {},
         "cancelFeeCents": {
           "type": "number"
         },
@@ -408,9 +441,13 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -441,6 +478,9 @@
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -485,7 +525,13 @@
         "laborCents": {
           "type": "number"
         },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "litres": {},
+        "litresPerCalf": {},
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -533,6 +579,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -541,6 +590,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -594,6 +646,10 @@
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -610,334 +666,8 @@
         "windowDays": {
           "type": "number"
         },
-        "workerId": {
+        "work_order_id": {
           "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {},
-        "zoneId": {
-          "type": "string"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_fish_pondOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "stock_fish_pond",
-    "description": "Stock a pond with fingerlings and feed.",
-    "domain": "livestock",
-    "action": "stock_fish_pond",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "stock_fish_pondInput",
-      "description": "Stock a pond with fingerlings and feed.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acres": {
-          "type": "number"
-        },
-        "action": {
-          "type": "string"
-        },
-        "amountCents": {
-          "type": "number"
-        },
-        "animalId": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationId": {
-          "type": "string"
-        },
-        "application_id": {
-          "type": "string"
-        },
-        "assetId": {
-          "type": "string"
-        },
-        "batchId": {
-          "type": "string"
-        },
-        "binId": {
-          "type": "string"
-        },
-        "bin_id": {
-          "type": "string"
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "channel": {},
-        "claimId": {
-          "type": "string"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "colonyId": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "completed": {},
-        "contractId": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number"
-        },
-        "coverageLevel": {},
-        "crewSize": {},
-        "crop": {},
-        "cropId": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "daysLate": {},
-        "deniedCents": {
-          "type": "number"
-        },
-        "description": {},
-        "distanceKm": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {},
-        "endDay": {
-          "type": "number"
-        },
-        "eventId": {
-          "type": "string"
-        },
-        "evidenceComplete": {},
-        "feeCentsPerUnit": {},
-        "fieldId": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "filed": {},
-        "fingerlings": {},
-        "focus": {},
-        "force": {},
-        "fromDay": {
-          "type": "number"
-        },
-        "fuelCents": {
-          "type": "number"
-        },
-        "head": {},
-        "headCount": {
-          "type": "number"
-        },
-        "herdId": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "hiveCount": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "id": {
-          "type": "string"
-        },
-        "implementId": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "index": {},
-        "inputProductId": {
-          "type": "string"
-        },
-        "inspectorSignoff": {},
-        "insuredAcres": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "laborCents": {
-          "type": "number"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "lossDay": {
-          "type": "number"
-        },
-        "lotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machineId": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "mode": {},
-        "moisturePct": {
-          "type": "number"
-        },
-        "nightMove": {},
-        "notes": {},
-        "offerId": {
-          "type": "string"
-        },
-        "operatorId": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "orderId": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "outputProductId": {
-          "type": "string"
-        },
-        "policyId": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "pondId": {
-          "type": "string"
-        },
-        "priceCents": {
-          "type": "number"
-        },
-        "product": {},
-        "productId": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "quantity": {},
-        "quantityKg": {
-          "type": "number"
-        },
-        "quantityL": {},
-        "rate": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "reason": {},
-        "reportedDay": {
-          "type": "number"
-        },
-        "salePriceCentsPerKg": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "shares": {},
-        "site": {},
-        "siteId": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "species": {},
-        "speciesId": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "supplierId": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "travelCents": {
-          "type": "number"
-        },
-        "unit": {},
-        "unitStructure": {},
-        "units": {
-          "type": "number"
-        },
-        "waterCheckPassed": {},
-        "wearCents": {
-          "type": "number"
-        },
-        "weatherRecord": {},
-        "windowDays": {
-          "type": "number"
         },
         "workerId": {
           "type": "string"
@@ -946,16 +676,24 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "stock_fish_pondOutput",
+      "title": "give_colostrumOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -219,7 +219,7 @@ describe('measurement spine', () => {
       quantity: 200,
     });
     expect(['OK', 'PARTIAL_FILL']).toContain(ordered.code);
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const sprayer = session.run.state.machinery.machines.find(
       (machine) =>
         machine.machineId === 'sprayer_pull_60ft' ||

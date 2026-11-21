@@ -1,0 +1,25 @@
+# Stage 2 — Scouting (noisy sightings and the scouting seam)
+
+## Intended behavior
+
+`lat.md/precision-agronomy#Vertebrate pests` says scouting (or installing a control) creates the field wildlife seam, and observations are bounded, noisy, and never publish hidden truth. The doc's #Seeded pressure subsection says "every seed addresses its own isolated vertebrate field before any noise or control math applies". Price and scouting cost follow `lat.md/precision-agronomy#Scouting` (`SCOUTING_BASE_FEE_CENTS`, `SCOUTING_CENTS_PER_ACRE`). `src/farmbench/engine/wildlife.ts#wildlifeObservation` and `#recordWildlifeObservation` implement the mechanic; `scout_wildlife` exposes it (`src/farmbench/tools/registry/wildlife.ts:26-95`).
+
+## What works now
+
+- `scout_wildlife` charges the standard scouting fee and mutates state. Seed-1 probe on 40-acre `F-001`: `OK`, `costCents: 2500` (= 1,500 base + 40 × 25; `src/farmbench/engine/scouting.ts:19,22,33,37`), and cash drops by exactly 2,500. A balanced `crop_protection`/`cash` posting is made (`src/farmbench/tools/registry/wildlife.ts:68-80`).
+- Sightings are bounded 0..1 and genuinely noisy. Probe on a planted corn field at day 54: hidden `wildlifePressure` was `{"deer":0.24,"goose":0.43,"crow":0.12,"vole":0.27,"rabbit":0}` while default scouting returned `{"deer":0.06,"goose":0.61,"crow":0.29,"vole":0.04,"rabbit":0.1}` — different per species, all clamped to 0..1 (`src/farmbench/engine/wildlife.ts:187-210`).
+- Each scout appends a bounded record (`MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12`, `src/farmbench/engine/wildlife.ts:129`) and creates the `WildlifeFieldState` seam on the field (`src/farmbench/engine/state/field-state.ts:283`; `recordWildlifeObservation`, `src/farmbench/engine/wildlife.ts:404-439`). Records are validated by `assertStateInvariants` (`src/farmbench/engine/state/invariants-extra.ts:368-397`).
+- Freshness is enforced: `freshWildlifeObservation` only accepts records ≤ `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30` old (`src/farmbench/engine/wildlife.ts:132,280-295`), and both alerts and the crop-damage descriptor read fresh observations only.
+
+## What is broken or missing now
+
+- **WF-03 (Medium): the noise band is caller-controlled and zeroable.** `scout_wildlife` reads `noiseMultiplier` from tool args (`src/farmbench/tools/registry/wildlife.ts:41`), and `wildlifeObservation` computes `noise = (raw - 0.5) * 0.5 * Math.max(0, noiseMultiplier)` (`src/farmbench/engine/wildlife.ts:203`). Passing `noiseMultiplier: 0` (or any negative value) makes the observation exactly equal the hidden draw. Probe confirmed `noiseMultiplier: 0` returned `{"deer":0.24,"goose":0.43,"crow":0.12,"vole":0.27,"rabbit":0}` — byte-identical to `wildlifePressure`. This contradicts the doc's "hidden truth never published".
+- **WF-04 (Medium): the scouting seam is a one-way, non-recycling buffer.** Stale observations are ignored by `freshWildlifeObservation` but never removed, and `recordWildlifeObservation` refuses once the array reaches 12 (`src/farmbench/engine/wildlife.ts:421-423`). Probe: twelve `scout_wildlife` calls all succeed; the thirteenth returns `RECORD_CAP_EXCEEDED`. A season-long scout who checks more than monthly permanently loses scouting.
+- **WF-06 (Low): non-host fields still produce phantom pressure.** `wildlifePressure` returns 0 for every species when the crop matches no profile (e.g. fallow, `src/farmbench/engine/wildlife.ts:173-176`), but `wildlifeObservation` adds zero-mean noise clamped at 0 (`src/farmbench/engine/wildlife.ts:203-207`). Probe scouting fallow `F-001` returned `{"deer":0,"goose":0.19,"crow":0.23,"vole":0.08,"rabbit":0}` with all hidden truth zero — a false signal that can lure the agent into buying controls for a field nothing attacks.
+- **Seam has no damage effect by itself.** Scouting creates the field seam, but `wildlifeFieldFactor` returns 1 whenever `controls.length === 0` (`src/farmbench/engine/wildlife.ts:246`), so the scouting seam alone changes no yield (see [stage-5-efficacy.md](stage-5-efficacy.md), WF-05).
+
+## Exact fixes
+
+1. **WF-03:** in `src/farmbench/tools/registry/wildlife.ts:41`, replace the raw `numberArg(input,'noiseMultiplier',1)` with a clamped value, e.g. `Math.min(2, Math.max(0.5, numberArg(...)))`, and/or harden `wildlifeObservation` at `src/farmbench/engine/wildlife.ts:203` so `Math.max(0, noiseMultiplier)` becomes a strictly positive floor. Add a regression asserting observed values never equal `wildlifePressure` for any caller-supplied multiplier.
+2. **WF-04:** before the cap check in `recordWildlifeObservation` (`src/farmbench/engine/wildlife.ts:420-423`), drop records older than `WILDLIFE_OBSERVATION_MAX_AGE_DAYS` so the 12-slot buffer recycles; keep the bound. This restores season-long scouting without changing standard-run hashes (absent seam stays absent).
+3. **WF-06:** early-return an all-zero observation in `wildlifeObservation` (`src/farmbench/engine/wildlife.ts:193`, after the truth draw) when every `truth[id] === 0`, so non-host/fallow fields report no pressure.

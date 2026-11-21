@@ -3,6 +3,7 @@ import type {
   AnimalCatalog,
   ManureFacilityDefinition,
 } from '../catalog/schemas.ts';
+import { auPerHeadForSpecies } from './housing-grazing.ts';
 import type { FarmState, ManureFacilityInstanceState } from './state/types.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Manure management]]
@@ -89,10 +90,19 @@ export function manureManagementStatus(
     (total, facility) => total + facility.contributingAu,
     0,
   );
-  const mmpRequired = animalUnitCapacity > MMP_ANIMAL_UNIT_THRESHOLD;
+  const herdAnimalUnits =
+    Math.round(
+      state.livestock.reduce(
+        (total, herd) =>
+          total + Math.max(0, herd.head) * auPerHeadForSpecies(herd.speciesId),
+        0,
+      ) * 100,
+    ) / 100;
+  const effectiveAnimalUnits = Math.max(animalUnitCapacity, herdAnimalUnits);
+  const mmpRequired = effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD;
   const mmpState = state.extendedSystems?.compliance?.manureManagementPlan;
   const annualFeeCents = mmpRequired
-    ? manureManagementAnnualFeeCents(animalUnitCapacity)
+    ? manureManagementAnnualFeeCents(effectiveAnimalUnits)
     : 0;
   const annualFeeDueYearIndices = manureManagementAnnualFeeDueYears(
     state,
@@ -110,6 +120,8 @@ export function manureManagementStatus(
 
   return {
     animalUnitCapacity,
+    herdAnimalUnits,
+    effectiveAnimalUnits,
     thresholdAu: MMP_ANIMAL_UNIT_THRESHOLD,
     mmpRequired,
     classification: mmpRequired ? 'mmp_required' : 'safo_exempt',
@@ -141,10 +153,10 @@ export function manureManagementStatus(
     feeCollection: 'implemented_provisional_simulation_only',
     filingWorkflow: 'simulation_recorded_unverified',
     externalSubmission: 'not_performed',
-    constructionPermitReviewRequired: animalUnitCapacity >= 1_000,
-    masterMatrixReviewRequired: animalUnitCapacity >= 1_000,
+    constructionPermitReviewRequired: effectiveAnimalUnits >= 1_000,
+    masterMatrixReviewRequired: effectiveAnimalUnits >= 1_000,
     constructionPermitFeeQuoteCents:
-      mmpConstructionPermitFeeCents(animalUnitCapacity),
+      mmpConstructionPermitFeeCents(effectiveAnimalUnits),
     pIndexUpdateYears: MMP_CALIBRATED_FRAMEWORK.pIndexUpdateYears,
     soilTestYears: MMP_CALIBRATED_FRAMEWORK.soilTestYears,
     soilSampleAcres: MMP_CALIBRATED_FRAMEWORK.soilSampleAcres,

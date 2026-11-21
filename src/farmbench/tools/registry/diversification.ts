@@ -4,6 +4,11 @@ import {
   applyDigestate,
   buildDigester,
   convertFieldToEnergy,
+  diversifiedDecommissionLiabilityCents,
+  ENERGY_ECONOMICS,
+  ENERGY_TECHNOLOGIES,
+  energyNavDeltaCentsPerAcre,
+  energyPaybackYears,
   hostAgritourism,
   isAgritourismOffering,
   isEnergyTechnology,
@@ -45,9 +50,16 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { revenueCents: result.revenueCents },
+              data: {
+                revenueCents: result.revenueCents,
+                ...(result.data ?? {}),
+              },
             }
-          : { state, code: result.code, data: { offeringId } };
+          : {
+              state,
+              code: result.code,
+              data: { offeringId, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -73,8 +85,16 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: { technology } }
-          : { state, code: result.code, data: { technology } };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { technology, ...(result.data ?? {}) },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { technology, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -93,9 +113,12 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { revenueCents: result.revenueCents },
+              data: {
+                revenueCents: result.revenueCents,
+                ...(result.data ?? {}),
+              },
             }
-          : { state, code: result.code, data: {} };
+          : { state, code: result.code, data: { ...(result.data ?? {}) } };
       },
     },
   },
@@ -111,8 +134,16 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state) => {
         const result = buildDigester(state, state.clock);
         return result.ok
-          ? { state: result.state, code: 'OK', data: {} }
-          : { state, code: result.code, data: {} };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...(result.data ?? {}) },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -131,9 +162,12 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { revenueCents: result.revenueCents },
+              data: {
+                revenueCents: result.revenueCents,
+                ...(result.data ?? {}),
+              },
             }
-          : { state, code: result.code, data: {} };
+          : { state, code: result.code, data: { ...(result.data ?? {}) } };
       },
     },
   },
@@ -154,8 +188,16 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: {} }
-          : { state, code: result.code, data: {} };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...(result.data ?? {}) },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -177,9 +219,139 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             energySites: [],
             digesters: [],
           },
+          energyEconomics: Object.fromEntries(
+            ENERGY_TECHNOLOGIES.map((technology) => [
+              technology,
+              {
+                ...ENERGY_ECONOMICS[technology],
+                paybackYears: energyPaybackYears(technology),
+                navDeltaCentsPerAcre: energyNavDeltaCentsPerAcre(technology),
+              },
+            ]),
+          ),
+          decommissionLiabilityCents:
+            diversifiedDecommissionLiabilityCents(state),
           offerings: AGRITOURISM_OFFERINGS,
         },
       }),
+    },
+  },
+  {
+    order: 137,
+    tool: {
+      name: 'retire_enterprise',
+      domain: 'markets',
+      action: 'retire_enterprise',
+      phase: 'M/A/E',
+      description:
+        'Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const target = stringArgAny(
+          input,
+          'enterpriseId',
+          'target',
+          'enterprise',
+          'id',
+        );
+        const diversified = state.extendedSystems?.diversified ?? {
+          events: [],
+          energySites: [],
+          digesters: [],
+        };
+        if (target === 'livestock') {
+          const retired = state.livestock.filter(
+            (herd) => herd.head > 0,
+          ).length;
+          if (retired === 0) {
+            return { state, code: 'NOT_FOUND', data: { target } };
+          }
+          return {
+            state: { ...state, livestock: [] },
+            code: 'OK',
+            data: { target, retired },
+          };
+        }
+        if (target === 'apiary') {
+          if (state.apiary.length === 0) {
+            return { state, code: 'NOT_FOUND', data: { target } };
+          }
+          return {
+            state: {
+              ...state,
+              apiary: [],
+              apiarySeams: [],
+              apiaryContracts: (state.apiaryContracts ?? []).map(
+                (contract) => ({
+                  ...contract,
+                  status: 'settled' as const,
+                  fulfilledColonies: 0,
+                }),
+              ),
+            },
+            code: 'OK',
+            data: { target, retired: state.apiary.length },
+          };
+        }
+        if (target === 'energy') {
+          if (diversified.energySites.length === 0) {
+            return { state, code: 'NOT_FOUND', data: { target } };
+          }
+          const removedIds = new Set(
+            diversified.energySites.map((site) => site.id),
+          );
+          return {
+            state: {
+              ...state,
+              structures: state.structures.filter(
+                (structure) => !removedIds.has(structure.id),
+              ),
+              fields: state.fields.map((field) => {
+                if (field.energyUse === undefined) return field;
+                const { energyUse, ...withoutEnergyUse } = field;
+                void energyUse;
+                return withoutEnergyUse;
+              }),
+              extendedSystems: {
+                ...state.extendedSystems,
+                diversified: { ...diversified, energySites: [] },
+              },
+            },
+            code: 'OK',
+            data: { target, retired: removedIds.size },
+          };
+        }
+        if (target === 'digester') {
+          if (diversified.digesters.length === 0) {
+            return { state, code: 'NOT_FOUND', data: { target } };
+          }
+          const removedIds = new Set(
+            diversified.digesters.map((digester) => digester.id),
+          );
+          return {
+            state: {
+              ...state,
+              structures: state.structures.filter(
+                (structure) => !removedIds.has(structure.id),
+              ),
+              extendedSystems: {
+                ...state.extendedSystems,
+                diversified: { ...diversified, digesters: [] },
+              },
+            },
+            code: 'OK',
+            data: { target, retired: removedIds.size },
+          };
+        }
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            target,
+            validTargets: ['livestock', 'apiary', 'energy', 'digester'],
+          },
+        };
+      },
     },
   },
 ];

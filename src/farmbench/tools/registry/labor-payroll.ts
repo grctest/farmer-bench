@@ -108,29 +108,24 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
             labour: {
               workers: state.labour?.workers ?? [],
               wagesPayableCents: remaining,
-              ...(remaining > 0
-                ? {
-                    ...(state.labour?.payrollDueDay === undefined
-                      ? {}
-                      : { payrollDueDay: state.labour.payrollDueDay }),
-                    ...(state.labour?.payrollDueYearIndex === undefined
-                      ? {}
-                      : {
-                          payrollDueYearIndex: state.labour.payrollDueYearIndex,
-                        }),
-                    ...(state.labour?.payrollOverdueDays === undefined
-                      ? {}
-                      : {
-                          payrollOverdueDays: state.labour.payrollOverdueDays,
-                        }),
-                    ...(state.labour?.payrollPenaltyAssessedCents === undefined
-                      ? {}
-                      : {
-                          payrollPenaltyAssessedCents:
-                            state.labour.payrollPenaltyAssessedCents,
-                        }),
-                  }
-                : { payrollOverdueDays: 0 }),
+              ...(remaining > 0 && state.labour?.payrollDueDay !== undefined
+                ? { payrollDueDay: state.labour.payrollDueDay }
+                : {}),
+              ...(remaining > 0 &&
+              state.labour?.payrollDueYearIndex !== undefined
+                ? { payrollDueYearIndex: state.labour.payrollDueYearIndex }
+                : {}),
+              ...(remaining > 0 &&
+              state.labour?.payrollOverdueDays !== undefined
+                ? { payrollOverdueDays: state.labour.payrollOverdueDays }
+                : {}),
+              ...(state.labour?.payrollPenaltyAssessedCents === undefined
+                ? {}
+                : {
+                    payrollPenaltyAssessedCents:
+                      state.labour.payrollPenaltyAssessedCents,
+                  }),
+              ...(remaining === 0 ? { payrollOverdueDays: 0 } : {}),
             },
             ledger,
             finance: {

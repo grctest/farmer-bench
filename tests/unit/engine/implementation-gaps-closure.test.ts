@@ -18,7 +18,7 @@ describe('implementation implementation-gaps closure', () => {
     });
     expect(ordered.code).toBe('OK');
     // Advance to next morning for delivery (4 phases: M->A->E->N->M).
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const machineId = session.run.state.machinery.machines[0]?.machineId;
     if (machineId === undefined) throw new Error('missing machine');
     const planted = await invokeTool(session, 'plant_field', {
@@ -75,7 +75,7 @@ describe('implementation implementation-gaps closure', () => {
       quantity: 100,
     });
     expect(ordered.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const sprayer = session.run.state.machinery.machines.find(
       (machine) =>
         machine.equipmentId === 'sprayer_pull_60ft' ||

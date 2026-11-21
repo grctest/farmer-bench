@@ -7,6 +7,7 @@ import {
   weedStageFromSeedbank,
 } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { headerMismatchOutcome } from '../engine/harvest.ts';
 import {
   type ConfigureCheck,
   checkMachineConfigure,
@@ -31,7 +32,12 @@ import {
   reserveWorkOrder,
   resumeWorkOrder,
 } from '../engine/scheduler/work-orders.ts';
-import { plantingBlocked } from '../engine/specialty-contracts.ts';
+import {
+  plantingBlocked,
+  postStewardshipFine,
+  programmeIdForContract,
+  seedSkuGateMet,
+} from '../engine/specialty-contracts.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   cdlGateForHaul,
@@ -59,6 +65,12 @@ export function activateOperationWorkOrder(
       readonly machines: readonly {
         readonly id: string;
         readonly capabilities: readonly string[];
+      }[];
+    };
+    readonly crops?: {
+      readonly crops: readonly {
+        readonly id: string;
+        readonly base_price?: { readonly amount_cents: number } | null;
       }[];
     };
   },
@@ -317,22 +329,41 @@ export function activateOperationWorkOrder(
         },
       };
     }
-    const seedLotId =
-      order.effectData?.kind === 'plant_crop'
-        ? order.effectData.seedLotId
-        : undefined;
+    const plantEffect =
+      order.effectData?.kind === 'plant_crop' ? order.effectData : undefined;
+    const seedLotId = plantEffect?.seedLotId;
     if (seedLotId !== undefined) {
       const lot = state.inventory.find(
         (candidate) => candidate.id === seedLotId,
       );
       if (lot?.seedLot?.traitLicensed === false) {
+        const fined = postStewardshipFine(state, state.clock, true);
         return {
-          state,
+          state: fined.state,
           code: 'LICENSE_REQUIRED',
           data: {
             id,
             seedLotId,
+            fineCents: fined.audit.fineCents,
             reason: 'saving patented trait seed is a licence breach',
+          },
+        };
+      }
+      const skuId = lot?.productId ?? lot?.seedLot?.lotKey;
+      if (
+        !seedSkuGateMet(
+          programmeIdForContract(state, plantEffect?.contractId),
+          skuId,
+        )
+      ) {
+        return {
+          state,
+          code: 'UNKNOWN_PRODUCT',
+          data: {
+            id,
+            seedLotId,
+            seedSkuId: skuId ?? '',
+            reason: 'seed SKU is not approved for the signed programme',
           },
         };
       }
@@ -565,6 +596,17 @@ export function activateOperationWorkOrder(
           headerRecord.id,
         );
         if (!decision.compatible) {
+          const referencePriceCentsPerBu = Math.max(
+            0,
+            Math.round(
+              catalog?.crops?.crops.find((entry) => entry.id === cropId)
+                ?.base_price?.amount_cents ?? 500,
+            ),
+          );
+          const priced = headerMismatchOutcome(
+            decision.compatible,
+            referencePriceCentsPerBu,
+          );
           return {
             state,
             code: 'IMPLEMENT_INCOMPATIBLE',
@@ -573,6 +615,8 @@ export function activateOperationWorkOrder(
               headerId: headerRecord.id,
               cropId,
               detail: decision.detail,
+              mismatchLossPct: priced.lossPct,
+              mismatchDockageCentsPerBu: priced.dockageCentsPerBu,
             },
           };
         }

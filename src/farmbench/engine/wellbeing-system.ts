@@ -6,6 +6,7 @@
  * downside of a "hero schedule" through a six-week peak. The agent sees coarse
  * bands rather than the underlying numbers.
  */
+import type { FarmState } from './state/types.ts';
 
 /** Published sustainable load in owner hours per day over a week. */
 export const SUSTAINABLE_DAILY_HOURS = 10;
@@ -383,7 +384,9 @@ export function ownerInjurySeverity(severityBoost: number): 1 | 2 | 3 {
 }
 
 /** Owner capacity multiplier: 0 while immobile, rising to 1 as recovery ends. */
-function ownerCapacityMultiplier(seam: OwnerInjurySeam | undefined): number {
+export function ownerCapacityMultiplier(
+  seam: OwnerInjurySeam | undefined,
+): number {
   if (seam === undefined) return 1;
   if (seam.unavailable === true) return 0;
   const remaining = seam.recoveryDaysRemaining ?? 0;
@@ -484,5 +487,34 @@ export function ownerStatusPayload(input: {
     stress: state.stress,
     sleepDebt: state.sleepDebt,
     ...status,
+  };
+}
+
+/** Recovery choices published while the owner is hurt, usable by any strategy. */
+export function ownerRecoveryGuidance(state: FarmState): {
+  readonly owner: ReturnType<typeof ownerStatusPayload>;
+  readonly alternatives: readonly string[];
+  readonly expectedRecoveryDay: number;
+} {
+  const owner = ownerStatusPayload({
+    wellbeing: state.extendedSystems?.wellbeing,
+    ownerInjury: state.extendedSystems?.ownerInjury,
+  });
+  const crewHired =
+    state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
+  const alternatives =
+    crewHired === 0
+      ? ['get_owner_status', 'rest_until_fit', 'end_day']
+      : [
+          'get_owner_status',
+          'rest_until_fit',
+          'assign_task',
+          'delegate_work_order',
+        ];
+  return {
+    owner,
+    alternatives,
+    expectedRecoveryDay:
+      state.clock.day + Math.max(0, owner.recoveryDaysRemaining),
   };
 }

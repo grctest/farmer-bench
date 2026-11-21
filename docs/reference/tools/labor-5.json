@@ -1,14 +1,14 @@
 [
   {
-    "name": "set_autonomy_policy",
-    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
+    "name": "coach_worker",
+    "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
     "domain": "labor",
-    "action": "set_autonomy_policy",
+    "action": "coach_worker",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_autonomy_policyInput",
-      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
+      "title": "coach_workerInput",
+      "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,7 +39,6 @@
         "assetId": {
           "type": "string"
         },
-        "autoVerify": {},
         "batchId": {
           "type": "string"
         },
@@ -83,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -248,7 +250,6 @@
         "reportedDay": {
           "type": "number"
         },
-        "reviewThreshold": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
@@ -288,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -317,6 +319,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -330,7 +333,7 @@
       }
     },
     "outputSchema": {
-      "title": "set_autonomy_policyOutput",
+      "title": "coach_workerOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -354,15 +357,15 @@
     }
   },
   {
-    "name": "get_worker_performance",
-    "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
+    "name": "warn_worker",
+    "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
     "domain": "labor",
-    "action": "get_worker_performance",
-    "phase": "*",
+    "action": "warn_worker",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_worker_performanceInput",
-      "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
+      "title": "warn_workerInput",
+      "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -436,6 +439,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -640,6 +646,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -669,6 +676,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -682,7 +690,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_worker_performanceOutput",
+      "title": "warn_workerOutput",
       "type": "object",
       "properties": {
         "ok": {

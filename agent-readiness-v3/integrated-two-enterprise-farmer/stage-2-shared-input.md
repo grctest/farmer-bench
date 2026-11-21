@@ -1,0 +1,23 @@
+# Stage 2 — Shared input (hay into ration / hives into pollination)
+
+**Intended behavior.** The defining two-enterprise seam is that one domain's output becomes the other's input: hay/pasture forage must be consumed by the herd's ration path, and placed hives must be read by the crop's `pollinationFactor`. Design intent: `lat.md/crops.md#Forage enterprise` ("`baleForage` mints a provenance lot and an ordinary `hay` inventory lot so existing ration paths consume it"), `lat.md/crops.md#Intercropping and polyculture`, `lat.md/livestock.md#Apiary` (`pollinationFactor` converts effective hives into crop benefit), and `lat.md/livestock-systems.md#Nutrition and growth` (`evaluateRation`).
+
+**What works now.**
+
+- **Forage → ration is a real, state-driven handoff (IE-5 FIXED).** `homeGrownRationComponents` (`src/farmbench/engine/livestock-ration.ts:137`) selects `L-FORAGE-*`/`L-PASTURE-*` kg lots whose product is a ration component, and `feedLivestock` auto-selects one when the caller omits `inventoryLotId` (`src/farmbench/tools/livestock/registry-livestock.ts:275-282`). `manage_pasture cut` mints the `L-PASTURE-*` lot (`src/farmbench/tools/registry/field-work.ts:1085-1137`). `forageCoverDays` now divides available home-grown kg by per-species daily allowances via `dailyForageAllowanceKgPerHead` (`src/farmbench/engine/forage.ts:657-666`; `src/farmbench/engine/livestock-nutrition.ts:32`), replacing the old 0.03 kg/head/day constant.
+  - **Seed-1 probe:** `buy_livestock feedlot 10`, `manage_pasture assign F-001`, `manage_pasture cut forage=hay` → lot `L-PASTURE-0-1-5` (48,000 kg hay). Then `manage_livestock feed herdId=H-002 quantityKg=50` with **no `inventoryLotId`** → `OK`, `feedReserveKg 0 → 50`, `feedReserveValueCents 900`. The receiving domain genuinely reads the shared input.
+- **Hives → crop yield is graded and multi-crop (IE-7 FIXED).** `pollinationFactor` (`src/farmbench/engine/bees.ts:403`) and `effectiveHives` (`:496`) are consumed by agronomy at flowering (`src/farmbench/engine/agronomy.ts:426,621-633`), with graded weather from `pollinationForageWeather` (`src/farmbench/engine/agronomy.ts:102`) / `forageWeatherFactor` (`src/farmbench/engine/bees.ts:437`). `REQUIRED_HIVES_PER_ACRE`/`CROP_SENSITIVITY` now list 15 crops (`src/farmbench/engine/bees.ts:344-378`).
+  - **Pure-function probe:** `forageWeatherFactor` dry `1.0` vs rainy/windy `0.226`; `pollinationFactor` canola 0 hives `0.895` vs 20 hives `1.105`; `requiredHivesPerAcre` canola `0.5`, pumpkin `1`, apple `1`, soybean `0.25`. The receiver's factor moves with hives and weather — no binary switch.
+  - **Seed-1 probe:** `manage_bees establish hiveCount=4` then `manage_bees place site=near_bloom fieldId=F-001` → `placementFactor 1.15`, apiary `B-001` live; placement reads the field and sets the effectiveness that feeds `effectiveHives`.
+- `intercropping.ts#grazeCoverCrop` (`src/farmbench/engine/intercropping.ts:147`) turns standing cover into herd feed and manure with paddock rest; `agronomy.ts#fieldPestQuality` (`:247`) is bee-independent by design.
+
+**What is broken or missing now.**
+
+- **Contracted hives are no longer reserved from on-farm yield (NEW IE-16).** Agronomy calls `effectiveHives(state.apiary)` with the default empty exclusion set (`src/farmbench/engine/agronomy.ts:426`), while `activePollinationContractColonyIds` exists and is used inside the apiary system (`src/farmbench/engine/bees.ts:620,464`). A colony committed to a paid pollination contract therefore also pollinates the owner's field; there is no guard against counting one hive for two clients. This is the side effect of the v2 IE-7 fix (which removed the old exclusion) and should be an explicit policy decision.
+- `setForageBudget` is still an intent record (`data.costCents:0`, `src/farmbench/engine/forage.ts:610-634`); it produces a cover alert but does not auto-buy feed or schedule a cut. The agent must still author the work. Acceptable for an agent-facing seam, but the doc `lat.md/crops.md#Forage enterprise` should not imply it settles feed.
+- `baleForage` produces both a provenance lot and an ordinary `hay` lot; two hay valuations can coexist (IE-14 residual, see stage 7).
+
+**Exact fixes.**
+
+1. Decide contract exclusivity explicitly: either pass `activePollinationContractColonyIds(...)` to `effectiveHives` in `agronomy.ts:426` so rented hives do not double-count (restores the v2 complaint), or document that a hive may serve both and add a `pollinationClaim` record that caps total credited coverage per colony (NEW IE-16).
+2. Optional: expose a convenience tool that books `setForageBudget` intent into a forage-cut work order so the two-enterprise agent does not hand-author the cut.

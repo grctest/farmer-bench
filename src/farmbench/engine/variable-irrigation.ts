@@ -1,9 +1,9 @@
 /**
  * Variable-rate irrigation: bounded per-zone multipliers on a field.
  *
- * The record is data the agent provides from its own zone map; irrigation
- * settlement uses the mean multiplier to scale effective water without
- * inventing zone-level soil truth.
+ * The record is data the agent provides from its own zone map. Settlement is
+ * per zone: each zone receives its own share of an irrigation pass scaled by
+ * its multiplier, so a clamped whole-field mean never hides a starved zone.
  */
 import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -11,18 +11,119 @@ import type { FarmState } from './state/types.ts';
 /** Upper bound on zone entries in one VRI record. */
 export const MAX_VRI_ZONES = 6;
 
+/** One zone's share of a settled irrigation pass. */
+export interface VriZoneSettlement {
+  readonly zoneId: string;
+  readonly factor: number;
+  readonly appliedMm: number;
+  readonly effectiveMm: number;
+  readonly acres: number;
+}
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly vriSettlement?: readonly VriZoneSettlement[];
+  }
+}
+
 /** Result of setting VRI rates. */
 export type VriResult =
   | { readonly ok: true; readonly state: FarmState }
   | { readonly ok: false; readonly code: string };
 
-/** Mean multiplier used by irrigation settlement; 1 when no record exists. */
+/** Zone ids from either the realism or management-zone seam. */
+export function irrigationZoneIds(
+  field: FieldState,
+): Readonly<Record<string, number>> {
+  const acres: Record<string, number> = {};
+  if (field.managementZones !== undefined && field.managementZones.length > 0) {
+    for (const zone of field.managementZones) acres[zone.id] = zone.acres;
+  } else {
+    for (const zone of field.zones ?? []) acres[zone.id] = zone.acres;
+  }
+  return acres;
+}
+
+/** Returns validated per-zone VRI factors keyed by zone id. */
+export function variableIrrigationZoneFactors(
+  field: FieldState,
+): Readonly<Record<string, number>> {
+  const known = irrigationZoneIds(field);
+  const factors: Record<string, number> = {};
+  for (const rate of field.variableIrrigation ?? []) {
+    if (
+      Number.isFinite(rate.factor) &&
+      rate.factor >= 0.5 &&
+      rate.factor <= 1.5 &&
+      Object.hasOwn(known, rate.zoneId)
+    ) {
+      factors[rate.zoneId] = rate.factor;
+    }
+  }
+  return factors;
+}
+
+/**
+ * Whole-field scalar for legacy callers: acreage-weighted mean of the real
+ * per-zone multipliers (1 when no record exists). Per-zone settlement is the
+ * authoritative path; this exists only for callers that cannot read zones.
+ */
 export function variableIrrigationFactor(field: FieldState): number {
-  const rates = field.variableIrrigation ?? [];
-  if (rates.length === 0) return 1;
-  const mean =
-    rates.reduce((total, rate) => total + rate.factor, 0) / rates.length;
+  const zones = irrigationZoneIds(field);
+  const factors = variableIrrigationZoneFactors(field);
+  const entries = Object.entries(factors);
+  if (entries.length === 0) return 1;
+  let weighted = 0;
+  let acres = 0;
+  for (const [zoneId, factor] of entries) {
+    const zoneAcres = zones[zoneId] ?? 1;
+    weighted += factor * zoneAcres;
+    acres += zoneAcres;
+  }
+  const mean = acres > 0 ? weighted / acres : 1;
   return Math.max(0.5, Math.min(1.5, Math.round(mean * 1000) / 1000));
+}
+
+/**
+ * Settles one irrigation pass across the field's zones. Each zone gets an
+ * acreage-proportional share of the pumped mm multiplied by its own VRI
+ * factor; zones without a factor receive the neutral multiplier of 1.
+ */
+export function settleVariableIrrigation(
+  field: FieldState,
+  appliedMm: number,
+): readonly VriZoneSettlement[] {
+  if (!Number.isFinite(appliedMm) || appliedMm < 0) {
+    throw new RangeError(
+      'applied irrigation mm must be finite and non-negative',
+    );
+  }
+  const zones = irrigationZoneIds(field);
+  const factors = variableIrrigationZoneFactors(field);
+  const ids = Object.keys(zones);
+  if (ids.length === 0) return [];
+  const totalAcres = ids.reduce((sum, id) => sum + (zones[id] ?? 0), 0);
+  return ids.map((zoneId) => {
+    const zoneAcres = zones[zoneId] ?? 0;
+    const factor = factors[zoneId] ?? 1;
+    const zoneMm =
+      totalAcres > 0 ? (appliedMm * zoneAcres) / totalAcres : appliedMm;
+    return {
+      zoneId,
+      factor,
+      appliedMm: Math.round(zoneMm * 1000) / 1000,
+      effectiveMm: Math.round(zoneMm * factor * 1000) / 1000,
+      acres: zoneAcres,
+    };
+  });
+}
+
+/** Writes a per-zone irrigation settlement onto a field seam. */
+export function withIrrigationSettlement(
+  field: FieldState,
+  settlement: readonly VriZoneSettlement[],
+): FieldState {
+  return { ...field, vriSettlement: settlement };
 }
 
 /** Stores bounded per-zone irrigation multipliers for a field. */
@@ -37,21 +138,21 @@ export function setVariableIrrigation(
   if (rates.length === 0 || rates.length > MAX_VRI_ZONES) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  const knownZones = new Set(
-    (field.managementZones ?? []).map((zone) => zone.id),
-  );
+  const known = irrigationZoneIds(field);
   if (
     rates.some(
       (rate) =>
         !Number.isFinite(rate.factor) ||
         rate.factor < 0.5 ||
         rate.factor > 1.5 ||
-        !knownZones.has(rate.zoneId),
+        !Object.hasOwn(known, rate.zoneId),
     )
   ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const fields = [...state.fields];
-  fields[index] = { ...field, variableIrrigation: rates };
+  const next = { ...field, variableIrrigation: rates };
+  delete (next as { vriSettlement?: unknown }).vriSettlement;
+  fields[index] = next;
   return { ok: true, state: { ...state, fields } };
 }

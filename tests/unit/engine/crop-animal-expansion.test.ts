@@ -3,8 +3,20 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  activeDomains,
+  domainCapabilityMap,
+  hasDomain,
+} from '../../../src/farmbench/engine/active-domains.ts';
+import {
+  advanceAquacultureNight,
   buildFishPond,
+  careForFishPond,
+  createFishHarvestWorkOrder,
+  FISH_DAILY_MORTALITY_RATE,
+  FISH_LB_PER_FINGERLING,
   harvestFishPond,
+  MAX_FINGERLINGS_PER_ACRE,
+  POND_CAPITAL_CENTS_PER_ACRE,
   sellFish,
   shearWool,
   stockFishPond,
@@ -16,12 +28,15 @@ import {
   buildPostharvestLine,
   processHarvestLot,
 } from '../../../src/farmbench/engine/postharvest.ts';
+import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import {
   buildProtectedStructure,
   frostBufferC,
   protectedYieldFactor,
 } from '../../../src/farmbench/engine/protected-cultivation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { scoreFarmRun } from '../../../src/farmbench/engine/scoring.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { frostKillFactor } from '../../../src/farmbench/engine/timing-curves.ts';
 import {
   setVariableIrrigation,
@@ -33,6 +48,13 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
+
+function failureCode(result: {
+  readonly ok: boolean;
+  readonly code?: string;
+}): string | undefined {
+  return result.ok ? undefined : result.code;
+}
 
 // @lat: [[unit-engine#Engine unit tests#crop and animal expansion]]
 describe('crop and animal expansion', () => {
@@ -311,26 +333,281 @@ describe('crop and animal expansion', () => {
       ...base,
       finance: { ...base.finance, cashCents: 50_000_000 },
     };
-    const built = buildFishPond(rich, 2, rich.clock);
+    const fieldId = rich.fields[0]?.id ?? 'F-001';
+    const built = buildFishPond(rich, fieldId, 2, rich.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
-    const pondId = built.state.extendedSystems?.aquaculture?.ponds[0]?.id ?? '';
+    const pondId = built.pondId ?? '';
     const stocked = stockFishPond(built.state, pondId, 100, rich.clock);
     expect(stocked.ok).toBe(true);
     if (!stocked.ok) throw new TypeError('stock failed');
-    const early = harvestFishPond(stocked.state, pondId, rich.clock);
+    const matureClock = { ...rich.clock, yearIndex: 1, day: 30 };
+    const booked = createFishHarvestWorkOrder(
+      stocked.state,
+      pondId,
+      matureClock,
+    );
+    expect(booked.ok).toBe(true);
+    if (!booked.ok) throw new TypeError('work order failed');
+    const early = harvestFishPond(
+      booked.state,
+      pondId,
+      rich.clock,
+      booked.workOrderId,
+    );
     expect(early.ok).toBe(false);
-    const mature = harvestFishPond(stocked.state, pondId, {
-      ...rich.clock,
-      yearIndex: 1,
-      day: 30,
-    });
+    const mature = harvestFishPond(
+      booked.state,
+      pondId,
+      matureClock,
+      booked.workOrderId,
+    );
     expect(mature.ok).toBe(true);
     if (!mature.ok) throw new TypeError('harvest failed');
+    expect(mature.workOrderId).toBe(booked.workOrderId);
     const sold = sellFish(mature.state, mature.quantity, rich.clock);
     expect(sold.ok).toBe(true);
     if (!sold.ok) throw new TypeError('sale failed');
     expect(sold.revenueCents).toBeGreaterThan(0);
+  });
+
+  test('a pond build holds capital at cost instead of a 50% haircut', () => {
+    const base = buildStartingState(catalog);
+    const fieldId = base.fields[0]?.id ?? 'F-001';
+    const built = buildFishPond(base, fieldId, 1, base.clock);
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new TypeError('pond failed');
+    const structure = built.state.structures.find(
+      (entry) => entry.id === built.pondId,
+    );
+    expect(structure?.resaleValueCents).toBe(POND_CAPITAL_CENTS_PER_ACRE);
+    expect(scoreFarmRun(base, built.state).profitCents).toBe(0);
+  });
+
+  test('pond builds require a free field and stocking respects the per-acre cap', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    const missing = buildFishPond(rich, 'NO-SUCH-FIELD', 1, rich.clock);
+    expect(failureCode(missing)).toBe('UNKNOWN_FIELD');
+    const fieldId = rich.fields[0]?.id ?? 'F-001';
+    const built = buildFishPond(rich, fieldId, 1, rich.clock);
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new TypeError('pond failed');
+    const pondId = built.pondId ?? '';
+    expect(
+      failureCode(buildFishPond(built.state, fieldId, 1, rich.clock)),
+    ).toBe('FIELD_ALREADY_PONDED');
+    const overCap = stockFishPond(
+      built.state,
+      pondId,
+      MAX_FINGERLINGS_PER_ACRE + 1,
+      rich.clock,
+    );
+    expect(failureCode(overCap)).toBe('FINGERLING_CAP_EXCEEDED');
+    expect((overCap as { enablingTool?: string }).enablingTool).toBe(
+      'build_fish_pond',
+    );
+    const broke = {
+      ...built.state,
+      finance: { ...built.state.finance, cashCents: 0 },
+    };
+    const short = stockFishPond(broke, pondId, 10, rich.clock);
+    expect(failureCode(short)).toBe('INSUFFICIENT_FUNDS');
+    expect((short as { enablingTool?: string }).enablingTool).toBe(
+      'borrow_operating_line',
+    );
+  });
+
+  test('nightly aquaculture lifecycle grows, stresses and notifies deterministically', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    const built = buildFishPond(
+      rich,
+      rich.fields[0]?.id ?? 'F-001',
+      1,
+      rich.clock,
+    );
+    if (!built.ok) throw new TypeError('pond failed');
+    const pondId = built.pondId ?? '';
+    const stocked = stockFishPond(built.state, pondId, 100, rich.clock);
+    if (!stocked.ok) throw new TypeError('stock failed');
+    expect(advanceAquacultureNight(stocked.state, rich.clock, 'seed')).toBe(
+      stocked.state,
+    );
+    const night = { ...rich.clock, day: 80, phase: 'night' as const };
+    const first = advanceAquacultureNight(stocked.state, night, 'pond-seed');
+    const second = advanceAquacultureNight(stocked.state, night, 'pond-seed');
+    expect(first).toEqual(second);
+    const pond = first.extendedSystems?.aquaculture?.ponds[0];
+    expect(pond?.growthDays).toBe(1);
+    expect(pond?.healthPct ?? 100).toBeLessThan(100);
+    expect(pond?.survivalPct ?? 100).toBeLessThanOrEqual(100);
+    expect(FISH_DAILY_MORTALITY_RATE).toBeGreaterThan(0);
+    expect(first.notices.length).toBeGreaterThan(stocked.state.notices.length);
+    const cared = careForFishPond(first, pondId, night);
+    expect(cared.ok).toBe(true);
+    if (!cared.ok) throw new TypeError('care failed');
+    expect(
+      cared.state.extendedSystems?.aquaculture?.ponds[0]?.healthPct ?? 0,
+    ).toBeGreaterThan(pond?.healthPct ?? 0);
+  });
+
+  test('harvest needs a work order and repeat cycles mint distinct lot ids', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    const built = buildFishPond(
+      rich,
+      rich.fields[0]?.id ?? 'F-001',
+      1,
+      rich.clock,
+    );
+    if (!built.ok) throw new TypeError('pond failed');
+    const pondId = built.pondId ?? '';
+    const stocked = stockFishPond(built.state, pondId, 10, rich.clock);
+    if (!stocked.ok) throw new TypeError('stock failed');
+    const matureClock = { ...rich.clock, yearIndex: 1, day: 30 };
+    const unbooked = harvestFishPond(stocked.state, pondId, matureClock);
+    expect(failureCode(unbooked)).toBe('WORK_ORDER_REQUIRED');
+    expect((unbooked as { enablingTool?: string }).enablingTool).toBe(
+      'start_fish_harvest_work_order',
+    );
+
+    const firstOrder = createFishHarvestWorkOrder(
+      stocked.state,
+      pondId,
+      matureClock,
+    );
+    if (!firstOrder.ok) throw new TypeError('first order failed');
+    const first = harvestFishPond(
+      firstOrder.state,
+      pondId,
+      matureClock,
+      firstOrder.workOrderId,
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new TypeError('first harvest failed');
+    expect(first.quantity).toBe(10 * FISH_LB_PER_FINGERLING);
+
+    const restocked = stockFishPond(first.state, pondId, 10, matureClock);
+    expect(restocked.ok).toBe(true);
+    if (!restocked.ok) throw new TypeError('restock failed');
+    const laterClock = { ...matureClock, day: 200 };
+    const secondOrder = createFishHarvestWorkOrder(
+      restocked.state,
+      pondId,
+      laterClock,
+    );
+    if (!secondOrder.ok) throw new TypeError('second order failed');
+    const second = harvestFishPond(
+      secondOrder.state,
+      pondId,
+      laterClock,
+      secondOrder.workOrderId,
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new TypeError('second harvest failed');
+    const fishLots = second.state.inventory.filter(
+      (lot) => lot.productId === 'fish',
+    );
+    expect(fishLots).toHaveLength(2);
+    expect(fishLots[0]?.id).not.toBe(fishLots[1]?.id);
+    expect(() => assertStateInvariants(second.state)).not.toThrow();
+  });
+
+  test('dispatcher harvest books a work order and returns its id', async () => {
+    const run = await createRun({ seed: 'pond-harvest-tool' });
+    const session = createSession(run);
+    const base = session.run.state;
+    const fundedLedger = postLedgerEntry(base.ledger, base.clock, 'fund pond', [
+      { accountId: 'cash', direction: 'debit', amountCents: 50_000_000 },
+      {
+        accountId: 'owner_equity',
+        direction: 'credit',
+        amountCents: 50_000_000,
+      },
+    ]);
+    session.run = {
+      ...session.run,
+      state: {
+        ...base,
+        ledger: fundedLedger,
+        finance: { ...base.finance, cashCents: 50_000_000 },
+      },
+    };
+    const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
+    const built = await invokeTool(session, 'build_fish_pond', {
+      fieldId,
+      acres: 1,
+    });
+    expect(built.code).toBe('OK');
+    const pondId = (built.data as { pondId?: string }).pondId ?? '';
+    expect(typeof pondId).toBe('string');
+    expect(
+      (await invokeTool(session, 'get_fish_pond_status', {})).data,
+    ).toMatchObject({ ponds: [{ id: pondId }] });
+    expect(
+      (
+        await invokeTool(session, 'stock_fish_pond', {
+          pondId,
+          fingerlings: 10,
+        })
+      ).code,
+    ).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, yearIndex: 1, day: 30 },
+      },
+    };
+    const harvested = await invokeTool(session, 'harvest_fish_pond', {
+      pondId,
+    });
+    expect(harvested.code).toBe('OK');
+    expect(
+      typeof (harvested.data as { workOrderId?: string }).workOrderId,
+    ).toBe('string');
+  });
+
+  test('a live pond activates the aquaculture domain and status tool', async () => {
+    const run = await createRun({ seed: 'pond-discovery' });
+    const session = createSession(run);
+    const status = await invokeTool(session, 'get_fish_pond_status', {});
+    expect(status.code).toBe('OK');
+    expect((status.data as { ponds?: unknown[] }).ponds).toEqual([]);
+    expect(
+      visibleProfitOpportunities(run.state).map((item) => item.tool),
+    ).toContain('build_fish_pond');
+
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
+    };
+    expect(hasDomain(rich, 'aquaculture')).toBe(false);
+    const built = buildFishPond(
+      rich,
+      rich.fields[0]?.id ?? 'F-001',
+      1,
+      rich.clock,
+    );
+    if (!built.ok) throw new TypeError('pond failed');
+    expect(hasDomain(built.state, 'aquaculture')).toBe(true);
+    expect(activeDomains(built.state)).toContain('aquaculture');
+    expect(
+      domainCapabilityMap(built.state).find(
+        (entry) => entry.domain === 'aquaculture',
+      )?.enabled,
+    ).toBe(true);
   });
 });
 

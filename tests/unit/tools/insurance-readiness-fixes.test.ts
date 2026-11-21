@@ -61,8 +61,22 @@ describe('domain rejection status mapping', () => {
       },
       undefined,
     );
+    const withAsset: FarmState = {
+      ...policy.state,
+      structures: [
+        ...(policy.state.structures ?? []),
+        {
+          id: 'NC-REJECT',
+          name: 'Insured structure',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 1000,
+        },
+      ],
+    };
     const denied = entry.tool.invoke(
-      policy.state,
+      withAsset,
       { policyId: 'NC-REJECT', lossCents: 100, lossDay: 1, reportedDay: 100 },
       undefined,
     );

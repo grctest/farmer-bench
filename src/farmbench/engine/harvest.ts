@@ -35,6 +35,7 @@ export interface CropHarvestReport {
   readonly diseasePressure?: number;
   /** Bee-hazard wiring (04): bloom spray with colonies foraging. */
   readonly beeHazardLoss?: boolean;
+  readonly rockIngestionDowntimeDays?: number;
 }
 
 /** Structured inventory lot exchanged between harvest callers. */

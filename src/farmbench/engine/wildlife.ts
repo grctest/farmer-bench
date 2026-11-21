@@ -128,6 +128,9 @@ export const MAX_WILDLIFE_CONTROLS_PER_FIELD = 4;
 /** Upper bound on retained scouting records per field. */
 export const MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12;
 
+/** Observations older than this many days are stale for alerts and damage. */
+export const WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30;
+
 /** Largest single-field damage share attributable to vertebrates. */
 export const MAX_WILDLIFE_DAMAGE_SHARE = 0.4;
 
@@ -237,6 +240,10 @@ export function wildlifeFieldFactor(
   const wildlife = field.wildlife;
   const daysPlanted = daysPlantedFor(field, clock);
   if (wildlife === undefined || daysPlanted < 0) return 1;
+  // Scout-only fields have no physical protection *and* no evidence that
+  // pressure was actually observed recently; applying full seeded damage from
+  // a bare observation creates loss the agent never had a chance to prevent.
+  if (wildlife.controls.length === 0) return 1;
   const pressure = wildlifePressure(seed, clock, field);
   let damage = 0;
   for (const id of WILDLIFE_IDS) {
@@ -269,16 +276,56 @@ export function wildlifeFieldFactor(
   return Math.round((1 - capped) * 1000) / 1000;
 }
 
-/** Highest agent-observed pressure on a field, or 0 when never scouted. */
-export function observedWildlifePressure(field: FieldState): number {
+/** Most recent non-stale wildlife observation on a field. */
+export function freshWildlifeObservation(
+  field: FieldState,
+  clock: SimClock,
+): WildlifeObservationRecord | undefined {
   const records = field.wildlife?.observations ?? [];
-  const latest = records.at(-1);
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record === undefined) continue;
+    const ageDays =
+      (clock.yearIndex - record.yearIndex) * 365 + clock.day - record.day;
+    if (ageDays >= 0 && ageDays <= WILDLIFE_OBSERVATION_MAX_AGE_DAYS) {
+      return record;
+    }
+  }
+  return undefined;
+}
+
+/** Highest agent-observed pressure from a fresh observation, or 0. */
+export function observedWildlifePressure(
+  field: FieldState,
+  clock?: SimClock,
+): number {
+  const records = field.wildlife?.observations ?? [];
+  const latest =
+    clock === undefined
+      ? records.at(-1)
+      : freshWildlifeObservation(field, clock);
   if (latest === undefined) return 0;
   let highest = 0;
   for (const value of Object.values(latest.values)) {
     highest = Math.max(highest, value);
   }
   return highest;
+}
+
+/** Crop-damage complaint descriptor for a high fresh observation. */
+export function wildlifeCropDamageComplaint(
+  field: FieldState,
+  clock: SimClock,
+): {
+  readonly kind: 'crop_damage';
+  readonly fieldId: string;
+  readonly pressure: number;
+} | null {
+  if (!Number.isFinite(field.acres)) return null;
+  const pressure = observedWildlifePressure(field, clock);
+  return pressure >= 0.55
+    ? { kind: 'crop_damage', fieldId: field.id, pressure }
+    : null;
 }
 
 /** Result of a wildlife action. */
@@ -406,15 +453,21 @@ export function wildlifeAlerts(state: FarmState): readonly {
   }[] = [];
   for (const field of state.fields) {
     if (field.wildlife === undefined) continue;
-    const pressure = observedWildlifePressure(field);
+    const observation = freshWildlifeObservation(field, state.clock);
+    if (observation === undefined) continue;
+    const pressure = observedWildlifePressure(field, state.clock);
     if (pressure < 0.3) continue;
-    const species = Object.entries(
-      field.wildlife.observations.at(-1)?.values ?? {},
-    ).sort((left, right) => right[1] - left[1])[0];
+    const species = Object.entries(observation.values).sort(
+      (left, right) => right[1] - left[1],
+    )[0];
+    const controlsInstalled = field.wildlife.controls.length > 0;
+    const enablingTool = controlsInstalled
+      ? 'scout_wildlife'
+      : 'install_wildlife_control';
     alerts.push({
       id: `wildlife:${field.id}`,
       kind: 'event',
-      message: `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}`,
+      message: `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}; use ${enablingTool}`,
       severity: pressure >= 0.55 ? 'high' : 'medium',
     });
   }

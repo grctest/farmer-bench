@@ -42,6 +42,8 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       invoke: (state, args, context) =>
         manageLivestock(
           state,

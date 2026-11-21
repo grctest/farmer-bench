@@ -54,7 +54,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       quantity: seedUnits,
     });
     expect(['OK', 'PARTIAL_FILL']).toContain(seedOrder.code);
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const planted = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
       crop: cropId,
@@ -68,7 +68,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       attemptIndex < 6 && session.run.state.fields[0]?.cropStand === undefined;
       attemptIndex += 1
     ) {
-      await invokeTool(session, 'end_day');
+      await invokeTool(session, 'advance_one_day');
     }
     if (session.run.state.fields[0]?.cropStand === undefined)
       throw new Error('no stand after planting');
@@ -112,7 +112,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         quantity: Math.ceil(rateLbPerAcre * 40),
       });
       expect(['OK', 'PARTIAL_FILL']).toContain(fertOrder.code);
-      await invokeTool(session, 'end_day');
+      await invokeTool(session, 'advance_one_day');
       const fert = await invokeTool(session, 'fertilise_field', {
         field_id: 'F-001',
         product_id: 'fertilizer-n',
@@ -167,7 +167,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
             });
           }
         }
-        await invokeTool(session, 'end_day');
+        await invokeTool(session, 'advance_one_day');
       }
       const done = session.run.state.workOrders.find(
         (workOrder) => workOrder.operation === 'fertilize',
@@ -177,7 +177,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         if (attemptIndex % 10 === 0) {
           await water();
         }
-        await invokeTool(session, 'end_day');
+        await invokeTool(session, 'advance_one_day');
       }
       return session.run.state.fields[0]?.cropStand?.cumulativeQuality ?? 1;
     }
@@ -226,7 +226,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       },
     };
     for (let dayIndex = 0; dayIndex < 6; dayIndex += 1) {
-      await invokeTool(session, 'end_day');
+      await invokeTool(session, 'advance_one_day');
       if (session.run.state.fields[0]?.cropStand?.stage === 'failed') break;
     }
     expect(session.run.state.fields[0]?.cropStand?.stage).toBe('failed');
@@ -258,7 +258,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         ],
       },
     };
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     expect(session.run.state.fields[0]?.cropStand?.stage).toBe('failed');
   });
 
@@ -268,7 +268,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       product: 'herbicide-broadleaf',
       quantity: 200,
     });
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const sprayer = session.run.state.machinery.machines.find(
       (machine) =>
         machine.equipmentId === 'sprayer_pull_60ft' ||
@@ -445,7 +445,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         ?.cropStand === undefined;
       attemptIndex += 1
     ) {
-      await invokeTool(session, 'end_day');
+      await invokeTool(session, 'advance_one_day');
     }
     expect(
       session.run.state.fields.find((field) => field.id === 'F-CRP')?.cropStand,
@@ -502,7 +502,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     };
     const before =
       session.run.state.livestock.find((herd) => herd.id === herdId)?.head ?? 0;
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const after =
       session.run.state.livestock.find((herd) => herd.id === herdId)?.head ?? 0;
     expect(after).toBeLessThan(before);
@@ -529,8 +529,8 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     });
     expect(set.code).toBe('OK');
     // Three nights without milking accumulate missed milkings.
-    await invokeTool(session, 'end_day');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
+    await invokeTool(session, 'advance_one_day');
     const herd = session.run.state.livestock.find((herd) => herd.id === herdId);
     expect(herd?.missedMilkings ?? 0).toBeGreaterThan(0);
     // A dry cow (past day 365) gives no milk.
@@ -546,7 +546,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
     const before =
       session.run.state.livestock.find((herd) => herd.id === herdId)
         ?.productUnits ?? 0;
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const afterDry =
       session.run.state.livestock.find((herd) => herd.id === herdId)
         ?.productUnits ?? 0;
@@ -582,7 +582,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       quantity: 80,
     });
     expect(order.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const applied = await invokeTool(session, 'apply_lime', {
       field_id: 'F-001',
       tons_per_acre: 2,
@@ -601,7 +601,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       expect(['OK', 'QUEUED']).toContain(activated.code);
     }
     for (let attemptIndex = 0; attemptIndex < 6; attemptIndex += 1) {
-      await invokeTool(session, 'end_day');
+      await invokeTool(session, 'advance_one_day');
       if (
         !session.run.state.workOrders.some(
           (workOrder) =>

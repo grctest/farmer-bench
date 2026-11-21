@@ -1,14 +1,14 @@
 [
   {
-    "name": "coach_worker",
-    "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
+    "name": "fire_worker",
+    "description": "Terminate employment for a hired worker (releases future capacity).",
     "domain": "labor",
-    "action": "coach_worker",
+    "action": "fire",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "coach_workerInput",
-      "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
+      "title": "fire_workerInput",
+      "description": "Terminate employment for a hired worker (releases future capacity).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -82,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -286,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,6 +319,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -328,7 +333,7 @@
       }
     },
     "outputSchema": {
-      "title": "coach_workerOutput",
+      "title": "fire_workerOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -352,15 +357,15 @@
     }
   },
   {
-    "name": "warn_worker",
-    "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
+    "name": "pay_bonus",
+    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
     "domain": "labor",
-    "action": "warn_worker",
+    "action": "bonus",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "warn_workerInput",
-      "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
+      "title": "pay_bonusInput",
+      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -400,6 +405,12 @@
         "bin_id": {
           "type": "string"
         },
+        "bonusCents": {
+          "type": "number"
+        },
+        "bonus_cents": {
+          "type": "number"
+        },
         "callPct": {
           "type": "number"
         },
@@ -434,6 +445,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -589,6 +603,12 @@
           "type": "number"
         },
         "quantityL": {},
+        "raisePct": {
+          "type": "number"
+        },
+        "raise_pct": {
+          "type": "number"
+        },
         "rate": {
           "type": "number"
         },
@@ -638,6 +658,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -667,6 +688,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -680,7 +702,7 @@
       }
     },
     "outputSchema": {
-      "title": "warn_workerOutput",
+      "title": "pay_bonusOutput",
       "type": "object",
       "properties": {
         "ok": {

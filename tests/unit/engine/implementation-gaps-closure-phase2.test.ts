@@ -38,7 +38,7 @@ describe('implementation-gaps closure', () => {
       operator: 'W-owner',
     });
     expect(planted.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     // No residue before any harvest.
     expect(session.run.state.fields[0]?.residueKgHa ?? 0).toBe(0);
     const weed = await invokeTool(session, 'start_work_order', {
@@ -65,7 +65,7 @@ describe('implementation-gaps closure', () => {
       operator: 'W-owner',
     });
     expect(planted.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     expect(session.run.state.fields[0]?.cropStand).toBeDefined();
     const terminate = await invokeTool(session, 'terminate_crop', {
       field_id: 'F-001',

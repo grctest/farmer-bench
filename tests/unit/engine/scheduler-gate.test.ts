@@ -634,7 +634,7 @@ describe('scheduler activation and status gates', () => {
         id: 'WO-PAUSED',
         status: 'paused_weather',
         pausedDay: 3,
-        predictedClearTick: null,
+        predictedClearTick: 0,
       },
     ]);
     expect(data.resumeTelemetry).toEqual({

@@ -879,11 +879,7 @@ function applyCoverTermination(
         (wholeFieldCover ? biomassKgHa * 0.6 : zonedCredit * 20),
     ),
     ...(wholeFieldCover
-      ? {
-          weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85,
-          lastTillageYearIndex: completedClock.yearIndex,
-          lastTillageDay: completedClock.day,
-        }
+      ? { weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85 }
       : {}),
   };
   return { ...state, fields };

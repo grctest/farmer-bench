@@ -9,7 +9,10 @@ export {
 } from './calibrated-livestock.ts';
 
 import { pastureGrowthKgHa } from './housing-grazing.ts';
-import type { LivestockDetail } from './livestock-cohorts.ts';
+import {
+  type LivestockDetail,
+  rollupCohortHungerThirst,
+} from './livestock-cohorts.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import { processorPickupOutcome } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
@@ -222,9 +225,15 @@ export function updateLivestock(
   const waterReserveL = group.waterReserveL - waterConsumedL;
   const starved =
     group.feedReserveKg < feedNeeded || group.waterReserveL < waterNeeded;
+  const shortfallMortalityRate =
+    (1 - feedSufficiency) * 0.02 + (1 - waterSufficiency) * 0.035;
+  const effectiveMortalityRate = Math.min(
+    1,
+    update.mortalityRate + shortfallMortalityRate,
+  );
   const mortality = starved
-    ? Math.ceil(group.head * update.mortalityRate)
-    : Math.floor(group.head * update.mortalityRate);
+    ? Math.ceil(group.head * effectiveMortalityRate)
+    : Math.floor(group.head * effectiveMortalityRate);
   const head = Math.max(0, group.head - mortality);
   const feedValueConsumed =
     group.feedReserveKg > 0
@@ -458,6 +467,42 @@ export function createLivestockSystem(
       const livestock = state.livestock.map((herd) =>
         advanceHerdForTick(herd, tickContext),
       );
+      if (night && livestockDetail !== 'herd') {
+        for (const herd of livestock) {
+          const animals = herd.individuals ?? [];
+          const animal = animalById.get(herd.speciesId);
+          if (animals.length === 0 || animal === undefined) continue;
+          const hungerThirst = rollupCohortHungerThirst(animals, {
+            baseFeedKgPerHead: animal.daily_feed_kg_per_head,
+            baseWaterLPerHead: animal.daily_water_l_per_head,
+            usableFeedKg:
+              (herd.feedReserveKg ?? 0) * (herd.feedQuality?.qualityScore ?? 1),
+            usableWaterL:
+              (herd.waterReserveL ?? 0) *
+              (herd.waterQuality?.qualityScore ?? 1) *
+              (1 - (herd.waterQuality?.frozenFraction ?? 0)),
+          });
+          void hungerThirst;
+        }
+      }
+      if (night) {
+        state.livestock.forEach((before, index) => {
+          const after = livestock[index];
+          if (after === undefined || after.head >= before.head) return;
+          const lost = before.head - after.head;
+          notices.push({
+            id: uniqueNoticeId(
+              `NOTICE-HERD-ATTRITION-${before.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+              notices,
+            ),
+            day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
+            phase: context.completedClock.phase,
+            code: 'HERD_ATTRITION',
+            message: `${before.id} lost ${lost} head overnight`,
+          });
+        });
+      }
       fields = tickContext.fields;
       inventory = tickContext.inventory;
       ledger = tickContext.ledger;

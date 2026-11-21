@@ -1,0 +1,26 @@
+# Stage 4 — Husbandry (discipline, dystocia, shearing relief, gentle procedures)
+
+## Intended behavior (lat.md)
+
+`lat.md/livestock-systems.md#Welfare and husbandry` says `herdDiscipline` tracks practices and `dystociaAtCalving` models calving risk; `shearingYield` and `shearReliefActive` credit wool and heat relief. `#Routine procedures` says `ROUTINE_PROCEDURES` defines dehorning, castration, tagging, hoof trimming and dental checks, and `applyRoutineProcedure` gates on operator skill and cash, posts cost, rolls a seeded complication on `husbandry.routine`, and appends a bounded record. `#Species-specific husbandry` says `SPECIES_CHORES` publishes paid chores that change real herd state and `performSpeciesChore` charges labour and updates litter condition, egg units or check stamps.
+
+## What works now
+
+- **Night discipline is wired into the real tick.** `herdDiscipline` (`src/farmbench/engine/livestock-husbandry.ts:98`) is called from `src/farmbench/engine/livestock-tick.ts:350-377`: its `healthPenalty`, `mortalityRate`, `headLost` and `gainMultiplier` feed the nightly update, and `notices` are emitted as `HUSBANDRY_DISCIPLINE` notices. Penalties are gated on management seams (`herdUnderManagement`, `livestock-husbandry.ts:37`) so unmanaged herds stay legacy-identical.
+- **Dystocia is live.** `dystociaAtCalving` (`livestock-husbandry.ts:373`) is called at natural calvings when `breedingInputs.sireBirthWeightKg` is set (`livestock-tick.ts:379-397`); its calf loss, dam health penalty and `DYSTOCIA` notice are real state changes. Gentle sire matching is therefore rewarded, but the persona explicitly does not breed for index, so this mechanic is reachable yet not central to the welfare edge.
+- **Shearing relief is live.** `shearReliefActive` (`livestock-husbandry.ts:1167`) gates sheep-only heat/fly relief for 120 days (`SHEAR_RELIEF_DAYS`, `:1157`); `herdDiscipline` applies the shorn-fleece heat-intake recovery (`:331-347`) and eased flystrike pressure (`:476-486`). `shearingYield` (`:1183`) is consumed by `shear_wool` (`src/farmbench/tools/registry/animal-care.ts:291`) and the daily wool accrual (`src/farmbench/engine/livestock-depth.ts:408`).
+- **Species chores are functional.** `register_species_detail`, `perform_species_chore`, `get_species_status` are registered (`src/farmbench/tools/registry/species-husbandry.ts:61`); `performSpeciesChore` (`src/farmbench/engine/species-husbandry.ts:88`) charges a balanced labour posting and updates real state. Seed-1 probe: `register_species_detail(H-002)` then `perform_species_chore(chore:'hoof_check')` returned `OK, costCents 1600`, and `get_species_status` showed the hoof-check stamp with one due chore.
+- **Routine procedures** are dispatched through `manage_livestock` (`src/farmbench/engine/routine-husbandry.ts` `ROUTINE_PROCEDURES`/`applyRoutineProcedure`, per `lat.md/livestock-systems.md#Routine procedures`), a paid, skill-gated path with bounded records.
+
+## What is broken / missing now
+
+- **Gentle husbandry does not move the welfare premium directly.** The premium is priced from `herdWelfare` (`spaceScore`, `housingScore`, `healthScore`, `beddingScore`, `sccScore`, `careScore` at `livestock-welfare.ts:81-157`). Husbandry practices that genuinely improve health (parasite programme, brooder warmth, shelter, bunk space, shear relief) change `healthPct` through `adjustedHealthPct` (`livestock-tick.ts:866-878`) and therefore the 20-point `healthScore` indirectly — but there is no `disciplineScore` or practice-quality term in `welfareScore`. A herd with excellent husbandry but a confined purchase flag is capped at `housingScore 12` (stage 3). The tech tree is real but only partially reflected in the premium.
+- **Care-ledger `foot_trim`/`deworm` are paid care stamps, not theSpeciesChore/procedure seams.** They apply `healthDelta` and `lastVet` stamps (`care.ts:296-301`) but do not set `parasiteProgramme` or `treatmentPrecision` handles that `herdDiscipline` reads (`livestock-husbandry.ts:192-223`). An agent doing only the documented care-ledger deworm/foot-trim will not enable the chronic-drain discipline relief; that requires separate herd-work/health-programme tools.
+- **Reflection-phase gating interrupts husbandry setup.** The dispatcher enters a forced reflection phase after the round budget; mutations such as `move_herd`, `register_species_detail`, `perform_species_chore`, and sales return `PHASE_NOT_ALLOWED` there (probe confirmed). This is an agent-loop pacing constraint, not a welfare bug, but a naive one-day setup script will fail partway through.
+- No welfare-specific blocker in dystocia or shearing; both are wired and deterministic.
+
+## Exact fixes
+
+1. Add a bounded `husbandryScore` component to `herdWelfare` derived from active management seams (parasite programme, shelter/bedding, routine-procedure records, species chores) so gentle practice is priced directly rather than only through delayed `healthPct`.
+2. Have `husbandry_task foot_trim`/`deworm` also initialise the corresponding `parasiteProgramme`/`treatmentPrecision` seam (or document that `manage_herd_work`/`schedule_health_programme` is required) so the published care action actually unlocks discipline relief.
+3. Document the forced reflection phase in the welfare setup flow so agents schedule care/sales across days rather than losing rounds.

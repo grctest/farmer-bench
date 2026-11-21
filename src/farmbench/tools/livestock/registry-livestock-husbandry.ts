@@ -7,9 +7,10 @@ import {
   rebreedingStatus,
 } from '../../engine/dairy-operations.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import type { BreedingSpecies } from '../../engine/livestock-breeding.ts';
 import {
+  advanceGestation,
   BREEDING_WINDOWS,
+  type BreedingSpecies,
   breedingReady,
 } from '../../engine/livestock-breeding.ts';
 import {
@@ -18,13 +19,18 @@ import {
   parseAnimalScope,
 } from '../../engine/livestock-cohorts.ts';
 import { clearHerdDisease } from '../../engine/livestock-disease.ts';
+import { REPRODUCTION_CURVES } from '../../engine/livestock-growth.ts';
 import {
   cohortStatus,
   recordTreatment,
 } from '../../engine/livestock-health.ts';
 import { assessTreatmentPrecision } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
-import { recordHerdBirth } from '../../engine/livestock-nutrition.ts';
+import {
+  COLOSTRUM_LITRES_PER_CALF,
+  colostrumStatus,
+  recordHerdBirth,
+} from '../../engine/livestock-nutrition.ts';
 import {
   ASSIST_FEES_CENTS,
   conceptionProbability,
@@ -1268,6 +1274,108 @@ function routineProcedureHusbandry(
   };
 }
 
+/** Consumes a term pregnancy, adds the litter and banks a live colostrum reserve. */
+function parturitionLivestock(
+  state: FarmState,
+  _input: Record<string, unknown>,
+  herd: HerdState,
+  index: number,
+  _context: ToolInvocationContext | undefined,
+): ToolInvocationResult {
+  const herdId = herd.id;
+  const breeding = herd.breeding;
+  const expected = breedingSpeciesForHerd(herd.speciesId);
+  const window =
+    breeding?.status === 'bred'
+      ? BREEDING_WINDOWS[breeding.species]
+      : undefined;
+  if (expected === null || breeding === undefined || window === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { herdId, reason: 'no gestation is in progress' },
+    };
+  }
+  if (breeding.status !== 'bred' || breeding.species !== expected) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { herdId, reason: 'herd is not bred to its canonical species' },
+    };
+  }
+  if (breeding.daysBred < window.gestationDays) {
+    return {
+      state,
+      code: 'NOT_DUE',
+      data: {
+        herdId,
+        daysBred: breeding.daysBred,
+        gestationDays: window.gestationDays,
+        dueInDays: window.gestationDays - breeding.daysBred,
+      },
+    };
+  }
+  const calving = advanceGestation(
+    {
+      id: herd.id,
+      ageDays: window.minAgeDays + 1,
+      conditionScore: Math.max(1, Math.min(5, (herd.healthPct ?? 100) / 20)),
+      status: 'bred',
+      daysBred: breeding.daysBred - 1,
+    },
+    breeding.species,
+  );
+  if (!calving.calved) {
+    return {
+      state,
+      code: 'NOT_DUE',
+      data: {
+        herdId,
+        daysBred: breeding.daysBred,
+        gestationDays: window.gestationDays,
+      },
+    };
+  }
+  const litter = Math.max(
+    1,
+    Math.round(REPRODUCTION_CURVES[herd.speciesId]?.litterSize ?? 1),
+  );
+  const colostrumReserveL = litter * COLOSTRUM_LITRES_PER_CALF;
+  const birthed = recordHerdBirth(
+    {
+      ...herd,
+      head: herd.head + litter,
+      daysSinceBirth: 0,
+      breeding: { status: 'open', daysBred: 0, species: breeding.species },
+      ...(herd.speciesId === 'dairy_cow'
+        ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
+        : {}),
+    },
+    state.clock,
+    colostrumReserveL,
+  );
+  const livestock = [...state.livestock];
+  livestock[index] = appendHerdMovement(birthed, {
+    kind: 'birth',
+    head: litter,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    premisesId: birthed.premisesId ?? `PREM-${herd.id}`,
+    note: 'parturition completed',
+  });
+  return {
+    state: { ...state, livestock },
+    code: 'OK',
+    data: {
+      herdId,
+      calved: true,
+      headGained: litter,
+      colostrumReserveL,
+      colostrum: colostrumStatus(livestock[index] as HerdState, state.clock),
+    },
+  };
+}
+
 const HUSBANDRY_ACTION_HANDLERS: Readonly<
   Record<string, HusbandryActionHandler>
 > = {
@@ -1275,6 +1383,8 @@ const HUSBANDRY_ACTION_HANDLERS: Readonly<
   cohort: cohortStatusLivestock,
   batch_status: cohortStatusLivestock,
   breed: breedLivestock,
+  parturition: parturitionLivestock,
+  calving: parturitionLivestock,
   pregnancy_check: pregnancyCheckLivestock,
   assist_birth: assistBirthLivestock,
   call_vet: callVetLivestock,

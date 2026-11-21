@@ -1,14 +1,14 @@
 [
   {
-    "name": "compile_audit_packet",
-    "description": "Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.",
+    "name": "set_labour_reserve",
+    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
     "domain": "labor",
-    "action": "audit_packet",
+    "action": "reserve",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "compile_audit_packetInput",
-      "description": "Compile the inspection-ready packet from records filings and run the deterministic inspection: filed farms keep their certification premium, unfiled claims suspend and lose it.",
+      "title": "set_labour_reserveInput",
+      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -48,6 +48,12 @@
         "bin_id": {
           "type": "string"
         },
+        "bondCents": {
+          "type": "number"
+        },
+        "bond_cents": {
+          "type": "number"
+        },
         "callPct": {
           "type": "number"
         },
@@ -83,6 +89,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -102,7 +111,6 @@
         "endDay": {
           "type": "number"
         },
-        "enforceInspection": {},
         "eventId": {
           "type": "string"
         },
@@ -196,6 +204,8 @@
         "offerId": {
           "type": "string"
         },
+        "onCallHead": {},
+        "on_call_head": {},
         "operatorId": {
           "type": "string"
         },
@@ -287,6 +297,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -316,6 +327,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -329,7 +341,7 @@
       }
     },
     "outputSchema": {
-      "title": "compile_audit_packetOutput",
+      "title": "set_labour_reserveOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -353,15 +365,15 @@
     }
   },
   {
-    "name": "pay_payroll",
-    "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
+    "name": "resolve_night_emergency",
+    "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
     "domain": "labor",
-    "action": "pay",
+    "action": "emergency",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "pay_payrollInput",
-      "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
+      "title": "resolve_night_emergencyInput",
+      "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -372,9 +384,6 @@
           "type": "string"
         },
         "amountCents": {
-          "type": "number"
-        },
-        "amount_cents": {
           "type": "number"
         },
         "animalId": {
@@ -439,6 +448,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -497,6 +509,8 @@
         "horizonDays": {
           "type": "number"
         },
+        "hoursNeeded": {},
+        "hours_needed": {},
         "id": {
           "type": "string"
         },
@@ -517,6 +531,7 @@
         "inventoryLotId": {
           "type": "string"
         },
+        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -642,6 +657,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -650,6 +666,8 @@
         "units": {
           "type": "number"
         },
+        "wageCentsPerHour": {},
+        "wage_cents_per_hour": {},
         "waterCheckPassed": {},
         "wearCents": {
           "type": "number"
@@ -671,6 +689,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -684,7 +703,7 @@
       }
     },
     "outputSchema": {
-      "title": "pay_payrollOutput",
+      "title": "resolve_night_emergencyOutput",
       "type": "object",
       "properties": {
         "ok": {

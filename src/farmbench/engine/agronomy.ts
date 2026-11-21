@@ -428,12 +428,18 @@ export function createAgronomySystem(
       const notices: NoticeState[] = [];
       const burstRepairs: { readonly fieldId: string }[] = [];
       let nextWorkOrderNumber = state.workOrders.length + 1;
+      const pondFieldIds = new Set(
+        (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+          (pond) => pond.fieldId,
+        ),
+      );
       const fields = state.fields.map((field) => {
         // Converted energy fields no longer grow crops; their soil still
         // settles, but no crop development or pest pressure is advanced.
         if (
           field.energyUse !== undefined ||
-          field.enterpriseUse !== undefined
+          field.enterpriseUse !== undefined ||
+          pondFieldIds.has(field.id)
         ) {
           return field;
         }
@@ -1017,7 +1023,8 @@ export function createAgronomySystem(
         if (
           field.zones === undefined ||
           field.energyUse !== undefined ||
-          field.enterpriseUse !== undefined
+          field.enterpriseUse !== undefined ||
+          pondFieldIds.has(field.id)
         ) {
           return field;
         }

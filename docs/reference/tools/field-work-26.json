@@ -1,14 +1,14 @@
 [
   {
-    "name": "plant_intercrop",
-    "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
+    "name": "record_block_yield",
+    "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
     "domain": "field_work",
-    "action": "plant_intercrop",
+    "action": "record_block_yield",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "plant_intercropInput",
-      "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
+      "title": "record_block_yieldInput",
+      "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -67,12 +67,6 @@
         "colony_id": {
           "type": "string"
         },
-        "companionId": {
-          "type": "string"
-        },
-        "companion_id": {
-          "type": "string"
-        },
         "completed": {},
         "contractId": {
           "type": "string"
@@ -89,12 +83,11 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
-        },
-        "cursor": {},
-        "days": {
-          "type": "number"
         },
         "daysLate": {},
         "deniedCents": {
@@ -126,9 +119,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -173,11 +163,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -225,9 +211,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -236,9 +219,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -292,9 +272,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -311,9 +289,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -321,19 +296,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "plant_intercropOutput",
+      "title": "record_block_yieldOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -357,15 +334,15 @@
     }
   },
   {
-    "name": "graze_cover_crop",
-    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+    "name": "remove_perennial_block",
+    "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
     "domain": "field_work",
-    "action": "graze_cover_crop",
+    "action": "remove_perennial_block",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "graze_cover_cropInput",
-      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+      "title": "remove_perennial_blockInput",
+      "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -440,12 +417,11 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
-        },
-        "cursor": {},
-        "days": {
-          "type": "number"
         },
         "daysLate": {},
         "deniedCents": {
@@ -477,9 +453,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -524,11 +497,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -576,9 +545,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -587,9 +553,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -643,9 +606,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -662,9 +623,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -672,19 +630,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "graze_cover_cropOutput",
+      "title": "remove_perennial_blockOutput",
       "type": "object",
       "properties": {
         "ok": {

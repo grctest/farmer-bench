@@ -1,8 +1,19 @@
 /** Tools for post-harvest lines, protected cultivation, VRI/fertigation and animal enterprises. */
 
 import {
+  advanceAquacultureNight,
   buildFishPond,
+  careForFishPond,
+  createFishHarvestWorkOrder,
+  FINGERLING_COST_CENTS,
+  FISH_CENTS_PER_LB,
+  FISH_FEED_CENTS_PER_FINGERLING,
+  FISH_GROWTH_DAYS,
+  FISH_LB_PER_FINGERLING,
+  fishPondStatus,
   harvestFishPond,
+  MAX_FINGERLINGS_PER_ACRE,
+  POND_CAPITAL_CENTS_PER_ACRE,
   sellFish,
   shearWool,
   stockFishPond,
@@ -335,20 +346,34 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'livestock',
         action: 'build_fish_pond',
         phase: 'M/A/E',
-        description: 'Build a fish pond as a capital structure.',
+        description:
+          'Build a fish pond on an owned, unoccupied field. Requires fieldId and acres.',
         invoke: (state, args) => {
+          const input = asRecord(args);
           const result = buildFishPond(
             state,
-            numberArg(asRecord(args), 'acres', 1),
+            stringArgAny(input, 'fieldId', 'field_id'),
+            numberArg(input, 'acres', 1),
             state.clock,
           );
           return result.ok
             ? {
                 state: result.state,
                 code: 'OK',
-                data: { acres: result.quantity },
+                data: {
+                  acres: result.quantity,
+                  pondId: result.pondId,
+                  enablingTool: 'stock_fish_pond',
+                },
               }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data:
+                  result.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: result.enablingTool },
+              };
         },
       },
     },
@@ -372,9 +397,16 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             ? {
                 state: result.state,
                 code: 'OK',
-                data: { fingerlings: result.quantity },
+                data: { fingerlings: result.quantity, pondId: result.pondId },
               }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data:
+                  result.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: result.enablingTool },
+              };
         },
       },
     },
@@ -385,20 +417,63 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'livestock',
         action: 'harvest_fish_pond',
         phase: 'M/A/E',
-        description: 'Harvest a mature pond into a saleable fish lot.',
+        description:
+          'Harvest a mature pond into a saleable fish lot. Books a harvest work order when none is supplied.',
         invoke: (state, args) => {
+          const input = asRecord(args);
+          const pondId = stringArgAny(input, 'pondId');
+          let booked = state;
+          let workOrderId = stringArgAny(input, 'workOrderId', 'work_order_id');
+          if (workOrderId.length === 0) {
+            const created = createFishHarvestWorkOrder(
+              state,
+              pondId,
+              state.clock,
+            );
+            if (!created.ok) {
+              return {
+                state,
+                code: created.code,
+                data:
+                  created.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: created.enablingTool },
+              };
+            }
+            booked = created.state;
+            workOrderId = created.workOrderId ?? '';
+          }
+          if (state.labour !== undefined && state.labour.workers.length === 0) {
+            return {
+              state,
+              code: 'NO_CREW',
+              data: { enablingTool: 'hire_worker' },
+            };
+          }
           const result = harvestFishPond(
-            state,
-            stringArgAny(asRecord(args), 'pondId'),
+            booked,
+            pondId,
             state.clock,
+            workOrderId,
           );
           return result.ok
             ? {
                 state: result.state,
                 code: 'OK',
-                data: { quantityLb: result.quantity },
+                data: {
+                  quantityLb: result.quantity,
+                  workOrderId: result.workOrderId,
+                  enablingTool: 'sell_fish',
+                },
               }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data:
+                  result.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: result.enablingTool },
+              };
         },
       },
     },
@@ -424,6 +499,80 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               }
             : { state, code: result.code, data: {} };
         },
+      },
+    },
+    {
+      order: 152.5,
+      tool: {
+        name: 'get_fish_pond_status',
+        domain: 'livestock',
+        action: 'get_fish_pond_status',
+        phase: '*',
+        description:
+          'Report fish ponds with grow-out days, survival, health, harvest readiness and published provisional economics.',
+        invoke: (state) => ({
+          state,
+          code: 'OK',
+          data: {
+            ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+              (pond) => fishPondStatus(pond, state.clock),
+            ),
+            economics: {
+              pondCapitalCentsPerAcre: POND_CAPITAL_CENTS_PER_ACRE,
+              fingerlingCostCents: FINGERLING_COST_CENTS,
+              feedCentsPerFingerling: FISH_FEED_CENTS_PER_FINGERLING,
+              growthDays: FISH_GROWTH_DAYS,
+              lbPerFingerling: FISH_LB_PER_FINGERLING,
+              centsPerLb: FISH_CENTS_PER_LB,
+              maxFingerlingsPerAcre: MAX_FINGERLINGS_PER_ACRE,
+            },
+          },
+        }),
+      },
+    },
+    {
+      order: 152.6,
+      tool: {
+        name: 'manage_fish_pond',
+        domain: 'livestock',
+        action: 'manage_fish_pond',
+        phase: 'M/A/E',
+        description:
+          'Feed, water and inspect a stocked pond. Care raises recorded health and buffers nightly mortality.',
+        invoke: (state, args) => {
+          const result = careForFishPond(
+            state,
+            stringArgAny(asRecord(args), 'pondId'),
+            state.clock,
+          );
+          return result.ok
+            ? {
+                state: result.state,
+                code: 'OK',
+                data: { pondId: result.pondId },
+              }
+            : { state, code: result.code, data: {} };
+        },
+      },
+    },
+    {
+      order: 152.7,
+      tool: {
+        name: 'advance_aquaculture_night',
+        domain: 'livestock',
+        action: 'advance_aquaculture_night',
+        phase: 'N',
+        description:
+          'Advance pond growth, survival and health one night. Pond-free farms are unchanged.',
+        invoke: (state, _args, context) => ({
+          state: advanceAquacultureNight(
+            state,
+            state.clock,
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          ),
+          code: 'OK',
+          data: {},
+        }),
       },
     },
     {

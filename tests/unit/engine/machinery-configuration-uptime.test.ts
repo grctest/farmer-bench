@@ -729,7 +729,7 @@ describe('run-dry idles diesel work until delivery', () => {
       grade: 'winter',
     });
     expect(fuelled.code).toBe('OK');
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const stalled = session.run.state.workOrders.find(
       (order) => order.id === 'WO-001',
     );
@@ -748,7 +748,7 @@ describe('run-dry idles diesel work until delivery', () => {
     ).toBe(70);
     expect(machineById(session, machineId)?.fuelTankL).toBe(0);
     // Next morning the delivery lands while the order still idles.
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const idling = session.run.state.workOrders.find(
       (order) => order.id === 'WO-001',
     );

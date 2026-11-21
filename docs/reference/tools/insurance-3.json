@@ -1,14 +1,14 @@
 [
   {
     "name": "get_non_crop_insurance",
-    "description": "Return non-crop insurance premium and payout.",
+    "description": "Return non-crop insurance premium and payout. The loss is derived from a recorded incident, an active event on the insured asset, or the asset book value; a supplied lossCents is only a hint and is clamped to that documented loss.",
     "domain": "insurance",
     "action": "get_non_crop",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_non_crop_insuranceInput",
-      "description": "Return non-crop insurance premium and payout.",
+      "description": "Return non-crop insurance premium and payout. The loss is derived from a recorded incident, an active event on the insured asset, or the asset book value; a supplied lossCents is only a hint and is clamped to that documented loss.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -88,6 +88,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -313,6 +316,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -342,6 +346,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -460,6 +465,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -676,6 +684,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -705,6 +714,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },

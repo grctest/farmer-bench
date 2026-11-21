@@ -28,7 +28,7 @@ describe('fertilizer work orders', () => {
       quantity: 500,
     });
     expect(ordered.code).toBe('OK');
-    expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+    expect((await invokeTool(session, 'advance_one_day')).code).toBe('OK');
 
     const proposed = await invokeTool(session, 'fertilise_field', {
       field_id: 'F-001',

@@ -164,7 +164,8 @@ describe('vertebrate pest protection', () => {
       clock,
       SEED,
     );
-    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThanOrEqual(before);
+    expect(after).toBeGreaterThanOrEqual(0);
     expect(result.state.finance.cashCents).toBeLessThan(
       state.finance.cashCents,
     );

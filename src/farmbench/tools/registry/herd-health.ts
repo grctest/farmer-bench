@@ -25,6 +25,8 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Add or reschedule one preventive-health task (vaccinate, preg_check, lameness_score, fec or scc) on a herd. Scheduling is free; diagnostics are paid and skill-gated.',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       invoke: (state, args) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -53,6 +55,8 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Run one scheduled herd-health diagnostic or vaccination. Charges the veterinary account, requires operator skill, and records a bounded noisy result.',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -86,10 +90,15 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        "Report one herd's scheduled health tasks, results, overdue work and programme coverage. Read-only.",
+        "Report one herd's scheduled health tasks, results, overdue work and programme coverage. Read-only. Defaults to the first owned herd.",
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId =
+          stringArgAny(input, 'herdId', 'herd_id') ||
+          state.livestock[0]?.id ||
+          '';
         const herd = state.livestock.find((item) => item.id === herdId);
         return {
           state,

@@ -1,14 +1,14 @@
 [
   {
-    "name": "open_incident",
-    "description": "Report an emergency (barn_fire, flood, animal_escape, chemical_spill or power_outage). Opens a bounded incident with a playbook and a high-severity alert.",
+    "name": "report_grid_outage",
+    "description": "Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running.",
     "domain": "operations",
-    "action": "open_incident",
-    "phase": "M/A/E",
+    "action": "report_grid_outage",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "open_incidentInput",
-      "description": "Report an emergency (barn_fire, flood, animal_escape, chemical_spill or power_outage). Opens a bounded incident with a playbook and a high-severity alert.",
+      "title": "report_grid_outageInput",
+      "description": "Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,10 +83,15 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
+        "days": {
+          "type": "number"
+        },
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -119,9 +124,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "fuelCents": {
           "type": "number"
         },
@@ -150,7 +152,6 @@
         "implement_id": {
           "type": "string"
         },
-        "incidentKind": {},
         "index": {},
         "inputProductId": {
           "type": "string"
@@ -162,15 +163,10 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -218,9 +214,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -229,9 +222,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -285,9 +275,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -304,9 +292,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -314,19 +299,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "open_incidentOutput",
+      "title": "report_grid_outageOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -350,15 +337,15 @@
     }
   },
   {
-    "name": "respond_to_incident",
-    "description": "Perform one playbook action on an open incident. Charges the response cost and marks the incident contained once every required action is done.",
+    "name": "get_power_status",
+    "description": "Report grid availability, generator capacity and fuel, and whether automation currently has power.",
     "domain": "operations",
-    "action": "respond_to_incident",
-    "phase": "M/A/E",
+    "action": "get_power_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "respond_to_incidentInput",
-      "description": "Perform one playbook action on an open incident. Charges the response cost and marks the incident contained once every required action is done.",
+      "title": "get_power_statusInput",
+      "description": "Report grid availability, generator capacity and fuel, and whether automation currently has power.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -433,10 +420,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -469,9 +458,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "fuelCents": {
           "type": "number"
         },
@@ -500,12 +486,6 @@
         "implement_id": {
           "type": "string"
         },
-        "incidentId": {
-          "type": "string"
-        },
-        "incident_id": {
-          "type": "string"
-        },
         "index": {},
         "inputProductId": {
           "type": "string"
@@ -520,11 +500,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -572,9 +548,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -583,9 +556,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -639,9 +609,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -658,9 +626,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -668,19 +633,21 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "respond_to_incidentOutput",
+      "title": "get_power_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -285,7 +285,7 @@ describe('tool dispatcher', () => {
 
       expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
       expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
-      expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+      expect((await invokeTool(session, 'advance_one_day')).code).toBe('OK');
       expect(session.run.state.clock).toMatchObject({
         day: 2,
         phase: 'morning',
@@ -655,7 +655,7 @@ describe('tool dispatcher', () => {
       availableStorageBu: 499,
     });
 
-    expect((await invokeTool(session, 'end_day')).code).toBe('OK');
+    expect((await invokeTool(session, 'advance_one_day')).code).toBe('OK');
     expect(
       session.run.state.inventory.find((lot) => lot.id === grainLot.id),
     ).toMatchObject({
@@ -796,7 +796,7 @@ describe('tool dispatcher', () => {
     const session = createSession(run);
     const ticksBefore = session.run.state.clock.ticks;
     const soilBefore = session.run.state.fields[0]?.soil;
-    const result = await invokeTool(session, 'end_day');
+    const result = await invokeTool(session, 'advance_one_day');
     expect(result.code).toBe('OK');
     expect(session.run.state.clock).toMatchObject({ day: 2, phase: 'morning' });
     expect(session.run.state.clock.ticks - ticksBefore).toBe(4);

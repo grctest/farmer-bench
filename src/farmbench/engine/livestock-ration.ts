@@ -10,6 +10,7 @@
  * the existing foundation seams (feedLot, waterQuality, brooderTempC,
  * creepZoneWarmed, predatorProofed).
  */
+import type { FarmState } from './state/types.ts';
 
 /** Product IDs every species ration is composed from (all shipped SKUs). */
 export const RATION_PRODUCTS = [
@@ -112,6 +113,38 @@ export function broilerPhaseForAge(
     if (safe <= entry.untilDay) return entry.phase;
   }
   return 'finisher';
+}
+
+export function cattlePhaseForAgeDays(
+  ageDays: number,
+): 'starter' | 'grower' | 'finisher' {
+  const safe = Number.isFinite(ageDays) ? Math.max(0, ageDays) : 0;
+  if (safe <= 90) return 'starter';
+  if (safe <= 365) return 'grower';
+  return 'finisher';
+}
+
+export function cattlePhaseGainFactor(
+  phase: 'starter' | 'grower' | 'finisher' | undefined,
+  expectedPhase: 'starter' | 'grower' | 'finisher',
+): number {
+  if (phase === undefined) return 1;
+  const order = { starter: 0, grower: 1, finisher: 2 } as const;
+  const gap = Math.abs(order[phase] - order[expectedPhase]);
+  return gap === 0 ? 1 : gap === 1 ? 0.8 : 0.6;
+}
+
+export function homeGrownRationComponents(
+  state: FarmState,
+): readonly { readonly lotId: string; readonly productId: string }[] {
+  return state.inventory
+    .filter(
+      (lot) =>
+        lot.unit === 'kg' &&
+        /^L-(FORAGE|PASTURE)-/.test(lot.id) &&
+        isRationProduct(lot.productId),
+    )
+    .map((lot) => ({ lotId: lot.id, productId: lot.productId }));
 }
 
 /** True when a product SKU is part of any documented ration component set. */

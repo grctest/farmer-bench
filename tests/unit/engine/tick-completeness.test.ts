@@ -32,6 +32,7 @@ describe('tick completeness', () => {
       'climate',
       'scheduler',
       'agronomy',
+      'aquaculture',
       'machinery',
       'labor',
       'markets',

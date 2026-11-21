@@ -1,14 +1,14 @@
 [
   {
-    "name": "track_condition",
-    "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "name": "husbandry_task",
+    "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
-    "action": "track_condition",
+    "action": "husbandry",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "track_conditionInput",
-      "description": "Start or stop body-condition trend tracking for a herd: start seeds the bounded 14-entry score buffer the night tick appends to, stop clears it. Reports the current trend. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "title": "husbandry_taskInput",
+      "description": "Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -83,6 +83,9 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
@@ -92,6 +95,7 @@
           "type": "number"
         },
         "description": {},
+        "disposalMethod": {},
         "distanceKm": {
           "type": "number"
         },
@@ -155,6 +159,8 @@
           "type": "string"
         },
         "inspectorSignoff": {},
+        "instruction": {},
+        "instructionText": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -186,6 +192,7 @@
         "machine_id": {
           "type": "string"
         },
+        "method": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -210,6 +217,7 @@
         "outputProductId": {
           "type": "string"
         },
+        "pathogen": {},
         "policyId": {
           "type": "string"
         },
@@ -280,15 +288,18 @@
         "supplier_id": {
           "type": "string"
         },
+        "task": {},
         "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
+        "type": {},
         "unit": {},
         "unitStructure": {},
         "units": {
@@ -315,16 +326,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "track_conditionOutput",
+      "title": "husbandry_taskOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +364,15 @@
     }
   },
   {
-    "name": "cull_livestock",
-    "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+    "name": "get_welfare_report",
+    "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
-    "action": "cull",
-    "phase": "M/A/E",
+    "action": "get_welfare",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "cull_livestockInput",
-      "description": "Economic cull of a number of head at the published cull value; records the sale and removes the animals. Distinct from welfare euthanasia and rehoming. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
+      "title": "get_welfare_reportInput",
+      "description": "Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -425,14 +441,14 @@
         "costCents": {
           "type": "number"
         },
-        "count": {
-          "type": "number"
-        },
         "coverageLevel": {},
         "crewSize": {},
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -480,9 +496,6 @@
         "headCount": {
           "type": "number"
         },
-        "head_count": {
-          "type": "number"
-        },
         "herdId": {
           "type": "string"
         },
@@ -493,9 +506,6 @@
           "type": "number"
         },
         "horizonDays": {
-          "type": "number"
-        },
-        "hours": {
           "type": "number"
         },
         "id": {
@@ -579,10 +589,6 @@
         "priceCents": {
           "type": "number"
         },
-        "priceCentsPerHead": {},
-        "priceCentsPerKg": {
-          "type": "number"
-        },
         "product": {},
         "productId": {
           "type": "string"
@@ -647,11 +653,7 @@
         "to_day": {
           "type": "number"
         },
-        "transport": {},
-        "transportCondition": {},
-        "transportHours": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -681,16 +683,21 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
         "zone_id": {
           "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
     "outputSchema": {
-      "title": "cull_livestockOutput",
+      "title": "get_welfare_reportOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,0 +1,23 @@
+# Stage 4 — Return flow (manure/compost → soil; honey → sale lot)
+
+**Intended behavior.** The partner enterprise must return value to the crop side and to inventory through real state mutation, not notices: hauled/composted manure reaches soil nutrients via the soil-amendment path, and harvested honey becomes a graded, priced lot. Design intent: `lat.md/environmental-systems.md#Manure application` and `#Manure storage and valorization` (`applyFinishedCompost` routes through `applySoilAmendment`; `manureAlerts`), `lat.md/crops.md#Soil amendments and biologicals`, `lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`, `lat.md/crop-operations.md#Nutrient uptake and settlement`.
+
+**What works now.**
+
+- **Beef manure → soil is live (IE-3 FIXED).** `MANURE_PROFILE_BY_SPECIES` maps `beef_cow_calf` and `feedlot` to `beef_solid_feedlot` (`src/farmbench/engine/manure-application.ts:99-108`); `apply_manure` calls `calculateManureNutrients` and returns `UNSUPPORTED` only when no profile exists (`:353-370`). Seed-1 probe after three days (herd manure `H-002:225 kg`, `H-003:62.5 kg`): `apply_manure` on feedlot and on `beef_cow_calf` both returned `OK` with a persisted `MANURE-*` record; soil N on `F-001` rose `52.5 → 81.7569 → 81.7573`. The cattle→soil seam is real.
+- **Manure generation is calibrated.** `dailyManureKg` uses `manureForDays(calibratedSpecies(...), head, 1)` (`src/farmbench/engine/manure-storage.ts:217-221`), replacing the old flat `head × 1.5` seeding. `registerManureFacility`, `pile`, `turn`, `haul`, `sell` and `apply` are dispatched by `manage_manure` (`src/farmbench/tools/registry/manure-storage.ts:24-28,38-158`).
+- **Compost → soil now carries N/P/K and a truthful cost (IE-9 mostly FIXED).** `applyFinishedCompost` calls `applySoilAmendment` and then `calculateManureNutrients` + `applyNutrients` on the field soil, returning the actual ledger charge in `data.costCents` (`src/farmbench/engine/manure-storage.ts:513-562`). `lat.md/environmental-systems.md#Manure storage and valorization` now matches the code.
+- **Honey → graded sale lot is live (IE-6 FIXED).** `harvestApiaryHoney` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:24`) grades the lot, values it with `quantityLb × base_price × lotGradeMultiplier` (`:124-125,181`), and persists `grade` on the inventory lot (`:259-266`) plus `honeyGrade`/`honeyGradeMultiplier` in result data (`:294-295`). Sale applies `honeyQualityMultiplier` derived from colony grade (`src/farmbench/tools/livestock/registry-livestock-sales.ts:110,225`). Seed-1 probe at day 151 (nectar season): harvest → `HNY-0-151-evening-338`, product `honey_extracted`, 16 lb, `valueCents 8000`, grade `A`, multiplier `1`; `sell_product` → `netRevenueCents 7980` with `honeyGradeMultiplier:1`.
+
+**What is broken or missing now.**
+
+- **NEW IE-19:** `applyFinishedCompost` hardcodes `speciesId:'beef_cow_calf'` when deriving compost nutrients (`src/farmbench/engine/manure-storage.ts:530`) regardless of the herd that supplied the windrow's feedstock. For a bee-and-crop persona (no cattle) or a layer-only farm the compost nutrient basis is wrong. Fix: carry the source `speciesId` on the windrow at `pile` time and pass it here.
+- **IE-9 residual:** `haulManure(sell=true)` credits cash directly at a hardcoded rate without appending an inventory lot (`src/farmbench/engine/manure-storage.ts:330`), so the manure export bypasses the lot/sale accounting that every other output uses. Feed-category kg lots (`hay`/`silage`) are still rejected by `sellLivestockProduct`; there is now a dedicated `sell_forage` tool exposed (probe tool list) which should be used instead.
+- Operational constraint (not a defect): honey only accrues in the catalog nectar window (days 60–240, `src/farmbench/catalog/data/apiary/apiary.json:14-15`), and harvest needs apiary seams with extraction/storage capacity. A 30-day probe produced `honeyKg 0`; day 151 produced `7.46 kg` and a successful harvest. The two-enterprise bee agent must establish hives early and wait until summer.
+- `lat.md/crops.md#Intercropping and polyculture` says `grazeCoverCrop` returns feed and manure; the returned kg are still unvalued relative to purchased feed (IE-14 residual).
+
+**Exact fixes.**
+
+1. Store the feedstock species on the compost windrow and use it in `calculateManureNutrients` at `src/farmbench/engine/manure-storage.ts:530` (NEW IE-19).
+2. In `haulManure` sell mode, append a `manure` inventory lot priced from `calculateManureNutrients`/market and route through the sale path rather than a direct cash credit (IE-9).
+3. Document the nectar-season gate and extraction/storage prerequisites in `lat.md/livestock.md#Apiary` and in the `manage_bees` tool description.

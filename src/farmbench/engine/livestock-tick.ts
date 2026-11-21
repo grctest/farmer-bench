@@ -257,6 +257,17 @@ function adjustedHealthPct(
   return Math.max(0, Math.min(100, current - deduction + penalties.rangeBonus));
 }
 
+function careOverdueNotice(herdId: string, clock: SimClock): NoticeState {
+  return {
+    id: `NOTICE-CARE-${herdId}-${clock.yearIndex}-${clock.day}`,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: 'CARE_OVERDUE',
+    message: `Herd ${herdId} has overdue husbandry duties`,
+  };
+}
+
 // @lat: [[livestock#Livestock and apiary#Herds]]
 /** Advances one herd and writes shared tick state back to its context. */
 export function advanceHerdForTick(
@@ -870,14 +881,7 @@ export function advanceHerdForTick(
       }),
     };
     if (carePenalty > 0) {
-      notices.push({
-        id: `NOTICE-CARE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
-        day: context.completedClock.day,
-        yearIndex: context.completedClock.yearIndex,
-        phase: context.completedClock.phase,
-        code: 'CARE_OVERDUE',
-        message: `Herd ${herd.id} has overdue husbandry duties`,
-      });
+      notices.push(careOverdueNotice(herd.id, context.completedClock));
     }
     const dumpNotice = tankDumpNotice({
       herdId: herd.id,

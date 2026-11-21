@@ -9,6 +9,28 @@
  */
 
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState } from './state/types.ts';
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly specialtyIdentity?: SpecialtyIdentityRecord;
+  }
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly specialtyIdentity?: SpecialtyIdentityRecord;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface ScheduledItemState {
+    readonly specialtyIdentity?: SpecialtyIdentityRecord;
+  }
+}
+
 /** Result of settling a specialty contract at its contract price. */
 export function contractSettlementCents(
   quantity: number,
@@ -60,6 +82,13 @@ export function cleanoutHoursRequired(
   return equipmentCount * 2 + bins * 1;
 }
 
+export function cleanoutHoursLoggedFromRecords(
+  cleanedEquipmentCount: number,
+  preppedBinCount: number,
+): number {
+  return cleanoutHoursRequired(cleanedEquipmentCount, preppedBinCount);
+}
+
 /** Whether logged cleanout hours satisfy the planter/combine/truck/bin hours. */
 export function cleanoutComplete(
   hoursLogged: number,
@@ -83,6 +112,15 @@ export function isolationDistanceMet(
     throw new RangeError('required distance must be finite and positive');
   }
   return distanceM >= requiredM;
+}
+
+export const IP_ISOLATION_REQUIRED_M = 50;
+
+export function offTypePctFromSeedPurity(purity: number): number {
+  if (!Number.isFinite(purity) || purity < 0 || purity > 1) {
+    throw new RangeError('seed purity must be a share in 0..1');
+  }
+  return Math.round((1 - purity) * 10_000) / 10_000;
 }
 
 /** Published off-type tolerance for an IP corn or soybean lot. */
@@ -320,6 +358,70 @@ export function isApprovedSeedSku(
   return terms.approvedSkuIds.includes(skuId);
 }
 
+export function programmeIdForContract(
+  state: FarmState,
+  contractId: string | undefined,
+): string | undefined {
+  if (contractId === undefined) return undefined;
+  const signed = (
+    state.extendedSystems as
+      | {
+          readonly signedSpecialtyContracts?: {
+            readonly contracts?: readonly {
+              readonly id: string;
+              readonly programmeId: string;
+              readonly status: string;
+            }[];
+          };
+        }
+      | undefined
+  )?.signedSpecialtyContracts?.contracts;
+  return signed?.find(
+    (contract) => contract.id === contractId && contract.status === 'signed',
+  )?.programmeId;
+}
+
+export function seedSkuGateMet(
+  programmeId: string | undefined,
+  skuId: string | undefined,
+): boolean {
+  if (programmeId === undefined || skuId === undefined) return true;
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms === undefined || terms.approvedSkuIds.length === 0) return true;
+  return isApprovedSeedSku(programmeId, skuId.split('::')[0]);
+}
+
+export function postStewardshipFine(
+  state: FarmState,
+  clock: SimClock,
+  savedTraitSeed: boolean,
+): { readonly state: FarmState; readonly audit: StewardshipAudit } {
+  const audit = stewardshipAudit(savedTraitSeed);
+  if (!audit.blocked || audit.fineCents <= 0) return { state, audit };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Stewardship audit: saved patented trait seed',
+    [
+      { accountId: 'fines', direction: 'debit', amountCents: audit.fineCents },
+      { accountId: 'cash', direction: 'credit', amountCents: audit.fineCents },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    audit,
+  };
+}
+
 /**
  * Catalogue documents per premium programme: the paperwork, the premium
  * mechanism, the obligations and the traps, in contract text (not just doc
@@ -444,6 +546,7 @@ export function specialtyProgrammeTerms(
  * from plant/settle actions; each gate is only as strong as the record kept.
  */
 export interface SpecialtyIdentityRecord {
+  readonly programmeId?: string;
   readonly approvedSkuId?: string;
   readonly isolationDistanceM?: number;
   readonly isolationRequiredM?: number;
@@ -453,6 +556,9 @@ export interface SpecialtyIdentityRecord {
   readonly refugeAcres?: number;
   readonly refugeTotalAcres?: number;
   readonly stewardshipAuditPassed?: boolean;
+  readonly sampleId?: string;
+  readonly sampledYearIndex?: number;
+  readonly sampledDay?: number;
 }
 
 /** Per-gate result for one identity-preservation settlement claim. */
@@ -521,4 +627,12 @@ export function specialtyIdentityGates(
     audit,
   };
   return { ...gates, allMet: Object.values(gates).every(Boolean) };
+}
+
+export function specialtyIdentityFailures(
+  gates: SpecialtyIdentityGates,
+): string[] {
+  return (Object.keys(gates) as (keyof SpecialtyIdentityGates)[]).filter(
+    (gate) => gate !== 'allMet' && !gates[gate],
+  );
 }

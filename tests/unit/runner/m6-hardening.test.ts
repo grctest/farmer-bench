@@ -149,7 +149,7 @@ describe('reflection and day end', () => {
   test('end_day advances to next morning', async () => {
     const run = await createRun({ seed: 'end-day-test' });
     const session = createSession(run);
-    const result = await invokeTool(session, 'end_day');
+    const result = await invokeTool(session, 'advance_one_day');
     expect(result.code).toBe('OK');
     expect(session.run.state.clock.phase).toBe('morning');
     expect(session.run.state.clock.day).toBe(2);

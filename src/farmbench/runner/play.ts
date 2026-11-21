@@ -126,7 +126,7 @@ export async function advancePlayPhase(
 
 /** Advances to the next morning and records the new day. */
 export async function advancePlayDay(play: PlaySession): Promise<PlaySession> {
-  const result = await invokeTool(play.session, 'end_day');
+  const result = await invokeTool(play.session, 'advance_one_day');
   return {
     session: play.session,
     history: [

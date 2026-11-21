@@ -1,14 +1,14 @@
 [
   {
-    "name": "request_task_clarification",
-    "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
+    "name": "get_task_queue",
+    "description": "Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted. Read-only; the write-side lifecycle tools unlock after the first hire (hire_worker).",
     "domain": "labor",
-    "action": "request_task_clarification",
-    "phase": "M/A/E",
+    "action": "get_task_queue",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "request_task_clarificationInput",
-      "description": "Ask for clarification on a delegated task; the question is recorded as a blocker until a manager re-instructs.",
+      "title": "get_task_queueInput",
+      "description": "Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted. Read-only; the write-side lifecycle tools unlock after the first hire (hire_worker).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -82,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -223,7 +226,6 @@
           "type": "number"
         },
         "quantityL": {},
-        "question": {},
         "rate": {
           "type": "number"
         },
@@ -261,21 +263,17 @@
         "startDay": {
           "type": "number"
         },
+        "status": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
-        "taskId": {
-          "type": "string"
-        },
-        "task_id": {
-          "type": "string"
-        },
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -299,6 +297,7 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -312,7 +311,7 @@
       }
     },
     "outputSchema": {
-      "title": "request_task_clarificationOutput",
+      "title": "get_task_queueOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -336,15 +335,15 @@
     }
   },
   {
-    "name": "refuse_task",
-    "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+    "name": "report_task_blocker",
+    "description": "Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.",
     "domain": "labor",
-    "action": "refuse_task",
+    "action": "report_task_blocker",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "refuse_taskInput",
-      "description": "Refuse unsafe delegated work with a reason. The task holds until a manager re-instructs it.",
+      "title": "report_task_blockerInput",
+      "description": "Report a blocker on a delegated task. The bounded note stays visible to the manager in the task queue.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -418,6 +417,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -519,6 +521,7 @@
           "type": "number"
         },
         "nightMove": {},
+        "note": {},
         "notes": {},
         "offerId": {
           "type": "string"
@@ -611,6 +614,7 @@
         "toDay": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -634,6 +638,7 @@
           "type": "string"
         },
         "yearIndex": {},
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -647,7 +652,7 @@
       }
     },
     "outputSchema": {
-      "title": "refuse_taskOutput",
+      "title": "report_task_blockerOutput",
       "type": "object",
       "properties": {
         "ok": {

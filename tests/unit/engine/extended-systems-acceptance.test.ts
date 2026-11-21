@@ -252,7 +252,7 @@ describe('calibrated failure, resale and contractor behaviour', () => {
       ).toBe(true);
     }
     expect(cancellationPenaltyCents(base, 10)).toBe(
-      Math.round(base * 10 * 0.15),
+      Math.round(base * 10 * 0.25),
     );
   });
 });

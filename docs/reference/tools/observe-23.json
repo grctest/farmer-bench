@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_value_of_information",
-    "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.",
+    "name": "attend_event",
+    "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.",
     "domain": "observe",
-    "action": "get_value_of_information",
+    "action": "attend_event",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_value_of_informationInput",
-      "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.",
+      "title": "attend_eventInput",
+      "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -82,6 +82,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -286,6 +289,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -315,6 +319,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -324,7 +329,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_value_of_informationOutput",
+      "title": "attend_eventOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -348,15 +353,15 @@
     }
   },
   {
-    "name": "manage_mail",
-    "description": "Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and record which existing tool should handle an opened letter (route). No inbox, reply, thread or obligation extraction is created.",
+    "name": "get_value_of_information",
+    "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.",
     "domain": "observe",
-    "action": "manage_mail",
-    "phase": "M/A/E",
+    "action": "get_value_of_information",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_mailInput",
-      "description": "Bounded physical mail: generate a seasonal batch (receive), read the compact list (list), open one arrived letter (open), flag priority (flag), and record which existing tool should handle an opened letter (route). No inbox, reply, thread or obligation extraction is created.",
+      "title": "get_value_of_informationInput",
+      "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration. This is descriptive only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -425,18 +430,19 @@
         "costCents": {
           "type": "number"
         },
-        "count": {
-          "type": "number"
-        },
         "coverageLevel": {},
         "crewSize": {},
         "crop": {},
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
+        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -464,10 +470,12 @@
           "type": "string"
         },
         "filed": {},
-        "flagged": {},
         "focus": {},
         "force": {},
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -512,13 +520,11 @@
         "laborCents": {
           "type": "number"
         },
-        "letterId": {
-          "type": "string"
-        },
-        "letter_id": {
-          "type": "string"
-        },
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -566,6 +572,9 @@
         "policy_id": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "priceCents": {
           "type": "number"
         },
@@ -574,6 +583,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -627,8 +639,10 @@
         "toDay": {
           "type": "number"
         },
-        "toolName": {},
-        "tool_name": {},
+        "to_day": {
+          "type": "number"
+        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -645,6 +659,9 @@
         "windowDays": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -652,6 +669,10 @@
           "type": "string"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -661,7 +682,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_mailOutput",
+      "title": "get_value_of_informationOutput",
       "type": "object",
       "properties": {
         "ok": {

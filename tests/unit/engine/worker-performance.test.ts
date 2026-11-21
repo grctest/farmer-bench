@@ -235,14 +235,12 @@ describe('worker performance feedback', () => {
     expect(workerPerformanceReport(reviewed, 'W-9')).toBeNull();
   });
 
-  test('delegation quality uses recorded work quality for done tasks', () => {
+  test('delegation quality credits unreviewed done work uniformly', () => {
     const good = task('T-GOOD', 'W-1', 'done');
     const poor = task('T-POOR', 'W-1', 'done');
     const goodState = staffed([{ ...good, workQuality: 'good' }]);
     const poorState = staffed([{ ...poor, workQuality: 'poor' }]);
-    expect(delegationQuality(goodState)).toBeGreaterThan(
-      delegationQuality(poorState),
-    );
+    expect(delegationQuality(goodState)).toBe(delegationQuality(poorState));
   });
 
   test('feedback tools are reachable through the dispatcher', async () => {

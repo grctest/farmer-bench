@@ -1,14 +1,14 @@
 [
   {
-    "name": "appeal_contract_default",
-    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+    "name": "get_processor_queue",
+    "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
     "domain": "markets",
-    "action": "appeal_default",
-    "phase": "M/A/E",
+    "action": "get_processor_queue",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "appeal_contract_defaultInput",
-      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+      "title": "get_processor_queueInput",
+      "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -48,7 +48,6 @@
         "bin_id": {
           "type": "string"
         },
-        "buyer": {},
         "callPct": {
           "type": "number"
         },
@@ -84,10 +83,12 @@
         "cropId": {
           "type": "string"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -118,9 +119,6 @@
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -165,11 +163,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -217,9 +211,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -228,9 +219,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -284,9 +272,7 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -303,9 +289,6 @@
         "windowDays": {
           "type": "number"
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -313,9 +296,7 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -329,7 +310,7 @@
       }
     },
     "outputSchema": {
-      "title": "appeal_contract_defaultOutput",
+      "title": "get_processor_queueOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -353,15 +334,15 @@
     }
   },
   {
-    "name": "get_market_standing",
-    "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+    "name": "sell_direct",
+    "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
     "domain": "markets",
-    "action": "get_market_standing",
-    "phase": "*",
+    "action": "sell_direct",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_market_standingInput",
-      "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+      "title": "sell_directInput",
+      "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -435,6 +416,9 @@
         "crop": {},
         "cropId": {
           "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
         },
         "crop_id": {
           "type": "string"
@@ -585,6 +569,9 @@
         "program_id": {
           "type": "string"
         },
+        "qty": {
+          "type": "number"
+        },
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -639,6 +626,7 @@
         "to_day": {
           "type": "number"
         },
+        "trainingSystem": {},
         "travelCents": {
           "type": "number"
         },
@@ -668,6 +656,7 @@
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {},
         "zoneId": {
           "type": "string"
         },
@@ -681,7 +670,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_market_standingOutput",
+      "title": "sell_directOutput",
       "type": "object",
       "properties": {
         "ok": {

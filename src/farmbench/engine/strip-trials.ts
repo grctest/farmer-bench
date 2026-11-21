@@ -3,8 +3,16 @@
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { StripTrialRecord } from './info-state.ts';
-import type { FieldState } from './state/types.ts';
+import type { FarmState, FieldState } from './state/types.ts';
 import { varietiesForCrop } from './varieties.ts';
+
+declare module './info-state.ts' {
+  interface StripTrialRecord {
+    readonly settledResults?: readonly StripTrialYearResult[];
+    readonly settledAnnualMeanDifference?: number;
+    readonly settledAtYearIndex?: number;
+  }
+}
 
 // @lat: [[precision-agronomy#Precision agronomy#Strip trials]]
 /** Fixed setup fee for an on-farm strip trial, in cents. */
@@ -197,6 +205,102 @@ export function stripTrialEstimate(
         : results.length >= 2
           ? 'moderate'
           : 'low',
+  };
+}
+
+/** True when a trial has an un-settled year available at this clock. */
+export function stripTrialSettlementDue(
+  trial: StripTrialRecord,
+  clock: SimClock,
+): boolean {
+  const settled = trial.settledResults?.length ?? 0;
+  if (settled >= trial.durationYears) return false;
+  const yearIndex = trial.startYearIndex + settled;
+  return clock.yearIndex > yearIndex;
+}
+
+/** Settles every due trial year onto its record at the year boundary. */
+export function settleStripTrialRecord(
+  trial: StripTrialRecord,
+  clock: SimClock,
+  seed: string,
+): StripTrialRecord {
+  let settledResults = [...(trial.settledResults ?? [])];
+  while (
+    settledResults.length < trial.durationYears &&
+    clock.yearIndex > trial.startYearIndex + settledResults.length
+  ) {
+    const yearIndex = trial.startYearIndex + settledResults.length;
+    settledResults = [
+      ...settledResults,
+      trialYearResult(trial, yearIndex, seed),
+    ];
+  }
+  if (settledResults.length === (trial.settledResults?.length ?? 0)) {
+    return trial;
+  }
+  const differences = settledResults.map((result) => result.difference);
+  const annualMeanDifference = roundTo(
+    differences.reduce((total, value) => total + value, 0) / differences.length,
+    3,
+  );
+  return {
+    ...trial,
+    settledResults,
+    settledAnnualMeanDifference: annualMeanDifference,
+    settledAtYearIndex: clock.yearIndex,
+  };
+}
+
+/**
+ * Night settlement for all info-network strip trials. Writes completed year
+ * results onto the records and mirrors the pooled result onto the public
+ * `state.stripTrials` seam once the trial reaches its duration horizon.
+ */
+export function settleStripTrialsNight(
+  state: FarmState,
+  seed: string,
+): FarmState {
+  const info = state.extendedSystems?.infoNetwork;
+  if (info === undefined) return state;
+  const records = info.stripTrials ?? [];
+  if (records.length === 0) return state;
+  const settled = records.map((record) =>
+    settleStripTrialRecord(record, state.clock, seed),
+  );
+  const byId = new Map(settled.map((record) => [record.id, record]));
+  const stripTrials = (state.stripTrials ?? []).map((trial) => {
+    const record = byId.get(trial.id);
+    if (record === undefined || trial.status !== 'running') return trial;
+    const results = record.settledResults ?? [];
+    const mean = record.settledAnnualMeanDifference;
+    if (results.length === 0 || mean === undefined) return trial;
+    const complete = results.length >= record.durationYears;
+    const standardError = Math.sqrt(
+      results.reduce((total, result) => total + result.standardError ** 2, 0) /
+        results.length ** 2,
+    );
+    return {
+      ...trial,
+      seasonsObserved: results.length,
+      ...(complete
+        ? {
+            status: 'complete' as const,
+            completedYearIndex: state.clock.yearIndex,
+            completedDay: state.clock.day,
+            resultYieldPerAcre: mean,
+            resultError: roundTo(standardError, 3),
+          }
+        : {}),
+    };
+  });
+  return {
+    ...state,
+    stripTrials,
+    extendedSystems: {
+      ...state.extendedSystems,
+      infoNetwork: { ...info, stripTrials: settled },
+    },
   };
 }
 

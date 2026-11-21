@@ -534,7 +534,7 @@ describe('— livestock and dairy depth', () => {
         ],
       },
     };
-    await invokeTool(session, 'end_day');
+    await invokeTool(session, 'advance_one_day');
     const notices = session.run.state.notices.filter(
       (notice) => notice.code === 'PROCESSOR_PICKUP_MISSED',
     );

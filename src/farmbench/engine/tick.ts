@@ -23,6 +23,7 @@ export const CANONICAL_SYSTEM_ORDER = [
   'agronomy',
   'livestock',
   'apiary',
+  'aquaculture',
   'machinery',
   'labor',
   'markets',

@@ -1,4 +1,6 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
+import { hasDomain } from '../engine/active-domains.ts';
+import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
@@ -175,7 +177,9 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...waterToolEntries,
   ...waterOpsToolEntries,
   ...landAuctionsToolEntries,
-  ...advancedSystemsToolEntries,
+  ...advancedSystemsToolEntries.filter(
+    ({ tool }) => tool.name !== 'get_delegation_status',
+  ),
   ...profitLeversToolEntries,
   ...advancedReproductionToolEntries,
   ...foundationToolEntries,
@@ -189,6 +193,12 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'labor',
   'markets',
   'finance',
+  'leases',
+  'field_work',
+  'livestock',
+  'apiary',
+  'operations',
+  'scheduler',
 ]);
 
 /** True when the named tool accepts the public dry_run preview flag. */
@@ -445,14 +455,38 @@ export function toolsForPhase(phase: string): readonly ToolDefinition[] {
   return TOOLS_BY_PHASE.get(phase) ?? [];
 }
 
+const LIVESTOCK_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'schedule_sync_protocol',
+  'transfer_embryo',
+  'schedule_health_programme',
+  'run_herd_diagnostic',
+  'get_herd_health_status',
+  'manage_herd_work',
+  'mix_tmr',
+  'sell_product',
+  'send_to_processing',
+]);
+
 /** Filters registered tools by both phase and the current farm state. */
 export function availableToolsForState(
   state: FarmState,
   phase: string,
 ): readonly ToolDefinition[] {
-  return toolsForPhase(phase).filter((tool) =>
-    tool.available === undefined ? true : tool.available(state),
-  );
+  return toolsForPhase(phase).filter((tool) => {
+    if (tool.available !== undefined && !tool.available(state)) return false;
+    if (
+      tool.prerequisite !== undefined &&
+      !hasDomain(state, tool.prerequisite)
+    ) {
+      return false;
+    }
+    if (tool.name === 'hire_contractor' && !externalLaborAllowed(state)) {
+      return false;
+    }
+    return (
+      !LIVESTOCK_ONLY_TOOLS.has(tool.name) || hasDomain(state, 'livestock')
+    );
+  });
 }
 
 /** Tools visible to providers: registered tools minus gated placeholders. */

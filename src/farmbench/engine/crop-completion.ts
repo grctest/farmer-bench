@@ -36,6 +36,7 @@ import {
   combineLossFromSettings,
   harvestGrade,
   harvestToInventory,
+  rockIngestionOutcome,
 } from './harvest.ts';
 import {
   estimateFieldHarvestMoisturePct,
@@ -181,6 +182,47 @@ export function seedLotEstablishmentFactor(
     ageFactor *
     farmSavedFactor;
   return Math.max(0.4, Math.min(1, Math.round(factor * 10_000) / 10_000));
+}
+
+function resolvedSeedLotForHarvest(
+  state: FarmState,
+  fieldId: string,
+): SeedLotState | undefined {
+  const plantOrder = state.workOrders.find(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.effectData?.kind === 'plant_crop' &&
+      order.effectData.seedLotId !== undefined,
+  );
+  const plantEffect = plantOrder?.effectData;
+  if (
+    plantEffect?.kind !== 'plant_crop' ||
+    plantEffect.seedLotId === undefined
+  ) {
+    return undefined;
+  }
+  return state.inventory.find((lot) => lot.id === plantEffect.seedLotId)
+    ?.seedLot;
+}
+
+export function resolvedSeedGerminationPct(
+  seedLot: SeedLotState | undefined,
+  clock: SimClock,
+): number {
+  if (seedLot === undefined) return 96;
+  const base = seedLot.germinationPct ?? 96;
+  const storageFactor =
+    seedLot.storageCondition === 'uncontrolled'
+      ? 0.95
+      : seedLot.storageCondition === 'ambient_shed'
+        ? 0.98
+        : 1;
+  const ageYears =
+    seedLot.harvestYear === undefined
+      ? 0
+      : Math.max(0, clock.yearIndex - seedLot.harvestYear);
+  const debited = base * storageFactor * 0.97 ** Math.min(5, ageYears);
+  return Math.max(0, Math.min(100, Math.round(debited)));
 }
 
 /**
@@ -597,13 +639,16 @@ function applyPlantCompletion(
       (field.soil.saturation > 0.85 ? 0.15 : 0) +
       uplift,
   );
+  const { transplantBonusPct: _spentTransplantBonus, ...fieldAfterBonus } =
+    field;
+  void _spentTransplantBonus;
   // Tender contamination without a cleanout seeds the next weed flush.
   const weedSeedbank =
     effectData.tenderCleanoutVerified === false
       ? Math.min(1, (field.weedSeedbank ?? 0.15) + 0.05)
       : (field.weedSeedbank ?? 0.15);
   fields[fieldIndex] = {
-    ...field,
+    ...fieldAfterBonus,
     cropStand,
     soilCeiling: {
       soilClass: field.soilClass,
@@ -764,6 +809,11 @@ function applyHarvestCompletion(
   let maltingFactor = 1;
   let maltingGrade: string | null = null;
   let maltingProteinPct: number | undefined;
+  const harvestSeedLot = resolvedSeedLotForHarvest(state, field.id);
+  const harvestGerminationPct = resolvedSeedGerminationPct(
+    harvestSeedLot,
+    completedClock,
+  );
   if (crop.id === 'barley') {
     if (field.proteinInputs !== undefined) {
       const proteinPct =
@@ -781,7 +831,7 @@ function applyHarvestCompletion(
       const malting = maltingBarleyQuality({
         proteinPct,
         moisturePct: harvestMoisturePct ?? 12,
-        germinationPct: 96,
+        germinationPct: harvestGerminationPct,
         cumulativeQuality: stand.cumulativeQuality,
       });
       maltingFactor = malting.valueFactor;
@@ -818,6 +868,14 @@ function applyHarvestCompletion(
         )
       : { rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0 };
   const combineQuantityFactor = 1 - combineLoss.rotorLossPct / 100;
+  const harvestMachine = state.machinery.machines.find(
+    (machine) => machine.machineId === order.machineId,
+  );
+  const rockOutcome = rockIngestionOutcome({
+    trapEngaged:
+      effectData.rockTrapEngaged ?? harvestMachine?.rockTrap?.engaged ?? false,
+    rockPresent: (field.stoneLoad ?? 0) > 0,
+  });
   // disease-timing economics reuse the grade path. Head timing
   // on wheat/barley, protectant windows on potato, bloom bee-hazard losses.
   let diseaseFactor = 1;
@@ -945,12 +1003,17 @@ function applyHarvestCompletion(
       ...(maltingProteinPct === undefined
         ? {}
         : { proteinPct: maltingProteinPct }),
-      ...(crop.id === 'barley' ? { germinationPct: 96 } : {}),
+      ...(crop.id === 'barley'
+        ? { germinationPct: harvestGerminationPct }
+        : {}),
       ...(crop.id === 'winter_wheat' || crop.id === 'barley'
         ? { sprayedAtHead, diseasePressure }
         : {}),
       ...(crop.id === 'potato' ? { sprayedProtectant, diseasePressure } : {}),
       ...(beeHazardLoss ? { beeHazardLoss: true } : {}),
+      ...(rockOutcome.downtimeDays > 0
+        ? { rockIngestionDowntimeDays: rockOutcome.downtimeDays }
+        : {}),
     },
   });
   const lot =
@@ -1015,7 +1078,7 @@ function applyHarvestCompletion(
   // seeded harvester damage on stony root-crop ground. Stones
   // the picker would have removed chip knives/discs; the bill lands here.
   let ledger = state.ledger;
-  if (STONE_SENSITIVE_CROPS.has(crop.id) && (field.stoneLoad ?? 0) > 0) {
+  if (rockOutcome.damageCostCents > 0 && STONE_SENSITIVE_CROPS.has(crop.id)) {
     const damageProb = stoneDamageProbability(field.stoneLoad);
     const roll = uniform(
       seed ?? 'farmbench',
@@ -1104,6 +1167,9 @@ export function applyCropWorkOrderCompletion(
 ): FarmState {
   const effectData = order.effectData;
   if (effectData === undefined) {
+    return state;
+  }
+  if (effectData.kind === 'forage_field') {
     return state;
   }
   if (effectData.kind === 'fertilize_soil') {

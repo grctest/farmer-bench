@@ -12,6 +12,7 @@ import type {
   EventsCatalog,
 } from '../catalog/schemas.ts';
 import { createAgronomySystem } from './agronomy.ts';
+import { advanceAquacultureNight } from './animal-enterprises.ts';
 import { createApiarySystem } from './bees.ts';
 import { createEventSystem } from './events.ts';
 import { createFinanceSystem } from './finance-system.ts';
@@ -93,6 +94,18 @@ export function catalogSystemOptions(
   };
 }
 
+function createAquacultureSystem(): TickSystem {
+  return {
+    name: 'aquaculture',
+    run: (state, context) =>
+      advanceAquacultureNight(
+        state,
+        context.completedClock,
+        typeof context.seed === 'string' ? context.seed : 'farmbench',
+      ),
+  };
+}
+
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /** Names the exact system set createStandardSystems builds for the same options.
@@ -113,6 +126,7 @@ export function standardSystemNames(
     'agronomy',
     ...(options.animals === undefined ? [] : (['livestock'] as const)),
     ...(options.apiary === undefined ? [] : (['apiary'] as const)),
+    'aquaculture',
     'machinery',
     'labor',
     'markets',
@@ -139,6 +153,8 @@ export function createStandardSystems(
         ? {}
         : { grainHandling: options.grainHandling }),
     }),
+  );
+  systems.push(
     createAgronomySystem(10, {
       ...(options.gridWorld === undefined
         ? {}
@@ -151,6 +167,7 @@ export function createStandardSystems(
   if (options.apiary !== undefined) {
     systems.push(createApiarySystem(options.apiary));
   }
+  systems.push(createAquacultureSystem());
   systems.push(
     createMachinerySystem(
       options.equipment === undefined ? {} : { equipment: options.equipment },

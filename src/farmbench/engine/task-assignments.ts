@@ -126,6 +126,36 @@ export const TASK_KIND_SPECS: Readonly<Record<TaskKind, ChoreSpec>> = {
   },
 };
 
+/** Crop-calendar day window for the peak planting onboarding phase. */
+const PLANTING_ONBOARDING_WINDOW: readonly [number, number] = [60, 150];
+/** Crop-calendar day window for the peak harvest onboarding phase. */
+const HARVEST_ONBOARDING_WINDOW: readonly [number, number] = [240, 300];
+/** Crop-calendar day window for the peak calving onboarding phase. */
+const CALVING_ONBOARDING_WINDOW: readonly [number, number] = [1, 40];
+
+/** Maps a crop-year day to the onboarding phase used for ramp planning. */
+export function onboardingPhaseForDay(day: number): string {
+  if (
+    day >= PLANTING_ONBOARDING_WINDOW[0] &&
+    day <= PLANTING_ONBOARDING_WINDOW[1]
+  ) {
+    return 'planting';
+  }
+  if (
+    day >= HARVEST_ONBOARDING_WINDOW[0] &&
+    day <= HARVEST_ONBOARDING_WINDOW[1]
+  ) {
+    return 'harvest';
+  }
+  if (
+    day >= CALVING_ONBOARDING_WINDOW[0] &&
+    day <= CALVING_ONBOARDING_WINDOW[1]
+  ) {
+    return 'calving';
+  }
+  return 'field';
+}
+
 /** Vague instructions waste capacity: surcharge applied to effective hours. */
 export const VAGUE_HOURS_MULTIPLIER = 1.5;
 /** Onboarding workers are slower: surcharge while the ramp still applies. */
@@ -575,6 +605,8 @@ export function planChore(input: {
   readonly escalationContact?: string | undefined;
   /** Standing manager/foreman who issued this chore; absent means the owner. */
   readonly managerId?: string | undefined;
+  /** Skill factor from coaching/performance, defaulting to nameplate skill. */
+  readonly skillFactor?: number | undefined;
   readonly seed: string;
 }):
   | {
@@ -676,7 +708,10 @@ export function planChore(input: {
       },
     };
   }
-  const rampDays = onboardingRampDays(input.worker, 'field');
+  const rampDays = onboardingRampDays(
+    input.worker,
+    onboardingPhaseForDay(input.state.clock.day),
+  );
   const onboarding = rampDays > 0;
   let effectiveHours = requestedHours;
   if (vague) effectiveHours *= VAGUE_HOURS_MULTIPLIER;
@@ -716,7 +751,9 @@ export function planChore(input: {
           ? -NIGHT_TASK_MORALE_COST
           : 0) + (attendance === 'late' ? -1 : 0),
       workQuality: gradeTaskWork({
-        skill: input.worker.skill,
+        skill:
+          Math.round(input.worker.skill * (input.skillFactor ?? 1) * 1000) /
+          1000,
         reliability: reliabilityScoreFor(input.state, input.worker.id),
         supervised,
         vague,

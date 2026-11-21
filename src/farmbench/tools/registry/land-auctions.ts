@@ -227,14 +227,6 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             data: { parcelId: parcel.id },
           };
         }
-        const bidCents = numberArg(
-          input,
-          'bidCents',
-          numberArg(input, 'bidCentsPerAcre', numberArg(input, 'bid', 0)),
-        );
-        if (!Number.isFinite(bidCents) || bidCents <= 0) {
-          return { state, code: 'VALIDATION_ERROR', data: { bidCents } };
-        }
         const cycle = commodityCycleIndex(state.market);
         const isRent =
           definition.kind === 'rent' || definition.kind === 'renewal';
@@ -248,6 +240,18 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                 commodityCycleIndex: cycle,
               })
             : undefined;
+        const bidCents = numberArg(
+          input,
+          'bidCents',
+          numberArg(
+            input,
+            'bidCentsPerAcre',
+            numberArg(input, 'bid', calibratedReservePerAcre ?? 0),
+          ),
+        );
+        if (!Number.isFinite(bidCents) || bidCents <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { bidCents } };
+        }
         const reservePerAcre =
           definition.rent_cents_per_acre ??
           (definition.reserve_price_cents === null

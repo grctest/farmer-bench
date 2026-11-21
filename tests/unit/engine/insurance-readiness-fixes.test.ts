@@ -84,7 +84,21 @@ describe('RF-17 non-crop recovery cap', () => {
       carriedCents: 100,
       requiredCents: 1,
     });
-    const claim = invokeInsurance(enrolled.state, 'claim_non_crop_loss', {
+    const withAsset: FarmState = {
+      ...enrolled.state,
+      structures: [
+        ...(enrolled.state.structures ?? []),
+        {
+          id: 'NC-LIMIT',
+          name: 'Insured structure',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 100,
+        },
+      ],
+    };
+    const claim = invokeInsurance(withAsset, 'claim_non_crop_loss', {
       policyId: 'NC-LIMIT',
       lossCents: 100,
       lossDay: 1,

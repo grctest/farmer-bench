@@ -62,6 +62,30 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     requires: 'a harvested lot',
   },
   {
+    id: 'terminate_intercrop',
+    label: 'Terminate a cover crop to bank nitrogen',
+    tool: 'terminate_intercrop',
+    requires: 'a standing cover/intercrop',
+  },
+  {
+    id: 'protected_structure',
+    label: 'Build a protected structure over a field',
+    tool: 'build_protected_structure',
+    requires: 'capital + a field',
+  },
+  {
+    id: 'greenhouse',
+    label: 'Manage greenhouse climate and beneficials',
+    tool: 'manage_greenhouse',
+    requires: 'a protected structure',
+  },
+  {
+    id: 'postharvest_line',
+    label: 'Add a postharvest grading line',
+    tool: 'build_postharvest_line',
+    requires: 'capital and a raw lot',
+  },
+  {
     id: 'precision',
     label: 'Buy imagery and apply a prescription',
     tool: 'order_imagery',
@@ -295,6 +319,15 @@ function opportunityAvailable(
       );
     case 'perennial':
       return state.fields.length > 0 && state.finance.cashCents > 0;
+    case 'terminate_intercrop':
+      return state.fields.some((field) => field.intercrop !== undefined);
+    case 'protected_structure':
+    case 'postharvest_line':
+      return state.fields.length > 0 && state.finance.cashCents > 0;
+    case 'greenhouse':
+      return state.fields.some(
+        (field) => field.greenhouseClimate !== undefined,
+      );
     case 'herd':
     case 'health':
       return state.livestock.length > 0;
@@ -377,8 +410,26 @@ function opportunityRelevance(
       return 30;
     case 'value_added_batch':
       return valueAddedActive ? 30 : 0;
+    case 'terminate_intercrop':
+      return state.fields.some((field) => field.intercrop !== undefined)
+        ? 30
+        : 0;
+    case 'greenhouse':
+      return state.fields.some((field) => field.greenhouseClimate !== undefined)
+        ? 30
+        : 0;
+    case 'protected_structure':
+      return state.fields.some(
+        (field) => field.protectedStructure !== undefined,
+      )
+        ? 25
+        : 0;
+    case 'postharvest_line':
+      return (state.extendedSystems?.postharvest?.lines.length ?? 0) > 0
+        ? 25
+        : 0;
     case 'bees':
-      return apiaryActive ? 30 : 0;
+      return apiaryActive ? 35 : 0;
     case 'dairy':
       return state.livestock.some((herd) => herd.speciesId === 'dairy_cow')
         ? 31

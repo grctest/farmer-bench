@@ -46,7 +46,7 @@ describe('Wave B: capacity derives from state', () => {
     expect(data['schedulableMachines']).toBe(
       base.machinery.machines.length + 1,
     );
-    expect(data['crew']).toBe(2);
+    expect(data['crew']).toBe(1);
 
     const withHand = session.run.state;
     session.run = {

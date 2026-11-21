@@ -1,14 +1,9 @@
 /** Models breeding readiness, gestation, calving, culling, and feed conversion. */
-// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
-// advanceGestation has no engine/tool callers (the live tick advances
-// gestation via advanceHerdGestation in livestock.ts). breedingReady gates
-// the breed tool, cullValueCents (via defaultCullPriceCentsPerHead) prices
-// the default cull/sale path, and sales take caller-set prices otherwise.
-import {
-  advanceReproduction,
-  REPRODUCTION_CURVES,
-} from './livestock-growth.ts';
+import { shouldDryOff } from './dairy-operations.ts';
+import { REPRODUCTION_CURVES } from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
+
+const DRY_OFF_LACTATION_DAY = 305;
 
 /** Named breeding status variant used across livestock breeding. */
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
@@ -226,43 +221,50 @@ function assertFemale(female: BreedingFemale): void {
 
 /**
  * Advances one bred herd by a day at the night tick; calving adds head and
- * reopens the group. Day-only herds and open groups pass through. (Moved
- * from livestock.ts; the live tick calls it from there.)
+ * reopens the group. Day-only herds and open groups pass through. The
+ * female-level advanceGestation is the single due-date authority; the
+ * reproduction curve still supplies litter size. A dry dairy cow's lactation
+ * clock is held at the dry-off day so the reported clock matches production.
  */
 export function advanceHerdGestation(
   herd: HerdState,
   phase: string,
-): Partial<Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth'>> {
-  if (phase !== 'night' || herd.breeding?.status !== 'bred') return {};
+): Partial<
+  Pick<HerdState, 'breeding' | 'head' | 'daysSinceBirth' | 'lactationDay'>
+> {
+  if (phase !== 'night') return {};
+  if (
+    herd.speciesId === 'dairy_cow' &&
+    herd.breeding?.status !== 'bred' &&
+    shouldDryOff(herd.lactationDay ?? 0)
+  ) {
+    return { lactationDay: DRY_OFF_LACTATION_DAY };
+  }
+  if (herd.breeding?.status !== 'bred') return {};
   const window = BREEDING_WINDOWS[herd.breeding.species];
   if (window === undefined) return {};
-  const curve = REPRODUCTION_CURVES[herd.breeding.species];
-  if (curve === undefined) {
-    const daysBred = herd.breeding.daysBred + 1;
-    if (daysBred < window.gestationDays) {
-      return { breeding: { ...herd.breeding, daysBred } };
-    }
+  const advanced = advanceGestation(
+    {
+      id: herd.id,
+      ageDays: window.minAgeDays + 1,
+      conditionScore: Math.max(2.5, Math.min(5, (herd.healthPct ?? 100) / 20)),
+      status: 'bred',
+      daysBred: herd.breeding.daysBred,
+    },
+    herd.breeding.species,
+  );
+  if (advanced.calved) {
+    const litter = Math.max(
+      1,
+      Math.round(REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1),
+    );
     return {
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
-      head: herd.head + 1,
+      head: herd.head + litter,
       daysSinceBirth: 0,
     };
   }
-  const transition = advanceReproduction({
-    species: herd.breeding.species,
-    stage: 'pregnant',
-    daysBred: herd.breeding.daysBred,
-    ageDays: window.minAgeDays + 1,
-    conditionScore: Math.max(2.5, Math.min(5, (herd.healthPct ?? 100) / 20)),
-  });
-  if (transition.calvedHead > 0) {
-    return {
-      breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
-      head: herd.head + transition.calvedHead,
-      daysSinceBirth: 0,
-    };
-  }
-  return { breeding: { ...herd.breeding, daysBred: transition.daysBred } };
+  return { breeding: { ...herd.breeding, daysBred: advanced.female.daysBred } };
 }
 
 /** Maps a herd species to its breeding-species tag for rebreeding pressure. */
