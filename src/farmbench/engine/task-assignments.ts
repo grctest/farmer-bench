@@ -422,9 +422,17 @@ export function gradeTaskWork(input: {
   readonly reliability: number;
   readonly supervised: boolean;
   readonly vague: boolean;
+  readonly performance?: number;
 }): TaskWorkQuality {
-  if (input.skill < 0.5 || input.reliability < 0.7) return 'poor';
-  if (input.skill < 0.8 || input.vague || !input.supervised) return 'fair';
+  const effectiveSkill =
+    input.performance === undefined
+      ? input.skill
+      : Math.min(
+          1,
+          Math.max(0, input.skill * (1 + (input.performance - 0.85) * 0.2)),
+        );
+  if (effectiveSkill < 0.5 || input.reliability < 0.7) return 'poor';
+  if (effectiveSkill < 0.8 || input.vague || !input.supervised) return 'fair';
   return 'good';
 }
 
@@ -712,6 +720,9 @@ export function planChore(input: {
         reliability: reliabilityScoreFor(input.state, input.worker.id),
         supervised,
         vague,
+        ...(seam?.performanceScore === undefined
+          ? {}
+          : { performance: seam.performanceScore }),
       }),
       onboarding,
     },

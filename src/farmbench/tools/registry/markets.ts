@@ -32,6 +32,10 @@ import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
+  DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
+  processorDeliverySlots,
+} from '../../engine/livestock-processing.ts';
+import {
   herdWelfare,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
@@ -60,6 +64,7 @@ import {
 } from '../../engine/transaction-friction.ts';
 import { finishedGoodPriceCentsPerKg } from '../../engine/value-added-processing.ts';
 import { sellLivestockProduct } from '../livestock/registry-livestock.ts';
+import { manageProcessorQueue } from '../livestock/registry-livestock-depth.ts';
 import {
   asRecord,
   numberArg,
@@ -360,6 +365,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 moisturePct: lot.moisturePct,
                 severeMoistureGatePct: severeMoistureGate,
+                enablingTool: 'manage_storage',
+                action: 'dry_batch',
+                targetMoisturePct: Number.isFinite(dryingGate)
+                  ? (dryingGate as number)
+                  : 15,
               },
             };
           }
@@ -930,6 +940,94 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 51.9,
+    tool: {
+      name: 'sell_forage',
+      domain: 'markets',
+      action: 'sell_forage',
+      phase: 'M/A/E',
+      description:
+        'Sell a baled hay or silage inventory lot at its catalog price, adjusted by any recorded forage test RFV. Caller-supplied prices are ignored.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const product = stringArgAny(input, 'product', 'productId', 'crop');
+        if (product !== 'hay' && product !== 'silage') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { product, reason: 'product must be hay or silage' },
+          };
+        }
+        const quantity = numberArg(
+          input,
+          'quantityKg',
+          numberArg(input, 'quantity', 0),
+        );
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              product,
+              quantity,
+              reason: 'positive quantityKg is required',
+            },
+          };
+        }
+        const lotId = stringArgAny(input, 'lotId', 'inventoryLotId');
+        const lot = state.inventory.find((candidate) =>
+          lotId.length > 0
+            ? candidate.id === lotId
+            : candidate.productId === product && candidate.quantity > 0,
+        );
+        if (
+          lot === undefined ||
+          lot.productId !== product ||
+          lot.quantity < quantity
+        ) {
+          return {
+            state,
+            code: 'INVENTORY_SHORT',
+            data: { product, lotId, quantity },
+          };
+        }
+        const catalogPrice = context?.catalog?.products.products.find(
+          (candidate) => candidate.id === product,
+        )?.base_price.amount_cents;
+        if (catalogPrice === undefined || catalogPrice <= 0) {
+          return { state, code: 'NOT_FOUND', data: { product } };
+        }
+        const rfv = (lot as { testedRfv?: number }).testedRfv ?? 100;
+        const pricePerKg = Math.max(
+          1,
+          Math.round(catalogPrice * Math.max(0.6, Math.min(1.2, rfv / 100))),
+        );
+        const sold = sellSpotLot(
+          state,
+          lot.id,
+          product,
+          quantity,
+          pricePerKg,
+          state.clock,
+          0,
+          quantity,
+          `Forage sale: ${product}`,
+        );
+        return {
+          state: sold.state,
+          code: 'OK',
+          data: {
+            product,
+            lotId: lot.id,
+            quantityKg: quantity,
+            priceCentsPerKg: pricePerKg,
+            revenueCents: sold.revenueCents,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 52,
     tool: {
       name: 'sell_product',
@@ -1335,6 +1433,38 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, herdId: herd.id, ...gate },
           };
         }
+        const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
+        const usedToday =
+          state.extendedSystems?.processorDeliveryUsage?.[usageKey] ?? 0;
+        const dailyCapacityHead = DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD;
+        const slotPlan = processorDeliverySlots({
+          entries: [
+            {
+              id: herd.id,
+              speciesId: herd.speciesId,
+              head: headCount,
+              readyDay: state.clock.day,
+              welfareScore: herdWelfare(state, herd).score,
+            },
+          ],
+          day: state.clock.day,
+          dailyCapacityHead: Math.max(0, dailyCapacityHead - usedToday),
+        });
+        const slot = slotPlan.accepted[0];
+        if (slot === undefined || slot.slotDay !== state.clock.day) {
+          return {
+            state,
+            code: 'NO_DELIVERY_SLOT',
+            data: {
+              species,
+              herdId: herd.id,
+              headCount,
+              dailyCapacityHead,
+              usedToday,
+              ...slotPlan,
+            },
+          };
+        }
         const products = context?.catalog?.products.products ?? [];
         const priceFor = (id: string): number =>
           products.find((candidate) => candidate.id === id)?.base_price
@@ -1453,12 +1583,24 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             livestock,
             ledger,
             scheduled: [...state.scheduled, item],
+            extendedSystems: {
+              ...state.extendedSystems,
+              processorDeliveryUsage: {
+                ...(state.extendedSystems?.processorDeliveryUsage ?? {}),
+                [usageKey]: usedToday + headCount,
+              },
+            },
           },
           code: 'OK',
           data: {
             species,
             headCount,
             scheduledId: item.id,
+            usedToday,
+            remainingToday: Math.max(
+              0,
+              dailyCapacityHead - usedToday - headCount,
+            ),
             payoutCents: welfareAdjustedPayoutCents,
             basePayoutCents: payoutCents,
             payoutBasis,
@@ -1497,6 +1639,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           data: { available, discountCents: discount },
         };
       },
+    },
+  },
+  {
+    order: 74.1,
+    tool: {
+      name: 'get_processor_queue',
+      domain: 'markets',
+      action: 'get_processor_queue',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.',
+      invoke: (state, args) => manageProcessorQueue(state, args),
     },
   },
 ];

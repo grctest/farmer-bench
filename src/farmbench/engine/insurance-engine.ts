@@ -1,12 +1,18 @@
 /** Defines insurance policies and evaluates coverage, premiums, and insured losses. */
 import {
+  RMA_CROP_PROFILES,
   RMA_DEADLINES,
   type RmaCoverageLevel,
   type RmaCropId,
+  rmaClaimTimeliness,
+  rmaFinalPlantingDay,
+  rmaHarvestPriceCentsPerBu,
   rmaPreventedPlantingFactor,
   rmaProducerPremiumCentsPerAcre,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
+import { complianceFiledDay } from './compliance.ts';
+import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 
@@ -15,6 +21,7 @@ export const RMA_INSURANCE_DEADLINES = {
   salesClosingDay: RMA_DEADLINES.salesClosingDay,
   acreageReportDay: RMA_DEADLINES.acreageReportDay,
   premiumDueDay: RMA_DEADLINES.premiumDueDay,
+  dec10CutoffDay: RMA_DEADLINES.dec10CutoffDay,
 } as const;
 
 /** Crop events that can support a prevented-planting claim. */
@@ -42,6 +49,11 @@ export interface InsurancePolicy {
   readonly salesClosingDay: number;
   readonly acreageReportDay: number;
   readonly premiumDueDay: number;
+  readonly dec10CutoffDay?: number;
+  /** Crop-specific final-planting day-of-year used by prevented-planting rules. */
+  readonly finalPlantingDay?: number;
+  /** Harvest-price basis used for indemnity replacement at settlement. */
+  readonly harvestPriceCentsPerBu?: number;
   /** Insured crop; defaults to corn for legacy policies. */
   readonly cropId?: string;
   /** Year-end indemnity already paid on this policy (prevents double pay). */
@@ -55,6 +67,8 @@ export interface InsurancePolicy {
   readonly claimReportedDay?: number;
   /** Whether the report arrived inside the 72-hour notice window. */
   readonly claimNoticeMet?: boolean;
+  /** RMA timeliness outcome for the reported loss. */
+  readonly claimTimelinessReason?: string;
   /** Adjuster hold clears on this crop-year day; settlement waits for it. */
   readonly adjusterHoldUntilDay?: number;
   /** Whether claim documents were complete when the loss was reported. */
@@ -79,6 +93,7 @@ export function createInsurancePolicy(input: {
     readonly salesClosingDay: number;
     readonly acreageReportDay: number;
     readonly premiumDueDay: number;
+    readonly dec10CutoffDay?: number;
   };
 }): InsurancePolicy {
   const liability =
@@ -93,6 +108,10 @@ export function createInsurancePolicy(input: {
     acreageReportDay: 137,
     premiumDueDay: 200,
   };
+  const calibratedCrop =
+    input.cropId !== undefined && Object.hasOwn(RMA_CROP_PROFILES, input.cropId)
+      ? (input.cropId as RmaCropId)
+      : undefined;
   return {
     policyId: input.policyId,
     coverageLevel: input.coverageLevel,
@@ -106,6 +125,15 @@ export function createInsurancePolicy(input: {
     salesClosingDay: deadlines.salesClosingDay,
     acreageReportDay: deadlines.acreageReportDay,
     premiumDueDay: deadlines.premiumDueDay,
+    ...(deadlines.dec10CutoffDay === undefined
+      ? {}
+      : { dec10CutoffDay: deadlines.dec10CutoffDay }),
+    ...(calibratedCrop === undefined
+      ? {}
+      : {
+          finalPlantingDay: rmaFinalPlantingDay(calibratedCrop),
+          harvestPriceCentsPerBu: rmaHarvestPriceCentsPerBu(calibratedCrop),
+        }),
     ...(input.cropId === undefined ? {} : { cropId: input.cropId }),
   };
 }
@@ -516,6 +544,7 @@ export interface CropLossReport {
   readonly adjusterHoldUntilDay: number;
   readonly documentsComplete: boolean;
   readonly deadlineDay: number;
+  readonly timelinessReason: string;
 }
 
 /** Records a crop-loss notice, adjuster hold and document status on a policy. */
@@ -544,7 +573,13 @@ export function reportCropLossNotice(
   if (policy.settledYear === yearIndex) {
     throw new RangeError('a settled policy cannot accept a new loss report');
   }
-  const noticeMet = input.reportedDay - input.lossDay <= CROP_CLAIM_NOTICE_DAYS;
+  const timeliness = rmaClaimTimeliness({
+    lossDay: input.lossDay,
+    reportedDay: input.reportedDay,
+  });
+  const noticeMet =
+    timeliness.timely &&
+    input.reportedDay - input.lossDay <= CROP_CLAIM_NOTICE_DAYS;
   const documentsComplete = input.documentsComplete === true;
   return {
     ...policy,
@@ -554,6 +589,7 @@ export function reportCropLossNotice(
     claimNoticeMet: noticeMet,
     adjusterHoldUntilDay: input.reportedDay + CROP_ADJUSTER_HOLD_DAYS,
     claimDocumentsComplete: documentsComplete,
+    claimTimelinessReason: timeliness.reason,
   };
 }
 
@@ -598,4 +634,44 @@ export function cropClaimReadiness(
     return { ready: false, reason: 'adjuster_hold' };
   }
   return { ready: true, reason: 'ready' };
+}
+
+/** Compliance filings whose absence or lateness voids crop coverage. */
+export const COVERAGE_VOIDING_FILING_IDS = [
+  'acreage_report',
+  'insurance_sales_closing',
+] as const;
+
+/** Named compliance filing that voids coverage when missed or late. */
+export type CoverageVoidingFilingId =
+  (typeof COVERAGE_VOIDING_FILING_IDS)[number];
+
+/** Coverage-void outcome derived from compliance filing records. */
+export interface CoverageVoidOutcome {
+  readonly voided: boolean;
+  readonly reasons: readonly CoverageVoidingFilingId[];
+}
+
+/**
+ * Resolves the `coverage_reduced_or_voided` outcome for the filings that carry
+ * it, so settlement can withhold indemnity when coverage never attached.
+ */
+export function coverageVoidForFilings(
+  applications: readonly string[],
+): CoverageVoidOutcome {
+  const reasons: CoverageVoidingFilingId[] = [];
+  for (const filingId of COVERAGE_VOIDING_FILING_IDS) {
+    const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+      (candidate) => candidate.id === filingId,
+    );
+    if (requirement === undefined) continue;
+    const filedDay = complianceFiledDay(applications, filingId);
+    if (
+      filedDay === null ||
+      (requirement.dueDay !== undefined && filedDay > requirement.dueDay)
+    ) {
+      reasons.push(filingId);
+    }
+  }
+  return { voided: reasons.length > 0, reasons };
 }

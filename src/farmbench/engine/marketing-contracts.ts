@@ -12,6 +12,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { qualityAdjustedPriceCents } from './market-sale-paths.ts';
 import {
   type ContractDeliverySlot,
+  contractPricingType,
   createMarketState,
   type ForwardMarketingContract,
   type ForwardMarketingContractType,
@@ -364,9 +365,14 @@ export function signForwardContract(
   const id = `FWD-${state.clock.yearIndex}-${state.clock.day}-${String(
     (market.contracts?.length ?? 0) + 1,
   ).padStart(4, '0')}`;
+  const storedType: ForwardMarketingContractType =
+    type === 'hta' || type === 'basis' || type === 'min_price'
+      ? 'forward'
+      : type;
   const contract: ForwardMarketingContract = {
     id,
-    type,
+    type: storedType,
+    ...(storedType === type ? {} : { pricingVariant: type }),
     cropId: input.cropId,
     buyer: input.buyer.trim(),
     quantity: input.quantity,
@@ -403,7 +409,7 @@ export function signForwardContract(
   return {
     state: { ...next, market: { ...market, contracts } },
     code: 'OK',
-    data: contract,
+    data: { ...contract, type },
   };
 }
 
@@ -424,7 +430,7 @@ export function priceHtaContract(
     (candidate) => candidate.id === contractId,
   );
   const contract = (market.contracts ?? [])[index];
-  if (contract === undefined || contract.type !== 'hta') {
+  if (contract === undefined || contractPricingType(contract) !== 'hta') {
     return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
   }
   if (contract.status !== 'open') {
@@ -659,7 +665,7 @@ export function settleDueForwardContracts(
         next.market ?? createMarketState(),
         marketCrop(contract.cropId),
       ) || contract.priceCentsPerUnit;
-    const effectiveType = contract.type ?? 'forward';
+    const effectiveType = contractPricingType(contract);
     const effectiveBasePrice =
       effectiveType === 'hta' && !contract.htaPriced
         ? deliverySpot

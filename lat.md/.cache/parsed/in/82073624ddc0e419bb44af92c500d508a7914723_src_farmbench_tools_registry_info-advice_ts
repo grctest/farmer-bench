@@ -1,2 +1,2 @@
-v6:24e0eba5f7daf7c0221848096d264b9d32251732
-{"path":"src/farmbench/tools/registry/info-advice.ts","symbols":[{"name":"infoAdviceToolEntries","kind":"const","startLine":37,"endLine":254,"signature":"const infoAdviceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.095682000002853,"hashMs":0.02521100000012666,"cacheReadMs":2.0161169999992126,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.2281130000010307}}
+v6:bce8384b1c442f28c82c3cc085c85233fea06a54
+{"path":"src/farmbench/tools/registry/info-advice.ts","symbols":[{"name":"infoAdviceToolEntries","kind":"const","startLine":37,"endLine":256,"signature":"const infoAdviceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.285611000002973,"hashMs":0.027931000000535278,"cacheReadMs":2.4241170000022976,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.2248140000010608}}

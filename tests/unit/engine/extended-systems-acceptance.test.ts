@@ -429,7 +429,7 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
     expect(denied.reason).toBe('COMMERCIAL_DENIAL_REQUIRED');
     expect(creditProcessingLagDays('government_direct', 'C')).toBe(60);
     expect(emergencyMicroLoanDrawCents(9_000_000)).toBe(500_000);
-    expect(creditRatePct('government_direct', 'C', 5)).toBe(3.5);
+    expect(creditRatePct('government_direct', 'C', 5)).toBe(5.375);
 
     const borrowed = tool(
       'borrow_operating_line',

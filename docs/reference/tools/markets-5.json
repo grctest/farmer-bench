@@ -1,14 +1,14 @@
 [
   {
-    "name": "sell_product",
-    "description": "Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.",
+    "name": "get_transaction_friction",
+    "description": "Return round-trip loss.",
     "domain": "markets",
-    "action": "sell_product",
-    "phase": "M/A/E",
+    "action": "get_friction",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "sell_productInput",
-      "description": "Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.",
+      "title": "get_transaction_frictionInput",
+      "description": "Return round-trip loss.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -48,7 +48,13 @@
         "bin_id": {
           "type": "string"
         },
+        "buyCents": {
+          "type": "number"
+        },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -103,12 +109,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "feesCents": {
+          "type": "number"
+        },
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -145,9 +156,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -225,9 +238,6 @@
         "program_id": {
           "type": "string"
         },
-        "qty": {
-          "type": "number"
-        },
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -248,6 +258,12 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sellCents": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -291,6 +307,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -320,7 +337,7 @@
       }
     },
     "outputSchema": {
-      "title": "sell_productOutput",
+      "title": "get_transaction_frictionOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -344,15 +361,15 @@
     }
   },
   {
-    "name": "buy_futures",
-    "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
+    "name": "place_limit_order",
+    "description": "Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.",
     "domain": "markets",
-    "action": "buy_futures",
+    "action": "place_limit",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "buy_futuresInput",
-      "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 4% maintenance with forced Night liquidation.",
+      "title": "place_limit_orderInput",
+      "description": "Park a limit order as a dated notice. No intraday price path is modeled, so fills are NOT simulated: this tool records intent only and never moves cash or inventory.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -395,6 +412,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -429,9 +449,6 @@
         },
         "cursor": {},
         "daysLate": {},
-        "deliveryDay": {
-          "type": "number"
-        },
         "deniedCents": {
           "type": "number"
         },
@@ -450,12 +467,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "expiresDay": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -492,9 +514,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -572,13 +596,7 @@
         "program_id": {
           "type": "string"
         },
-        "qty": {
-          "type": "number"
-        },
         "quantity": {},
-        "quantityBu": {
-          "type": "number"
-        },
         "quantityKg": {
           "type": "number"
         },
@@ -599,8 +617,10 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
-        "side": {},
         "site": {},
         "siteId": {
           "type": "string"
@@ -642,6 +662,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -671,7 +692,7 @@
       }
     },
     "outputSchema": {
-      "title": "buy_futuresOutput",
+      "title": "place_limit_orderOutput",
       "type": "object",
       "properties": {
         "ok": {

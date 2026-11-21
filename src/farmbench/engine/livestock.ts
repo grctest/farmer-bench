@@ -10,6 +10,7 @@ export {
 
 import { pastureGrowthKgHa } from './housing-grazing.ts';
 import type { LivestockDetail } from './livestock-cohorts.ts';
+import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import { processorPickupOutcome } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
 import { conditionDrift, dailyMortality } from './livestock-reserves.ts';
@@ -22,6 +23,32 @@ import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { weatherForRunDay } from './weather.ts';
 
 export { HERD_HOUSING_CAPS } from './livestock-constants.ts';
+
+/** Growth species share the published curve rather than inline magic numbers. */
+export const GROWTH_SPECIES = ['feedlot', 'swine', 'broiler'] as const;
+
+function growthCurve(id: (typeof GROWTH_SPECIES)[number]) {
+  const curve = SPECIES_GROWTH_CURVES[id];
+  if (curve === undefined) {
+    throw new RangeError(`no growth curve for species: ${id}`);
+  }
+  return curve;
+}
+
+export const CALIBRATED_GROWTH_RATIO: Readonly<Record<string, number>> =
+  Object.fromEntries(
+    GROWTH_SPECIES.map((id) => [id, growthCurve(id).feedConversionRatio]),
+  );
+
+export const CALIBRATED_START_WEIGHT_KG: Readonly<Record<string, number>> =
+  Object.fromEntries(
+    GROWTH_SPECIES.map((id) => [id, growthCurve(id).weanWeightKg]),
+  );
+
+export const CALIBRATED_CAP_WEIGHT_KG: Readonly<Record<string, number>> =
+  Object.fromEntries(
+    GROWTH_SPECIES.map((id) => [id, growthCurve(id).marketWeightKg]),
+  );
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
 
@@ -389,21 +416,9 @@ export function createLivestockSystem(
           message: 'Coop bedding ran short; flock health is slipping',
         });
       }
-      const GROWTH_RATIO: Readonly<Record<string, number>> = {
-        feedlot: 7.0,
-        swine: 3.2,
-        broiler: 1.9,
-      };
-      const START_WEIGHT_KG: Readonly<Record<string, number>> = {
-        feedlot: 380,
-        swine: 60,
-        broiler: 0.05,
-      };
-      const CAP_WEIGHT_KG: Readonly<Record<string, number>> = {
-        feedlot: 650,
-        swine: 140,
-        broiler: 3.5,
-      };
+      const GROWTH_RATIO = CALIBRATED_GROWTH_RATIO;
+      const START_WEIGHT_KG = CALIBRATED_START_WEIGHT_KG;
+      const CAP_WEIGHT_KG = CALIBRATED_CAP_WEIGHT_KG;
       const livestockCoverFactor = night
         ? unattendedLossCoverFactor(
             state,

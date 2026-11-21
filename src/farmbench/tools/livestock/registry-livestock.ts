@@ -1,12 +1,15 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 
 import { assetForRule } from '../../engine/automation-assets.ts';
+import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
+import { recordCareTask } from '../../engine/care.ts';
 import {
   deriveMilkComponents,
   milkAndBlock,
   milkComponentPricing,
   milkGrade,
 } from '../../engine/dairy-operations.ts';
+import { herdWorkFor, runHoofTrimSession } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
 import {
@@ -109,6 +112,25 @@ export function manageLivestock(
     };
   }
   if (action === 'processor_queue') return manageProcessorQueue(state, args);
+  if (action === 'trim') {
+    const session = [...herdWorkFor(state).sessions]
+      .reverse()
+      .find(
+        (item) =>
+          item.herdId === herdId && item.kind === 'hoof_trim' && !item.complete,
+      );
+    if (session === undefined) {
+      return { state, code: 'NOT_FOUND', data: { herdId, action } };
+    }
+    const result = runHoofTrimSession(state, session.id);
+    return result.ok
+      ? { state: result.state, code: 'OK', data: { sessionId: session.id } }
+      : {
+          state: result.state,
+          code: result.code,
+          data: { sessionId: session.id },
+        };
+  }
 
   if (herd === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
@@ -155,6 +177,17 @@ const DAILY_COLLECT_PRODUCTS: Readonly<Record<string, readonly string[]>> = {
   sheep: ['wool'],
 };
 
+/** Raw-meat product each meat species may collect as a kg processing lot. */
+const RAW_MEAT_COLLECT_PRODUCTS: Readonly<Record<string, string>> = {
+  layer: 'spent-hens',
+  broiler: 'meat-chicken',
+  sheep: 'lamb',
+  swine: 'pork',
+  feedlot: 'graded-carcass',
+  beef_cow_calf: 'beef-calf',
+  dairy_cow: 'cull-cow',
+};
+
 /** Daily collectable product ids for a species (empty for meat species). */
 function dailyCollectProducts(speciesId: string): readonly string[] {
   return DAILY_COLLECT_PRODUCTS[speciesId] ?? [];
@@ -164,12 +197,20 @@ function dailyCollectProducts(speciesId: string): readonly string[] {
 function resolveProductUnitDraw(
   herd: LivestockHerd,
   productId: string,
+  explicitOnly = false,
 ): { readonly stockUnits: number; readonly bucketBefore: number } {
   const total = Math.max(0, Math.floor(herd.productUnits ?? 0));
   const byProduct = herd.productUnitsByProductId;
+  const explicit = byProduct?.[productId];
+  if (explicitOnly) {
+    const bucket = Math.max(0, Math.floor(explicit ?? 0));
+    return {
+      stockUnits: Math.min(bucket, explicit === undefined ? 0 : total),
+      bucketBefore: bucket,
+    };
+  }
   if (byProduct === undefined)
     return { stockUnits: total, bucketBefore: total };
-  const explicit = byProduct[productId];
   if (explicit !== undefined) {
     const bucket = Math.max(0, Math.floor(explicit));
     return { stockUnits: Math.min(bucket, total), bucketBefore: bucket };
@@ -222,8 +263,17 @@ function feedLivestock(
   const animal = context?.catalog?.animals.animals.find(
     (candidate) => candidate.id === herd.speciesId,
   );
-  const lotId = stringArg(input, 'inventoryLotId');
+  let lotId = stringArg(input, 'inventoryLotId');
   const quantityKg = numberArg(input, 'quantityKg', 0);
+  if (lotId === '') {
+    const homeGrown = state.inventory.find(
+      (candidate) =>
+        candidate.unit === 'kg' &&
+        /^L-(FORAGE|PASTURE)-/.test(candidate.id) &&
+        (animal?.feed.includes(candidate.productId) ?? false),
+    );
+    if (homeGrown !== undefined) lotId = homeGrown.id;
+  }
   const lotIndex = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[lotIndex];
   if (animal === undefined) {
@@ -266,6 +316,31 @@ function feedLivestock(
   const components = Array.from(new Set([lot.productId, ...rawComponents]))
     .filter((component) => component.length > 0 && component.length <= 64)
     .slice(0, 8);
+  const knownFeedIds = new Set(
+    (context?.catalog?.products.products ?? [])
+      .filter((candidate) => candidate.category === 'feed')
+      .map((candidate) => candidate.id),
+  );
+  const availableComponentIds = new Set(
+    state.inventory
+      .filter((candidate) => candidate.unit === 'kg')
+      .map((candidate) => candidate.productId),
+  );
+  const unknownComponent = components.find(
+    (component) =>
+      !knownFeedIds.has(component) &&
+      !(isRationProduct(component) && availableComponentIds.has(component)),
+  );
+  if (unknownComponent !== undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_PRODUCT',
+      data: {
+        component: unknownComponent,
+        reason: 'ration component is not a buyable feed SKU',
+      },
+    };
+  }
   const completeness = evaluateRation(herd.speciesId, components);
   const requestedRationId = stringArg(input, 'rationId');
   const priorLot = herd.feedLot;
@@ -400,21 +475,23 @@ function feedLivestock(
       : {}),
   };
   const next = { ...state, inventory, livestock };
-  const feedCode =
+  const cared = recordCareTask(next, _herdId, 'feed');
+  const feedHazardCode =
     hazard.code === null
       ? bunk !== null && !bunk.adequate
         ? bunk.code
-        : 'OK'
+        : null
       : hazard.code;
   return {
-    state: next,
-    code: feedCode,
+    state: cared,
+    code: 'OK',
     data: {
-      ...(livestock[index] as object),
+      ...(cared.livestock[index] as object),
       rationComplete: completeness.complete,
       rationCompleteness: completeness.completeness,
       missingComponents: completeness.missing,
       outputMultiplier: completeness.outputMultiplier,
+      feedHazardCode,
       hazard: hazard.code,
       hazardNote: hazard.note,
       ...(bunk === null
@@ -473,9 +550,16 @@ function collectLivestock(
     };
   }
   // A shared product-unit pool let eggs/wool be relabelled as higher-value
-  // cull/meat products. Only a species' daily output is collectable here;
-  // cull and meat lots are minted by the cull/processing paths instead.
-  if (!dailyCollectProducts(herd.speciesId).includes(productId)) {
+  // cull/meat products. Only a species' daily output is collectable here,
+  // plus raw-meat kg lots drawn strictly from their explicit per-product
+  // bucket. Cull and meat lots are minted by the cull/processing paths.
+  const asRawKg = stringArg(input, 'unit') === 'kg';
+  const isRawMeatCollect =
+    asRawKg && RAW_MEAT_COLLECT_PRODUCTS[herd.speciesId] === productId;
+  if (
+    !dailyCollectProducts(herd.speciesId).includes(productId) &&
+    !isRawMeatCollect
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
@@ -506,7 +590,7 @@ function collectLivestock(
       };
     }
   }
-  const draw = resolveProductUnitDraw(herd, productId);
+  const draw = resolveProductUnitDraw(herd, productId, isRawMeatCollect);
   const stockUnits = draw.stockUnits;
   if (stockUnits <= 0) {
     return {
@@ -523,7 +607,6 @@ function collectLivestock(
   // quotes these products in lb, so the quantity is converted at the published
   // LB_PER_KG rate while the settled value is kept unchanged (ledger-neutral).
   // The product id is normalized to the exact id the processing gate requires.
-  const asRawKg = stringArg(input, 'unit') === 'kg';
   const rawInput = asRawKg ? rawInputProductId(productId) : undefined;
   if (asRawKg && (rawInput === undefined || product.base_price.unit !== 'lb')) {
     return {
@@ -597,7 +680,7 @@ function collectLivestock(
       {
         id: herd.id,
         daysInMilk: herd.lactationDay ?? 0,
-        peakYieldKg: 27,
+        peakYieldKg: calibratedPeakYieldKg(),
         somaticCellCount: sccApplied,
         mastitisCases: herd.mastitis ?? 0,
       },
@@ -656,11 +739,13 @@ function collectLivestock(
       scc: sccApplied,
     });
   }
+  // Component/SCC pricing is applied once, at settlement in sellLivestockProduct.
+  // Collect books a ledger-neutral lot at catalog value so the multiplier is
+  // never compounded.
   const valueCents = Math.max(
     0,
     Math.round(
-      ((product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit) *
-        (milkPricing?.netMultiplier ?? 1),
+      (product.base_price.amount_cents * stockUnits) / unitsPerPriceUnit,
     ),
   );
   if (!Number.isSafeInteger(valueCents) || valueCents <= 0) {
@@ -1046,12 +1131,14 @@ function waterLivestock(
         }),
   };
   const next = { ...state, livestock };
+  const cared = recordCareTask(next, herdId, 'water');
   return {
-    state: next,
+    state: cared,
     code: sizing === null || sizing.adequate ? 'OK' : sizing.code,
     data: {
-      ...(livestock[index] as object),
+      ...(cared.livestock[index] as object),
       ...(sizing === null ? {} : { waterSizing: sizing }),
+      waterSizingCode: sizing === null || sizing.adequate ? null : sizing.code,
     },
   };
 }

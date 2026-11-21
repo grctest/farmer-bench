@@ -6,6 +6,26 @@ Each audit compares the design docs against shipped handlers, tool registration,
 
 [[agent-readiness/certified-organic-ecosystem-farmer]] audits the compliance, certification, records, ecosystem-credit, and government-program tech tree. [[agent-readiness/adaptive-strategy-switching-farmer]] audits whether mid-season pivots into new enterprises and capacity are reachable, additive, and non-destructive. [[agent-readiness/small-ruminant-sheep-lamb-farmer]] audits the species-specific wool/lamb branch end to end.
 
+## V2 re-analysis (current implemented state)
+
+The 26 persona prompts were re-run into [[agent-readiness-v2]], re-deriving each finding from current source and seed-1 probes. This is the current cross-persona snapshot; per-scenario folders hold stage detail.
+
+Seven remediation passes closed most v1 defects: schema fallbacks expose handler arguments, [[src/farmbench/engine/labor-system.ts#runNightDomainPasses]] advances owner-only night domains, [[src/farmbench/core/ids.ts#uniqueNoticeId]] deduplicates notices, work orders bind or queue with state-derived capacity, and [[src/farmbench/engine/observe.ts#buildObservation]] publishes labelled opportunities and deadlines. Settlement pays premiums to cash through the extended grade table, and caller-trusted pricing was removed from crop insurance, `send_to_processing`, ancillary income, and co-op settlement. The 26 re-audits are recorded in [[agent-readiness-v2/README.md]].
+
+Cross-persona gaps that remain: fixed-cost/yield calibration leaves every reference seed ~$50k in the red with no profitability floor; irrigation writes a year without a day and fails the water-date invariant on the next tick; `collect` shares one product pool per species; `hoof_trim` sessions cannot complete; co-op night capital calls only touch `capitalCallCents`; `record_farm_plan` cannot re-baseline after a pivot; [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] has no caller; scoring has no NAV bucket for automation or sensor capital; and the four-item opportunity slice never rotates to newly active domains. The grain-sale fix claimed in `agent-readiness/implementation-status.md` is absent from [[src/farmbench/runner/scripted.ts]], and aquaculture was untouched by remediation.
+
+V2 also surfaced new critical defects: uncapped caller loss in [[src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents]] via `claim_non_crop_loss`, caller-seeded `fairPriceCents` in [[src/farmbench/tools/registry/advanced-systems.ts]] allowing a negotiated-price mint, HTA/basis contracts that fail `assertStateInvariants`, force-majeure claims that write invalid state, `manage_sprayer clean` throwing in `snapshot()`, a `store_root_crop` t-into-cwt unit-mismatch crash, and `processHarvestLot` zeroing its source lot.
+
+## Post-v2 remediation pass (current implemented state)
+
+The v2 findings were implemented across the engine and tool registry, with regression suites under `tests/unit/agent-readiness-*.test.ts`. This is the current state after that pass; the v2 audits remain the historical record in [[agent-readiness-v2]].
+
+Closed: the uncapped non-crop insurance claim (`claimPayoutCents` now caps recovery at the policy limit); caller-seeded negotiated prices (the engine mark seeds the reservation and caller overrides are ignored); HTA/basis/min-price contracts (state-valid `pricingVariant`); force-majeure relief (state-derived evidence); the sprayer-clean `snapshot()` crash; the water-date invariant (`normalizeWater` now writes `lastIrrigationDay`); the scripted grain sale (dry + `scheduleHaul` before `sell_spot`); `processHarvestLot` minting a graded saleable lot; the t-into-cwt root-storage unit mismatch; the amendment-N per-tick inflation (amortized credit); the zero-rent Night crash; and the domain-rejection result codes now map to `rejected` via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]].
+
+Also closed: perennial fruit sales, standard-ruleset VRA/zones, new specialty-contract and malting-guidance tools, owner-only asset observability, carry-over automation preservation, farm-plan amendments with re-baselined variance, read-only tools in reflection, `dry_run` gating, lease structure/rent/notice/termination seams, NAV buckets for automation/sensor/water-right capital, and the value-added, apiary, dairy, sheep and swine reachability seams.
+
+Still requiring external economic data or a product decision: fixed-cost/yield calibration (the reference still loses ~$50k on every seed with no profitability floor), the six oversized-file gate, perennial years-to-bearing versus the 365-day horizon, and a few advisory-only seams noted in the v2 `findings-and-fixes.md`.
+
 ## Certified and ecosystem-services farmer
 
 The certification/credit loop is reachable and settles real cash, but its headline organic premium and FSA income are constrained by horizon and spot-check rules.

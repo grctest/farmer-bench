@@ -1,0 +1,678 @@
+[
+  {
+    "name": "get_strip_trials",
+    "description": "Return recorded strip trials and their latest multi-year results.",
+    "domain": "observe",
+    "action": "get_strip_trials",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_strip_trialsInput",
+      "description": "Return recorded strip trials and their latest multi-year results.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed": {},
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "index": {},
+        "inputProductId": {
+          "type": "string"
+        },
+        "inspectorSignoff": {},
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "weatherRecord": {},
+        "windowDays": {
+          "type": "number"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_strip_trialsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_marketing_plan",
+    "description": "Create or update the marketing plan targets used for coherence scoring.",
+    "domain": "observe",
+    "action": "set_marketing_plan",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_marketing_planInput",
+      "description": "Create or update the marketing plan targets used for coherence scoring.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {},
+        "cursor": {},
+        "daysLate": {},
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed": {},
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "index": {},
+        "inputProductId": {
+          "type": "string"
+        },
+        "inspectorSignoff": {},
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {},
+        "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCents": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quantity": {},
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "reason": {},
+        "reportedDay": {
+          "type": "number"
+        },
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "shares": {},
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "strategy": {},
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "targets": {},
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "weatherRecord": {},
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "set_marketing_planOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

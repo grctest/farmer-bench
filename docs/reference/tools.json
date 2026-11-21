@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "toolSchemaVersion": 1,
-  "toolCount": 371,
+  "toolCount": 388,
   "files": [
     "tools/observe.json",
     "tools/observe-2.json",
@@ -27,6 +27,8 @@
     "tools/observe-22.json",
     "tools/observe-23.json",
     "tools/observe-24.json",
+    "tools/observe-25.json",
+    "tools/observe-26.json",
     "tools/events.json",
     "tools/memory.json",
     "tools/documents.json",
@@ -35,6 +37,7 @@
     "tools/scheduler-2.json",
     "tools/scheduler-3.json",
     "tools/scheduler-4.json",
+    "tools/scheduler-5.json",
     "tools/field-work.json",
     "tools/field-work-2.json",
     "tools/field-work-3.json",
@@ -59,6 +62,11 @@
     "tools/field-work-22.json",
     "tools/field-work-23.json",
     "tools/field-work-24.json",
+    "tools/field-work-25.json",
+    "tools/field-work-26.json",
+    "tools/field-work-27.json",
+    "tools/field-work-28.json",
+    "tools/field-work-29.json",
     "tools/logistics.json",
     "tools/logistics-2.json",
     "tools/finance.json",
@@ -75,6 +83,9 @@
     "tools/finance-12.json",
     "tools/finance-13.json",
     "tools/finance-14.json",
+    "tools/finance-15.json",
+    "tools/finance-16.json",
+    "tools/finance-17.json",
     "tools/compliance.json",
     "tools/compliance-2.json",
     "tools/compliance-3.json",
@@ -91,11 +102,14 @@
     "tools/markets-10.json",
     "tools/markets-11.json",
     "tools/markets-12.json",
+    "tools/markets-13.json",
+    "tools/markets-14.json",
     "tools/insurance.json",
     "tools/insurance-2.json",
     "tools/insurance-3.json",
     "tools/insurance-4.json",
     "tools/programs.json",
+    "tools/programs-2.json",
     "tools/storage.json",
     "tools/storage-2.json",
     "tools/leases.json",
@@ -103,6 +117,8 @@
     "tools/leases-3.json",
     "tools/leases-4.json",
     "tools/leases-5.json",
+    "tools/leases-6.json",
+    "tools/leases-7.json",
     "tools/operations.json",
     "tools/operations-2.json",
     "tools/operations-3.json",
@@ -116,6 +132,7 @@
     "tools/operations-11.json",
     "tools/operations-12.json",
     "tools/operations-13.json",
+    "tools/operations-14.json",
     "tools/bees.json",
     "tools/machinery.json",
     "tools/machinery-2.json",
@@ -137,6 +154,7 @@
     "tools/labor-10.json",
     "tools/labor-11.json",
     "tools/labor-12.json",
+    "tools/labor-13.json",
     "tools/inputs.json",
     "tools/inputs-2.json",
     "tools/certification.json",
@@ -158,6 +176,8 @@
     "tools/livestock-13.json",
     "tools/livestock-14.json",
     "tools/livestock-15.json",
+    "tools/livestock-16.json",
+    "tools/livestock-17.json",
     "tools/apiary.json",
     "tools/community.json",
     "tools/community-2.json",
@@ -171,6 +191,7 @@
     "tools/options.json",
     "tools/options-2.json",
     "tools/competitors.json",
+    "tools/competitors-2.json",
     "tools/human-baseline.json",
     "tools/climate.json",
     "tools/management-zones.json",
@@ -256,6 +277,10 @@
       "index": 0
     },
     {
+      "file": "tools/observe-6.json",
+      "index": 1
+    },
+    {
       "file": "tools/documents.json",
       "index": 0
     },
@@ -324,8 +349,8 @@
       "index": 0
     },
     {
-      "file": "tools/observe-6.json",
-      "index": 1
+      "file": "tools/observe-7.json",
+      "index": 0
     },
     {
       "file": "tools/field-work-8.json",
@@ -337,7 +362,7 @@
     },
     {
       "file": "tools/observe-7.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/field-work-9.json",
@@ -348,8 +373,8 @@
       "index": 0
     },
     {
-      "file": "tools/observe-7.json",
-      "index": 1
+      "file": "tools/observe-8.json",
+      "index": 0
     },
     {
       "file": "tools/field-work-9.json",
@@ -365,15 +390,15 @@
     },
     {
       "file": "tools/observe-8.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/finance.json",
       "index": 0
     },
     {
-      "file": "tools/observe-8.json",
-      "index": 1
+      "file": "tools/observe-9.json",
+      "index": 0
     },
     {
       "file": "tools/finance.json",
@@ -406,14 +431,18 @@
     {
       "file": "tools/finance-5.json",
       "index": 0
+    },
+    {
+      "file": "tools/finance-5.json",
+      "index": 1
     },
     {
       "file": "tools/compliance.json",
       "index": 0
     },
     {
-      "file": "tools/finance-5.json",
-      "index": 1
+      "file": "tools/finance-6.json",
+      "index": 0
     },
     {
       "file": "tools/markets.json",
@@ -421,7 +450,7 @@
     },
     {
       "file": "tools/finance-6.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/insurance.json",
@@ -444,8 +473,8 @@
       "index": 0
     },
     {
-      "file": "tools/finance-6.json",
-      "index": 1
+      "file": "tools/finance-7.json",
+      "index": 0
     },
     {
       "file": "tools/programs.json",
@@ -457,11 +486,11 @@
     },
     {
       "file": "tools/finance-7.json",
-      "index": 0
+      "index": 1
     },
     {
-      "file": "tools/field-work-11.json",
-      "index": 2
+      "file": "tools/programs.json",
+      "index": 1
     },
     {
       "file": "tools/field-work-12.json",
@@ -484,11 +513,7 @@
       "index": 1
     },
     {
-      "file": "tools/finance-7.json",
-      "index": 1
-    },
-    {
-      "file": "tools/storage.json",
+      "file": "tools/field-work-14.json",
       "index": 0
     },
     {
@@ -497,10 +522,22 @@
     },
     {
       "file": "tools/storage.json",
-      "index": 1
+      "index": 0
     },
     {
       "file": "tools/finance-8.json",
+      "index": 1
+    },
+    {
+      "file": "tools/storage.json",
+      "index": 1
+    },
+    {
+      "file": "tools/finance-9.json",
+      "index": 0
+    },
+    {
+      "file": "tools/finance-9.json",
       "index": 1
     },
     {
@@ -508,11 +545,11 @@
       "index": 0
     },
     {
-      "file": "tools/finance-8.json",
+      "file": "tools/finance-9.json",
       "index": 2
     },
     {
-      "file": "tools/finance-8.json",
+      "file": "tools/finance-9.json",
       "index": 3
     },
     {
@@ -521,7 +558,7 @@
     },
     {
       "file": "tools/observe-9.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/leases.json",
@@ -540,43 +577,63 @@
       "index": 0
     },
     {
-      "file": "tools/observe-9.json",
-      "index": 1
-    },
-    {
       "file": "tools/leases-3.json",
       "index": 1
-    },
-    {
-      "file": "tools/finance-9.json",
-      "index": 0
     },
     {
       "file": "tools/leases-4.json",
       "index": 0
     },
     {
+      "file": "tools/leases-4.json",
+      "index": 1
+    },
+    {
+      "file": "tools/observe-10.json",
+      "index": 0
+    },
+    {
+      "file": "tools/leases-5.json",
+      "index": 0
+    },
+    {
+      "file": "tools/finance-10.json",
+      "index": 0
+    },
+    {
+      "file": "tools/leases-5.json",
+      "index": 1
+    },
+    {
       "file": "tools/markets.json",
       "index": 1
     },
     {
-      "file": "tools/insurance-3.json",
+      "file": "tools/markets-2.json",
       "index": 0
-    },
-    {
-      "file": "tools/insurance-3.json",
-      "index": 1
-    },
-    {
-      "file": "tools/insurance-4.json",
-      "index": 0
-    },
-    {
-      "file": "tools/insurance-4.json",
-      "index": 1
     },
     {
       "file": "tools/markets-2.json",
+      "index": 1
+    },
+    {
+      "file": "tools/insurance-3.json",
+      "index": 0
+    },
+    {
+      "file": "tools/insurance-3.json",
+      "index": 1
+    },
+    {
+      "file": "tools/insurance-4.json",
+      "index": 0
+    },
+    {
+      "file": "tools/insurance-4.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-3.json",
       "index": 0
     },
     {
@@ -584,14 +641,6 @@
       "index": 1
     },
     {
-      "file": "tools/finance-9.json",
-      "index": 1
-    },
-    {
-      "file": "tools/finance-10.json",
-      "index": 0
-    },
-    {
       "file": "tools/finance-10.json",
       "index": 1
     },
@@ -604,27 +653,35 @@
       "index": 1
     },
     {
-      "file": "tools/finance-11.json",
-      "index": 2
-    },
-    {
       "file": "tools/finance-12.json",
       "index": 0
-    },
-    {
-      "file": "tools/markets-2.json",
-      "index": 1
     },
     {
       "file": "tools/finance-12.json",
       "index": 1
     },
     {
-      "file": "tools/markets-3.json",
+      "file": "tools/finance-13.json",
       "index": 0
     },
     {
+      "file": "tools/finance-13.json",
+      "index": 1
+    },
+    {
       "file": "tools/markets-3.json",
+      "index": 1
+    },
+    {
+      "file": "tools/finance-14.json",
+      "index": 0
+    },
+    {
+      "file": "tools/markets-4.json",
+      "index": 0
+    },
+    {
+      "file": "tools/markets-4.json",
       "index": 1
     },
     {
@@ -652,7 +709,7 @@
       "index": 0
     },
     {
-      "file": "tools/markets-4.json",
+      "file": "tools/markets-5.json",
       "index": 0
     },
     {
@@ -664,8 +721,16 @@
       "index": 0
     },
     {
+      "file": "tools/scheduler-4.json",
+      "index": 1
+    },
+    {
       "file": "tools/machinery.json",
       "index": 1
+    },
+    {
+      "file": "tools/scheduler-5.json",
+      "index": 0
     },
     {
       "file": "tools/machinery-2.json",
@@ -720,7 +785,7 @@
       "index": 1
     },
     {
-      "file": "tools/markets-4.json",
+      "file": "tools/markets-5.json",
       "index": 1
     },
     {
@@ -780,8 +845,16 @@
       "index": 0
     },
     {
-      "file": "tools/markets-5.json",
+      "file": "tools/inputs-2.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-6.json",
       "index": 0
+    },
+    {
+      "file": "tools/markets-6.json",
+      "index": 1
     },
     {
       "file": "tools/logistics.json",
@@ -789,22 +862,14 @@
     },
     {
       "file": "tools/observe-10.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/logistics-2.json",
       "index": 0
     },
     {
-      "file": "tools/observe-10.json",
-      "index": 1
-    },
-    {
       "file": "tools/observe-11.json",
-      "index": 0
-    },
-    {
-      "file": "tools/operations-2.json",
       "index": 0
     },
     {
@@ -813,10 +878,22 @@
     },
     {
       "file": "tools/operations-2.json",
+      "index": 0
+    },
+    {
+      "file": "tools/observe-12.json",
+      "index": 0
+    },
+    {
+      "file": "tools/operations-2.json",
       "index": 1
     },
     {
-      "file": "tools/finance-13.json",
+      "file": "tools/finance-14.json",
+      "index": 1
+    },
+    {
+      "file": "tools/finance-15.json",
       "index": 0
     },
     {
@@ -852,36 +929,36 @@
       "index": 1
     },
     {
-      "file": "tools/operations-6.json",
-      "index": 2
+      "file": "tools/operations-7.json",
+      "index": 0
     },
     {
-      "file": "tools/programs.json",
-      "index": 1
-    },
-    {
-      "file": "tools/observe-12.json",
+      "file": "tools/programs-2.json",
       "index": 0
     },
     {
       "file": "tools/observe-12.json",
       "index": 1
-    },
-    {
-      "file": "tools/markets-5.json",
-      "index": 1
-    },
-    {
-      "file": "tools/markets-6.json",
-      "index": 0
     },
     {
       "file": "tools/observe-13.json",
       "index": 0
     },
     {
-      "file": "tools/markets-6.json",
+      "file": "tools/markets-7.json",
+      "index": 0
+    },
+    {
+      "file": "tools/markets-7.json",
       "index": 1
+    },
+    {
+      "file": "tools/observe-13.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-8.json",
+      "index": 0
     },
     {
       "file": "tools/machinery-6.json",
@@ -892,16 +969,16 @@
       "index": 1
     },
     {
-      "file": "tools/observe-13.json",
-      "index": 1
-    },
-    {
       "file": "tools/observe-14.json",
       "index": 0
     },
     {
       "file": "tools/observe-14.json",
       "index": 1
+    },
+    {
+      "file": "tools/observe-15.json",
+      "index": 0
     },
     {
       "file": "tools/machinery-7.json",
@@ -916,20 +993,24 @@
       "index": 0
     },
     {
-      "file": "tools/markets-7.json",
+      "file": "tools/markets-8.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-9.json",
       "index": 0
     },
     {
       "file": "tools/observe-15.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/certification.json",
       "index": 0
     },
     {
-      "file": "tools/observe-15.json",
-      "index": 1
+      "file": "tools/observe-16.json",
+      "index": 0
     },
     {
       "file": "tools/certification.json",
@@ -937,7 +1018,7 @@
     },
     {
       "file": "tools/operations-7.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/memory.json",
@@ -949,27 +1030,11 @@
     },
     {
       "file": "tools/operations-7.json",
-      "index": 1
-    },
-    {
-      "file": "tools/markets-7.json",
-      "index": 1
-    },
-    {
-      "file": "tools/operations-7.json",
       "index": 2
     },
     {
-      "file": "tools/clock.json",
-      "index": 0
-    },
-    {
-      "file": "tools/observe-16.json",
-      "index": 0
-    },
-    {
-      "file": "tools/markets-8.json",
-      "index": 0
+      "file": "tools/markets-9.json",
+      "index": 1
     },
     {
       "file": "tools/operations-8.json",
@@ -977,10 +1042,22 @@
     },
     {
       "file": "tools/clock.json",
-      "index": 1
+      "index": 0
     },
     {
       "file": "tools/observe-16.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-10.json",
+      "index": 0
+    },
+    {
+      "file": "tools/operations-8.json",
+      "index": 1
+    },
+    {
+      "file": "tools/clock.json",
       "index": 1
     },
     {
@@ -988,36 +1065,36 @@
       "index": 0
     },
     {
-      "file": "tools/markets-8.json",
+      "file": "tools/observe-17.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-10.json",
       "index": 1
     },
     {
       "file": "tools/operations-8.json",
-      "index": 1
+      "index": 2
     },
     {
       "file": "tools/clock-2.json",
       "index": 0
     },
     {
-      "file": "tools/observe-17.json",
-      "index": 1
-    },
-    {
       "file": "tools/observe-18.json",
       "index": 0
     },
     {
+      "file": "tools/observe-18.json",
+      "index": 1
+    },
+    {
       "file": "tools/livestock.json",
       "index": 0
     },
     {
       "file": "tools/livestock.json",
       "index": 1
-    },
-    {
-      "file": "tools/livestock.json",
-      "index": 2
     },
     {
       "file": "tools/livestock-2.json",
@@ -1032,35 +1109,31 @@
       "index": 0
     },
     {
-      "file": "tools/observe-18.json",
+      "file": "tools/livestock-3.json",
       "index": 1
     },
     {
-      "file": "tools/livestock-3.json",
-      "index": 1
+      "file": "tools/observe-19.json",
+      "index": 0
     },
     {
       "file": "tools/livestock-4.json",
       "index": 0
     },
     {
+      "file": "tools/livestock-4.json",
+      "index": 1
+    },
+    {
       "file": "tools/observe-19.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/apiary.json",
       "index": 0
     },
     {
-      "file": "tools/observe-19.json",
-      "index": 1
-    },
-    {
       "file": "tools/observe-20.json",
-      "index": 0
-    },
-    {
-      "file": "tools/community.json",
       "index": 0
     },
     {
@@ -1068,28 +1141,36 @@
       "index": 1
     },
     {
+      "file": "tools/community.json",
+      "index": 0
+    },
+    {
       "file": "tools/observe-21.json",
       "index": 0
     },
     {
-      "file": "tools/community.json",
+      "file": "tools/observe-21.json",
       "index": 1
     },
     {
-      "file": "tools/observe-21.json",
+      "file": "tools/community.json",
       "index": 1
     },
     {
       "file": "tools/observe-22.json",
       "index": 0
+    },
+    {
+      "file": "tools/observe-22.json",
+      "index": 1
     },
     {
       "file": "tools/community-2.json",
       "index": 0
     },
     {
-      "file": "tools/observe-22.json",
-      "index": 1
+      "file": "tools/observe-23.json",
+      "index": 0
     },
     {
       "file": "tools/community-2.json",
@@ -1108,35 +1189,27 @@
       "index": 0
     },
     {
-      "file": "tools/livestock-4.json",
-      "index": 1
-    },
-    {
       "file": "tools/livestock-5.json",
       "index": 0
     },
     {
-      "file": "tools/field-work-13.json",
-      "index": 2
-    },
-    {
-      "file": "tools/field-work-14.json",
-      "index": 0
+      "file": "tools/livestock-5.json",
+      "index": 1
     },
     {
       "file": "tools/field-work-14.json",
       "index": 1
     },
     {
-      "file": "tools/livestock-5.json",
+      "file": "tools/field-work-15.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-15.json",
       "index": 1
     },
     {
       "file": "tools/livestock-6.json",
-      "index": 0
-    },
-    {
-      "file": "tools/observe-23.json",
       "index": 0
     },
     {
@@ -1152,12 +1225,16 @@
       "index": 0
     },
     {
-      "file": "tools/field-work-14.json",
-      "index": 2
+      "file": "tools/observe-24.json",
+      "index": 0
     },
     {
       "file": "tools/livestock-7.json",
       "index": 1
+    },
+    {
+      "file": "tools/field-work-16.json",
+      "index": 0
     },
     {
       "file": "tools/livestock-8.json",
@@ -1198,38 +1275,38 @@
     {
       "file": "tools/livestock-12.json",
       "index": 1
+    },
+    {
+      "file": "tools/livestock-13.json",
+      "index": 0
     },
     {
       "file": "tools/labor-8.json",
       "index": 1
     },
     {
-      "file": "tools/operations-8.json",
-      "index": 2
-    },
-    {
       "file": "tools/operations-9.json",
       "index": 0
     },
     {
       "file": "tools/operations-9.json",
-      "index": 1
-    },
-    {
-      "file": "tools/livestock-12.json",
-      "index": 2
-    },
-    {
-      "file": "tools/observe-23.json",
-      "index": 2
-    },
-    {
-      "file": "tools/compliance-3.json",
       "index": 1
     },
     {
       "file": "tools/operations-10.json",
       "index": 0
+    },
+    {
+      "file": "tools/livestock-13.json",
+      "index": 1
+    },
+    {
+      "file": "tools/observe-24.json",
+      "index": 1
+    },
+    {
+      "file": "tools/compliance-3.json",
+      "index": 1
     },
     {
       "file": "tools/operations-10.json",
@@ -1248,19 +1325,7 @@
       "index": 0
     },
     {
-      "file": "tools/compliance-3.json",
-      "index": 2
-    },
-    {
-      "file": "tools/finance-13.json",
-      "index": 1
-    },
-    {
-      "file": "tools/finance-14.json",
-      "index": 0
-    },
-    {
-      "file": "tools/finance-14.json",
+      "file": "tools/operations-12.json",
       "index": 1
     },
     {
@@ -1268,11 +1333,27 @@
       "index": 0
     },
     {
+      "file": "tools/finance-15.json",
+      "index": 1
+    },
+    {
+      "file": "tools/finance-16.json",
+      "index": 0
+    },
+    {
+      "file": "tools/finance-16.json",
+      "index": 1
+    },
+    {
+      "file": "tools/compliance-4.json",
+      "index": 1
+    },
+    {
       "file": "tools/labor-9.json",
       "index": 0
     },
     {
-      "file": "tools/observe-24.json",
+      "file": "tools/observe-25.json",
       "index": 0
     },
     {
@@ -1284,7 +1365,7 @@
       "index": 0
     },
     {
-      "file": "tools/observe-24.json",
+      "file": "tools/observe-25.json",
       "index": 1
     },
     {
@@ -1304,20 +1385,20 @@
       "index": 1
     },
     {
-      "file": "tools/leases-4.json",
-      "index": 1
-    },
-    {
-      "file": "tools/leases-5.json",
+      "file": "tools/leases-6.json",
       "index": 0
     },
     {
-      "file": "tools/observe-24.json",
-      "index": 2
+      "file": "tools/leases-6.json",
+      "index": 1
     },
     {
-      "file": "tools/leases-5.json",
-      "index": 1
+      "file": "tools/observe-26.json",
+      "index": 0
+    },
+    {
+      "file": "tools/leases-7.json",
+      "index": 0
     },
     {
       "file": "tools/negotiation.json",
@@ -1328,8 +1409,8 @@
       "index": 0
     },
     {
-      "file": "tools/field-work-15.json",
-      "index": 0
+      "file": "tools/field-work-16.json",
+      "index": 1
     },
     {
       "file": "tools/options.json",
@@ -1348,51 +1429,51 @@
       "index": 1
     },
     {
-      "file": "tools/labor-9.json",
-      "index": 2
+      "file": "tools/labor-10.json",
+      "index": 0
     },
     {
       "file": "tools/human-baseline.json",
       "index": 0
     },
     {
-      "file": "tools/markets-9.json",
+      "file": "tools/markets-11.json",
       "index": 0
     },
     {
       "file": "tools/labor-10.json",
-      "index": 0
+      "index": 1
     },
     {
       "file": "tools/climate.json",
       "index": 0
     },
     {
-      "file": "tools/labor-10.json",
-      "index": 1
+      "file": "tools/labor-11.json",
+      "index": 0
     },
     {
       "file": "tools/management-zones.json",
       "index": 0
     },
     {
-      "file": "tools/field-work-15.json",
-      "index": 1
+      "file": "tools/field-work-17.json",
+      "index": 0
     },
     {
-      "file": "tools/labor-10.json",
-      "index": 2
+      "file": "tools/labor-11.json",
+      "index": 1
     },
     {
       "file": "tools/genetics.json",
       "index": 0
     },
     {
-      "file": "tools/livestock-13.json",
+      "file": "tools/livestock-14.json",
       "index": 0
     },
     {
-      "file": "tools/labor-11.json",
+      "file": "tools/labor-12.json",
       "index": 0
     },
     {
@@ -1400,7 +1481,7 @@
       "index": 0
     },
     {
-      "file": "tools/labor-11.json",
+      "file": "tools/labor-12.json",
       "index": 1
     },
     {
@@ -1408,16 +1489,16 @@
       "index": 0
     },
     {
-      "file": "tools/labor-11.json",
-      "index": 2
+      "file": "tools/labor-13.json",
+      "index": 0
     },
     {
       "file": "tools/negotiation.json",
       "index": 1
     },
     {
-      "file": "tools/labor-12.json",
-      "index": 0
+      "file": "tools/labor-13.json",
+      "index": 1
     },
     {
       "file": "tools/negotiation-2.json",
@@ -1436,15 +1517,15 @@
       "index": 0
     },
     {
-      "file": "tools/markets-9.json",
+      "file": "tools/markets-11.json",
       "index": 1
     },
     {
-      "file": "tools/markets-9.json",
+      "file": "tools/markets-11.json",
       "index": 2
     },
     {
-      "file": "tools/markets-10.json",
+      "file": "tools/markets-12.json",
       "index": 0
     },
     {
@@ -1460,31 +1541,31 @@
       "index": 1
     },
     {
-      "file": "tools/markets-10.json",
+      "file": "tools/markets-12.json",
       "index": 1
     },
     {
-      "file": "tools/livestock-13.json",
+      "file": "tools/livestock-14.json",
       "index": 1
     },
     {
-      "file": "tools/markets-10.json",
+      "file": "tools/markets-12.json",
       "index": 2
     },
     {
-      "file": "tools/livestock-14.json",
+      "file": "tools/livestock-15.json",
       "index": 0
     },
     {
-      "file": "tools/markets-11.json",
+      "file": "tools/markets-13.json",
       "index": 0
     },
     {
-      "file": "tools/livestock-14.json",
+      "file": "tools/livestock-15.json",
       "index": 1
     },
     {
-      "file": "tools/markets-11.json",
+      "file": "tools/markets-13.json",
       "index": 1
     },
     {
@@ -1492,7 +1573,7 @@
       "index": 1
     },
     {
-      "file": "tools/markets-11.json",
+      "file": "tools/markets-13.json",
       "index": 2
     },
     {
@@ -1500,7 +1581,7 @@
       "index": 0
     },
     {
-      "file": "tools/markets-12.json",
+      "file": "tools/markets-14.json",
       "index": 0
     },
     {
@@ -1508,7 +1589,7 @@
       "index": 0
     },
     {
-      "file": "tools/markets-12.json",
+      "file": "tools/markets-14.json",
       "index": 1
     },
     {
@@ -1516,40 +1597,16 @@
       "index": 1
     },
     {
-      "file": "tools/competitors.json",
-      "index": 2
+      "file": "tools/competitors-2.json",
+      "index": 0
     },
     {
       "file": "tools/season.json",
       "index": 0
     },
     {
-      "file": "tools/field-work-15.json",
-      "index": 2
-    },
-    {
-      "file": "tools/field-work-16.json",
-      "index": 0
-    },
-    {
-      "file": "tools/field-work-16.json",
-      "index": 1
-    },
-    {
-      "file": "tools/field-work-16.json",
-      "index": 2
-    },
-    {
-      "file": "tools/field-work-17.json",
-      "index": 0
-    },
-    {
       "file": "tools/field-work-17.json",
       "index": 1
-    },
-    {
-      "file": "tools/field-work-17.json",
-      "index": 2
     },
     {
       "file": "tools/field-work-18.json",
@@ -1560,10 +1617,6 @@
       "index": 1
     },
     {
-      "file": "tools/field-work-18.json",
-      "index": 2
-    },
-    {
       "file": "tools/field-work-19.json",
       "index": 0
     },
@@ -1572,32 +1625,12 @@
       "index": 1
     },
     {
-      "file": "tools/field-work-19.json",
-      "index": 2
-    },
-    {
-      "file": "tools/livestock-14.json",
-      "index": 2
-    },
-    {
       "file": "tools/field-work-20.json",
       "index": 0
     },
     {
-      "file": "tools/livestock-15.json",
-      "index": 0
-    },
-    {
-      "file": "tools/livestock-15.json",
-      "index": 1
-    },
-    {
       "file": "tools/field-work-20.json",
       "index": 1
-    },
-    {
-      "file": "tools/field-work-20.json",
-      "index": 2
     },
     {
       "file": "tools/field-work-21.json",
@@ -1612,31 +1645,19 @@
       "index": 2
     },
     {
-      "file": "tools/livestock-15.json",
-      "index": 2
-    },
-    {
-      "file": "tools/finance-14.json",
-      "index": 2
-    },
-    {
       "file": "tools/field-work-22.json",
       "index": 0
-    },
-    {
-      "file": "tools/markets-12.json",
-      "index": 2
     },
     {
       "file": "tools/field-work-22.json",
       "index": 1
     },
     {
-      "file": "tools/field-work-22.json",
-      "index": 2
+      "file": "tools/field-work-23.json",
+      "index": 0
     },
     {
-      "file": "tools/field-work-23.json",
+      "file": "tools/livestock-16.json",
       "index": 0
     },
     {
@@ -1644,7 +1665,11 @@
       "index": 1
     },
     {
-      "file": "tools/field-work-23.json",
+      "file": "tools/livestock-16.json",
+      "index": 1
+    },
+    {
+      "file": "tools/livestock-16.json",
       "index": 2
     },
     {
@@ -1656,7 +1681,67 @@
       "index": 1
     },
     {
-      "file": "tools/operations-12.json",
+      "file": "tools/field-work-24.json",
+      "index": 2
+    },
+    {
+      "file": "tools/field-work-25.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-25.json",
+      "index": 1
+    },
+    {
+      "file": "tools/field-work-25.json",
+      "index": 2
+    },
+    {
+      "file": "tools/field-work-26.json",
+      "index": 0
+    },
+    {
+      "file": "tools/livestock-17.json",
+      "index": 0
+    },
+    {
+      "file": "tools/finance-17.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-26.json",
+      "index": 1
+    },
+    {
+      "file": "tools/markets-14.json",
+      "index": 2
+    },
+    {
+      "file": "tools/field-work-27.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-27.json",
+      "index": 1
+    },
+    {
+      "file": "tools/field-work-27.json",
+      "index": 2
+    },
+    {
+      "file": "tools/field-work-28.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-28.json",
+      "index": 1
+    },
+    {
+      "file": "tools/field-work-29.json",
+      "index": 0
+    },
+    {
+      "file": "tools/field-work-29.json",
       "index": 1
     },
     {
@@ -1666,6 +1751,10 @@
     {
       "file": "tools/operations-13.json",
       "index": 1
+    },
+    {
+      "file": "tools/operations-14.json",
+      "index": 0
     }
   ]
 }

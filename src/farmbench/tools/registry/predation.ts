@@ -26,7 +26,7 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_predation',
       phase: 'M/A/E',
       description:
-        'Livestock predation and barn hygiene: opt a herd in, install priced controls (lethal trapping needs a permit), choose dead-stock disposal, run a paid barn-hygiene round, or read status. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
+        'Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
       invoke: (
         state: FarmState,
         args: unknown,

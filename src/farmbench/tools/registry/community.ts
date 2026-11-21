@@ -6,6 +6,7 @@ import {
   findNeighbour,
   neighbourReputationKey,
 } from '../../engine/community.ts';
+import { withLeaseAnnualRent } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   adjustReputation,
@@ -268,7 +269,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'share_equipment',
       phase: 'M/A/E',
       description:
-        'Lend or borrow a machine with a neighbour. Builds standing and books a small custom-work fee; requires an owned machine.',
+        'Lend or borrow a machine with a neighbour. direction=lend collects a positive custom-work fee (income); direction=borrow pays one (expense). Builds standing; requires an owned machine.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const neighbourId = stringArgAny(input, 'neighbourId', 'neighbour_id');
@@ -283,6 +284,19 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             data: { prerequisite: 'owned machine' },
           };
         }
+        const rawDirection = stringArgAny(input, 'direction', 'mode');
+        if (
+          rawDirection !== '' &&
+          rawDirection !== 'lend' &&
+          rawDirection !== 'borrow'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { direction: rawDirection },
+          };
+        }
+        const direction = rawDirection === 'borrow' ? 'borrow' : 'lend';
         const feeCents = numberArg(input, 'feeCents', 5_000);
         if (!Number.isSafeInteger(feeCents) || feeCents < 0) {
           return { state, code: 'VALIDATION_ERROR', data: { feeCents } };
@@ -294,13 +308,19 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
                 `Equipment share with ${neighbour.name}`,
                 feeCents,
                 'custom_work',
-                'debit',
+                direction === 'lend' ? 'credit' : 'debit',
               )
             : state;
         return {
           state: adjustNeighbourStanding(paid, neighbourId, 5, state.clock),
           code: 'OK',
-          data: { neighbourId, feeCents, standingGain: 5 },
+          data: {
+            neighbourId,
+            feeCents,
+            direction,
+            standingGain: 5,
+            cashDeltaCents: direction === 'lend' ? feeCents : -feeCents,
+          },
         };
       },
     },
@@ -526,13 +546,20 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const discountCents = Math.round(
           (agreement.annualRentCents * discountPct) / 100,
         );
+        const updated = withLeaseAnnualRent(
+          agreement,
+          agreement.annualRentCents - discountCents,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const agreements = (state.leases?.agreements ?? []).map((candidate) =>
-          candidate.leaseId === leaseId
-            ? {
-                ...candidate,
-                annualRentCents: candidate.annualRentCents - discountCents,
-              }
-            : candidate,
+          candidate.leaseId === leaseId ? updated : candidate,
+        );
+        const rentParcelId = agreement.parcelId ?? agreement.leaseId;
+        const parcels = state.land.parcels.map((parcel) =>
+          parcel.parcelId === rentParcelId
+            ? { ...parcel, annualRentCents: updated.annualRentCents }
+            : parcel,
         );
         return {
           state: {
@@ -544,9 +571,16 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               state.clock,
             ),
             leases: { agreements },
+            land: { ...state.land, parcels },
           },
           code: 'OK',
-          data: { leaseId, discountPct, discountCents },
+          data: {
+            leaseId,
+            discountPct,
+            discountCents,
+            annualRentCents: updated.annualRentCents,
+            installments: updated.installments,
+          },
         };
       },
     },

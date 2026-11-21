@@ -7,7 +7,7 @@
  */
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, InventoryLotState } from './state/types.ts';
 
 /** Published post-harvest line profiles (provisional bands). */
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
@@ -100,6 +100,7 @@ export type PostharvestResult =
       readonly state: FarmState;
       readonly revenueCents: number;
       readonly costCents: number;
+      readonly lotId?: string;
     }
   | { readonly ok: false; readonly code: string };
 
@@ -224,13 +225,26 @@ export function processHarvestLot(
     0,
     processedValue - Math.round(valuePerKg * keptKg),
   );
-  const inventory = [...state.inventory];
-  inventory[index] = {
+  const gradedLot: InventoryLotState = {
+    id: `${lot.id}-GRADED`,
+    productId: lot.productId,
+    unit: lot.unit,
+    quantity: keptKg,
+    valueCents: processedValue,
+    grade: profile.grade,
+    ...(lot.seedLotId === undefined ? {} : { seedLotId: lot.seedLotId }),
+  };
+  const rawLot: InventoryLotState = {
     ...lot,
     quantity: Math.max(0, lot.quantity - quantityKg),
-    valueCents: processedValue + remainingValue,
-    grade: profile.grade,
+    valueCents: remainingValue,
   };
+  const inventory = [
+    ...state.inventory.slice(0, index),
+    rawLot,
+    gradedLot,
+    ...state.inventory.slice(index + 1),
+  ];
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -245,6 +259,7 @@ export function processHarvestLot(
     ok: true,
     revenueCents: premiumCents,
     costCents,
+    lotId: gradedLot.id,
     state: {
       ...state,
       inventory,

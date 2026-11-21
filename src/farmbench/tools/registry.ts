@@ -261,6 +261,24 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['mm', 'depthMm', 'depth_mm'],
   ],
   terminate_crop: [['field_id', 'fieldId']],
+  create_lease: [['parcelId', 'parcel_id']],
+  lease_pasture: [
+    ['acres', 'animalUnitMonths', 'animal_unit_months'],
+    [
+      'rateCentsPerAcre',
+      'rate_cents_per_acre',
+      'rateCentsPerAum',
+      'rate_cents_per_aum',
+    ],
+  ],
+  bid_on_land_auction: [
+    ['auctionId', 'auction_id'],
+    ['bidCents', 'bidCentsPerAcre', 'bid'],
+  ],
+  settle_crop_share: [['leaseId', 'lease_id']],
+  request_rent_renegotiation: [['leaseId', 'lease_id']],
+  give_lease_notice: [['leaseId', 'lease_id']],
+  terminate_lease: [['leaseId', 'lease_id']],
 };
 
 /** Broad closed validation keys, including aliases the static sets omit. */

@@ -1,10 +1,14 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
 import { errorMessage } from '../../core/errors.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
 
+import { STORY_COUNTY_LAND } from '../../engine/calibrated-finance.ts';
 import {
   CROP_SHARE_KIND,
   createLeaseAgreement,
   cropShareSettlement,
+  LEASE_INSTALLMENT_DAYS,
+  type LeaseStructure,
   leaseStructureSettlement,
 } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -13,7 +17,7 @@ import {
   parcelCapitalGainCents,
   parcelClosingCostsCents,
 } from '../../engine/parcel-transfers.ts';
-import { createSoil } from '../../engine/soil.ts';
+import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import {
   asRecord,
   numberArg,
@@ -26,6 +30,36 @@ import {
 /** Provisional CRP rental payment (cents/acre/year). */
 export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
 
+/** Notice code emitted when a termination notice is filed. */
+const LEASE_NOTICE_GIVEN_CODE = 'LEASE_NOTICE_GIVEN';
+
+/** Lease structures accepted by the creation tools. */
+const LEASE_STRUCTURES: ReadonlySet<string> = new Set([
+  'fixed',
+  'flex',
+  'crop_share',
+  'grazing',
+]);
+
+/** Provisional soil texture proxy for a catalog soil class. */
+function soilTextureForClass(soilClass: string): SoilTexture {
+  if (soilClass.startsWith('A')) return 'silt_loam';
+  if (soilClass.startsWith('C')) return 'clay_loam';
+  return 'loam';
+}
+
+/** Monotonic field id that survives sell-then-rebuy pivots. */
+function nextFieldId(state: {
+  readonly fields: readonly { readonly id: string }[];
+}): string {
+  let largest = 0;
+  for (const field of state.fields) {
+    const match = /^F-(\d+)$/.exec(field.id);
+    if (match !== null) largest = Math.max(largest, Number(match[1]));
+  }
+  return `F-${String(largest + 1).padStart(3, '0')}`;
+}
+
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared leases tool entries constant used across leases calculations. */
 export const leasesToolEntries: readonly OrderedToolDefinition[] = [
@@ -36,21 +70,106 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'leases',
       action: 'create',
       phase: 'M/A/E',
-      description: 'Create a lease agreement.',
-      invoke: (state, args) => {
+      description:
+        'Lease a catalog parcel for cash rent. Requires parcelId; materializes a leased parcel and a plantable field. Rent defaults to the Story County cash-rent band when no rate is supplied.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
+        if (parcelId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'parcelId', reason: 'a catalog parcel is required' },
+          };
+        }
+        const parcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        if (parcel === undefined) {
+          return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
+        }
+        if (state.land.parcels.some((held) => held.parcelId === parcel.id)) {
+          return { state, code: 'ALREADY_HELD', data: { parcelId } };
+        }
+        const acres = numberArg(input, 'acres', parcel.acres);
+        if (!Number.isFinite(acres) || acres <= 0 || acres > parcel.acres) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'acres', acres, parcelAcres: parcel.acres },
+          };
+        }
+        const annualRentCentsPerAcre = numberArg(
+          input,
+          'annualRentCentsPerAcre',
+          STORY_COUNTY_LAND.cashRentCentsPerAcre.overall,
+        );
+        if (
+          !Number.isFinite(annualRentCentsPerAcre) ||
+          annualRentCentsPerAcre <= 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'annualRentCentsPerAcre', annualRentCentsPerAcre },
+          };
+        }
+        const structureRaw = stringArg(input, 'structure') || 'fixed';
+        if (!LEASE_STRUCTURES.has(structureRaw)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'structure', structure: structureRaw },
+          };
+        }
+        const structure = structureRaw as LeaseStructure;
         const lease = createLeaseAgreement({
           leaseId:
             stringArg(input, 'leaseId') ||
             `LEASE-${(state.leases?.agreements.length ?? 0) + 1}`,
-          acres: numberArg(input, 'acres', 0),
-          annualRentCentsPerAcre: numberArg(input, 'annualRentCentsPerAcre', 0),
+          acres,
+          annualRentCentsPerAcre,
+          structure,
+          parcelId: parcel.id,
+          source: 'negotiated',
         });
-        const agreements = [...(state.leases?.agreements ?? []), lease];
+        const fieldId = nextFieldId(state);
+        const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
         return {
-          state: { ...state, leases: { agreements } },
+          state: {
+            ...state,
+            leases: {
+              agreements: [...(state.leases?.agreements ?? []), lease],
+            },
+            land: {
+              parcels: [
+                ...state.land.parcels,
+                {
+                  parcelId: parcel.id,
+                  acres,
+                  soilClass: parcel.soil_class,
+                  tenure: 'leased' as const,
+                  annualRentCents: lease.annualRentCents,
+                },
+              ],
+            },
+            fields: [
+              ...state.fields,
+              {
+                id: fieldId,
+                parcelId: parcel.id,
+                acres,
+                widthM: sideM,
+                lengthM: sideM,
+                soilClass: parcel.soil_class,
+                trafficable: true,
+                gddAccrued: 0,
+                soil: createSoil(soilTextureForClass(parcel.soil_class)),
+              },
+            ],
+          },
           code: 'OK',
-          data: lease,
+          data: { ...lease, fieldId },
         };
       },
     },
@@ -124,7 +243,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           10,
           Math.round(Math.sqrt(parcel.acres * 4046.8564224)),
         );
-        const fieldId = `F-${String(state.fields.length + 1).padStart(3, '0')}`;
+        const fieldId = nextFieldId(state);
         return {
           state: {
             ...state,
@@ -142,7 +261,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   soilClass: parcel.soil_class,
                   tenure: 'owned' as const,
                   annualRentCents: null,
-                  marketValueCents: priceCents,
+                  marketValueCents: totalCents,
                 },
               ],
             },
@@ -157,7 +276,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 soilClass: parcel.soil_class,
                 trafficable: true,
                 gddAccrued: 0,
-                soil: createSoil('loam'),
+                soil: createSoil(soilTextureForClass(parcel.soil_class)),
               },
             ],
           },
@@ -242,10 +361,12 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           salePriceCents,
           costBasisCents,
         );
+        const bookBasisCents = Math.min(costBasisCents, salePriceCents);
+        const realizedGainCents = salePriceCents - bookBasisCents;
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
-          `Sell land ${parcelId}`,
+          `Sell land ${parcelId} (gain ${capitalGainCents}c)`,
           [
             {
               accountId: 'cash',
@@ -255,8 +376,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'land',
               direction: 'credit',
-              amountCents: salePriceCents,
+              amountCents: bookBasisCents,
             },
+            ...(realizedGainCents > 0
+              ? [
+                  {
+                    accountId: 'other_income',
+                    direction: 'credit' as const,
+                    amountCents: realizedGainCents,
+                  },
+                ]
+              : []),
           ],
         );
         return {
@@ -331,21 +461,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'grazing lease rent must be positive' },
           };
         }
+        const acres =
+          typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 1;
         const lease = createLeaseAgreement({
           leaseId:
             stringArg(input, 'leaseId') ||
             `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`,
-          acres: typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 0,
-          annualRentCentsPerAcre:
-            typeof rawAcres === 'number' && rawAcres > 0
-              ? Math.round(annualRentCents / rawAcres)
-              : 0,
+          acres,
+          annualRentCentsPerAcre: Math.round(annualRentCents / acres),
+          annualRentCents,
+          structure: 'grazing',
         });
         const agreements = [...(state.leases?.agreements ?? []), lease];
         return {
           state: { ...state, leases: { agreements } },
           code: 'OK',
-          data: { ...lease, annualRentCents },
+          data: lease,
         };
       },
     },
@@ -451,7 +582,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           'priceCentsPerUnit',
           numberArg(input, 'price', 0),
         );
-        const landlordSharePct = numberArg(input, 'landlordSharePct', 0.25);
+        const landlordSharePct = numberArg(input, 'landlordSharePct', 0.5);
         const inputCostCents = Math.round(
           numberArg(input, 'inputCostCents', 0),
         );
@@ -511,6 +642,177 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             landlordCents: settlement.landlordCents,
             tenantCents: settlement.tenantCents,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 29.6,
+    tool: {
+      name: 'get_lease_status',
+      domain: 'leases',
+      action: 'get_lease_status',
+      phase: '*',
+      description:
+        'Return the current lease agreements with structure, annual rent, installments, notice/renewal days and the next rent due date.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requested = stringArgAny(input, 'leaseId', 'lease_id');
+        const agreements = (state.leases?.agreements ?? []).filter(
+          (agreement) =>
+            requested.length === 0 || agreement.leaseId === requested,
+        );
+        if (requested.length > 0 && agreements.length === 0) {
+          return { state, code: 'UNKNOWN_LEASE', data: { leaseId: requested } };
+        }
+        const applications = state.programsState?.applications ?? [];
+        const leases = agreements.map((agreement) => {
+          const notice = applications.find((entry) =>
+            entry.startsWith(`lease_notice:${agreement.leaseId}:`),
+          );
+          const upcoming = LEASE_INSTALLMENT_DAYS.map((day, index) => ({
+            day,
+            amountCents: agreement.installments[index] ?? 0,
+            unpaid:
+              !agreement.terminated &&
+              (agreement.structure ?? 'fixed') !== 'flex' &&
+              (agreement.structure ?? 'fixed') !== 'crop_share' &&
+              day >= state.clock.day,
+          }));
+          return {
+            ...agreement,
+            structure: agreement.structure ?? 'fixed',
+            noticeFiledDay:
+              notice === undefined ? null : Number(notice.split(':')[2]),
+            upcomingRent: upcoming,
+          };
+        });
+        return { state, code: 'OK', data: { leases } };
+      },
+    },
+  },
+  {
+    order: 29.7,
+    tool: {
+      name: 'give_lease_notice',
+      domain: 'leases',
+      action: 'give_lease_notice',
+      phase: 'M/A/E',
+      description:
+        'Give termination notice for a lease on or before its notice day; a timely notice ends the lease at renewal instead of auto-renewing.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
+        const agreement = (state.leases?.agreements ?? []).find(
+          (candidate) => candidate.leaseId === leaseId,
+        );
+        if (agreement === undefined) {
+          return { state, code: 'UNKNOWN_LEASE', data: { leaseId } };
+        }
+        if (agreement.terminated) {
+          return { state, code: 'LEASE_TERMINATED', data: { leaseId } };
+        }
+        const filedDay = Math.round(
+          numberArg(input, 'filedDay', state.clock.day),
+        );
+        if (!Number.isSafeInteger(filedDay) || filedDay < 1 || filedDay > 365) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'filedDay', filedDay },
+          };
+        }
+        const key = `lease_notice:${leaseId}:${filedDay}`;
+        const applications = state.programsState?.applications ?? [];
+        const nextApplications = [
+          ...applications.filter(
+            (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
+          ),
+          key,
+        ];
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: uniqueNoticeId(
+                  `LEASE_NOTICE_GIVEN-${leaseId}-${state.clock.yearIndex}`,
+                  state.notices,
+                ),
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: LEASE_NOTICE_GIVEN_CODE,
+                message: `Termination notice filed for lease ${leaseId} on day ${filedDay}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            leaseId,
+            filedDay,
+            noticeDay: agreement.noticeDay,
+            timely: filedDay <= agreement.noticeDay,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 29.8,
+    tool: {
+      name: 'terminate_lease',
+      domain: 'leases',
+      action: 'terminate_lease',
+      phase: 'M/A/E',
+      description:
+        'Terminate a lease immediately, stopping all future cash-rent installments and scheduled share settlements.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const leaseId = stringArgAny(input, 'leaseId', 'lease_id');
+        const agreement = (state.leases?.agreements ?? []).find(
+          (candidate) => candidate.leaseId === leaseId,
+        );
+        if (agreement === undefined) {
+          return { state, code: 'UNKNOWN_LEASE', data: { leaseId } };
+        }
+        if (agreement.terminated) {
+          return { state, code: 'LEASE_TERMINATED', data: { leaseId } };
+        }
+        const agreements = (state.leases?.agreements ?? []).map((candidate) =>
+          candidate.leaseId === leaseId
+            ? { ...candidate, terminated: true }
+            : candidate,
+        );
+        return {
+          state: {
+            ...state,
+            leases: { agreements },
+            scheduled: state.scheduled.filter(
+              (item) => item.productId !== leaseId,
+            ),
+            notices: [
+              ...state.notices,
+              {
+                id: uniqueNoticeId(
+                  `LEASE_TERMINATED-${leaseId}-${state.clock.yearIndex}`,
+                  state.notices,
+                ),
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: 'LEASE_TERMINATED',
+                message: `Lease ${leaseId} terminated; future rent stopped`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: { leaseId, terminated: true },
         };
       },
     },

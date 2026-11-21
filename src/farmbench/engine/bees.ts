@@ -13,10 +13,16 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  buyerStanding,
   forageIndex,
 } from './apiary-quality.ts';
+import {
+  APIARY_BLOOM_CALENDAR,
+  CALIBRATED_APIARY,
+} from './calibrated-livestock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { beeFeedTicksRemaining } from './operational-rule-helpers.ts';
+import type { FarmState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
 
 /** Structured colony state exchanged between bees callers. */
@@ -40,6 +46,20 @@ export interface MiteTreatmentState {
 
 /** Named apiary placement variant used across bees. */
 export type ApiaryPlacement = 'yard' | 'near_bloom' | 'spray_adjacent';
+
+/** Fallback near-bloom placement factor when the apiary catalog is unavailable. */
+export const DEFAULT_NEAR_BLOOM_PLACEMENT_FACTOR = 1.15;
+
+/** Single source of truth for the forage multiplier of an apiary placement. */
+export function apiaryPlacementFactor(
+  site: ApiaryPlacement,
+  catalogNearBloomFactor?: number | undefined,
+): number {
+  if (site !== 'near_bloom') return 1;
+  return Number.isFinite(catalogNearBloomFactor)
+    ? (catalogNearBloomFactor as number)
+    : DEFAULT_NEAR_BLOOM_PLACEMENT_FACTOR;
+}
 
 /** Checks whether a value names one of the supported apiary placements. */
 export function isApiaryPlacement(value: string): value is ApiaryPlacement {
@@ -112,6 +132,42 @@ export interface ApiaryPollinationContract {
   readonly status: 'accepted' | 'settled';
   readonly fulfilledColonies?: number;
   readonly settlementCents?: number;
+  readonly pollinationDelivered?: boolean;
+  readonly settlementNote?: string;
+}
+
+/** Standing derived from settled contracts and residue history, not self-reporting. */
+export function derivedApiaryBuyerStanding(
+  state: FarmState,
+): ApiaryBuyerStandingState {
+  const contracts = state.apiaryContracts ?? [];
+  const deliveredContracts = contracts.filter(
+    (contract) => contract.status === 'settled',
+  ).length;
+  const missedContracts = contracts.filter(
+    (contract) =>
+      contract.status === 'accepted' && contract.endDay < state.clock.day,
+  ).length;
+  const residueViolations = state.apiary.filter(
+    (entry) => entry.colony.chemicalResidueViolation === true,
+  ).length;
+  const yearsTrading = state.clock.yearIndex + 1;
+  const standing = buyerStanding({
+    deliveredContracts,
+    missedContracts,
+    residueViolations,
+    yearsTrading,
+  });
+  return {
+    score: standing.score,
+    band: standing.band,
+    deliveredContracts,
+    missedContracts,
+    residueViolations,
+    yearsTrading,
+    lastUpdateYearIndex: state.clock.yearIndex,
+    lastUpdateDay: state.clock.day,
+  };
 }
 
 /** Structured bee update exchanged between bees callers. */
@@ -168,6 +224,9 @@ export const HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK = 3;
 
 /** Late-sale discount share on honey the channel and store cannot take. */
 export const HONEY_OVERSUPPLY_DISCOUNT_SHARE = 0.25;
+
+/** Share of the contract fee retained when no field pollination was delivered. */
+export const POLLINATION_BOOKING_FEE_SHARE = 0.25;
 
 /** Colony health lost to an unplanned hive move (logged stress). */
 export const UNPLANNED_HIVE_MOVE_HEALTH_LOSS = 3;
@@ -288,6 +347,12 @@ const REQUIRED_HIVES_PER_ACRE: Readonly<Record<string, number>> = {
   sunflower: 0.5,
   potato: 0.5,
   soybean: 0.25,
+  apple: 1.0,
+  almond: 2.0,
+  buckwheat: 0.5,
+  cucumber: 1.0,
+  melon: 1.0,
+  berry: 1.0,
 };
 
 const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
@@ -296,6 +361,12 @@ const CROP_SENSITIVITY: Readonly<Record<string, number>> = {
   sunflower: 0.7,
   potato: 0.7,
   soybean: 0.25,
+  apple: 0.9,
+  almond: 1.0,
+  buckwheat: 0.8,
+  cucumber: 0.9,
+  melon: 0.9,
+  berry: 0.9,
 };
 
 /** Returns the configured hive density for a crop, or zero when it has no requirement. */
@@ -306,6 +377,18 @@ export function requiredHivesPerAcre(cropId: string): number {
 /** Returns how strongly a crop's yield responds to pollination. */
 export function pollinationSensitivity(cropId: string): number {
   return CROP_SENSITIVITY[cropId] ?? 0;
+}
+
+/** True when a calendar day falls inside any calibrated bloom window. */
+export function apiaryBloomActive(day: number): boolean {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) return false;
+  return APIARY_BLOOM_CALENDAR.some((window) => {
+    const start = (window.startMonth - 1) * 30 + window.startDay;
+    const end = (window.endMonth - 1) * 30 + window.endDay;
+    return start <= end
+      ? day >= start && day <= end
+      : day >= start || day <= end;
+  });
 }
 
 /** Returns the adjustment factor for pollination under current conditions. */
@@ -395,6 +478,88 @@ export function effectiveHives(
   );
 }
 
+/** Due work and risks for the agent's apiary enterprise. */
+export function apiaryAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+  }[] = [];
+  if (state.apiary.length > 0 && !apiaryBloomActive(state.clock.day)) {
+    alerts.push({
+      id: 'apiary:bloom',
+      kind: 'event',
+      message: 'Outside calibrated bloom windows: expect limited nectar flow',
+      severity: 'low',
+    });
+  }
+  for (const entry of state.apiary) {
+    const colony = entry.colony;
+    if (colony.population <= 0) {
+      alerts.push({
+        id: `apiary:dead:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} has no live population`,
+        severity: 'high',
+      });
+      continue;
+    }
+    if (colony.healthPct < 50) {
+      alerts.push({
+        id: `apiary:health:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} colony health is ${Math.round(colony.healthPct)}%`,
+        severity: 'high',
+      });
+    }
+    if (colony.miteLevel > 0.4) {
+      alerts.push({
+        id: `apiary:mite:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} mite load ${Math.round(colony.miteLevel * 100)}%: treat (manage_bees action:treat)`,
+        severity: colony.miteLevel > 0.6 ? 'high' : 'medium',
+      });
+    }
+    if (entry.queenStatus === 'queenless') {
+      alerts.push({
+        id: `apiary:queen:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} is queenless: requeen (manage_bees action:requeen)`,
+        severity: 'high',
+      });
+    }
+    if (
+      entry.beeFeedTicksRemaining !== undefined &&
+      entry.beeFeedTicksRemaining < 4 * 14
+    ) {
+      alerts.push({
+        id: `apiary:feed:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} winter feed ETA is ${entry.beeFeedTicksRemaining} ticks: feed (manage_bees action:feed)`,
+        severity: 'medium',
+      });
+    }
+    if (
+      entry.honeyWithdrawalUntilTick !== undefined &&
+      entry.honeyWithdrawalUntilTick > state.clock.ticks
+    ) {
+      alerts.push({
+        id: `apiary:withdrawal:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} honey is inside a treatment withdrawal window`,
+        severity: 'medium',
+      });
+    }
+  }
+  return alerts;
+}
+
 /** Creates the daily system that updates colonies and applies apiary contracts. */
 export function createApiarySystem(
   catalog: import('../catalog/schemas.ts').ApiaryCatalog,
@@ -443,7 +608,7 @@ export function createApiarySystem(
       const stockedHerds = state.livestock.filter((herd) => herd.head > 0);
       let beekeeperHit = 0;
       let hiveHazardNotices: typeof state.notices = [];
-      const apiary = state.apiary.map((entry) => {
+      let apiary = state.apiary.map((entry) => {
         const {
           miteTreatment: currentMiteTreatment,
           queenStatus: currentQueenStatus,
@@ -774,15 +939,32 @@ export function createApiarySystem(
         ) {
           return contract;
         }
-        const fulfilledColonies = contract.colonyIds.filter((colonyId) =>
-          apiary.some(
-            (entry) =>
-              entry.colony.id === colonyId &&
-              entry.colony.population > 0 &&
-              entry.colony.healthPct > 0,
-          ),
-        ).length;
-        const settlementCents = contract.feeCentsPerHive * fulfilledColonies;
+        const deliveredColonyIds = contract.colonyIds.filter((colonyId) => {
+          const seam = seamByColony.get(colonyId);
+          if (seam?.fieldId === undefined) return false;
+          const field = state.fields.find(
+            (candidate) => candidate.id === seam.fieldId,
+          );
+          return (
+            field?.cropStand !== undefined &&
+            pollinationSensitivity(field.cropStand.cropId) > 0 &&
+            apiary.some(
+              (entry) =>
+                entry.colony.id === colonyId &&
+                entry.colony.population > 0 &&
+                entry.colony.healthPct > 0,
+            )
+          );
+        });
+        const fulfilledColonies = deliveredColonyIds.length;
+        const settlementCents =
+          fulfilledColonies > 0
+            ? contract.feeCentsPerHive * fulfilledColonies
+            : Math.round(
+                contract.feeCentsPerHive *
+                  contract.colonyIds.length *
+                  POLLINATION_BOOKING_FEE_SHARE,
+              );
         if (!Number.isSafeInteger(settlementCents)) {
           throw new RangeError(
             `pollination contract ${contract.id} settlement is unsafe`,
@@ -794,11 +976,28 @@ export function createApiarySystem(
           status: 'settled' as const,
           fulfilledColonies,
           settlementCents,
+          pollinationDelivered: fulfilledColonies > 0,
+          calibratedFeeBandCentsPerHive:
+            CALIBRATED_APIARY.pollinationContractCentsPerHive,
+          ...(fulfilledColonies === 0
+            ? {
+                settlementNote:
+                  'booking fee only: no field pollination delivery recorded',
+              }
+            : {}),
         };
       });
       if (!Number.isSafeInteger(pollinationRevenueCents)) {
         throw new RangeError('pollination contract settlements are unsafe');
       }
+      const derivedStanding = derivedApiaryBuyerStanding({
+        ...state,
+        apiaryContracts,
+      });
+      apiary = apiary.map((entry) => ({
+        ...entry,
+        buyerStanding: derivedStanding,
+      }));
       if (pollinationRevenueCents > 0) {
         ledger = postLedgerEntry(
           ledger,

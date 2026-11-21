@@ -1,6 +1,11 @@
 /** Agent tool for greenhouse climate control and under-cover IPM. */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import {
+  type BeneficialId,
+  isBeneficialId,
+  releaseBeneficials,
+} from '../../engine/beneficials.ts';
+import {
   enableGreenhouseClimate,
   greenhouseAlerts,
   greenhouseDiseaseFactor,
@@ -74,15 +79,36 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    stickyCount:
+                      greenhouseFor(result.state, fieldId)?.stickyCount ?? 0,
+                  },
                 }
               : { state, code: result.code, data: { fieldId } };
           }
           case 'beneficials': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-            const result = releaseGreenhouseBeneficials(state, fieldId);
+            const requested = stringArgAny(input, 'beneficialId', 'beneficial');
+            const beneficialId: BeneficialId = isBeneficialId(requested)
+              ? requested
+              : 'lady_beetle';
+            const paid = releaseBeneficials(
+              state,
+              fieldId,
+              beneficialId,
+              state.clock,
+            );
+            if (!paid.ok) {
+              return { state, code: paid.code, data: { fieldId } };
+            }
+            const result = releaseGreenhouseBeneficials(paid.state, fieldId);
             return result.ok
-              ? { state: result.state, code: 'OK' as const, data: { fieldId } }
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { fieldId, beneficialId, costCents: paid.costCents },
+                }
               : { state, code: result.code, data: { fieldId } };
           }
           case 'status': {

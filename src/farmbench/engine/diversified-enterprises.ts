@@ -11,6 +11,7 @@ import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -186,8 +187,8 @@ export function hostAgritourism(
   ) {
     return { ok: false, code: 'OUT_OF_SEASON' };
   }
-  // Large public events need liability cover: any active non-crop policy.
-  if (heads > 20 && (state.insurance?.policies ?? []).length === 0) {
+  // Large public events need active non-crop liability cover, not a crop policy.
+  if (!nonCropCoverageForAgritourism(state, heads)) {
     return { ok: false, code: 'INSURANCE_REQUIRED' };
   }
   const current = collection(state);

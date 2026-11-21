@@ -1,4 +1,5 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
+import { grainGradeAfterDrying } from '../../engine/crop-quality.ts';
 import {
   binEntryAllowed,
   type DryerState,
@@ -70,10 +71,11 @@ function rootOccupancyCwt(
 function findOrCreateRootStructure(
   state: FarmState,
   lotId: string,
+  lotUnit: string,
   lotCwt: number,
 ): { readonly structure: StructureState; readonly created: boolean } {
   const existing = state.structures.find((structure) => {
-    if (!isRootWeightUnit(structure.capacityUnit)) return false;
+    if (structure.capacityUnit !== lotUnit) return false;
     if (!Number.isFinite(structure.capacity) || structure.capacity <= 0) {
       return false;
     }
@@ -88,8 +90,8 @@ function findOrCreateRootStructure(
     structure: {
       id: `ROOT-STORE-${state.structures.length + 1}`,
       name: 'Ventilated root store',
-      capacity: capacityCwt,
-      capacityUnit: 'cwt',
+      capacity: Math.ceil(rootQuantityFromCwt(capacityCwt, lotUnit)),
+      capacityUnit: lotUnit,
       condition: 100,
       resaleValueCents: 0,
     },
@@ -102,6 +104,13 @@ function rootQuantityCwt(quantity: number, unit: string): number {
   if (unit === 't') return quantity * CWT_PER_TONNE;
   if (unit === 'short_ton') return quantity * CWT_PER_SHORT_TON;
   return quantity;
+}
+
+/** Converts hundredweight back into the structure's own capacity unit. */
+function rootQuantityFromCwt(cwt: number, unit: string): number {
+  if (unit === 't') return cwt / CWT_PER_TONNE;
+  if (unit === 'short_ton') return cwt / CWT_PER_SHORT_TON;
+  return cwt;
 }
 
 /** Provisional dryer fuel use (litres per bushel per moisture point). */
@@ -455,6 +464,10 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               ...dried.lot,
               quantity: driedQuantity,
               valueCents: Math.round(dryUnitPrice * driedQuantity),
+              grade: grainGradeAfterDrying(
+                lot.grade,
+                dried.lot.moisturePct ?? targetMoisturePct,
+              ),
             };
             if (
               dried.costCents > 0 &&
@@ -581,6 +594,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             quantity: mergedQuantity,
             moisturePct: mergedMoisturePct,
             valueCents: Math.round(unitPrice * mergedQuantity),
+            grade: grainGradeAfterDrying(lot.grade, mergedMoisturePct),
           };
           return {
             state: {
@@ -1335,7 +1349,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         const resolved =
           structure === undefined
-            ? findOrCreateRootStructure(state, lot.id, lotCwt)
+            ? findOrCreateRootStructure(state, lot.id, lot.unit, lotCwt)
             : { structure, created: false };
         const activeStructure = resolved.structure;
         const createdStructure = resolved.created;
@@ -1345,6 +1359,19 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               structures: [...state.structures, activeStructure],
             }
           : state;
+        if (activeStructure.capacityUnit !== lot.unit) {
+          return {
+            state: workingState,
+            code: 'INVALID_ROOT_UNIT',
+            data: {
+              lotId,
+              lotUnit: lot.unit,
+              structureId: activeStructure.id,
+              capacityUnit: activeStructure.capacityUnit,
+              enablingTool: 'build_root_storage',
+            },
+          };
+        }
         if (
           !Number.isFinite(activeStructure.capacity) ||
           activeStructure.capacity <= 0 ||

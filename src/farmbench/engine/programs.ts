@@ -2,6 +2,11 @@
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { createMarketState, marketCrop, marketPrice } from './markets.ts';
+import {
+  decodeNonCropPolicy,
+  nonCropReEnrolledDay,
+  policyActive,
+} from './non-crop-insurance.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface ProgramApplication {
@@ -37,14 +42,49 @@ export function forceMajeureEligible(
 /** Shared is force majeure eligible constant used across programs calculations. */
 export const isForceMajeureEligible = forceMajeureEligible;
 
+/** Normalizes a stored application key to its conflict-comparison id. */
+export function normalizeProgramId(programId: string): string {
+  const parts = programId.split(':');
+  const base = parts[0] ?? programId;
+  if (base === 'arc_plc') {
+    const kind = (parts[1] ?? '').toUpperCase();
+    if (kind === 'ARC') return 'arc';
+    if (kind === 'PLC') return 'plc';
+  }
+  return base;
+}
+
+/** ARC/PLC election kind and crop for a stored election key. */
+function arcPlcElection(
+  programId: string,
+): { readonly kind: string; readonly crop: string } | null {
+  const parts = programId.split(':');
+  if (parts[0] !== 'arc_plc' || parts.length < 3) return null;
+  const kind = (parts[1] ?? '').toUpperCase();
+  const crop = parts[2] ?? '';
+  if ((kind !== 'ARC' && kind !== 'PLC') || crop.length === 0) return null;
+  return { kind, crop };
+}
+
 /** Reports whether two programme IDs are known to conflict. */
 export function programStackingConflict(
   leftProgramId: string,
   rightProgramId: string,
 ): boolean {
   if (leftProgramId === rightProgramId) return true;
+  const leftElection = arcPlcElection(leftProgramId);
+  const rightElection = arcPlcElection(rightProgramId);
+  if (leftElection !== null && rightElection !== null) {
+    return (
+      leftElection.crop === rightElection.crop &&
+      leftElection.kind !== rightElection.kind
+    );
+  }
+  const left = normalizeProgramId(leftProgramId);
+  const right = normalizeProgramId(rightProgramId);
+  if (left === right) return true;
   const conflicts = new Set(['eqip:crp', 'crp:eqip', 'arc:plc', 'plc:arc']);
-  return conflicts.has(`${leftProgramId}:${rightProgramId}`);
+  return conflicts.has(`${left}:${right}`);
 }
 
 /** Checks whether all requested programmes can be stacked. */
@@ -634,6 +674,72 @@ export function filedAcreageFor(
   return latest;
 }
 
+/**
+ * Agritourism insurance gate: large events need an active non-crop liability
+ * policy, not a crop policy. Provide this to hostAgritourism's INSURANCE_REQUIRED
+ * check so enrolling a crop policy alone cannot unlock the enterprise.
+ */
+export function nonCropCoverageForAgritourism(
+  state: FarmState,
+  heads: number,
+): boolean {
+  if (!Number.isFinite(heads) || heads < 0) {
+    throw new RangeError('agritourism heads must be finite and non-negative');
+  }
+  if (heads <= 20) return true;
+  const applications = state.programsState?.applications ?? [];
+  return applications
+    .map((application) => decodeNonCropPolicy(application))
+    .some(
+      (policy) =>
+        policy !== null &&
+        policyActive(
+          policy.renewalDay,
+          state.clock.day,
+          nonCropReEnrolledDay(applications, policy.policyId),
+        ),
+    );
+}
+
+/** Planted-acre evidence used by an ARC/PLC spot check after harvest. */
+export interface FsaPlantedEvidence {
+  readonly acres: number;
+  readonly source: 'standing' | 'field_history' | 'base_acres';
+}
+
+/**
+ * Prefers standing crop, then this crop year's field history, then the FSA
+ * base-acre record. A normal harvest therefore cannot void a filed payment.
+ */
+export function fsaPlantedAcresForCrop(
+  state: FarmState,
+  crop: string,
+  yearIndex: number,
+): FsaPlantedEvidence {
+  const cropId = marketCrop(crop);
+  let standing = 0;
+  let history = 0;
+  for (const field of state.fields) {
+    if (
+      field.cropStand !== undefined &&
+      marketCrop(field.cropStand.cropId) === cropId
+    ) {
+      standing += field.acres;
+    }
+    if (
+      (field.fieldHistory ?? []).some(
+        (entry) =>
+          marketCrop(entry.cropId) === cropId && entry.yearIndex === yearIndex,
+      )
+    ) {
+      history += field.acres;
+    }
+  }
+  if (standing > 0) return { acres: standing, source: 'standing' };
+  if (history > 0) return { acres: history, source: 'field_history' };
+  return { acres: state.programs.baseAcres[crop] ?? 0, source: 'base_acres' };
+}
+
 /** Prefix marking a posted FSA ARC/PLC payment for a crop and year. */
 export const FSA_PAID_PREFIX = 'fsa_paid:';
 
@@ -860,16 +966,11 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
     if (!(baseAcres > 0)) continue;
     const filed = filedAcreageFor(apps, clock.yearIndex, crop);
     if (filed === null) continue;
-    const plantedAcres = next.fields.reduce((total, field) => {
-      const stand = field.cropStand;
-      if (stand === undefined) return total;
-      return marketCrop(stand.cropId) === marketCrop(crop)
-        ? total + field.acres
-        : total;
-    }, 0);
+    const evidence = fsaPlantedAcresForCrop(next, crop, clock.yearIndex);
+    if (!(evidence.acres > 0)) continue;
     const spotCheck = acreageSpotCheck({
       filedAcres: filed.filedAcres,
-      plantedAcres,
+      plantedAcres: evidence.acres,
       tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
     });
     if (!spotCheck.passed) {
@@ -883,7 +984,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'FSA_SPOT_CHECK_FAILED',
-            message: `FSA payment withheld for ${crop}: ${spotCheck.code}`,
+            message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
           },
         ],
       };

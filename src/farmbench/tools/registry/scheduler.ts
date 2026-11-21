@@ -17,12 +17,18 @@ import {
   schedulableCrewSlots,
 } from '../../engine/scheduler/capacity.ts';
 import {
+  AUTO_CANCEL_PAUSED_DAYS,
+  autoResumeDecision,
+  clearResumeConditions,
   createResumeTelemetry,
   isPaused,
   predictedClearTick,
+  recordResume,
   reorderWorkOrder,
+  setResumeConditions,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
+import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
@@ -31,6 +37,7 @@ import {
   createWorkOrder,
   pauseWorkOrder,
   reserveWorkOrder,
+  resumeWorkOrder,
 } from '../../engine/scheduler/work-orders.ts';
 import {
   VERIFY_CHECK_KINDS,
@@ -793,17 +800,252 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'scheduler',
       action: 'get_resume',
       phase: '*',
-      description: 'Return whether a paused order can resume.',
+      readOnly: true,
+      description:
+        'Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const allowed = autoResumeAllowed(
-          stringArg(input, 'pausedKind') === 'operator'
-            ? 'operator'
-            : 'weather',
-          input['windowOpen'] === true,
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+          'orderId',
         );
-        return { state, code: 'OK', data: { allowed } };
+        const order =
+          workOrderId === ''
+            ? undefined
+            : state.workOrders.find((entry) => entry.id === workOrderId);
+        if (workOrderId !== '' && order === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_WORK_ORDER',
+            data: { workOrderId },
+          };
+        }
+        if (order !== undefined && !isPaused(order)) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              workOrderId: order.id,
+              allowed: false,
+              action: 'not_paused',
+              reason: 'work order is not paused',
+              autoCancelPausedDays: AUTO_CANCEL_PAUSED_DAYS,
+            },
+          };
+        }
+        if (order === undefined) {
+          const allowed = autoResumeAllowed(
+            stringArg(input, 'pausedKind') === 'operator'
+              ? 'operator'
+              : 'weather',
+            input['windowOpen'] === true,
+          );
+          return { state, code: 'OK', data: { allowed } };
+        }
+        const decision = autoResumeDecision(order, {
+          currentDay: state.clock.day,
+          windowOpen: order.dueDay === null || state.clock.day <= order.dueDay,
+          operatorAvailable: order.operatorId !== null,
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            workOrderId: order.id,
+            allowed: decision.action === 'resume',
+            action: decision.action,
+            ...(decision.action === 'resume'
+              ? {}
+              : { decisionCode: decision.code, reason: decision.reason }),
+            sunkCostCents:
+              decision.action === 'cancel' ? decision.sunkCostCents : 0,
+            autoCancelPausedDays: AUTO_CANCEL_PAUSED_DAYS,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 44,
+    tool: {
+      name: 'set_resume_conditions',
+      domain: 'scheduler',
+      action: 'set_resume_conditions',
+      phase: 'M/A/E',
+      description:
+        'Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks) to a paused work order, or action:clear to remove them.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+          'orderId',
+        );
+        const index = state.workOrders.findIndex(
+          (entry) => entry.id === workOrderId,
+        );
+        if (index < 0) {
+          return {
+            state,
+            code: 'UNKNOWN_WORK_ORDER',
+            data: { workOrderId },
+          };
+        }
+        const order = state.workOrders[index];
+        if (order === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_WORK_ORDER',
+            data: { workOrderId },
+          };
+        }
+        let updated: WorkOrderState;
+        try {
+          updated =
+            stringArg(input, 'action') === 'clear'
+              ? clearResumeConditions(order)
+              : setResumeConditions(order, input['conditions'] ?? {});
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: errorMessageFrom(error) },
+          };
+        }
+        const workOrders = [...state.workOrders];
+        workOrders[index] = updated;
+        return {
+          state: { ...state, workOrders },
+          code: 'OK',
+          data: {
+            workOrderId,
+            resumeConditions: updated.resumeConditions ?? {},
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 45,
+    tool: {
+      name: 'resume_work_order',
+      domain: 'scheduler',
+      action: 'resume',
+      phase: 'M/A/E',
+      description:
+        'Re-validate a paused work order against its resume gates and activate it when eligible. Needs machineId and operatorId bindings.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+          'orderId',
+        );
+        const index = state.workOrders.findIndex(
+          (entry) => entry.id === workOrderId,
+        );
+        if (index < 0) {
+          return {
+            state,
+            code: 'UNKNOWN_WORK_ORDER',
+            data: { workOrderId },
+          };
+        }
+        const order = state.workOrders[index];
+        if (order === undefined || !isPaused(order)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workOrderId, reason: 'order is not paused' },
+          };
+        }
+        const machineId = stringArgAny(input, 'machineId', 'machine_id');
+        const operatorId = stringArgAny(input, 'operatorId', 'operator');
+        if (operatorId.length === 0) {
+          return {
+            state,
+            code: 'NO_OPERATOR',
+            data: { workOrderId },
+          };
+        }
+        const observed = observedFromArgs(input);
+        const decision = autoResumeDecision(order, {
+          currentDay: state.clock.day,
+          windowOpen: order.dueDay === null || state.clock.day <= order.dueDay,
+          operatorAvailable: true,
+          ...(observed === undefined ? {} : { observed }),
+        });
+        if (decision.action !== 'resume') {
+          return {
+            state,
+            code: decision.code,
+            data: {
+              workOrderId,
+              action: decision.action,
+              reason: decision.reason,
+              ...(decision.action === 'cancel'
+                ? { sunkCostCents: decision.sunkCostCents }
+                : {}),
+            },
+          };
+        }
+        const boundMachine = machineId.length > 0 ? machineId : order.machineId;
+        if (boundMachine === null || boundMachine.length === 0) {
+          return {
+            state,
+            code: 'NO_MACHINE',
+            data: { workOrderId },
+          };
+        }
+        const resumed = resumeWorkOrder(
+          { ...order, machineId: boundMachine },
+          operatorId,
+          state.clock.ticks,
+        );
+        const workOrders = [...state.workOrders];
+        workOrders[index] = resumed;
+        const telemetry = recordResume(
+          state.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
+          resumed,
+        );
+        return {
+          state: {
+            ...state,
+            workOrders,
+            extendedSystems: {
+              ...state.extendedSystems,
+              resumeTelemetry: telemetry,
+            },
+          },
+          code: 'OK',
+          data: { workOrderId, order: resumed, decision: { action: 'resume' } },
+        };
       },
     },
   },
 ];
+
+/** Wraps an unknown throw into a plain message for a validation envelope. */
+function errorMessageFrom(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Builds observed resume conditions from optional tool arguments. */
+function observedFromArgs(input: Readonly<Record<string, unknown>>) {
+  const values = {
+    soilTempC: numberArg(input, 'soilTempC', Number.NaN),
+    soilMoistureMm: numberArg(input, 'soilMoistureMm', Number.NaN),
+    windMps: numberArg(input, 'windMps', Number.NaN),
+    rainNextTicks: numberArg(input, 'rainNextTicks', Number.NaN),
+  };
+  return Object.values(values).some((value) => !Number.isFinite(value))
+    ? undefined
+    : values;
+}

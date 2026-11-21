@@ -6,6 +6,7 @@
  * Owner: providers/prompt.ts. Sync: session.ts re-exports this public surface.
  */
 import { canonicalHash } from '../core/canonical.ts';
+import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import {
   cachedObservation,
@@ -128,6 +129,13 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   hire_worker: ['role'],
   borrow_operating_line: ['amountCents'],
   get_upcoming_obligations: ['horizonDays'],
+  get_owner_status: [],
+  get_org_chart: [],
+  get_task_queue: [],
+  set_resume_conditions: ['workOrderId', 'conditions'],
+  resume_work_order: ['workOrderId', 'machineId', 'operatorId'],
+  enroll_insurance: ['crop', 'insuredAcres'],
+  record_farm_plan: ['plannedRevenueCents', 'plannedExpenseCents'],
 };
 
 /** Serialized observation bodies keyed by state identity + view version. */
@@ -210,7 +218,7 @@ export function buildDayPrompt(
       PROMPT_TEMPLATE_LINES[0]
         .replace('{version}', PROMPT_TEMPLATE_VERSION)
         .replace('{hash}', PROMPT_TEMPLATE_HASH),
-      `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}.`,
+      `FarmBench day ${clock.day} (${clock.yearIndex}), phase ${clock.phase}, round ${round}/${session.reflectionPhase ? MAX_REFLECTION_ROUNDS : PHASE_WINDOWS[clock.phase].maxRounds}; batch reads to conserve rounds.`,
       ...(session.reflectionPhase === true
         ? [
             'Reflection pending: call `reflect` or `end_day`; farming tools unlock after reflection.',

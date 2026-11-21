@@ -9,7 +9,10 @@ import {
 import { plantingSeedbedFactor } from '../../../src/farmbench/engine/crop-interventions.ts';
 
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { deliverDueInputOrders } from '../../../src/farmbench/engine/input-market.ts';
+import {
+  deliverDueInputOrders,
+  relicenseSeedLot,
+} from '../../../src/farmbench/engine/input-market.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -711,10 +714,40 @@ describe('dispatcher: late bin-run vs early tested planting', () => {
     );
     expect(['OK', 'QUEUED']).toContain(early.code);
 
+    const unlicensed = invoke(
+      'plant_field',
+      {
+        ...stocked,
+        clock: { ...stocked.clock, day: 160 },
+      },
+      {
+        fieldId: base.id,
+        cropId: 'corn',
+        seedUnits: need,
+        seedLotId: binLot.id,
+        seedPlateId: 'soybean-plate',
+        tenderCleanoutVerified: false,
+      },
+      run.seed,
+    );
+    expect(unlicensed.code).toBe('LICENSE_REQUIRED');
+    const relicensedIndex = stocked.inventory.findIndex(
+      (candidate) => candidate.id === binLot.id,
+    );
+    const relicensedInventory = [...stocked.inventory];
+    const relicensedLot = relicensedInventory[relicensedIndex];
+    if (relicensedLot?.seedLot === undefined) {
+      throw new Error('missing seed lot');
+    }
+    relicensedInventory[relicensedIndex] = {
+      ...relicensedLot,
+      seedLot: relicenseSeedLot(relicensedLot.seedLot),
+    };
     const late = invoke(
       'plant_field',
       {
         ...stocked,
+        inventory: relicensedInventory,
         clock: { ...stocked.clock, day: 160 },
       },
       {

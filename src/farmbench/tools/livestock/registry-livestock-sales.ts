@@ -1,6 +1,7 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
 
 import { buyerChannelGate, honeyGrade } from '../../engine/apiary-quality.ts';
+import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -18,6 +19,10 @@ import {
   traceabilityComplete,
   traceabilityLotId,
 } from '../../engine/food-safety.ts';
+import {
+  checkHousingCapacity,
+  housingOccupancy,
+} from '../../engine/housing.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
@@ -97,6 +102,26 @@ function honeyQualityMultiplier(state: FarmState): number | null {
     return [gradeMultiplier(grade)];
   });
   return multipliers.length === 0 ? null : Math.min(...multipliers);
+}
+
+/** Egg grade multiplier from the active laying flock's shell quality. */
+export function eggShellQualityMultiplier(state: FarmState): number {
+  const flocks = state.livestock.flatMap((herd) =>
+    (herd.poultryCycle?.batches ?? [])
+      .filter((batch) => batch.phase === 'laying' && batch.birdCount > 0)
+      .map((batch) => ({
+        birds: batch.birdCount,
+        shell: batch.shellQualityPct ?? 96,
+      })),
+  );
+  if (flocks.length === 0) return 1;
+  const birds = flocks.reduce((sum, flock) => sum + flock.birds, 0);
+  const average =
+    birds > 0
+      ? flocks.reduce((sum, flock) => sum + flock.shell * flock.birds, 0) /
+        birds
+      : 96;
+  return Math.max(0.5, Math.min(1, average / 100));
 }
 
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
@@ -181,6 +206,8 @@ export function sellLivestockProduct(
   // grade. The multiplier reaches cash rather than only the observation.
   const apiaryHoneyMultiplier =
     productId === 'honey_extracted' ? honeyQualityMultiplier(state) : null;
+  const shellQualityMultiplier =
+    productId === 'eggs' ? eggShellQualityMultiplier(state) : 1;
   const lotQualityMultiplier = lots.reduce(
     (minimum, lot) =>
       Math.min(
@@ -198,7 +225,12 @@ export function sellLivestockProduct(
   );
   const productQualityMultiplier = Math.max(
     0.25,
-    Math.min(1.5, (apiaryHoneyMultiplier ?? 1) * lotQualityMultiplier),
+    Math.min(
+      1.5,
+      (apiaryHoneyMultiplier ?? 1) *
+        lotQualityMultiplier *
+        shellQualityMultiplier,
+    ),
   );
   const quantity = numberArg(input, 'qty', numberArg(input, 'quantity', 0));
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
@@ -313,7 +345,7 @@ export function sellLivestockProduct(
       {
         id: 'milk-sale',
         daysInMilk: average((herd) => herd.lactationDay ?? 0),
-        peakYieldKg: 27,
+        peakYieldKg: calibratedPeakYieldKg(),
         somaticCellCount: average((herd) => herd.scc ?? 100),
         mastitisCases: average((herd) => herd.mastitis ?? 0),
       },
@@ -564,6 +596,9 @@ export function sellLivestockProduct(
       ...(apiaryHoneyMultiplier === null
         ? {}
         : { honeyGradeMultiplier: apiaryHoneyMultiplier }),
+      ...(productId === 'eggs'
+        ? { eggShellQualityMultiplier: shellQualityMultiplier }
+        : {}),
       ...(residueTest.tested
         ? {
             residueTested: true,
@@ -620,6 +655,45 @@ export function breedingSpeciesForHerd(
   }
 }
 
+/** Canonical livestock species id shared by buy, ration and market lookups. */
+export function canonicalSpeciesId(value: string): string {
+  const key = value.trim().toLowerCase();
+  switch (key) {
+    case 'pig':
+    case 'hog':
+    case 'swine_finish':
+    case 'swine':
+      return 'swine';
+    case 'beef':
+    case 'cow':
+    case 'beef_cow':
+    case 'beef_cow_calf':
+      return 'beef_cow_calf';
+    case 'dairy':
+    case 'dairy_cow':
+      return 'dairy_cow';
+    case 'layer':
+    case 'layers':
+    case 'hen':
+      return 'layer';
+    case 'broiler':
+    case 'chicken':
+    case 'meat_chicken':
+      return 'broiler';
+    case 'ewe':
+    case 'lamb':
+    case 'sheep':
+      return 'sheep';
+    case 'dog':
+      return 'guardian_dog';
+    case 'bee':
+    case 'bees':
+      return 'bees';
+    default:
+      return value;
+  }
+}
+
 /** Buys a new herd or adds head to the livestock enterprise, enforcing housing caps. */
 export function buyLivestock(
   state: FarmState,
@@ -627,8 +701,9 @@ export function buyLivestock(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
-  const speciesId =
+  const requestedSpecies =
     stringArg(input, 'speciesId') || stringArg(input, 'species');
+  const speciesId = canonicalSpeciesId(requestedSpecies);
   const head = numberArg(input, 'head', numberArg(input, 'headCount', 0));
   const animal = context?.catalog?.animals.animals.find(
     (candidate) => candidate.id === speciesId,
@@ -666,13 +741,57 @@ export function buyLivestock(
   const currentHead = state.livestock
     .filter((herd) => herd.speciesId === speciesId)
     .reduce((totalHead, herd) => totalHead + herd.head, 0);
-  if (currentHead + head > cap) {
+  const requestedHousingId =
+    stringArg(input, 'housingId') ||
+    state.livestock.find((herd) => herd.speciesId === speciesId)?.housingId ||
+    '';
+  const housingStruct = state.housings?.find(
+    (item) => item.id === requestedHousingId,
+  );
+  if (housingStruct !== undefined) {
+    const assigned =
+      housingOccupancy(state.housings ?? [], state.livestock).get(
+        housingStruct.id,
+      ) ?? 0;
+    const capacity = checkHousingCapacity(housingStruct, assigned, head);
+    if (!capacity.ok) {
+      return {
+        state,
+        code: capacity.code,
+        data: {
+          housingId: housingStruct.id,
+          assigned,
+          requested: head,
+          capacityHead: housingStruct.capacityHead,
+        },
+      };
+    }
+  } else if (currentHead + head > cap) {
     return {
       state,
       code: 'HOUSING_CAP_EXCEEDED',
       data: { speciesId, cap, currentHead, requested: head },
     };
   }
+  const rawAgeDays = numberArg(
+    input,
+    'ageDays',
+    numberArg(input, 'daysSinceBirth', Number.NaN),
+  );
+  const ageDays =
+    input['adult'] === true
+      ? Math.max(450, Number.isFinite(rawAgeDays) ? rawAgeDays : 450)
+      : Number.isSafeInteger(rawAgeDays) && rawAgeDays >= 0
+        ? Math.floor(rawAgeDays)
+        : undefined;
+  const daysBred = numberArg(input, 'daysBred', Number.NaN);
+  const breedingSpecies = breedingSpeciesForHerd(speciesId);
+  const bred =
+    breedingSpecies !== null &&
+    (input['bred'] === true || Number.isFinite(daysBred));
+  const breedingDays = Number.isFinite(daysBred)
+    ? Math.max(0, Math.floor(daysBred))
+    : 0;
   const pricePerHead =
     (animal as { purchase_price_cents_per_head?: number })
       .purchase_price_cents_per_head ?? 10000;
@@ -742,6 +861,17 @@ export function buyLivestock(
       productUnits: 0,
       manureKg: 0,
       housing,
+      ...(housingStruct === undefined ? {} : { housingId: housingStruct.id }),
+      ...(ageDays === undefined ? {} : { daysSinceBirth: ageDays }),
+      ...(bred && breedingSpecies !== null
+        ? {
+            breeding: {
+              status: 'bred' as const,
+              daysBred: breedingDays,
+              species: breedingSpecies,
+            },
+          }
+        : {}),
       premisesId: `PREM-${herdId}`,
     };
     livestock = [
@@ -758,14 +888,18 @@ export function buyLivestock(
     ];
   }
   let genetics = state.genetics;
+  const bornOrdinal =
+    state.clock.yearIndex * 365 + state.clock.day - (ageDays ?? 0);
+  const bornYearIndex = Math.floor(bornOrdinal / 365);
+  const bornDay = bornOrdinal - bornYearIndex * 365;
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
       id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${headIndex + 1}`,
       herdId,
       speciesId,
       role: 'replacement',
-      bornYearIndex: state.clock.yearIndex,
-      bornDay: state.clock.day,
+      bornYearIndex,
+      bornDay,
       status: 'active',
     });
   }
@@ -777,10 +911,18 @@ export function buyLivestock(
       ...(genetics === undefined ? {} : { genetics }),
       finance: {
         ...state.finance,
-        cashCents: state.finance.cashCents - costCents,
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
     code: 'OK',
-    data: { herdId, speciesId, head, costCents, pricePerHead, housing },
+    data: {
+      herdId,
+      speciesId,
+      requestedSpecies,
+      head,
+      costCents,
+      pricePerHead,
+      housing,
+    },
   };
 }

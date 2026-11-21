@@ -1,13 +1,17 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
 import { errorMessage } from '../../core/errors.ts';
-
 import {
   ancillaryDominanceGuard,
   ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
+  customWorkLateLiabilityCents,
+  customWorkMarginCents,
   customWorkStandingHit,
+  offFarmWageCents,
+  ownerHourConflict,
   phaseAncillaryCapCents,
 } from '../../engine/ancillary-income.ts';
+import { certificationOrdinal } from '../../engine/certifications.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   capitalCallCents,
@@ -52,10 +56,14 @@ import {
 } from '../../engine/markets.ts';
 import {
   acreageSpotCheck,
+  FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ACREAGE_SPOT_TOLERANCE_PCT,
+  FSA_ENROLMENT_DEADLINE_DAY,
+  FSA_PAYMENT_DAY,
   filedAcreageFor,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   depreciationExpenseCents,
   estimatedTaxDue,
@@ -63,6 +71,7 @@ import {
   taxableIncome,
 } from '../../engine/tax.ts';
 import {
+  completeUpkeepItem,
   deferUpkeepItem,
   UPKEEP_CATEGORIES,
   type UpkeepCategory,
@@ -80,7 +89,45 @@ import {
 } from '../registry-types.ts';
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
-import { ARC_PLC_DEADLINE_DAY, ARC_PLC_REFERENCE_CENTS } from './programs.ts';
+import { ARC_PLC_REFERENCE_CENTS } from './programs.ts';
+
+/** Owner hours available for ancillary work on a normal day. */
+const OWNER_ANCILLARY_HOURS_AVAILABLE = 12;
+
+/** Named compliance and certification terms inside an obligations horizon. */
+function upcomingNamedDeadlines(
+  state: FarmState,
+  horizonDays: number,
+): {
+  readonly id: string;
+  readonly dueDay: number;
+  readonly enablingTool: string;
+}[] {
+  const day = state.clock.day;
+  const deadlines: { id: string; dueDay: number; enablingTool: string }[] = [];
+  const add = (id: string, dueDay: number, enablingTool: string) => {
+    if (dueDay >= day && dueDay - day <= horizonDays) {
+      deadlines.push({ id, dueDay, enablingTool });
+    }
+  };
+  add('fsa_election', FSA_ENROLMENT_DEADLINE_DAY, 'apply_grant');
+  add('fsa_acreage_report', FSA_ACREAGE_REPORT_DEADLINE_DAY, 'apply_grant');
+  add('fsa_payment', FSA_PAYMENT_DAY, 'get_fsa_payment');
+  for (const application of state.extendedSystems?.certifications
+    ?.applications ?? []) {
+    if (application.certifiedAt === undefined) continue;
+    const expiry = certificationOrdinal(application.certifiedAt) + 365;
+    const dueDay = expiry - state.clock.yearIndex * 365;
+    if (dueDay >= 1 && dueDay <= 365) {
+      add(
+        `certification_expiry:${application.certificationId}`,
+        dueDay,
+        'get_certifications',
+      );
+    }
+  }
+  return deadlines;
+}
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
@@ -729,6 +776,98 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 26.25,
+    tool: {
+      name: 'complete_upkeep',
+      domain: 'finance',
+      action: 'complete_upkeep',
+      phase: 'M/A/E',
+      description:
+        'Complete a deferred upkeep item, clearing its debt clock and posting the real labour and materials cost to the ledger.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const itemId = stringArg(input, 'itemId');
+        const items = state.upkeep?.items ?? [];
+        const index = items.findIndex((candidate) => candidate.id === itemId);
+        const item = index >= 0 ? items[index] : undefined;
+        if (item === undefined) {
+          return { state, code: 'NOT_FOUND', data: { itemId } };
+        }
+        if (item.status === 'done') {
+          return { state, code: 'ALREADY_SETTLED', data: { itemId } };
+        }
+        const hourlyWageCents =
+          (state.labour?.workers ?? []).find((worker) => worker.employed)
+            ?.hourlyWageCents ?? 1_800;
+        const laborCostCents = Math.max(
+          0,
+          Math.round(item.hours * hourlyWageCents),
+        );
+        const materialsCents = Math.max(0, Math.round(item.materialsCostCents));
+        const totalCents = laborCostCents + materialsCents;
+        const nextItems = items.map((candidate, candidateIndex) =>
+          candidateIndex === index ? completeUpkeepItem(candidate) : candidate,
+        );
+        if (totalCents <= 0) {
+          return {
+            state: { ...state, upkeep: { items: nextItems } },
+            code: 'OK',
+            data: { itemId, status: 'done', costCents: 0 },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Complete upkeep: ${itemId}`,
+          [
+            ...(materialsCents > 0
+              ? [
+                  {
+                    accountId: 'repairs',
+                    direction: 'debit' as const,
+                    amountCents: materialsCents,
+                  },
+                ]
+              : []),
+            ...(laborCostCents > 0
+              ? [
+                  {
+                    accountId: 'labor',
+                    direction: 'debit' as const,
+                    amountCents: laborCostCents,
+                  },
+                ]
+              : []),
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: totalCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            upkeep: { items: nextItems },
+          },
+          code: 'OK',
+          data: {
+            itemId,
+            status: 'done',
+            costCents: totalCents,
+            laborCostCents,
+            materialsCents,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 26.5,
     tool: {
       name: 'get_upcoming_obligations',
@@ -774,7 +913,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: upcomingObligationItems(state, requested),
+          data: {
+            ...upcomingObligationItems(state, requested),
+            deadlines: upcomingNamedDeadlines(state, requested),
+          },
         };
       },
     },
@@ -981,7 +1123,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           const referenceCents = ARC_PLC_REFERENCE_CENTS[crop] ?? 0;
           const enrolled =
             electionEntry !== undefined &&
-            state.clock.day <= ARC_PLC_DEADLINE_DAY;
+            state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
           if (
             input['spotCheck'] === true &&
             filedAcreageFor(
@@ -1514,6 +1656,59 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 58.5,
+    tool: {
+      name: 'post_custom_offer',
+      domain: 'finance',
+      action: 'post_custom_offer',
+      phase: 'M/A/E',
+      description:
+        'List a custom-work offer so record_ancillary_income settles only against published rate and units. Optionally grant the custom-work licence in the same call.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const offerId = stringArg(input, 'offerId');
+        const rateCents = Math.round(numberArg(input, 'rateCents', 0));
+        const units = Math.round(numberArg(input, 'units', 0));
+        if (
+          offerId.length === 0 ||
+          !Number.isSafeInteger(rateCents) ||
+          rateCents <= 0 ||
+          !Number.isSafeInteger(units) ||
+          units <= 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { offerId, rateCents, units },
+          };
+        }
+        const applications = state.programsState?.applications ?? [];
+        const key = `custom_offer:${offerId}:${rateCents}:${units}:${input['licenceRequired'] === true ? 1 : 0}`;
+        if (applications.includes(key)) {
+          return { state, code: 'ALREADY_SETTLED', data: { offerId } };
+        }
+        const nextApplications = [...applications, key];
+        if (
+          input['licenceGranted'] === true &&
+          !nextApplications.includes('custom_work_licence')
+        ) {
+          nextApplications.push('custom_work_licence');
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: { offerId, rateCents, units, key },
+        };
+      },
+    },
+  },
+  {
     order: 59,
     tool: {
       name: 'record_ancillary_income',
@@ -1600,10 +1795,38 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const offFarmHours = Math.max(0, numberArg(input, 'offFarmHours', 0));
+        const wageCentsPerHour = Math.max(
+          0,
+          numberArg(input, 'wageCentsPerHour', 0),
+        );
+        const ownerAvailable =
+          state.extendedSystems?.ownerInjury?.unavailable !== true;
+        const ownerHoursAvailable = ownerAvailable
+          ? OWNER_ANCILLARY_HOURS_AVAILABLE
+          : 0;
+        const ownerHours = numberArg(input, 'ownerHours', units + offFarmHours);
+        if (
+          (input['ownerHours'] !== undefined ||
+            offFarmHours > 0 ||
+            !ownerAvailable) &&
+          ownerHourConflict(ownerHours, ownerHoursAvailable)
+        ) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: { ownerHours, ownerHoursAvailable },
+          };
+        }
+        const wageCents = offFarmWageCents(
+          offFarmHours,
+          wageCentsPerHour,
+          ownerAvailable,
+        );
         const grossCents = ancillaryIncomeCents(
           units,
           rateCents,
-          0,
+          wageCents,
           Number.MAX_SAFE_INTEGER,
         );
         const phase = (
@@ -1641,8 +1864,48 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           Math.round(numberArg(input, 'travelCents', 0)),
         );
         const costCents = fuelCents + laborCents + wearCents + travelCents;
-        const netCents = recordedCents - costCents;
-        if (recordedCents === 0 && costCents === 0) {
+        const daysLate = Math.max(
+          0,
+          Math.round(numberArg(input, 'daysLate', 0)),
+        );
+        const completed = input['completed'] !== false;
+        const clientIdRaw =
+          typeof input['clientId'] === 'string' && input['clientId'].length > 0
+            ? input['clientId']
+            : null;
+        const clientId = clientIdRaw ?? 'custom_work_client';
+        if (daysLate > 0 || !completed) {
+          const canonical = clientId.startsWith('neighbour:')
+            ? clientId.slice('neighbour:'.length)
+            : clientId;
+          const knownNeighbours = new Set(
+            (state.neighbours ?? []).map((neighbour) => neighbour.id),
+          );
+          if (clientIdRaw === null || !knownNeighbours.has(canonical)) {
+            return {
+              state,
+              code: 'UNKNOWN_NEIGHBOUR',
+              data: {
+                clientId,
+                reason: 'late or failed custom work must name a real neighbour',
+              },
+            };
+          }
+        }
+        const liabilityCents = Math.min(
+          recordedCents,
+          customWorkLateLiabilityCents({ rateCents, units, daysLate }),
+        );
+        const marginCents = customWorkMarginCents({
+          rateCents: 1,
+          units: recordedCents,
+          fuelCents,
+          laborCents,
+          wearCents,
+          travelCents,
+        });
+        const netCents = marginCents - liabilityCents;
+        if (recordedCents === 0 && costCents === 0 && liabilityCents === 0) {
           return {
             state,
             code: 'OK',
@@ -1719,6 +1982,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ]
             : []),
+          ...(liabilityCents > 0
+            ? [
+                {
+                  accountId: 'losses',
+                  direction: 'debit' as const,
+                  amountCents: liabilityCents,
+                },
+              ]
+            : []),
         ];
         const ledger = postLedgerEntry(
           state.ledger,
@@ -1746,20 +2018,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
         };
-        // Late or failed custom work posts a standing hit on the client.
-        const daysLate = Math.max(
-          0,
-          Math.round(numberArg(input, 'daysLate', 0)),
-        );
-        const completed = input['completed'] !== false;
         let standingHit = 0;
         if (daysLate > 0 || !completed) {
           standingHit = customWorkStandingHit(daysLate, completed);
-          const clientId =
-            typeof input['clientId'] === 'string' &&
-            input['clientId'].length > 0
-              ? input['clientId']
-              : 'custom_work_client';
           working = adjustReputation(
             working,
             clientId,
@@ -1777,7 +2038,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             netCents,
             cappedCents: grossCents - recordedCents,
             dominanceTripped,
-            ...(standingHit > 0 ? { standingHit } : {}),
+            liabilityCents,
+            ...(standingHit > 0 ? { standingHit, clientId } : {}),
           },
         };
       },

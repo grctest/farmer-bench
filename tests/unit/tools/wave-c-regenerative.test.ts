@@ -39,11 +39,11 @@ describe('wave C regenerative wiring', () => {
       const planted = plantIntercrop(state, FIELD, id, state.clock);
       if (!planted.ok) throw new TypeError(`plant ${id} failed`);
       const before = fieldOf(planted.state);
-      const ended = terminateIntercrop(
-        planted.state,
-        FIELD,
-        planted.state.clock,
-      );
+      const matureClock = {
+        ...planted.state.clock,
+        day: planted.state.clock.day + 30,
+      };
+      const ended = terminateIntercrop(planted.state, FIELD, matureClock);
       if (!ended.ok) throw new TypeError(`terminate ${id} failed`);
       const after = fieldOf(ended.state);
       const credit = INTERCROP_PROFILES[id].nitrogenCreditKgHa;

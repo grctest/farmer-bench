@@ -9,6 +9,7 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   cancelInputOrder,
   placeInputOrder,
+  relicenseSeedLot,
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
@@ -316,6 +317,45 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         return cancelInputOrder(state, orderId);
+      },
+    },
+  },
+  {
+    order: 51.15,
+    tool: {
+      name: 'relicense_seed',
+      domain: 'inputs',
+      action: 'relicense_seed',
+      phase: 'M/A/E',
+      description:
+        'Clear the licence breach on farm-saved trait seed so it can be planted. Saved seed defaults to unlicensed; call this tool with the inventory seedLotId to relicense it.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const seedLotId = stringArgAny(input, 'seedLotId', 'seed_lot_id');
+        if (seedLotId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'seedLotId is required' },
+          };
+        }
+        const index = state.inventory.findIndex(
+          (candidate) => candidate.id === seedLotId,
+        );
+        const lot = state.inventory[index];
+        if (lot === undefined || lot.seedLot === undefined) {
+          return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
+        }
+        const inventory = [...state.inventory];
+        inventory[index] = {
+          ...lot,
+          seedLot: relicenseSeedLot(lot.seedLot),
+        };
+        return {
+          state: { ...state, inventory },
+          code: 'OK',
+          data: { seedLotId, traitLicensed: true },
+        };
       },
     },
   },

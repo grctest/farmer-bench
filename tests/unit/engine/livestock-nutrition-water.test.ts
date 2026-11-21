@@ -202,7 +202,10 @@ describe('bunk space and sorting waste', () => {
     const tmr = base.inventory.find((lot) => lot.productId === 'tmr-ration');
     if (!tmr) throw new Error('missing tmr');
     const crowded = feed(base, herd.id, tmr.id, 100, { bunkCmPerHead: 20 });
-    expect(crowded.code).toBe('BUNK_CROWDED');
+    expect(crowded.code).toBe('OK');
+    expect((crowded.data as { feedHazardCode: string }).feedHazardCode).toBe(
+      'BUNK_CROWDED',
+    );
     expect(
       crowded.state.livestock.find(
         (matchingHerd) => matchingHerd.id === herd.id,
@@ -239,7 +242,10 @@ describe('abrupt-vs-stepped transition proof', () => {
       components: ['cattle-grain', 'hay', 'mineral-mix'],
       rationId: 'summer',
     });
-    expect(abrupt.code).toBe('ACIDOSIS_RISK');
+    expect(abrupt.code).toBe('OK');
+    expect((abrupt.data as { feedHazardCode: string }).feedHazardCode).toBe(
+      'ACIDOSIS_RISK',
+    );
     const abruptAfter = tickOnce(abrupt.state);
     expect(
       abruptAfter.notices.some(
@@ -275,7 +281,10 @@ describe('abrupt-vs-stepped transition proof', () => {
       ),
     };
     const fed = feed(withMilk, herd.id, tmr.id, 50, { moldRisk: 'moldy' });
-    expect(fed.code).toBe('MYCOTOXIN_RISK');
+    expect(fed.code).toBe('OK');
+    expect((fed.data as { feedHazardCode: string }).feedHazardCode).toBe(
+      'MYCOTOXIN_RISK',
+    );
     const after = fed.state.livestock.find(
       (matchingHerd) => matchingHerd.id === herd.id,
     );

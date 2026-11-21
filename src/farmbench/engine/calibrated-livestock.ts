@@ -234,6 +234,17 @@ export function dairyDryOffDue(dayInMilk: number): boolean {
   );
 }
 
+/** Calibrated peak daily yield in kg (band midpoint, lb converted to kg). */
+export function calibratedPeakYieldKg(): number {
+  const poundsPerKg = 2.20462;
+  return (
+    (CALIBRATED_DAIRY.peakYieldLbPerDay.min +
+      CALIBRATED_DAIRY.peakYieldLbPerDay.max) /
+    2 /
+    poundsPerKg
+  );
+}
+
 // --- Apiary ----------------------------------------------------------------
 
 /** Calibrated bloom calendar (Plan 29 §E), month/day bounds. */

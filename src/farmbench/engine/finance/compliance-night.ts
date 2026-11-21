@@ -283,22 +283,6 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.nonCropInsurance !== undefined) {
-    next = {
-      ...next,
-      notices: [
-        ...next.notices,
-        {
-          id: `NOTICE-NONCROP-${clock.yearIndex}-${clock.day}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'NON_CROP_INSURANCE',
-          message: 'Non-crop insurance status updated',
-        },
-      ],
-    };
-  }
   if (extendedSystems?.specialtyContracts !== undefined) {
     next = {
       ...next,

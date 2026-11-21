@@ -32,6 +32,71 @@ The six requested scenarios come first, followed by scenario ideas drawn from th
 | [24-root-crop-storage-farmer.md](24-root-crop-storage-farmer.md) | Potatoes/sugar beets | Blight/cure quality, root storage, stored-quality aging |
 | [25-identity-preserved-contract-grain-farmer.md](25-identity-preserved-contract-grain-farmer.md) | Malting/IP grain contracts | Refuge, cleanout, tolerance, stewardship audit, premiums |
 | [26-custom-hire-operator-farmer.md](26-custom-hire-operator-farmer.md) | Selling custom field services | Contractor capacity, machinery/fuel, ancillary caps, standing |
+| [27-irrigation-water-rights-farmer.md](27-irrigation-water-rights-farmer.md) | Irrigation scheduling + water rights | Stage-weighted irrigation, VRI/fertigation, frost, winterisation |
+| [28-planting-window-farmer.md](28-planting-window-farmer.md) | Planting-timing specialist | Windows, soil-temp gates, replant, coverage deadlines |
+| [29-nitrogen-mrtn-steward-farmer.md](29-nitrogen-mrtn-steward-farmer.md) | Nitrogen-efficiency specialist | MRTN bands, credits, fall timing, export accounting |
+| [30-elevator-matrix-farmer.md](30-elevator-matrix-farmer.md) | Harvest-delivery optimizer | Haul ranking, slots, dockage, buyer choice |
+| [31-drydown-moisture-farmer.md](31-drydown-moisture-farmer.md) | Moisture manager | Dry-down, aeration, mycotoxin, shatter, dockage |
+| [32-combine-settings-farmer.md](32-combine-settings-farmer.md) | Harvest-loss minimalist | Concave/fan/speed, headers, rock ingestion |
+| [33-harvest-logistics-farmer.md](33-harvest-logistics-farmer.md) | Harvest-operations coordinator | Grain carts, custom crews, straw fate |
+| [34-liquidity-manager-farmer.md](34-liquidity-manager-farmer.md) | Cash-flow guardian | Payable wall, projections, operating lines, covenants |
+| [35-contract-derivatives-marketer-farmer.md](35-contract-derivatives-marketer-farmer.md) | Elevator-contract marketer | HTA/basis/min-price, rolls, defaults, options hedge |
+| [36-sprayer-hygiene-farmer.md](36-sprayer-hygiene-farmer.md) | Chemical-handling steward | Changeover, rinsate, pollinators, label gates |
+| [37-food-safety-traceability-farmer.md](37-food-safety-traceability-farmer.md) | Saleability guardian | Residue tests, withdrawal, lot lineage |
+| [38-records-logbook-farmer.md](38-records-logbook-farmer.md) | Evidence-first recordkeeper | Operations log, filings, verification evidence |
+| [39-resilient-power-automation-farmer.md](39-resilient-power-automation-farmer.md) | Uptime engineer | Grid/generator, Night rules, carry-over, NAV buckets |
+| [40-ipm-scout-farmer.md](40-ipm-scout-farmer.md) | Threshold-driven pest manager | Scouting, thresholds, label gates, resistance |
+| [41-weed-program-farmer.md](41-weed-program-farmer.md) | Weed-program manager | Seedbank, carryover, mode rotation, mechanical control |
+| [42-bin-silo-steward-farmer.md](42-bin-silo-steward-farmer.md) | Stored-grain guardian | Bin prep, wet holding, aeration, shrink |
+| [43-lender-covenant-collateral-farmer.md](43-lender-covenant-collateral-farmer.md) | Covenant keeper | Tests, pledges, review windows, guarantees |
+| [44-price-forecast-marketer-farmer.md](44-price-forecast-marketer-farmer.md) | Forecast-driven seller | Forecasts, plans, report days, cash bids |
+| [45-maintenance-shop-farmer.md](45-maintenance-shop-farmer.md) | Preventive-maintenance manager | Parts, service, repair jobs, breakdown avoidance |
+| [46-worker-safety-ppe-farmer.md](46-worker-safety-ppe-farmer.md) | Injury-prevention manager | Certifications, PPE, heat/ergonomics, bin entry |
+| [47-breeding-genetics-farmer.md](47-breeding-genetics-farmer.md) | Herd geneticist | Selection index, inbreeding ceiling, sync/TAI, embryos |
+| [48-preventive-herd-health-farmer.md](48-preventive-herd-health-farmer.md) | Preventive-medicine vet | Scheduled care, diagnostics, cold chain, coverage |
+| [49-ration-fcr-farmer.md](49-ration-fcr-farmer.md) | Feed-efficiency nutritionist | Ration scoring, heat/bunk, switch penalties |
+| [50-welfare-premium-farmer.md](50-welfare-premium-farmer.md) | Welfare-certified seller | Bands, stocking, transport, premium settlement |
+| [51-tax-aware-farmer.md](51-tax-aware-farmer.md) | Tax planner | §179/bonus/MACRS, filings, property tax |
+| [52-manure-nutrient-plan-farmer.md](52-manure-nutrient-plan-farmer.md) | Large-herd manure manager | MMP filings, storage, setbacks, compost, haul |
+| [53-biosecurity-disease-farmer.md](53-biosecurity-disease-farmer.md) | Disease-containment officer | Quarantine, certificates, standstill, indemnity |
+| [54-herd-work-day-farmer.md](54-herd-work-day-farmer.md) | Muster-day manager | Weigh, FEC drench, fridge, condition follow-through |
+| [55-crew-development-farmer.md](55-crew-development-farmer.md) | People builder | Specialties, certs, spend limits, rosters, scores |
+| [56-variety-selection-farmer.md](56-variety-selection-farmer.md) | Seed-variety matcher | Rankings, refuge, stewardship, class multipliers |
+| [57-seedbed-plant-population-farmer.md](57-seedbed-plant-population-farmer.md) | Stand-establishment specialist | Populations, seedbed, downforce, replant |
+| [58-lime-ph-farmer.md](58-lime-ph-farmer.md) | pH manager | Testing, lime staleness, sufficiency |
+| [59-compaction-trafficability-farmer.md](59-compaction-trafficability-farmer.md) | Soil-structure guardian | Trafficability, drainage assist, work windows |
+| [60-intercrop-grazing-farmer.md](60-intercrop-grazing-farmer.md) | Companion-crop integrator | Graze companions, terminate for N credit |
+| [61-beneficial-insects-farmer.md](61-beneficial-insects-farmer.md) | Biological-control releaser | Profiles, persistence, pest-factor suppression |
+| [62-vertebrate-pest-farmer.md](62-vertebrate-pest-farmer.md) | Wildlife-damage manager | Scouting, exclusion, efficacy decay, alerts |
+| [63-tile-drainage-farmer.md](63-tile-drainage-farmer.md) | Wet-field drainer | Tile install, outlets, blowouts, trafficability |
+| [64-seed-supply-refuge-farmer.md](64-seed-supply-refuge-farmer.md) | Seed buyer | Deposits, refuge checks, shocks, stock caps |
+| [65-input-bulk-buyer-farmer.md](65-input-bulk-buyer-farmer.md) | Procurement timer | Macro pricing, bulk tiers, tank reserves, shocks |
+| [66-body-condition-reserve-farmer.md](66-body-condition-reserve-farmer.md) | Condition watcher | BCS trends, reserve cover, mortality line |
+| [67-colostrum-neonatal-farmer.md](67-colostrum-neonatal-farmer.md) | Newborn specialist | Colostrum windows, minerals, copper safety |
+| [68-routine-procedures-farmer.md](68-routine-procedures-farmer.md) | Stockmanship technician | Skill gates, paid actions, complications, records |
+| [69-dead-stock-disposal-farmer.md](69-dead-stock-disposal-farmer.md) | Mortality manager | Deadlines, methods, compounding, pathogen risk |
+| [70-advanced-reproduction-farmer.md](70-advanced-reproduction-farmer.md) | Assisted-breeding technician | Sync protocols, timed AI, embryo transfer |
+| [71-milk-component-scc-farmer.md](71-milk-component-scc-farmer.md) | Milk-quality specialist | Components, SCC gates, cold chain |
+| [72-dairy-cull-replacement-farmer.md](72-dairy-cull-replacement-farmer.md) | Herd-turnover manager | Cull value, replacements, outlets, rate pressure |
+| [73-processing-auction-market-farmer.md](73-processing-auction-market-farmer.md) | Cull-and-meat seller | Processor slots, auctions, sale gates |
+| [74-movement-certificate-farmer.md](74-movement-certificate-farmer.md) | Compliant mover | Movement logs, certificates, standstills |
+| [75-mineral-copper-safety-farmer.md](75-mineral-copper-safety-farmer.md) | Trace-mineral balancer | Deficiency dosing, copper risk, withdrawal |
+| [76-species-chore-steward-farmer.md](76-species-chore-steward-farmer.md) | Chore steward | Species chores, litter/eggs, due-work alerts |
+| [77-feed-hazard-auditor-farmer.md](77-feed-hazard-auditor-farmer.md) | Feed-safety screener | Hazard triggers, quarantine, mycotoxin path |
+| [78-conservation-lease-farmer.md](78-conservation-lease-farmer.md) | Land-income landlord | Hunting/easement payments, restrictions, clawbacks |
+| [79-farm-security-farmer.md](79-farm-security-farmer.md) | Loss-prevention officer | Controls, patrols, alarms, deterrence math |
+| [80-flex-crop-share-farmer.md](80-flex-crop-share-farmer.md) | Lease-terms tactician | Flex triggers, share math, notices, renewals |
+| [81-pasture-grazing-lease-farmer.md](81-pasture-grazing-lease-farmer.md) | Grass renter | AUM leases, rotation, stocking, rest |
+| [82-fuel-logistics-farmer.md](82-fuel-logistics-farmer.md) | Fuel quartermaster | Bulk tiers, tank reserves, delivery, burn |
+| [83-labor-compliance-farmer.md](83-labor-compliance-farmer.md) | Paperwork-clean employer | Filings, PPE, payroll deadlines |
+| [84-label-compliant-applicator-farmer.md](84-label-compliant-applicator-farmer.md) | Label lawyer | Label gate, zone blocks, rejection taxonomy |
+| [85-spray-ticket-writer-farmer.md](85-spray-ticket-writer-farmer.md) | Ticket perfectionist | Completeness, drift terms, stop breaches |
+| [86-verification-ready-farmer.md](86-verification-ready-farmer.md) | Audit athlete | Chain audits, checks, duties, conduct |
+| [87-seasonal-hiring-farmer.md](87-seasonal-hiring-farmer.md) | Peak-season staff manager | Market depth, ramps, morale, payroll |
+| [88-hands-off-delegator-farmer.md](88-hands-off-delegator-farmer.md) | Absentee-by-design manager | Autonomy, review thresholds, auto-verify |
+| [89-rotation-planner-farmer.md](89-rotation-planner-farmer.md) | Rotation architect | Diversity, acceptance, penalties, amendments |
+| [90-conception-to-weaning-farmer.md](90-conception-to-weaning-farmer.md) | Calf-crop maximiser | Conception, dystocia, neonatal, weaning |
+| [91-acreage-report-spot-check-farmer.md](91-acreage-report-spot-check-farmer.md) | Program-paperwork filer | Acreage reports, spot checks, closure, stacking |
 
 This folder holds **production-enterprise scenarios** only. Failure-path, guard, and time-horizon tests live in [`../testing_prompts/`](../testing_prompts/).
 

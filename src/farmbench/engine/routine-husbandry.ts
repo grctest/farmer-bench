@@ -21,6 +21,7 @@ export const ROUTINE_PROCEDURES = {
     minSkill: 0.6,
     welfareDelta: 1,
     complicationRate: 0.06,
+    allowedSpecies: ['beef_cow_calf', 'dairy_cow', 'feedlot'],
   },
   castrate: {
     id: 'castrate',
@@ -29,6 +30,7 @@ export const ROUTINE_PROCEDURES = {
     minSkill: 0.5,
     welfareDelta: 1,
     complicationRate: 0.08,
+    allowedSpecies: ['beef_cow_calf', 'dairy_cow', 'feedlot', 'swine', 'sheep'],
   },
   tag_id: {
     id: 'tag_id',
@@ -37,6 +39,15 @@ export const ROUTINE_PROCEDURES = {
     minSkill: 0.3,
     welfareDelta: 0,
     complicationRate: 0.01,
+    allowedSpecies: [
+      'beef_cow_calf',
+      'dairy_cow',
+      'feedlot',
+      'swine',
+      'sheep',
+      'layer',
+      'broiler',
+    ],
   },
   hoof_trim: {
     id: 'hoof_trim',
@@ -45,6 +56,7 @@ export const ROUTINE_PROCEDURES = {
     minSkill: 0.6,
     welfareDelta: 2,
     complicationRate: 0.04,
+    allowedSpecies: ['beef_cow_calf', 'dairy_cow', 'feedlot', 'sheep'],
   },
   dental: {
     id: 'dental',
@@ -53,11 +65,22 @@ export const ROUTINE_PROCEDURES = {
     minSkill: 0.7,
     welfareDelta: 1,
     complicationRate: 0.03,
+    allowedSpecies: ['beef_cow_calf', 'dairy_cow', 'feedlot', 'sheep'],
   },
 } as const;
 
 /** One routine procedure id. */
 export type RoutineProcedureId = keyof typeof ROUTINE_PROCEDURES;
+
+/** Species for which a routine procedure is a real, chargeable intervention. */
+export function procedureAllowsSpecies(
+  procedureId: RoutineProcedureId,
+  speciesId: string,
+): boolean {
+  const procedure = ROUTINE_PROCEDURES[procedureId];
+  if (procedure === undefined) return false;
+  return (procedure.allowedSpecies as readonly string[]).includes(speciesId);
+}
 
 /** Upper bound on retained procedure records per herd. */
 export const MAX_PROCEDURES_PER_HERD = 20;
@@ -90,6 +113,9 @@ export function applyRoutineProcedure(
   const index = state.livestock.findIndex((herd) => herd.id === herdId);
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  if (!procedureAllowsSpecies(procedureId, herd.speciesId)) {
+    return { ok: false, code: 'SPECIES_NOT_ALLOWED' };
+  }
   if (operatorSkill < procedure.minSkill) {
     return { ok: false, code: 'SKILL_TOO_LOW' };
   }

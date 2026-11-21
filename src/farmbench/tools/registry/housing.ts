@@ -7,7 +7,11 @@
  * moves through a broken paddock fence fail with FENCE_DOWN.
  */
 
-import { restPaddock as restGrazingPaddock } from '../../engine/grazing.ts';
+import {
+  checkRotation,
+  grazePaddock,
+  restPaddock as restGrazingPaddock,
+} from '../../engine/grazing.ts';
 import {
   checkHousingCapacity,
   FENCE_DOWN,
@@ -20,10 +24,12 @@ import {
   isHousingKind,
   validateHousingState,
 } from '../../engine/housing.ts';
+import { auPerHeadForSpecies } from '../../engine/housing-grazing.ts';
 import {
   FAILED_BARN_CAPACITY_LOSS_HEAD,
   failedInfrastructureCount,
 } from '../../engine/infrastructure-assets.ts';
+import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -33,6 +39,21 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+function grazingPaddockFor(paddock: HousingPaddockState) {
+  return {
+    id: paddock.id,
+    acres: paddock.acres,
+    forageKgHa: paddock.forageKgHa,
+    forageCeilingKgHa: Math.max(1, paddock.forageKgHa),
+    forageCeilingMaxKgHa: Math.max(1, paddock.forageKgHa),
+    restDays: paddock.restDays,
+    residualCm: paddock.residualCm ?? 12,
+    parasiteLoad: paddock.parasiteLoad ?? 0,
+    fenceOk: paddock.fenceOk ?? true,
+    waterHeated: false,
+  };
+}
 
 /**
  * Rests a housing-shaped paddock through grazing's richer restPaddock (7
@@ -359,13 +380,33 @@ function invokeRotatePasture(
     if (moved.code !== 'OK') return moved;
     next = moved.state;
   }
-  const grazed = {
+  const grazingDestination = grazingPaddockFor(destination);
+  const tMinC =
+    typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
+      ? input['tMinC']
+      : 10;
+  const rotation = checkRotation(grazingDestination, { tMinC });
+  if (!rotation.ok) {
+    return {
+      state,
+      code: rotation.code,
+      data: { herdId, paddockId: toPaddockId, message: rotation.message },
+    };
+  }
+  const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
+  const graze = grazePaddock(grazingDestination, {
+    head: found.herd.head,
+    auPerHead,
+    dailyForageKgPerAu:
+      dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
+    days: 1,
+  });
+  const grazed: HousingPaddockState = {
     ...destination,
-    restDays: 0,
-    parasiteLoad: Math.min(
-      1,
-      Math.round(((destination.parasiteLoad ?? 0) + 0.05) * 1000) / 1000,
-    ),
+    restDays: graze.paddock.restDays,
+    forageKgHa: Math.round(graze.paddock.forageKgHa * 1000) / 1000,
+    residualCm: Math.round(graze.paddock.residualCm * 1000) / 1000,
+    parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
   };
   const nextPaddocks = (next.paddocks ?? [])
     .map((paddock, paddockIndex) =>
@@ -389,8 +430,11 @@ function invokeRotatePasture(
       toPaddockId,
       ...(fromPaddockId.length > 0 ? { fromPaddockId } : {}),
       ...(housingId.length > 0 ? { housingId } : {}),
-      restDays: 0,
+      restDays: grazed.restDays,
       parasiteLoad: grazed.parasiteLoad,
+      forageKgHa: grazed.forageKgHa,
+      intakeKg: graze.intakeKg,
+      overgrazed: graze.overgrazed,
     },
   };
 }
@@ -454,7 +498,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'rotate',
       phase: 'M/A/E',
       description:
-        'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence/capacity; rests the vacated paddock.',
+        'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.',
       invoke: (state, args) => invokeRotatePasture(state, args),
     },
   },

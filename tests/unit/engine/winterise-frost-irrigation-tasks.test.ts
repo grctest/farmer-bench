@@ -190,6 +190,7 @@ describe('irrigation allocation violation', () => {
     if (field === undefined) throw new Error('missing field');
     const water = {
       lastIrrigationYearIndex: 0,
+      lastIrrigationDay: 1,
       rights: [
         {
           id: `WR-${field.id}`,

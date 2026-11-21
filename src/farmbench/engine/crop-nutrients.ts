@@ -1,4 +1,6 @@
 /** Applies crop nutrient demand to soil and settles nutrient exports at harvest. */
+
+import type { SimClock } from './clock.ts';
 import {
   type CropNutrient,
   type CropNutrientAmounts,
@@ -16,7 +18,35 @@ import {
   nutrientSufficiency,
   type SoilState,
 } from './soil.ts';
+import { AMENDMENT_PROFILES, type AmendmentId } from './soil-amendments.ts';
 import { burnFactorsForSoil } from './spatial-nutrients-spray-health.ts';
+import type { FieldState } from './state/field-state.ts';
+
+/** Sim clock ticks per day (PHASES x night/day settlement). */
+const TICKS_PER_DAY = 4;
+
+/**
+ * Slow-release amendment N credit for one tick, amortized across each
+ * application's documented persistence so a single application can never
+ * bank more than its published catalog credit over its whole window.
+ */
+export function amendmentNitrogenCreditPerTick(
+  field: FieldState,
+  clock: SimClock,
+): number {
+  const now = clock.yearIndex * 365 + clock.day;
+  let total = 0;
+  for (const record of field.amendments ?? []) {
+    const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
+    if (profile === undefined || profile.nitrogenCreditKgHa <= 0) continue;
+    const start = record.appliedYearIndex * 365 + record.appliedDay;
+    const end = record.appliedYearIndex * 365 + record.untilDay;
+    if (now < start || now > end) continue;
+    const windowTicks = Math.max(1, profile.persistenceDays * TICKS_PER_DAY);
+    total += profile.nitrogenCreditKgHa / windowTicks;
+  }
+  return total;
+}
 
 /** Structured crop nutrient uptake result exchanged between crop nutrients callers. */
 export interface CropNutrientUptakeResult {

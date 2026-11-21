@@ -178,12 +178,13 @@ describe('ancillary income wiring', () => {
       rateCents: 100,
       units: 1,
       daysLate: 2,
-      clientId: 'neighbour:mill',
+      clientId: 'neighbour:neighbour-hansen',
     });
     expect(recorded.code).toBe('OK');
     expect((recorded.data as Record<string, unknown>)['standingHit']).toBe(10);
     expect(
-      session.run.state.reputation?.counterparties['neighbour:mill']?.score,
+      session.run.state.reputation?.counterparties['neighbour:neighbour-hansen']
+        ?.score,
     ).toBeLessThan(50);
   });
 

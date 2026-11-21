@@ -1,14 +1,14 @@
 [
   {
     "name": "apply_grant",
-    "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop); other ids are recorded as submitted.",
+    "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.",
     "domain": "programs",
     "action": "apply",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "apply_grantInput",
-      "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop); other ids are recorded as submitted.",
+      "description": "Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -52,6 +52,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -109,12 +112,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "filedAcres": {
           "type": "number"
         },
@@ -154,9 +159,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -258,6 +265,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -300,6 +310,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -349,15 +360,15 @@
     }
   },
   {
-    "name": "claim_disaster_aid",
-    "description": "Claim feed or grazing disaster aid linked to an active catalog event. The loss must be reported within 30 days with required documents; payment is a provisional per-acre amount with a 45-day lag.",
+    "name": "cancel_ecosystem_enrollment",
+    "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
     "domain": "programs",
-    "action": "claim_disaster_aid",
+    "action": "cancel_ecosystem_enrollment",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "claim_disaster_aidInput",
-      "description": "Claim feed or grazing disaster aid linked to an active catalog event. The loss must be reported within 30 days with required documents; payment is a provisional per-acre amount with a 45-day lag.",
+      "title": "cancel_ecosystem_enrollmentInput",
+      "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -400,6 +411,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -432,7 +446,6 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -452,19 +465,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
-        "filedDocuments": {},
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -495,24 +506,21 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -560,9 +568,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -571,9 +576,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -596,6 +598,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -624,9 +629,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -639,11 +641,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -652,9 +652,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -664,7 +661,7 @@
       }
     },
     "outputSchema": {
-      "title": "claim_disaster_aidOutput",
+      "title": "cancel_ecosystem_enrollmentOutput",
       "type": "object",
       "properties": {
         "ok": {

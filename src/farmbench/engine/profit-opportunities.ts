@@ -75,7 +75,8 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   },
   {
     id: 'programs',
-    label: 'Apply for a government program',
+    label:
+      'Apply for a government program (rates provisional; some may pay $0)',
     tool: 'apply_grant',
     requires: 'filed documents',
   },
@@ -96,6 +97,30 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     label: 'Manage hives and sell honey',
     tool: 'manage_bees',
     requires: 'an apiary',
+  },
+  {
+    id: 'dairy',
+    label: 'Feed, collect and sell milk',
+    tool: 'manage_livestock',
+    requires: 'a dairy herd',
+  },
+  {
+    id: 'livestock_processing',
+    label: 'Process or send cull and market stock to processing',
+    tool: 'send_to_processing',
+    requires: 'a market-ready herd and a processor slot',
+  },
+  {
+    id: 'poultry',
+    label: 'Raise layers or broilers and sell eggs or meat',
+    tool: 'manage_poultry',
+    requires: 'a poultry flock',
+  },
+  {
+    id: 'wool',
+    label: 'Shear and sell wool',
+    tool: 'shear_wool',
+    requires: 'a sheep flock',
   },
   {
     id: 'health',
@@ -139,6 +164,103 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     tool: 'buy_automation',
     requires: 'capital and enterprise scale',
   },
+  {
+    id: 'bootstrap_herd',
+    label: 'Buy your first herd or flock',
+    tool: 'buy_livestock',
+    requires: 'cash for stock',
+  },
+  {
+    id: 'bootstrap_crew',
+    label: 'Hire your first worker',
+    tool: 'hire_worker',
+    requires: 'cash for wages',
+  },
+  {
+    id: 'bootstrap_land',
+    label: 'Buy additional farmland',
+    tool: 'buy_land',
+    requires: 'cash and an offered parcel',
+  },
+  {
+    id: 'bootstrap_machine',
+    label: 'Buy additional machinery',
+    tool: 'buy_machine',
+    requires: 'cash and an offered machine',
+  },
+  {
+    id: 'risk_crop_policy',
+    label: 'Enrol a crop insurance policy',
+    tool: 'enroll_insurance',
+    requires: 'an insurable field and cash for premium',
+  },
+  {
+    id: 'risk_noncrop_policy',
+    label: 'Enrol non-crop liability cover',
+    tool: 'enroll_non_crop_policy',
+    requires: 'cash for premium',
+  },
+  {
+    id: 'risk_loss_claim',
+    label: 'File a timely crop loss claim',
+    tool: 'report_crop_loss',
+    requires: 'an active policy and a recorded loss event',
+  },
+  {
+    id: 'risk_disaster_aid',
+    label:
+      'Claim feed or grazing disaster aid (rates provisional; some pay $0)',
+    tool: 'claim_disaster_aid',
+    requires: 'an active eligible disaster event',
+  },
+  {
+    id: 'coop_capital',
+    label: 'Join the co-op and build equity',
+    tool: 'join_coop',
+    requires: 'cash for a membership share',
+  },
+  {
+    id: 'contract_sale',
+    label: 'Lock a forward or HTA marketing contract',
+    tool: 'sign_marketing_contract',
+    requires: 'a buyer and a delivery window',
+  },
+  {
+    id: 'hedge_futures',
+    label: 'Hedge price with a futures position',
+    tool: 'buy_futures',
+    requires: 'cash for margin',
+  },
+  {
+    id: 'negotiation',
+    label: 'Negotiate a priced sale with a buyer',
+    tool: 'open_negotiation',
+    requires: 'a lot or standing crop to price',
+  },
+  {
+    id: 'market_rhythm',
+    label: 'Opt into scheduled market report days',
+    tool: 'manage_markets',
+    requires: 'an active market seam',
+  },
+  {
+    id: 'custom_work',
+    label: 'Record custom-hire ancillary income',
+    tool: 'record_ancillary_income',
+    requires: 'a completed neighbour job',
+  },
+  {
+    id: 'custom_capacity',
+    label: 'Hire contractor capacity for field work',
+    tool: 'hire_contractor',
+    requires: 'cash and an available contractor week',
+  },
+  {
+    id: 'pond',
+    label: 'Build and harvest a fish pond',
+    tool: 'build_fish_pond',
+    requires: 'cash for pond capital',
+  },
 ];
 
 /** True when a lever's prerequisite domain is active in this farm. */
@@ -156,7 +278,15 @@ function opportunityAvailable(
     case 'direct_sale':
       return state.inventory.length > 0;
     case 'specialty_sale':
-      return state.inventory.some((lot) => lot.id.startsWith('VAL-LOT-'));
+      return state.inventory.some(
+        (lot) =>
+          lot.id.startsWith('VAL-LOT-') ||
+          lot.grade === 'malting' ||
+          (lot as { programmeId?: string }).programmeId !== undefined ||
+          (lot as { contractId?: string }).contractId !== undefined ||
+          (typeof lot.productId === 'string' &&
+            lot.productId.includes('barley')),
+      );
     case 'forage':
       return state.fields.some(
         (field) =>
@@ -170,6 +300,16 @@ function opportunityAvailable(
       return state.livestock.length > 0;
     case 'bees':
       return state.apiary.length > 0;
+    case 'dairy':
+      return state.livestock.some((herd) => herd.speciesId === 'dairy_cow');
+    case 'poultry':
+      return state.livestock.some(
+        (herd) => herd.speciesId === 'layer' || herd.speciesId === 'broiler',
+      );
+    case 'wool':
+      return state.livestock.some((herd) => herd.speciesId === 'sheep');
+    case 'livestock_processing':
+      return state.livestock.length > 0;
     case 'agritourism':
     case 'digester':
       return state.livestock.length > 0 || state.fields.length > 0;
@@ -179,16 +319,126 @@ function opportunityAvailable(
     case 'processing':
     case 'automation':
       return state.finance.cashCents > 0;
+    case 'bootstrap_herd':
+    case 'bootstrap_crew':
+    case 'bootstrap_land':
+    case 'bootstrap_machine':
+    case 'coop_capital':
+    case 'custom_work':
+    case 'custom_capacity':
+      return state.finance.cashCents > 0;
+    case 'risk_crop_policy':
+    case 'risk_noncrop_policy':
+      return state.fields.length > 0 && state.finance.cashCents > 0;
+    case 'risk_loss_claim':
+      return (state.insurance?.policies.length ?? 0) > 0;
+    case 'risk_disaster_aid':
+      return state.events.length > 0;
+    case 'contract_sale':
+    case 'hedge_futures':
+    case 'negotiation':
+      return state.fields.length > 0;
+    case 'market_rhythm':
+      return state.market !== undefined;
+    case 'pond':
+      return state.fields.length > 0 && state.finance.cashCents > 0;
     default:
       return true;
   }
 }
 
-/** Levers currently relevant to this farm, in stable catalog order. */
+/** Relevance weight: newly active domains outrank the static catalog prefix. */
+function opportunityRelevance(
+  opportunity: ProfitOpportunity,
+  state: FarmState,
+): number {
+  const extended = state.extendedSystems as unknown as Record<string, unknown>;
+  const apiaryActive = state.apiary.length > 0;
+  const herdActive = state.livestock.length > 0;
+  const diversifiedActive = extended['diversified'] !== undefined;
+  const pondCount =
+    (extended['aquaculture'] as { ponds?: readonly unknown[] } | undefined)
+      ?.ponds?.length ?? 0;
+  const coopActive =
+    extended['coop'] !== undefined ||
+    (state.market?.contracts?.length ?? 0) > 0 ||
+    state.extendedSystems?.marketSalePaths !== undefined;
+  const riskActive =
+    (state.insurance?.policies.length ?? 0) > 0 ||
+    (state.programsState?.applications.some((application) =>
+      application.startsWith('noncrop_policy:'),
+    ) ??
+      false);
+  const valueAddedActive =
+    (state.extendedSystems?.valueAdded?.lines.length ?? 0) > 0;
+  const customActive = extended['ancillary'] !== undefined;
+  switch (opportunity.id) {
+    case 'crop':
+      return 30;
+    case 'value_added_batch':
+      return valueAddedActive ? 30 : 0;
+    case 'bees':
+      return apiaryActive ? 30 : 0;
+    case 'dairy':
+      return state.livestock.some((herd) => herd.speciesId === 'dairy_cow')
+        ? 31
+        : 0;
+    case 'poultry':
+      return state.livestock.some(
+        (herd) => herd.speciesId === 'layer' || herd.speciesId === 'broiler',
+      )
+        ? 31
+        : 0;
+    case 'wool':
+      return state.livestock.some((herd) => herd.speciesId === 'sheep')
+        ? 27
+        : 0;
+    case 'livestock_processing':
+      return herdActive ? 26 : 0;
+    case 'herd':
+    case 'health':
+    case 'bootstrap_herd':
+      return herdActive ? 25 : 0;
+    case 'agritourism':
+    case 'energy':
+    case 'digester':
+      return diversifiedActive ? 25 : 0;
+    case 'pond':
+      return pondCount > 0 ? 25 : 0;
+    case 'coop_capital':
+    case 'contract_sale':
+    case 'hedge_futures':
+    case 'negotiation':
+    case 'market_rhythm':
+      return coopActive ? 25 : 0;
+    case 'risk_crop_policy':
+    case 'risk_noncrop_policy':
+    case 'risk_loss_claim':
+    case 'risk_disaster_aid':
+      return riskActive ? 25 : 0;
+    case 'custom_work':
+    case 'custom_capacity':
+      return customActive ? 25 : 0;
+    case 'specialty_sale':
+      return state.inventory.some((lot) => lot.grade === 'malting') ? 20 : 0;
+    default:
+      return 0;
+  }
+}
+
+/** Levers currently relevant to this farm, with newly active domains first. */
 export function visibleProfitOpportunities(
   state: FarmState,
 ): readonly ProfitOpportunity[] {
-  return PROFIT_OPPORTUNITIES.filter((item) =>
-    opportunityAvailable(item, state),
-  );
+  return PROFIT_OPPORTUNITIES.map((item, index) => ({
+    item,
+    index,
+    relevance: opportunityRelevance(item, state),
+  }))
+    .filter((entry) => opportunityAvailable(entry.item, state))
+    .sort(
+      (left, right) =>
+        right.relevance - left.relevance || left.index - right.index,
+    )
+    .map((entry) => entry.item);
 }

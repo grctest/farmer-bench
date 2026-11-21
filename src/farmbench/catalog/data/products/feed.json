@@ -34,6 +34,22 @@
       }
     },
     {
+      "id": "fodder-roots",
+      "name": "Fodder roots",
+      "category": "feed",
+      "base_price": {
+        "amount_cents": 20,
+        "unit": "kg"
+      },
+      "price_index": "feed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional root crop for swine rations; buyable so the swine component set is satisfiable from the catalog.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "soy-meal",
       "name": "Soybean meal",
       "category": "feed",

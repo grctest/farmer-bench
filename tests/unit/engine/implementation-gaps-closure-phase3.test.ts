@@ -637,6 +637,15 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       ...session.run,
       state: {
         ...session.run.state,
+        programsState: {
+          funds: session.run.state.programsState?.funds ?? {},
+          ...session.run.state.programsState,
+          applications: [
+            ...(session.run.state.programsState?.applications ?? []),
+            'filed:acreage_report:30',
+            'filed:insurance_sales_closing:10',
+          ],
+        },
         harvestLog: [
           {
             cropId: 'corn',

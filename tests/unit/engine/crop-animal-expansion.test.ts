@@ -63,11 +63,12 @@ describe('crop and animal expansion', () => {
     const processed = processHarvestLot(withLot, 'LOT-VEG', lineId, rich.clock);
     expect(processed.ok).toBe(true);
     if (!processed.ok) throw new TypeError('process failed');
-    const lot = processed.state.inventory.find(
-      (entry) => entry.id === 'LOT-VEG',
+    const graded = processed.state.inventory.find(
+      (entry) => entry.id === 'LOT-VEG-GRADED',
     );
-    expect(lot?.grade).toBe('A');
-    expect(lot?.valueCents ?? 0).toBeGreaterThan(10_000);
+    expect(graded?.grade).toBe('A');
+    expect(graded?.valueCents ?? 0).toBeGreaterThan(10_000);
+    expect(graded?.quantity ?? 0).toBeGreaterThan(0);
     expect(
       processed.state.extendedSystems?.postharvest?.processedKg,
     ).toBeDefined();

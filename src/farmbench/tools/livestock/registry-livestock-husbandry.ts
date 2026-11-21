@@ -218,7 +218,11 @@ function breedLivestock(
       },
     };
   }
-  const gestationDays = numberArg(input, 'gestationDays', 150);
+  const gestationDays = numberArg(
+    input,
+    'gestationDays',
+    BREEDING_WINDOWS[expected]?.gestationDays ?? 283,
+  );
   if (!Number.isSafeInteger(gestationDays) || gestationDays <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { gestationDays } };
   }
@@ -1217,6 +1221,18 @@ function routineProcedureHusbandry(
   const action = stringArg(input, 'action') || '';
   if (!isRoutineProcedure(action)) {
     return { state, code: 'UNKNOWN_PROCEDURE', data: { action } };
+  }
+  const speciesDeniedForSwine = new Set(['dehorn', 'hoof_trim', 'dental']);
+  if (herd.speciesId === 'swine' && speciesDeniedForSwine.has(action)) {
+    return {
+      state,
+      code: 'WRONG_SPECIES',
+      data: {
+        action,
+        speciesId: herd.speciesId,
+        reason: 'procedure not supported for swine',
+      },
+    };
   }
   const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
   const worker =

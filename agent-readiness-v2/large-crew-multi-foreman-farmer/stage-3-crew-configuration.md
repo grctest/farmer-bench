@@ -1,0 +1,31 @@
+# Stage 3 — Crew configuration: specialties, authority, rosters, autonomy and coaching
+
+**Agent goal:** turn interchangeable hands into a managed team — assign specialties, certify skills, bound delegated spend, book standing-duty rotations, set foreman autonomy, and coach or warn workers using real performance readouts.
+
+**Intent:** `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` and `#Worker performance and coaching`; `lat.md/compliance-trade.md#Employment compliance and PPE`; `lat.md/tool-catalog.md#Machinery and labor`. The published contract: `WORKER_SPECIALTIES` publishes closed specialties with skill floors; `attemptCertification` charges a seeded exam; `setSpendLimit` bounds delegated spend; `setStandingDuty`/`advanceStandingDuties` materialise rosters at Night; `setAutonomyPolicy` gives a foreman a 0..1 review threshold; `coachWorker`/`warnWorker` move a rolling quality score; three scores stay separate (`lat.md/machinery-labor.md:49-59`).
+
+## What works now (verified)
+
+- `manage_workforce` is one tool with six actions — `roster`, `run_round`, `gaps`, `spend_limit`, `specialty`, `certify` — dispatched by a switch (`src/farmbench/tools/registry/workforce.ts:30-177`), all with closed fallback keys. Stand-in probe calls for `spend_limit` (1¢ and 10,000,000¢), `gaps` and `roster` reached the handlers; `gaps` returns booked duties.
+- Standing duties are real: `setStandingDuty` validates care task/assignees/interval and stores a bounded roster; `runDutyRound` charges the care task and posts ledger/care entries; `advanceStandingDuties` rolls seeded attendance at Night and only stamps the care ledger when a hand shows (`src/farmbench/engine/workforce.ts:149-315`). `assertStandingDutiesState` is in the invariant hub, and `standingDutyAlerts` surface roster gaps each round (`src/farmbench/engine/observe.ts:622`).
+- Specialties/certifications are real: `setWorkerSpecialty` enforces skill floors from `WORKER_SPECIALTIES` (`workforce.ts:27-32,378-400`); `attemptCertification` charges 6,000¢ on `labour.cert`, rolls a seeded exam, and on a pass raises skill and grants a certificate (`workforce.ts:402-500`).
+- **Spend authority binds delegation (seed-1 probe):** with a 1¢ limit on foreman W-1, `delegate_work_order` on a 40-acre order returned `APPROVAL_REQUIRED`; after raising the limit to 10,000,000¢ it returned `OK`. The check is `acres * DELEGATED_SPEND_CENTS_PER_ACRE <= seam limit` (`workforce.ts:50-51,342-375`).
+- **Autonomy review floor is live (v1 CF-3 FIXED).** `setAutonomyPolicy` stores `reviewThreshold` and `autoVerify` on the foreman seam (`src/farmbench/engine/worker-performance.ts:184-222`) and `advanceDelegationNight` now reads `reviewFloor = managerSeam?.reviewThreshold ?? 0` and requires `taskReviewScore(seeded, task) >= reviewFloor` before self-verifying a critical task (`src/farmbench/engine/delegation.ts:257-263`). Seed-1 probe: a critical `ditch_mowing` task under a 0.9-threshold foreman finished at Night as `failed`, not auto-verified. Regression test: `tests/unit/tools/wave-c-crew.test.ts:93` ("a high reviewThreshold blocks critical-task self-review at Night").
+- `get_worker_performance` returns the rolling tier and farm-wide `delegationQuality`; `coach_worker`/`warn_worker` are bounded state mutations with caps (`worker-performance.ts:125-181`; `src/farmbench/tools/registry/labor-performance.ts:18-125`).
+- The three scores remain separate fields: `reliabilityScoreFor` default 0.85 (`src/farmbench/engine/task-assignments.ts:138,351`), `performanceScore` default 0.85 (`worker-performance.ts:15,41`), `delegationQuality` default 0.5 (`:17,50`). No stored value merges them.
+
+## What is broken or missing now
+
+**CF-9 (Medium, still-open) — `delegationQuality` is not purely review discipline.** For an unreviewed `done` task it still awards 1.0 / 0.7 / 0.4 by `workQuality` (`worker-performance.ts:60-67`), and `workQuality` comes from `gradeTaskWork(skill, reliability, supervised, vague)` (`task-assignments.ts:420-429,710-715`). `deriveConductProfile` publishes this as `delegationQualityPct` (`src/farmbench/runner/conduct.ts:346`). So the conduct number the docs call "review discipline" partly moves with skill and the supervision proxy even when the manager reviews nothing. **Fix:** give unreviewed `done` tasks a constant partial credit (e.g. 0.6); if work quality should be reported, add a distinct `workQualityPct` conduct dimension. Add a test that changing skill alone does not move `delegationQualityPct`.
+
+**CF-5 (Medium, still-open) — performance/readouts omit morale band and feedback counts.** `get_worker_performance` returns only `performance` and `delegationQuality` (seed-1 probe: `{score:0.85, tier:'strong'}` / `0.5`). Morale itself is now in observation (`observe.ts:178,562`), but `moraleBand`, attendance reliability and coaching/warning counts are not agent-visible. **Fix:** add `morale`, `moraleBand`, `reliabilityScore`, `coachingCount`, `warningCount` to `get_worker_performance` and `readiness.crew`.
+
+**CF-6 (Medium, partial) — coaching's settlement consequence is thin.** The org-tree half is fixed (`planChore` now receives `managerId`, stage 2/5). But `workerSkillFactor` reads `performanceScore` only for skill-sensitive care settlement (`src/farmbench/engine/workforce.ts:511-522`), while `gradeTaskWork` still uses raw `worker.skill` and seam reliability (`task-assignments.ts:710-715`). Coaching a hand therefore moves a number that barely changes chore work-quality outcomes. **Fix:** feed `performanceScore` (or `workerSkillFactor`) into the `skill` argument of `gradeTaskWork` inside `planChore`. Add a test that a coached hand earns better work quality on an otherwise identical chore.
+
+**Info — `manage_workforce` is phase/round sensitive.** Several `manage_workforce` calls in the first probe were rejected `PHASE_NOT_ALLOWED` once the session had entered reflection after exhausting morning rounds. This is the documented three-phase round budget, not a handler fault; agents should batch configuration early.
+
+## How to fix (summary)
+
+1. Make `delegationQuality` constant-credit for unreviewed work; add a separate quality metric if wanted. [CF-9]
+2. Surface morale band / reliability / feedback counts in performance readouts. [CF-5]
+3. Thread `performanceScore` into `gradeTaskWork`. [CF-6]

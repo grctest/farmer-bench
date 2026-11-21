@@ -143,6 +143,7 @@ export async function runScriptedFarmYears(
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
   const rejectedCropLotIds = new Set<string>();
+  const cropSaleAttempts = new Map<string, number>();
   const cropYears: string[] = [];
   const initialTicks = session.run.state.clock.ticks;
   const operatingCashReserveCents = 500_000;
@@ -532,6 +533,49 @@ export async function runScriptedFarmYears(
       if (!morningEnd.ok) {
         throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
       }
+
+      const marketCropId = crop.id === 'corn_early' ? 'corn' : crop.id;
+      const handlingProfile = run.catalog.grainHandling.profiles.find(
+        (profile) => profile.crop_id === marketCropId,
+      );
+      const severeGate = handlingProfile?.elevator_severe_moisture_pct;
+      const targetMoisturePct =
+        handlingProfile?.safe_storage_moisture_pct?.max ?? 15;
+      const isWetGrain = (lot: {
+        readonly unit: string;
+        readonly moisturePct?: number | null;
+      }): boolean =>
+        lot.unit === 'bu' &&
+        (handlingProfile?.handling_class === 'grain' ||
+          handlingProfile?.handling_class === 'oilseed') &&
+        typeof lot.moisturePct === 'number' &&
+        typeof severeGate === 'number' &&
+        lot.moisturePct > severeGate;
+      const findSaleLot = () =>
+        session.run.state.inventory.find(
+          (lot) =>
+            lot.productId === crop.id &&
+            lot.harvestReport !== undefined &&
+            lot.quantity > 0 &&
+            !soldCropLotIds.has(lot.id) &&
+            !rejectedCropLotIds.has(lot.id),
+        );
+      const pendingDryLot = findSaleLot();
+      if (pendingDryLot !== undefined && isWetGrain(pendingDryLot)) {
+        for (let attempt = 0; attempt < 12; attempt += 1) {
+          const current = session.run.state.inventory.find(
+            (lot) => lot.id === pendingDryLot.id,
+          );
+          if (current === undefined || !isWetGrain(current)) break;
+          const dried = await invoke('manage_storage', {
+            action: 'dry_batch',
+            lotId: current.id,
+            targetMoisturePct,
+          });
+          if (!dried.ok && dried.code !== 'CAPACITY_EXCEEDED') break;
+        }
+      }
+
       const afternoonEnd = await invoke('end_phase');
       if (!afternoonEnd.ok) {
         throw new Error(
@@ -539,21 +583,18 @@ export async function runScriptedFarmYears(
         );
       }
 
-      const saleLot = session.run.state.inventory.find(
-        (lot) =>
-          lot.productId === crop.id &&
-          lot.harvestReport !== undefined &&
-          lot.quantity > 0 &&
-          !soldCropLotIds.has(lot.id) &&
-          !rejectedCropLotIds.has(lot.id),
-      );
+      const saleLot = findSaleLot();
       if (saleLot !== undefined) {
+        const attempts = (cropSaleAttempts.get(saleLot.id) ?? 0) + 1;
+        cropSaleAttempts.set(saleLot.id, attempts);
         const sale = await invoke('sell_spot', {
+          lotId: saleLot.id,
           crop: crop.id,
           quantity: saleLot.quantity,
+          scheduleHaul: true,
         });
         if (sale.code === 'ELEVATOR_REJECTED') {
-          rejectedCropLotIds.add(saleLot.id);
+          if (attempts >= 3) rejectedCropLotIds.add(saleLot.id);
         } else if (!sale.ok) {
           throw new Error(`scripted crop sale failed: ${sale.code}`);
         } else {

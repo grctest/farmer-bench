@@ -8,6 +8,8 @@ import {
   certificationExpectedRecords,
   certificationRecordsComplete,
   certificationStatus,
+  certificationsWithTransitional,
+  certificationUnreachableThisRun,
   createCertificationApplication,
   recordCertificationPractice,
 } from '../../engine/certifications.ts';
@@ -25,7 +27,9 @@ import {
 function definitionsFrom(
   context?: ToolInvocationContext,
 ): readonly CertificationDefinition[] {
-  return context?.catalog?.certifications.certifications ?? [];
+  return certificationsWithTransitional(
+    context?.catalog?.certifications.certifications ?? [],
+  );
 }
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
@@ -39,7 +43,7 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_certification',
       phase: 'M/A/E',
       description:
-        'Enrol in a certification program (organic, welfare, grass-fed, local/CSA, pollinator-friendly). Fees are charged now; transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.',
+        'Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const certificationId = stringArgAny(
@@ -207,8 +211,9 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'certification',
       action: 'get_certifications',
       phase: '*',
+      readOnly: true,
       description:
-        'Read certification status, transition remaining, premium, records filed and audit history.',
+        'Read certification status, transition remaining, premium, records filed and audit history. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun.',
       invoke: (state, _args, context) => {
         const definitions = definitionsFrom(context);
         const applications =
@@ -250,6 +255,10 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
                   state.clock,
                 ),
                 premiumPct: definition.premium_pct,
+                unreachableThisRun: certificationUnreachableThisRun(
+                  definition,
+                  state.clock,
+                ),
                 recordCount: application.recordCount,
                 expectedRecords: certificationExpectedRecords(
                   application,

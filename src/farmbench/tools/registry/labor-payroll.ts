@@ -130,7 +130,7 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
                             state.labour.payrollPenaltyAssessedCents,
                         }),
                   }
-                : {}),
+                : { payrollOverdueDays: 0 }),
             },
             ledger,
             finance: {

@@ -1,14 +1,14 @@
 [
   {
     "name": "apply_certification",
-    "description": "Enrol in a certification program (organic, welfare, grass-fed, local/CSA, pollinator-friendly). Fees are charged now; transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
+    "description": "Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
     "domain": "certification",
     "action": "apply_certification",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "apply_certificationInput",
-      "description": "Enrol in a certification program (organic, welfare, grass-fed, local/CSA, pollinator-friendly). Fees are charged now; transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
+      "description": "Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; other transition years must pass before the premium is paid, and a seeded audit can catch a claim without records.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -49,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "certification": {},
@@ -104,12 +107,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -146,9 +151,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -247,6 +254,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -289,6 +299,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -389,6 +400,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -441,12 +455,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -483,9 +499,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -584,6 +602,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -626,6 +647,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

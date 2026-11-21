@@ -51,6 +51,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "cdlExemptMiles": {},
         "cdl_exempt_miles": {},
         "certifications": {},
@@ -110,12 +113,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -158,9 +163,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -266,6 +273,9 @@
         },
         "seasonPhase": {},
         "season_phase": {},
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "shiftHours": {
           "type": "number"
@@ -315,6 +325,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -372,14 +383,14 @@
   },
   {
     "name": "promote_worker",
-    "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN.",
+    "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
     "domain": "labor",
     "action": "promote",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "promote_workerInput",
-      "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN.",
+      "description": "Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -420,6 +431,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -473,12 +487,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -512,9 +528,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -603,6 +621,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -642,6 +663,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -699,6 +721,7 @@
       "title": "get_hire_marketInput",
       "description": "Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.",
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "seasonPhase": {
           "type": "string"

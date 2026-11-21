@@ -162,6 +162,7 @@ function pay(
 function calibratedSpecies(speciesId: string): CalibratedSpeciesId {
   if (speciesId === 'layer' || speciesId === 'broiler') return speciesId;
   if (speciesId === 'sheep') return 'sheep';
+  if (speciesId === 'swine') return 'swine_finish';
   return 'beef_cow_calf';
 }
 

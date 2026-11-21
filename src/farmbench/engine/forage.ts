@@ -9,9 +9,13 @@
 // @lat: [[crops#Forage enterprise]]
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
+import type { CropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
 import { dailyWeather } from './weather.ts';
 
 /** Published forage crops with provisional yield and quality bands. */
@@ -44,6 +48,22 @@ export function isForageCropId(value: string): value is ForageCropId {
   return Object.hasOwn(FORAGE_CROPS, value);
 }
 
+/** Standing crops that may legitimately be cut for forage. */
+const FORAGE_COMPATIBLE_STANDS = new Set([
+  ...Object.keys(FORAGE_CROPS),
+  'cover_mix',
+  'clover',
+  'vetch',
+  'cereal_rye',
+]);
+
+/** True when a field stand can be cut for hay (bare fields are legacy-eligible). */
+function standCanBeCut(stand: CropStand | undefined): boolean {
+  if (stand === undefined || stand.stage === 'failed') return true;
+  if (FORAGE_COMPATIBLE_STANDS.has(stand.cropId)) return true;
+  return stand.stage === 'mature';
+}
+
 /** Published storage kinds with monthly spoilage bands. */
 export const FORAGE_STORAGE = {
   barn: { label: 'Under roof', monthlyLossPct: 0.5, costCentsPerKg: 0 },
@@ -67,10 +87,7 @@ export const MAX_FORAGE_TESTS = 24;
 
 /** Lab cost and turnaround for a forage quality test. */
 export const FORAGE_TEST_COST_CENTS = 4_500;
-export const FORAGE_TEST_TURNAROUND_DAYS = 3;
-
-/** Daily hay allowance per head, used by the feed-cover view. */
-export const HAY_KG_PER_HEAD_DAY = 0.03;
+export { FORAGE_TEST_TURNAROUND_DAYS };
 
 /** One field's current cutting/curing state. */
 export interface ForageFieldRecord {
@@ -191,6 +208,8 @@ function beginForageCut(
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   if (!isForageCropId(cropId))
     return { ok: false, state, code: 'UNKNOWN_PRODUCT' };
+  if (!standCanBeCut(field.cropStand))
+    return { ok: false, state, code: 'NO_FORAGE_STAND' };
   const current = forageFor(state);
   const fields = current?.fields ?? [];
   if (
@@ -216,14 +235,30 @@ function beginForageCut(
     rainHits: 0,
     status: 'curing',
   };
+  const grazedFields =
+    field.forageKgHa === undefined
+      ? state.fields
+      : state.fields.map((item) =>
+          item.id === fieldId
+            ? {
+                ...item,
+                forageKgHa: 0,
+                lastForageCutYearIndex: clock.yearIndex,
+                lastForageCutDay: clock.day,
+              }
+            : item,
+        );
   return {
     ok: true,
-    state: withForage(state, {
-      fields: [...fields, record],
-      lots: current?.lots ?? [],
-      tests: current?.tests ?? [],
-      ...(current?.budget === undefined ? {} : { budget: current.budget }),
-    }),
+    state: {
+      ...withForage(state, {
+        fields: [...fields, record],
+        lots: current?.lots ?? [],
+        tests: current?.tests ?? [],
+        ...(current?.budget === undefined ? {} : { budget: current.budget }),
+      }),
+      fields: grazedFields,
+    },
     data: { id: fieldId, costCents: 0 },
   };
 }
@@ -281,6 +316,7 @@ export function advanceForageNight(
       ? record
       : advanceCuring(record, seed, clock.day),
   );
+  let inventory = state.inventory;
   const lots = current.lots.map((lot) => {
     if (lot.depleted) return lot;
     const profile = FORAGE_STORAGE[lot.storageId];
@@ -291,11 +327,30 @@ export function advanceForageNight(
       `lot:${lot.id}`,
       0,
     );
-    const monthly = profile.monthlyLossPct * (lot.moisturePct > 22 ? 1.6 : 1);
-    if (roll >= monthly / 100 / 30) return lot;
+    const moistureMultiplier = lot.moisturePct > 22 ? 1.6 : 1;
+    const dailyLossRate =
+      (profile.monthlyLossPct * moistureMultiplier) / 100 / 30;
+    const held = inventory.find((item) => item.id === lot.inventoryLotId);
+    const lossKg = Math.max(
+      0,
+      Math.min(
+        Math.floor(lot.quantityKg),
+        Math.floor(held?.quantity ?? 0),
+        Math.floor(lot.quantityKg * dailyLossRate),
+      ),
+    );
+    if (lossKg > 0 && held !== undefined) {
+      inventory = consumeInventoryQuantity(inventory, held.id, lossKg);
+    }
+    const remainingKg = Math.max(0, lot.quantityKg - lossKg);
     return {
       ...lot,
-      qualityPct: Math.max(30, Math.round(lot.qualityPct - 1)),
+      quantityKg: remainingKg,
+      qualityPct:
+        roll < dailyLossRate
+          ? Math.max(30, Math.round(lot.qualityPct - 1))
+          : lot.qualityPct,
+      depleted: remainingKg <= 1e-9,
     };
   });
   const tests = current.tests.map((test) => {
@@ -311,14 +366,29 @@ export function advanceForageNight(
       (test) => test.lotId === lot.id && test.rfv !== undefined,
     );
     if (resolved === undefined || resolved.rfv === lot.testedRfv) return lot;
-    return { ...lot, testedRfv: resolved.rfv };
+    const rfvFactor = Math.max(0.6, Math.min(1.2, (resolved.rfv ?? 80) / 100));
+    const valueCentsPerKg = Math.max(
+      6,
+      Math.round(lot.valueCentsPerKg * rfvFactor),
+    );
+    const held = inventory.find((item) => item.id === lot.inventoryLotId);
+    if (held !== undefined) {
+      const revalued = Math.round(held.quantity * valueCentsPerKg);
+      inventory = inventory.map((item) =>
+        item.id === held.id ? { ...item, valueCents: revalued } : item,
+      );
+    }
+    return { ...lot, testedRfv: resolved.rfv, valueCentsPerKg };
   });
-  return withForage(state, {
-    fields,
-    lots: lotsWithResults,
-    tests,
-    ...(current.budget === undefined ? {} : { budget: current.budget }),
-  });
+  return withForage(
+    { ...state, inventory },
+    {
+      fields,
+      lots: lotsWithResults,
+      tests,
+      ...(current.budget === undefined ? {} : { budget: current.budget }),
+    },
+  );
 }
 
 /** Bales one ready windrow into inventory and a provenance lot. */
@@ -335,7 +405,10 @@ function baleForage(
     current?.fields.findIndex((item) => item.fieldId === fieldId) ?? -1;
   const windrow = current?.fields[index];
   if (windrow === undefined) return { ok: false, state, code: 'NOT_FOUND' };
-  if (windrow.status !== 'ready')
+  const salvage =
+    windrow.status !== 'ready' &&
+    (windrow.rainHits >= 2 || windrow.qualityPct <= 60);
+  if (windrow.status !== 'ready' && !salvage)
     return { ok: false, state, code: 'PREREQUISITE' };
   if (!isForageStorageId(storageId))
     return { ok: false, state, code: 'UNKNOWN_ID' };
@@ -351,14 +424,20 @@ function baleForage(
   const qualityFactor = windrow.qualityPct / 100;
   const moistureFactor =
     windrow.moisturePct <= profile.targetMoisturePct ? 1 : 0.75;
+  const salvageFactor = salvage ? 0.5 : 1;
   const valueCentsPerKg = Math.max(
     6,
-    Math.round(basePrice * qualityFactor * moistureFactor),
+    Math.round(basePrice * qualityFactor * moistureFactor * salvageFactor),
   );
   const quantityKg = Math.max(
     100,
     Math.floor(
-      Math.max(0, acres) * 2.47105 * profile.yieldKgHa * 0.85 * qualityFactor,
+      Math.max(0, acres) *
+        2.47105 *
+        profile.yieldKgHa *
+        0.85 *
+        qualityFactor *
+        (salvage ? 0.7 : 1),
     ),
   );
   const inventoryLotId = `L-FORAGE-${clock.yearIndex}-${clock.day}-${current?.lots.length ?? 0}`;
@@ -574,9 +653,14 @@ export function availableForageKg(state: FarmState): number {
     }, 0);
 }
 
-/** Days of home-grown feed cover at the current herd size. */
+/** Days of home-grown feed cover at the current herd species/head mix. */
 export function forageCoverDays(state: FarmState): number {
-  const dailyNeed = herdHeadCount(state) * HAY_KG_PER_HEAD_DAY;
+  const dailyNeed = state.livestock.reduce(
+    (sum, herd) =>
+      sum +
+      Math.max(0, herd.head) * dailyForageAllowanceKgPerHead(herd.speciesId),
+    0,
+  );
   if (dailyNeed <= 0) return 0;
   return Math.round((availableForageKg(state) / dailyNeed) * 10) / 10;
 }

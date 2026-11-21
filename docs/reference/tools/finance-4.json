@@ -1,14 +1,14 @@
 [
   {
-    "name": "release_lien",
-    "description": "Record lender consent to sell pledged collateral (lien release).",
+    "name": "pledge_collateral",
+    "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
     "domain": "finance",
-    "action": "release_lien",
+    "action": "pledge",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "release_lienInput",
-      "description": "Record lender consent to sell pledged collateral (lien release).",
+      "title": "pledge_collateralInput",
+      "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -49,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -109,12 +112,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -151,9 +156,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -165,6 +172,9 @@
         },
         "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loanId": {
           "type": "string"
         },
         "loan_id": {
@@ -252,6 +262,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -294,6 +307,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -323,7 +337,7 @@
       }
     },
     "outputSchema": {
-      "title": "release_lienOutput",
+      "title": "pledge_collateralOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -347,15 +361,15 @@
     }
   },
   {
-    "name": "record_returned_payment",
-    "description": "Record a returned (bounced) payment: posts the provisional fee, downgrades the credit rating, and places a supplier hold that blocks new supplier credit until cleared.",
+    "name": "release_lien",
+    "description": "Record lender consent to sell pledged collateral (lien release).",
     "domain": "finance",
-    "action": "returned_payment",
+    "action": "release_lien",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_returned_paymentInput",
-      "description": "Record a returned (bounced) payment: posts the provisional fee, downgrades the credit rating, and places a supplier hold that blocks new supplier credit until cleared.",
+      "title": "release_lienInput",
+      "description": "Record lender consent to sell pledged collateral (lien release).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -398,11 +412,20 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
         },
         "clientId": {
+          "type": "string"
+        },
+        "collateralId": {
+          "type": "string"
+        },
+        "collateral_id": {
           "type": "string"
         },
         "colonyId": {
@@ -450,12 +473,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -492,9 +517,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -593,6 +620,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -635,6 +665,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -664,7 +695,7 @@
       }
     },
     "outputSchema": {
-      "title": "record_returned_paymentOutput",
+      "title": "release_lienOutput",
       "type": "object",
       "properties": {
         "ok": {

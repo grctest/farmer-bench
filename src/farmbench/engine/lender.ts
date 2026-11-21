@@ -338,6 +338,9 @@ export const COVENANT_WAIVER_PREFIX = 'covenant_waiver:';
 /** Prefix marking the lender cure deadline in programsState.applications. */
 export const LENDER_CURE_BY_PREFIX = 'lender_cure_by:';
 
+/** Prefix marking a recorded covenant default in programsState.applications. */
+export const COVENANT_DEFAULT_PREFIX = 'covenant_default:';
+
 /** Filed lender review documents named by their `lender_doc:` application keys. */
 export function lenderFiledDocuments(
   applications: readonly string[],
@@ -651,16 +654,24 @@ export function checkLenderCovenants(
     };
     return next;
   }
+  const defaultKey = `${COVENANT_DEFAULT_PREFIX}${clock.yearIndex}`;
   if (
     clock.day > COVENANT_CHECK_DAY &&
-    next.finance.defaultedLoanId === undefined
+    !(next.programsState?.applications ?? []).includes(defaultKey)
   ) {
+    const defaultedLoan = (next.finance.termLoans ?? [])[0];
     return {
       ...withApplications(next, [
         ...(next.programsState?.applications ?? []),
+        defaultKey,
         ...yearBreaches,
       ]),
-      finance: { ...next.finance, defaultedLoanId: 'COVENANT' },
+      finance: {
+        ...next.finance,
+        ...(defaultedLoan === undefined
+          ? {}
+          : { defaultedLoanId: defaultedLoan.id }),
+      },
       notices: [
         ...next.notices,
         {

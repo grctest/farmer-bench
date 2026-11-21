@@ -8,6 +8,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { sellSpotLot } from './markets.ts';
 import type { FieldState, PerennialBlockState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -223,9 +224,8 @@ export function pruneBlock(
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   const block = field?.perennialBlock;
-  if (field === undefined || block === undefined) {
-    return { ok: false, code: 'UNKNOWN_FIELD' };
-  }
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (block === undefined) return { ok: false, code: 'NO_PERENNIAL_BLOCK' };
   const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   if (!inWindow(clock.day, profile.dormantStartDay, profile.dormantEndDay)) {
@@ -266,9 +266,8 @@ export function thinFruit(
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   const block = field?.perennialBlock;
-  if (field === undefined || block === undefined) {
-    return { ok: false, code: 'UNKNOWN_FIELD' };
-  }
+  if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (block === undefined) return { ok: false, code: 'NO_PERENNIAL_BLOCK' };
   const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   if (!Number.isFinite(cropLoadPct) || cropLoadPct < 0 || cropLoadPct > 100) {
@@ -426,12 +425,72 @@ export function harvestBlock(
       valueCents,
       grade,
       qualityFactor,
-      saleRedirect: ['sell_spot'],
+      saleRedirect: ['sell_perennial_fruit'],
     },
   };
 }
 
-/** Removes a block, releases its NAV asset and recovers an age-based salvage. */
+/**
+ * Settles a harvested fruit lot for cash at its recorded book value. Fruit ids
+ * are block-level and have no catalog quote, so the lot's own quality-adjusted
+ * value is the authoritative price; no caller-supplied mark enters settlement.
+ */
+export function sellPerennialFruitLot(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lotId: string;
+        readonly cropId: string;
+        readonly quantity: number;
+        readonly priceCentsPerUnit: number;
+        readonly revenueCents: number;
+        readonly grade: string;
+      };
+    }
+  | { readonly ok: false; readonly code: string } {
+  const lot = state.inventory.find((item) => item.id === lotId);
+  if (
+    lot === undefined ||
+    !isPerennialCropId(lot.productId) ||
+    lot.quantity <= 0
+  ) {
+    return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  const priceCentsPerUnit = Math.round(lot.valueCents / lot.quantity);
+  if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
+    return { ok: false, code: 'INVALID_SALE' };
+  }
+  const sale = sellSpotLot(
+    state,
+    lot.id,
+    lot.productId,
+    lot.quantity,
+    priceCentsPerUnit,
+    clock,
+    0,
+    lot.quantity,
+    `Perennial fruit sale: ${lot.productId} (${lot.id})`,
+  );
+  return {
+    ok: true,
+    state: sale.state,
+    data: {
+      lotId: lot.id,
+      cropId: lot.productId,
+      quantity: lot.quantity,
+      priceCentsPerUnit,
+      revenueCents: sale.revenueCents,
+      grade: lot.grade ?? 'US No. 1',
+    },
+  };
+}
+
+/** Removes a block, releases its NAV asset and recovers its book value as cash. */
 export function removeBlock(
   state: FarmState,
   fieldId: string,
@@ -445,13 +504,7 @@ export function removeBlock(
   if (PERENNIAL_PROFILES[cropId] === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  const age = Math.max(1, clock.yearIndex - block.establishedYearIndex + 1);
-  const salvageValueCents = Math.max(
-    0,
-    Math.round(
-      perennialBlockValueCents(field, cropId) * (age >= 3 ? 0.5 : 0.25),
-    ),
-  );
+  const salvageValueCents = perennialBlockValueCents(field, cropId);
   const fields = state.fields.map((candidate) => {
     if (candidate.id !== fieldId) return candidate;
     const { perennialBlock: _removed, ...rest } = candidate;
@@ -506,7 +559,7 @@ export function perennialBlockFactor(
   const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
   if (profile === undefined) return 1;
   const age = Math.max(1, clock.yearIndex - block.establishedYearIndex + 1);
-  let factor = Math.min(1, 0.25 + age / (profile.bearingAgeYears * 1.5));
+  let factor = 0.25 + age / (profile.bearingAgeYears * 1.5);
   if (block.lastPruneYearIndex !== clock.yearIndex) factor *= 0.85;
   const load = block.cropLoadPct ?? profile.targetCropLoadPct;
   if (load > profile.targetCropLoadPct) {
@@ -527,7 +580,16 @@ export function perennialBlockFactor(
   );
   const noise = uniform(seed, 'agronomy.yield_noise', clock.day, phase, 0);
   factor *= 0.97 + noise * 0.03;
-  return Math.round(Math.max(0.4, Math.min(1, factor)) * 1000) / 1000;
+  return Math.round(Math.max(0.6, Math.min(1.2, factor)) * 1000) / 1000;
+}
+
+/** Days past the end of an inclusive wrap-around window, zero while inside it. */
+function daysPastWindow(day: number, start: number, end: number): number {
+  if (start <= end) {
+    if (day > end) return day - end;
+    return day < start ? 365 - end + day : 0;
+  }
+  return day > end && day < start ? day - end : 0;
 }
 
 /** Agent-visible alerts for overdue perennial work. */
@@ -536,30 +598,59 @@ export function perennialBlockAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly expectedWindow: {
+    readonly startDay: number;
+    readonly endDay: number;
+  };
+  readonly nextOpenDay: number;
+  readonly nextOpenYearIndex: number;
+  readonly enablingTool: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    expectedWindow: { readonly startDay: number; readonly endDay: number };
+    nextOpenDay: number;
+    nextOpenYearIndex: number;
+    enablingTool: string;
   }[] = [];
+  const day = state.clock.day;
+  const yearIndex = state.clock.yearIndex;
   for (const field of state.fields) {
     const block = field.perennialBlock;
     if (block === undefined) continue;
-    if (block.lastPruneYearIndex !== state.clock.yearIndex) {
+    const profile = PERENNIAL_PROFILES[block.cropId as PerennialCropId];
+    if (profile === undefined) continue;
+    if (block.lastPruneYearIndex !== yearIndex) {
+      const startDay = profile.dormantStartDay;
+      const endDay = profile.dormantEndDay;
+      const late = daysPastWindow(day, startDay, endDay);
       alerts.push({
         id: `perennial:prune:${field.id}`,
         kind: 'event',
-        message: `${block.cropId} block on ${field.id} needs dormant pruning`,
-        severity: 'medium',
+        message: `${block.cropId} block on ${field.id} needs dormant pruning (days ${startDay}-${endDay})${late > 0 ? `; ${late} day(s) late` : ''}`,
+        severity: late > 30 ? 'high' : 'medium',
+        expectedWindow: { startDay, endDay },
+        nextOpenDay: startDay,
+        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        enablingTool: 'prune_perennial_block',
       });
     }
-    if (block.lastThinYearIndex !== state.clock.yearIndex) {
+    if (block.lastThinYearIndex !== yearIndex) {
+      const startDay = profile.thinStartDay;
+      const endDay = profile.thinEndDay;
+      const late = daysPastWindow(day, startDay, endDay);
       alerts.push({
         id: `perennial:thin:${field.id}`,
         kind: 'event',
-        message: `${block.cropId} block on ${field.id} needs fruit thinning`,
-        severity: 'low',
+        message: `${block.cropId} block on ${field.id} needs fruit thinning (days ${startDay}-${endDay})${late > 0 ? `; ${late} day(s) late` : ''}`,
+        severity: late > 30 ? 'medium' : 'low',
+        expectedWindow: { startDay, endDay },
+        nextOpenDay: startDay,
+        nextOpenYearIndex: late > 0 ? yearIndex + 1 : yearIndex,
+        enablingTool: 'thin_perennial_fruit',
       });
     }
   }

@@ -57,6 +57,8 @@ import {
   reservePhaseShareHours,
 } from './capacity.ts';
 import {
+  AUTO_CANCEL_PAUSED_DAYS,
+  autoResumePlan,
   createResumeTelemetry,
   isPaused,
   isStale,
@@ -954,14 +956,14 @@ export function createSchedulerSystem(
         completedClock.phase === 'night' &&
         state.pausedOrderCarryover?.enabled !== false
       ) {
-        const notices = [...state.notices];
+        const notices = [...working.notices];
         let idleWhilePausedHours = 0;
-        const workOrders = state.workOrders.map((order) => {
+        const workOrders = working.workOrders.map((order) => {
           let carried = order;
           if (
             carried.status === 'paused_operator' &&
             carried.pausedDay !== null &&
-            completedClock.day - carried.pausedDay >= 21
+            completedClock.day - carried.pausedDay >= AUTO_CANCEL_PAUSED_DAYS
           ) {
             carried = cancelWorkOrder(carried, 'stale_paused_order');
           }
@@ -1012,12 +1014,24 @@ export function createSchedulerSystem(
           }
           return carried;
         });
-        working = { ...state, workOrders, notices };
-        if (idleWhilePausedHours > 0) {
-          const telemetry = recordIdlePausedHours(
-            working.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
-            idleWhilePausedHours,
-          );
+        working = { ...working, workOrders, notices };
+        const resumePlan = autoResumePlan(workOrders, (order) => ({
+          currentDay: completedClock.day,
+          windowOpen: true,
+          operatorAvailable: order.operatorId !== null,
+        }));
+        const plannedResumes = resumePlan.filter(
+          (entry) => entry.decision.action === 'resume',
+        ).length;
+        if (idleWhilePausedHours > 0 || plannedResumes > 0) {
+          let telemetry =
+            working.extendedSystems?.resumeTelemetry ?? createResumeTelemetry();
+          if (idleWhilePausedHours > 0) {
+            telemetry = recordIdlePausedHours(telemetry, idleWhilePausedHours);
+          }
+          if (plannedResumes > 0) {
+            telemetry = { ...telemetry, plannedResumes };
+          }
           working = {
             ...working,
             extendedSystems: {

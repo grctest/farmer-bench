@@ -1,14 +1,14 @@
 [
   {
     "name": "plant_field",
-    "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement.",
+    "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop.",
     "domain": "field_work",
     "action": "plant",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "plant_fieldInput",
-      "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement.",
+      "description": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -76,6 +76,9 @@
         "calibrationDaysAgo": {},
         "calibration_days_ago": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "cellM": {},
@@ -167,6 +170,8 @@
           "type": "number"
         },
         "fan_rpm": {},
+        "feeCentsPerUnit": {},
+        "filed": {},
         "finalPlantingOverride": {},
         "final_planting_override": {},
         "focus": {},
@@ -237,9 +242,11 @@
         },
         "incorporationPlanned": {},
         "incorporation_planned": {},
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "instruction": {},
         "instructionText": {},
         "insuredAcres": {
@@ -395,6 +402,9 @@
         "seedSkuId": {
           "type": "string"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "sieveOpeningMm": {
           "type": "number"
@@ -502,6 +512,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "weightKg": {
           "type": "number"
         },

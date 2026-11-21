@@ -216,7 +216,11 @@ describe('lender covenant check and rollover', () => {
       'covenant_waiver:0',
     ]);
     const next = nightTick(seeded, 310);
-    expect(next.finance.defaultedLoanId).toBe('COVENANT');
+    expect(
+      (next.programsState?.applications ?? []).some((key) =>
+        key.startsWith('covenant_default:'),
+      ),
+    ).toBe(true);
     expect(
       next.notices.some((notice) => notice.code === 'COVENANT_DEFAULT'),
     ).toBe(true);

@@ -40,7 +40,12 @@ export type LifecycleDriverId =
   | 'survivalist'
   | 'greedy_leveraged'
   | 'oracle_partial'
-  | 'cash_out';
+  | 'cash_out'
+  | 'risk_first_insurance'
+  | 'malting_contract_year'
+  | 'tenant_farmer'
+  | 'custom_hire_year'
+  | 'aquaculture_year';
 
 /** Structured lifecycle driver descriptor exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverDescriptor {
@@ -120,6 +125,40 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     granularity: 'day',
     description:
       'Liquidates the starting machinery fleet, then idles; release-validation only.',
+  },
+  {
+    id: 'risk_first_insurance',
+    title: 'Risk-first insurance',
+    granularity: 'day',
+    description:
+      'Reviews insurance status daily through public read tools; risk-loop coverage probe.',
+  },
+  {
+    id: 'malting_contract_year',
+    title: 'Malting contract year',
+    granularity: 'day',
+    description:
+      'Reviews field status daily for a contract-grain coverage probe.',
+  },
+  {
+    id: 'tenant_farmer',
+    title: 'Tenant farmer',
+    granularity: 'day',
+    description: 'Reviews finances daily for a leased-land coverage probe.',
+  },
+  {
+    id: 'custom_hire_year',
+    title: 'Custom hire year',
+    granularity: 'day',
+    description:
+      'Reviews finances daily for a custom-hire service coverage probe.',
+  },
+  {
+    id: 'aquaculture_year',
+    title: 'Aquaculture year',
+    granularity: 'day',
+    description:
+      'Reviews enterprise status daily for a fish-pond coverage probe.',
   },
 ];
 
@@ -212,6 +251,36 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   },
   {
     driverId: 'cash_out',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'risk_first_insurance',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'malting_contract_year',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'tenant_farmer',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'custom_hire_year',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'aquaculture_year',
     minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 2,
     basis: 'provisional-interim',
@@ -583,6 +652,39 @@ export async function runLifecycleDriver(
         },
       );
     }
+    case 'risk_first_insurance':
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'get_insurance_status', args: {} }],
+        options,
+      );
+    case 'malting_contract_year':
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'get_field_status', args: { fieldId: 'F-001' } }],
+        options,
+      );
+    case 'tenant_farmer':
+    case 'custom_hire_year':
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'get_financial_report', args: {} }],
+        options,
+      );
+    case 'aquaculture_year':
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'get_enterprise_status', args: {} }],
+        options,
+      );
   }
 }
 

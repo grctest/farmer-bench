@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_herd_work",
-    "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a weigh or drench decision with resistance tracking, or read sessions, resistance and vaccine efficacy.",
+    "name": "manage_poultry",
+    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
     "domain": "livestock",
-    "action": "manage_herd_work",
+    "action": "manage_poultry",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_herd_workInput",
-      "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a weigh or drench decision with resistance tracking, or read sessions, resistance and vaccine efficacy.",
+      "title": "manage_poultryInput",
+      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -42,6 +42,9 @@
         "batchId": {
           "type": "string"
         },
+        "batch_id": {
+          "type": "string"
+        },
         "binId": {
           "type": "string"
         },
@@ -49,6 +52,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -83,11 +89,7 @@
         "crop_id": {
           "type": "string"
         },
-        "day": {
-          "type": "number"
-        },
         "daysLate": {},
-        "daysSinceFec": {},
         "deniedCents": {
           "type": "number"
         },
@@ -99,6 +101,7 @@
           "type": "number"
         },
         "dueYearIndex": {},
+        "eggs": {},
         "endDay": {
           "type": "number"
         },
@@ -106,13 +109,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
-        "fecEpg": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -137,6 +141,9 @@
         "horizonDays": {
           "type": "number"
         },
+        "hours": {
+          "type": "number"
+        },
         "id": {
           "type": "string"
         },
@@ -146,16 +153,17 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
-        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -241,9 +249,6 @@
         "sessionId": {
           "type": "string"
         },
-        "session_id": {
-          "type": "string"
-        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -283,6 +288,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -302,7 +308,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_herd_workOutput",
+      "title": "manage_poultryOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -326,15 +332,15 @@
     }
   },
   {
-    "name": "get_herd_status",
-    "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
+    "name": "manage_predation",
+    "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
     "domain": "livestock",
-    "action": "get_status",
-    "phase": "*",
+    "action": "manage_predation",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_herd_statusInput",
-      "description": "Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
+      "title": "manage_predationInput",
+      "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid controlId values: electric_fence, night_penning, guardian_dog, lighting, trap. Only trap (lethal trapping) needs permit:true; the other four need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -377,6 +383,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -397,6 +406,12 @@
         "contract_id": {
           "type": "string"
         },
+        "controlId": {
+          "type": "string"
+        },
+        "control_id": {
+          "type": "string"
+        },
         "costCents": {
           "type": "number"
         },
@@ -409,13 +424,11 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
         },
         "description": {},
-        "detail": {},
         "distanceKm": {
           "type": "number"
         },
@@ -430,18 +443,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -472,9 +484,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -484,11 +498,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -506,6 +516,7 @@
         "machine_id": {
           "type": "string"
         },
+        "method": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -515,7 +526,6 @@
         "offerId": {
           "type": "string"
         },
-        "offset": {},
         "operatorId": {
           "type": "string"
         },
@@ -531,13 +541,11 @@
         "outputProductId": {
           "type": "string"
         },
+        "permit": {},
         "policyId": {
           "type": "string"
         },
         "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
           "type": "string"
         },
         "priceCents": {
@@ -548,9 +556,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -573,6 +578,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -601,9 +609,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -616,11 +621,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -629,9 +632,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -641,7 +641,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_herd_statusOutput",
+      "title": "manage_predationOutput",
       "type": "object",
       "properties": {
         "ok": {

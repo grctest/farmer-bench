@@ -56,6 +56,50 @@ export function debtDischarge(
   };
 }
 
+/** Structured recovery plan produced when a farm is insolvent. */
+export interface InsolvencyRecovery {
+  readonly insolvent: boolean;
+  readonly liquidationOrder: readonly string[];
+  readonly recoveredCents: number;
+  readonly dischargedCents: number;
+  readonly remainingDebtCents: number;
+}
+
+/**
+ * Applies liquidation priority and partial debt discharge in one pass, so a
+ * terminal settlement can consume the documented insolvency mechanics.
+ */
+export function insolvencyRecovery(input: {
+  readonly debtCents: number;
+  readonly assetsCents: number;
+  readonly recoveriesCents: Readonly<Record<string, number>>;
+  readonly thresholdBps?: number;
+}): InsolvencyRecovery {
+  const insolvent = isInsolvent(
+    input.debtCents,
+    input.assetsCents,
+    input.thresholdBps,
+  );
+  const liquidationOrder = Object.keys(input.recoveriesCents).sort(
+    (left, right) => liquidationPriority(left) - liquidationPriority(right),
+  );
+  let remainingDebtCents = input.debtCents;
+  let recoveredCents = 0;
+  for (const assetType of liquidationOrder) {
+    const recovered = input.recoveriesCents[assetType] ?? 0;
+    const outcome = debtDischarge(remainingDebtCents, recovered);
+    recoveredCents += outcome.dischargedCents;
+    remainingDebtCents = outcome.remainingCents;
+  }
+  return {
+    insolvent,
+    liquidationOrder,
+    recoveredCents,
+    dischargedCents: input.debtCents - remainingDebtCents,
+    remainingDebtCents,
+  };
+}
+
 /** Calculates the payment due under the applicable farm-support program. */
 export function fsaPaymentCents(
   baseAcres: number,

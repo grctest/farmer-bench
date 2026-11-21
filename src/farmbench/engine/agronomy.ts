@@ -1,15 +1,13 @@
 /** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
 
 import { uniform } from '../core/rng.ts';
-import {
-  activePollinationContractColonyIds,
-  effectiveHives,
-  forageWeatherFactor,
-  pollinationFactor,
-} from './bees.ts';
+import { effectiveHives, pollinationFactor } from './bees.ts';
 import { beneficialFieldFactor } from './beneficials.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
-import { applyCropNutrientUptake } from './crop-nutrients.ts';
+import {
+  amendmentNitrogenCreditPerTick,
+  applyCropNutrientUptake,
+} from './crop-nutrients.ts';
 import {
   advanceStoredCropQuality,
   alfalfaStandAgeFactor,
@@ -21,6 +19,7 @@ import {
 import { advanceAllZones } from './crop-zones.ts';
 import { isEventActive } from './events.ts';
 import { zonedRotationPenaltyFactor } from './field-history.ts';
+import { greenhouseDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
@@ -45,7 +44,6 @@ import {
   waterStress,
 } from './soil.ts';
 import {
-  amendmentNitrogenCredit,
   amendmentUptakeFactor,
   amendmentWaterFactor,
 } from './soil-amendments.ts';
@@ -95,6 +93,27 @@ export const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
 
 /** Photoperiod sensitivity for winter wheat (provisional, pending M13-10 review). */
 export const WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5;
+
+/**
+ * Graded pollinator-foraging factor from field-local temperature, wind and
+ * rain. Bees forage poorly in cold, wet or windy conditions; each stress is
+ * bounded so no single reading zeroes the crop's pollination service.
+ */
+export function pollinationForageWeather(input: {
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly windMs: number;
+  readonly precipMm: number;
+}): number {
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const finite = (value: number): number =>
+    Number.isFinite(value) ? value : 0;
+  const meanC = (finite(input.tMinC) + finite(input.tMaxC)) / 2;
+  const temperature = 0.25 + 0.75 * clamp01((meanC - 5) / 20);
+  const rain = 1 - 0.75 * clamp01(finite(input.precipMm) / 20);
+  const wind = 1 - 0.6 * clamp01((finite(input.windMs) - 3) / 9);
+  return Math.round(temperature * rain * wind * 1000) / 1000;
+}
 
 /** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
 function hardinessThresholdC(cropId: string): number {
@@ -239,6 +258,7 @@ export function fieldPestQuality(
   weedSeedbank = 0,
   beneficialFactor = 1,
   wildlifeFactor = 1,
+  diseaseFactor = 1,
 ): number {
   if (
     !Number.isFinite(wildlifeFactor) ||
@@ -247,6 +267,8 @@ export function fieldPestQuality(
   ) {
     throw new RangeError('wildlife factor must be between 0 and 1');
   }
+  const withDisease = (quality: number): number =>
+    Math.max(0, Math.min(1, quality / Math.max(1, diseaseFactor)));
   const seedbankPenalty = 0.2 * Math.max(0, Math.min(1, weedSeedbank));
   const withBeneficials = (quality: number): number =>
     Math.max(0, 1 - (1 - quality) * beneficialFactor);
@@ -266,8 +288,8 @@ export function fieldPestQuality(
     const controlled = driftBlown
       ? Math.min(reset, pestOutbreakActive ? 0.6 : 0.9)
       : reset;
-    return withWildlife(
-      withBeneficials(Math.max(0, controlled - seedbankPenalty)),
+    return withDisease(
+      withWildlife(withBeneficials(Math.max(0, controlled - seedbankPenalty))),
     );
   }
   const pressure = pestPressureComponents(
@@ -278,9 +300,11 @@ export function fieldPestQuality(
     daysPlanted,
   );
   const floor = pestOutbreakActive ? 0.3 : 0.55;
-  return withWildlife(
-    withBeneficials(
-      Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty),
+  return withDisease(
+    withWildlife(
+      withBeneficials(
+        Math.max(0, Math.max(floor, pestQuality(pressure)) - seedbankPenalty),
+      ),
     ),
   );
 }
@@ -399,12 +423,7 @@ export function createAgronomySystem(
         'frost',
         context.completedClock.ticks,
       );
-      const rentedColonyIds = activePollinationContractColonyIds(
-        state.apiaryContracts,
-        context.completedClock.yearIndex,
-        context.completedClock.day,
-      );
-      const effectiveHiveCount = effectiveHives(state.apiary, rentedColonyIds);
+      const effectiveHiveCount = effectiveHives(state.apiary);
       const repairOrders: WorkOrderState[] = [];
       const notices: NoticeState[] = [];
       const burstRepairs: { readonly fieldId: string }[] = [];
@@ -599,9 +618,12 @@ export function createAgronomySystem(
                 cropId: field.cropStand.cropId,
                 effectiveHives: effectiveHiveCount,
                 acres: field.acres,
-                forageWeather: forageWeatherFactor(
-                  drought ? 0 : localWeather.precipMm,
-                ),
+                forageWeather: pollinationForageWeather({
+                  tMinC: localWeather.tMinC,
+                  tMaxC: localWeather.tMaxC,
+                  windMs: localWeather.windMs,
+                  precipMm: drought ? 0 : localWeather.precipMm,
+                }),
               })
             : 1;
         const expiredPerennial =
@@ -610,7 +632,7 @@ export function createAgronomySystem(
           context.completedClock.phase === 'night' &&
           context.completedClock.yearIndex - field.cropStand.plantingYear + 1 >=
             field.cropStand.valuation.standLifeYears;
-        const amendmentCreditKgHa = amendmentNitrogenCredit(
+        const amendmentCreditKgHa = amendmentNitrogenCreditPerTick(
           field,
           context.completedClock,
         );
@@ -790,6 +812,9 @@ export function createAgronomySystem(
                 field.weedSeedbank ?? 0,
                 beneficialFieldFactor(field, context.completedClock),
                 wildlifeFieldFactor(field, context.completedClock, seed),
+                field.greenhouseClimate === undefined
+                  ? 1
+                  : greenhouseDiseaseFactor(field.greenhouseClimate),
               )) *
           (blightPressure === undefined
             ? 1

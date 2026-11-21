@@ -2,6 +2,9 @@
 // @lat: [[crops#Forage enterprise]]
 import {
   availableForageKg,
+  FORAGE_CROPS,
+  FORAGE_STORAGE,
+  FORAGE_TEST_TURNAROUND_DAYS,
   forageAlerts,
   forageCoverDays,
   forageFor,
@@ -103,14 +106,23 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'OK' as const,
               data: {
-                windrows: (current?.fields ?? []).map((field) => ({
-                  fieldId: field.fieldId,
-                  cropId: field.cropId,
-                  moisturePct: field.moisturePct,
-                  qualityPct: field.qualityPct,
-                  rainHits: field.rainHits,
-                  status: field.status,
-                })),
+                windrows: (current?.fields ?? []).map((field) => {
+                  const targetMoisturePct =
+                    FORAGE_CROPS[field.cropId].targetMoisturePct;
+                  return {
+                    fieldId: field.fieldId,
+                    cropId: field.cropId,
+                    moisturePct: field.moisturePct,
+                    qualityPct: field.qualityPct,
+                    rainHits: field.rainHits,
+                    status: field.status,
+                    targetMoisturePct,
+                    cureAdvice:
+                      field.status === 'ready'
+                        ? `ready to bale at or below ${targetMoisturePct}% moisture`
+                        : `cure to ${targetMoisturePct}% moisture; rain raises moisture and lowers quality`,
+                  };
+                }),
                 lots: (current?.lots ?? []).map((lot) => ({
                   id: lot.id,
                   cropId: lot.cropId,
@@ -127,6 +139,26 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 coverDays: forageCoverDays(state),
                 budget: current?.budget ?? null,
                 alerts: forageAlerts(state).map((alert) => alert.id),
+                bands: {
+                  crops: Object.entries(FORAGE_CROPS).map(
+                    ([cropId, profile]) => ({
+                      cropId,
+                      label: profile.label,
+                      targetMoisturePct: profile.targetMoisturePct,
+                      baseQuality: profile.baseQuality,
+                      yieldKgHa: profile.yieldKgHa,
+                    }),
+                  ),
+                  storage: Object.entries(FORAGE_STORAGE).map(
+                    ([storageId, profile]) => ({
+                      storageId,
+                      label: profile.label,
+                      monthlyLossPct: profile.monthlyLossPct,
+                      costCentsPerKg: profile.costCentsPerKg,
+                    }),
+                  ),
+                },
+                labTurnaroundDays: FORAGE_TEST_TURNAROUND_DAYS,
               },
             };
           }

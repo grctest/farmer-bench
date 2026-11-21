@@ -43,6 +43,31 @@ export interface NegotiationRoundResult {
   readonly counterOfferCents?: number;
 }
 
+/** Session with the caller-independent price and run seed persisted at open. */
+export interface PersistedNegotiationSession extends NegotiationSessionState {
+  readonly fairPriceCents?: number;
+  readonly runSeed?: string;
+}
+
+/** Max multiple of the engine mark allowed when a negotiated sale settles. */
+const NEGOTIATED_SALE_MAX_PRICE_MULTIPLE = 2;
+/** Min multiple of the engine mark allowed when a negotiated sale settles. */
+const NEGOTIATED_SALE_MIN_PRICE_MULTIPLE = 0.5;
+
+/** Checks an agreed price against the published engine-mark settlement band. */
+export function negotiatedSalePriceWithinBand(
+  markCents: number,
+  priceCents: number,
+): boolean {
+  if (!Number.isFinite(markCents) || markCents <= 0) return false;
+  if (!Number.isSafeInteger(priceCents) || priceCents <= 0) return false;
+  return (
+    priceCents >=
+      Math.max(1, Math.floor(markCents * NEGOTIATED_SALE_MIN_PRICE_MULTIPLE)) &&
+    priceCents <= Math.ceil(markCents * NEGOTIATED_SALE_MAX_PRICE_MULTIPLE)
+  );
+}
+
 /** Output subjects are sold by the farmer; every other subject is paid for. */
 export function negotiationDirection(
   subjectKind: NegotiationSessionState['subjectKind'],
@@ -148,7 +173,7 @@ export function counterQuoteForRound(input: {
 /** Creates a seeded, bounded negotiation session with a hidden reservation price. */
 export function createNegotiationSession(
   input: NegotiationOpenInput,
-): NegotiationSessionState {
+): PersistedNegotiationSession {
   if (
     !Number.isSafeInteger(input.openedYearIndex) ||
     input.openedYearIndex < 0
@@ -186,6 +211,8 @@ export function createNegotiationSession(
     counterpartyKind: input.profile.counterparty_kind,
     subjectKind: input.subjectKind,
     ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
+    fairPriceCents: input.fairPriceCents,
+    runSeed: input.seed,
     status: 'open',
     openedYearIndex: input.openedYearIndex,
     openedDay: input.openedDay,
@@ -254,14 +281,20 @@ export function submitNegotiationOffer(
     };
   }
   const direction = negotiationDirection(session.subjectKind);
+  const persisted = session as PersistedNegotiationSession;
+  const runSeed = persisted.runSeed ?? 'negotiation';
+  const fairPriceCents =
+    Number.isFinite(input.fairPriceCents) && input.fairPriceCents > 0
+      ? input.fairPriceCents
+      : (persisted.fairPriceCents ?? 0);
   const reservation =
     session.reservationPriceCents ??
     seededReservationPriceCents({
-      seed: 'negotiation',
+      seed: runSeed,
       sessionId: session.id,
       profile,
       subjectKind: session.subjectKind,
-      fairPriceCents: input.fairPriceCents,
+      fairPriceCents,
       relationshipScore: session.relationshipScore ?? 50,
       openedDay: session.openedDay,
     });
@@ -300,11 +333,11 @@ export function submitNegotiationOffer(
     };
   }
   const counterOfferCents = counterQuoteForRound({
-    seed: 'negotiation',
+    seed: runSeed,
     sessionId: session.id,
     profile,
     subjectKind: session.subjectKind,
-    fairPriceCents: input.fairPriceCents,
+    fairPriceCents,
     relationshipScore: session.relationshipScore ?? 50,
     openedDay: session.openedDay,
     round: round + 1,

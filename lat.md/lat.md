@@ -60,5 +60,6 @@ Source modules carry `// @lat: [[section]]` backlinks to the section that descri
 - [[error-model]] — taxonomy, tool codes, boundaries, fallbacks.
 - [[agent-memory]] — sections, patches, scratchpad, archival.
 - [[agent-readiness]] — persona audits of tool reachability, settlement, and profitability.
+- [[testing-readiness]] — failure-path, guard, and horizon audits of the public tool surface.
 - [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.
 - [[navigation]] — task-to-module guide for future sessions.

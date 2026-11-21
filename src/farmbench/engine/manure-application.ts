@@ -101,6 +101,7 @@ const MANURE_PROFILE_BY_SPECIES: Readonly<
 > = {
   swine: 'swine_liquid_pit',
   feedlot: 'beef_solid_feedlot',
+  beef_cow_calf: 'beef_solid_feedlot',
   dairy_cow: 'dairy_liquid_slurry',
   layer: 'poultry_dry_litter',
   broiler: 'poultry_dry_litter',

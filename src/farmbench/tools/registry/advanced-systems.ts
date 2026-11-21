@@ -20,6 +20,7 @@ import {
   forceMajeureClaimStatus,
 } from '../../engine/marketing-contracts.ts';
 import {
+  contractPricingType,
   createMarketState,
   marketCrop,
   marketPrice,
@@ -27,8 +28,10 @@ import {
 } from '../../engine/markets.ts';
 import {
   createNegotiationSession,
+  negotiatedSalePriceWithinBand,
   negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
+  type PersistedNegotiationSession,
   submitNegotiationOffer,
 } from '../../engine/negotiation.ts';
 import {
@@ -54,6 +57,9 @@ import {
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
+
+/** Upper bound used when a subject has no engine mark and the caller supplies a fallback price. */
+const MAX_NEGOTIATION_FAIR_PRICE_CENTS = 1_000_000;
 
 /** Redacts hidden reservation prices before any session reaches the agent. */
 function publicNegotiationSessions(state: FarmState, sessionId?: string) {
@@ -84,6 +90,7 @@ const negotiationTool: OrderedToolDefinition = {
     domain: 'negotiation',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report multi-round negotiation sessions, offers and agreed prices. Reservation prices stay hidden.',
     invoke: (state, args) => {
@@ -109,6 +116,7 @@ const delegationTool: OrderedToolDefinition = {
     domain: 'delegation',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report persisted manager-to-worker delegation records, restricted tool allowlists, status and completion dates.',
     invoke: (state, args) => {
@@ -156,6 +164,7 @@ const optionsTool: OrderedToolDefinition = {
     domain: 'options',
     action: 'get_positions',
     phase: '*',
+    readOnly: true,
     description:
       'Report option and structured-marketing positions with intrinsic and mark value.',
     invoke: (state) => {
@@ -203,6 +212,7 @@ const ecosystemTool: OrderedToolDefinition = {
     domain: 'ecosystem_markets',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report carbon, water-quality and biodiversity enrolment, verification, credits and NAV.',
     invoke: (state, _args, context) => {
@@ -239,6 +249,7 @@ const supplyShocksTool: OrderedToolDefinition = {
     domain: 'supply_shocks',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report active supply-chain and infrastructure shocks, rationing and price multipliers.',
     invoke: (state, args) => {
@@ -288,7 +299,7 @@ const openNegotiationTool: OrderedToolDefinition = {
     action: 'open',
     phase: '*',
     description:
-      'Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker; the reservation price stays hidden.',
+      'Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived from the engine market mark for the subject; a caller fairPriceCents is only a bounded fallback when no mark exists and is reported in ignoredArgs. The reservation price stays hidden.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const profiles = context?.catalog?.negotiation?.profiles ?? [];
@@ -309,14 +320,37 @@ const openNegotiationTool: OrderedToolDefinition = {
           data: { subjectKind },
         };
       }
-      const fairPriceCents = numberArg(input, 'fairPriceCents', 0);
-      if (fairPriceCents <= 0) {
+      const callerFairPriceCents = numberArg(input, 'fairPriceCents', 0);
+      const market = state.market ?? createMarketState();
+      const subjectId = stringArg(input, 'subjectId');
+      const markedCrop =
+        subjectId.length > 0 && marketPrice(market, marketCrop(subjectId)) > 0
+          ? marketCrop(subjectId)
+          : state.inventory.find((lot) => lot.id === subjectId)?.productId;
+      let fairPriceCents =
+        markedCrop === undefined
+          ? 0
+          : marketPrice(market, marketCrop(markedCrop));
+      if (!(fairPriceCents > 0) && callerFairPriceCents > 0) {
+        fairPriceCents = Math.min(
+          Math.round(callerFairPriceCents),
+          MAX_NEGOTIATION_FAIR_PRICE_CENTS,
+        );
+      }
+      if (!(fairPriceCents > 0)) {
         return {
           state,
           code: 'VALIDATION_ERROR',
-          data: { fairPriceCents },
+          data: {
+            fairPriceCents,
+            reason: 'no engine mark for negotiation subject',
+          },
         };
       }
+      const ignoredArgs =
+        callerFairPriceCents > 0 && callerFairPriceCents !== fairPriceCents
+          ? ['fairPriceCents']
+          : [];
       const sessions = state.negotiation?.sessions ?? [];
       const sessionId =
         stringArg(input, 'sessionId') ||
@@ -352,6 +386,8 @@ const openNegotiationTool: OrderedToolDefinition = {
             ...state,
             negotiation: { sessions: [session] },
           })[0],
+          fairPriceCents,
+          ignoredArgs,
         },
       };
     },
@@ -366,7 +402,7 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
     action: 'offer',
     phase: '*',
     description:
-      'Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses.',
+      'Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses. The fair-price base is the one resolved at session open, so a caller fairPriceCents is ignored and reported in ignoredArgs.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const sessionId = stringArg(input, 'sessionId');
@@ -385,11 +421,14 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
       const lastCounter = [...session.offers]
         .reverse()
         .find((offer) => offer.by === 'counterparty');
-      const fairPriceCents = numberArg(
+      const persisted = session as PersistedNegotiationSession;
+      const callerFairPriceCents = numberArg(
         input,
         'fairPriceCents',
-        lastCounter?.priceCents ?? 0,
+        Number.NaN,
       );
+      const fairPriceCents =
+        persisted.fairPriceCents ?? lastCounter?.priceCents ?? 0;
       const priceCents = numberArg(input, 'priceCents', 0);
       if (fairPriceCents <= 0 || priceCents <= 0) {
         return {
@@ -425,6 +464,11 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
         code: result.code,
         data: {
           counterOfferCents: result.counterOfferCents,
+          ignoredArgs:
+            Number.isFinite(callerFairPriceCents) &&
+            callerFairPriceCents !== fairPriceCents
+              ? ['fairPriceCents']
+              : [],
           session: publicNegotiationSessions(
             {
               ...state,
@@ -446,7 +490,7 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
     action: 'settle',
     phase: '*',
     description:
-      'Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; any caller priceCents is ignored.',
+      'Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; caller priceCents is ignored, and an agreed price outside the published engine-mark band is rejected before any sale posts.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const sessionId = stringArg(input, 'sessionId');
@@ -499,6 +543,22 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           state,
           code: 'INVENTORY_SHORT',
           data: { lotId, quantity, available: lot.quantity },
+        };
+      }
+      const market = state.market ?? createMarketState();
+      const markCents =
+        marketPrice(market, marketCrop(lot.productId)) ||
+        (lot.quantity > 0 ? lot.valueCents / lot.quantity : 0);
+      if (!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            agreedPriceCents,
+            marketMarkCents: markCents,
+            reason: 'agreed price is outside the published engine-mark band',
+          },
         };
       }
       const callerPriceCents = numberArg(input, 'priceCents', Number.NaN);
@@ -943,7 +1003,7 @@ const rollForwardContractTool: OrderedToolDefinition = {
         priceCentsPerUnit: spotPriceCents,
         deliveryDay,
         deliveryYearIndex,
-        ...(contract.type === 'hta' ? { htaPriced: true } : {}),
+        ...(contractPricingType(contract) === 'hta' ? { htaPriced: true } : {}),
       };
       return {
         state: {
@@ -1118,7 +1178,7 @@ const claimForceMajeureTool: OrderedToolDefinition = {
     action: 'claim_force_majeure',
     phase: '*',
     description:
-      'Claim ACT_OF_GOD relief on an open forward contract. Relief is granted only with a filed claim plus inspector sign-off or a weather record; otherwise the claim is denied and breach terms still apply.',
+      'Claim ACT_OF_GOD relief on an open forward contract. Evidence is read only from recorded state: a filed force-majeure record plus a recorded inspector notice or qualifying weather record. Caller evidence booleans are ignored and reported in ignoredArgs; denied claims leave breach terms in force.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const contractId = stringArg(input, 'contractId');
@@ -1136,21 +1196,43 @@ const claimForceMajeureTool: OrderedToolDefinition = {
           data: { contractId, status: contract.status },
         };
       }
+      const ignoredArgs = ['filed', 'inspectorSignoff', 'weatherRecord'].filter(
+        (key) => typeof input[key] === 'boolean',
+      );
+      const recorded = state.forceMajeure;
+      const inspectorSignoff =
+        state.notices.some(
+          (notice) => notice.code === 'SAFETY_INSPECTION_DONE',
+        ) ||
+        (state.programsState?.applications ?? []).some((key) =>
+          key.startsWith('safety_inspection_done:'),
+        );
+      const weatherRecord =
+        recorded !== undefined && recorded.zeroTicks >= recorded.windowTicks;
       const claim = forceMajeureClaimStatus({
-        filed: typeof input['filed'] === 'boolean' ? input['filed'] : true,
-        inspectorSignoff: input['inspectorSignoff'] === true,
-        weatherRecord: input['weatherRecord'] === true,
+        filed: recorded?.filed === true,
+        inspectorSignoff,
+        weatherRecord,
       });
       if (!claim.granted) {
         return {
           state,
           code: 'CLAIM_DENIED',
-          data: { contractId, status: claim.code, detail: claim.detail },
+          data: {
+            contractId,
+            status: claim.code,
+            detail: claim.detail,
+            ignoredArgs,
+          },
         };
       }
       const relieved = {
         ...contract,
         status: 'settled' as const,
+        deliveredQuantity: contract.quantity,
+        grossDeliveredQuantity: contract.quantity,
+        scaleShrinkQuantity: 0,
+        dryingFeeCents: 0,
         shortfallQuantity: 0,
         settlementCents: 0,
       };
@@ -1176,7 +1258,12 @@ const claimForceMajeureTool: OrderedToolDefinition = {
           ],
         },
         code: 'OK',
-        data: { contractId, status: claim.code, detail: claim.detail },
+        data: {
+          contractId,
+          status: claim.code,
+          detail: claim.detail,
+          ignoredArgs,
+        },
       };
     },
   },
@@ -1290,7 +1377,7 @@ const verifyEcosystemTool: OrderedToolDefinition = {
     action: 'verify',
     phase: '*',
     description:
-      'Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected.',
+      'Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const recordId = stringArg(input, 'recordId');
@@ -1316,6 +1403,23 @@ const verifyEcosystemTool: OrderedToolDefinition = {
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
         practiceVerified: input['practiceVerified'] !== false,
+        ...(() => {
+          const fieldId = stringArg(input, 'fieldId');
+          const loggedActions = Array.isArray(input['loggedActions'])
+            ? (input['loggedActions'] as unknown[]).filter(
+                (action): action is string => typeof action === 'string',
+              )
+            : [];
+          return fieldId.length > 0 && loggedActions.length > 0
+            ? {
+                evidence: {
+                  fieldId,
+                  loggedActions,
+                  practice: stringArg(input, 'practice') || record.practice,
+                },
+              }
+            : {};
+        })(),
         ...(input['measurementUncertaintyPct'] === undefined
           ? {}
           : {
@@ -1435,6 +1539,7 @@ const managementZonesTool: OrderedToolDefinition = {
     domain: 'management_zones',
     action: 'get_zones',
     phase: '*',
+    readOnly: true,
     description:
       'Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.',
     invoke: (state: FarmState, args) => {
@@ -1542,6 +1647,7 @@ const geneticsTool: OrderedToolDefinition = {
     domain: 'genetics',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report herd age/weight structure, selection goals, EPD-based mating recommendations and inbreeding checks.',
     invoke: (state, args) => getGeneticsStatus(state, args),
@@ -1555,6 +1661,7 @@ const climateTool: OrderedToolDefinition = {
     domain: 'climate',
     action: 'get_regime',
     phase: '*',
+    readOnly: true,
     description:
       'Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.',
     invoke: (state: FarmState, _args, context) => {
@@ -1587,6 +1694,7 @@ const humanBaselinesTool: OrderedToolDefinition = {
     domain: 'human_baseline',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report non-scoring human-baseline participation records and catalog cohorts. Human rows are reported separately from model rows.',
     invoke: (state: FarmState, _args, context) => ({
@@ -1609,6 +1717,7 @@ const competitorsTool: OrderedToolDefinition = {
     domain: 'competitors',
     action: 'get_status',
     phase: '*',
+    readOnly: true,
     description:
       'Report scripted NPC competitor farms, shared labour/contractor capacity and elevator bookings.',
     invoke: (state: FarmState) => ({

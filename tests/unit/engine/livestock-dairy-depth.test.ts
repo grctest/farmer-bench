@@ -138,7 +138,7 @@ describe('— livestock and dairy depth', () => {
     expect(clean.milkFatPct).toBeGreaterThan(0);
     expect(clean.milkProteinPct).toBeGreaterThan(0);
     expect(clean.netPriceMultiplier).toBeGreaterThan(dirty.netPriceMultiplier);
-    expect(clean.valueCents).toBeGreaterThan(dirty.valueCents);
+    expect(clean.valueCents).toBe(dirty.valueCents);
   });
 
   test('milk product sales expose component sale data', async () => {

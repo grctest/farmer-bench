@@ -51,6 +51,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -103,12 +106,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -145,9 +150,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -291,6 +298,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -341,14 +349,14 @@
   },
   {
     "name": "open_negotiation",
-    "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker; the reservation price stays hidden.",
+    "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived from the engine market mark for the subject; a caller fairPriceCents is only a bounded fallback when no mark exists and is reported in ignoredArgs. The reservation price stays hidden.",
     "domain": "negotiation",
     "action": "open",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "open_negotiationInput",
-      "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker; the reservation price stays hidden.",
+      "description": "Open a seeded multi-round negotiation with a supplier, buyer, landlord or worker. The fair-price base is derived from the engine market mark for the subject; a caller fairPriceCents is only a bounded fallback when no mark exists and is reported in ignoredArgs. The reservation price stays hidden.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -389,6 +397,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -450,12 +461,14 @@
         "fairPriceCents": {
           "type": "number"
         },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -492,9 +505,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -646,6 +661,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

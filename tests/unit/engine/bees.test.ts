@@ -684,10 +684,11 @@ describe('pollination', () => {
 
     expect(settled.apiaryContracts?.[0]).toMatchObject({
       status: 'settled',
-      fulfilledColonies: 1,
-      settlementCents: 5_000,
+      pollinationDelivered: false,
+      settlementNote:
+        'booking fee only: no field pollination delivery recorded',
     });
-    expect(settled.finance.cashCents).toBe(initial.finance.cashCents + 5_000);
+    expect(settled.finance.cashCents).toBe(initial.finance.cashCents + 2_500);
     expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
       settled.finance.cashCents,
     );

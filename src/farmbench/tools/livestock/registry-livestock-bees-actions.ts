@@ -9,6 +9,8 @@ import {
   repositionCost,
 } from '../../engine/apiary-quality.ts';
 import {
+  apiaryPlacementFactor,
+  derivedApiaryBuyerStanding,
   hiveMoveStress,
   isApiaryPlacement,
   isColonyReservedForPollination,
@@ -67,17 +69,10 @@ export function manageBeesPlace(
       },
     };
   }
-  const placementFactor =
-    site === 'near_bloom'
-      ? context?.catalog?.apiary.colony.near_bloom_placement_factor
-      : 1;
-  if (placementFactor === undefined) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { reason: 'apiary placement catalog is unavailable' },
-    };
-  }
+  const placementFactor = apiaryPlacementFactor(
+    site,
+    context?.catalog?.apiary.colony.near_bloom_placement_factor,
+  );
   // Hive-move briefing: field ID, stand plan, numbers, water check and
   // spray-coordination note. Paid pollination needs the stand plan.
   const briefing = parseHiveBriefing(input, state);
@@ -1015,10 +1010,10 @@ export function manageBeesReposition(
   if (briefing.error !== undefined) return briefing.error;
   const blocked = requireStandPlan(state, colonyId, briefing.seam);
   if (blocked !== null) return blocked;
-  const factor =
-    site === 'near_bloom'
-      ? (context?.catalog?.apiary.colony.near_bloom_placement_factor ?? 1.15)
-      : 1;
+  const factor = apiaryPlacementFactor(
+    site,
+    context?.catalog?.apiary.colony.near_bloom_placement_factor,
+  );
   const movePlan = state.hiveMovePlans?.find(
     (candidate) => candidate.colonyId === colonyId,
   );
@@ -1156,15 +1151,76 @@ export function manageBeesExtraction(
     (total, entry) => total + entry.colony.honeyKg,
     0,
   );
+  const requestedKg = numberArg(input, 'quantityKg', Number.NaN);
+  const extractedKg =
+    Number.isFinite(requestedKg) && requestedKg > 0
+      ? Math.min(honeyKg, requestedKg)
+      : 0;
   const labour = extractionLabour({
-    honeyKg,
+    honeyKg: extractedKg > 0 ? extractedKg : honeyKg,
     crewSize: numberArg(input, 'crewSize', 1),
     hourlyWageCents: numberArg(input, 'hourlyWageCents', 1800),
   });
+  if (extractedKg <= 0) {
+    return {
+      state,
+      code: 'OK',
+      data: {
+        honeyKg: Math.round(honeyKg * 100) / 100,
+        ...labour,
+        note: 'advisory only: pass quantityKg to book extraction labour',
+      },
+    };
+  }
+  if (state.finance.cashCents < labour.costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: labour.costCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Honey extraction labour: ${Math.round(extractedKg)} kg`,
+    [
+      { accountId: 'labor', direction: 'debit', amountCents: labour.costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: labour.costCents },
+    ],
+  );
+  const apiary = state.apiary.map((entry) => {
+    const taken =
+      honeyKg > 0
+        ? Math.min(
+            entry.colony.honeyKg,
+            (extractedKg * entry.colony.honeyKg) / honeyKg,
+          )
+        : 0;
+    return {
+      ...entry,
+      colony: {
+        ...entry.colony,
+        honeyKg: Math.round((entry.colony.honeyKg - taken) * 100) / 100,
+      },
+    };
+  });
   return {
-    state,
+    state: {
+      ...state,
+      apiary,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
     code: 'OK',
-    data: { honeyKg: Math.round(honeyKg * 100) / 100, ...labour },
+    data: {
+      honeyKg: Math.round(honeyKg * 100) / 100,
+      extractedKg: Math.round(extractedKg * 100) / 100,
+      ...labour,
+      labourCostCents: labour.costCents,
+    },
   };
 }
 
@@ -1182,10 +1238,49 @@ export function manageBeesStorage(
   });
   // Carryover economics live in the upkeep split (file-size limits).
   const economics = honeyStorageEconomics(state, input);
+  const storageCostCents = economics.oversupply.storageCostCents;
+  if (storageCostCents <= 0) {
+    return {
+      state,
+      code: 'OK',
+      data: { moisturePct, ...suitability, ...economics },
+    };
+  }
+  if (state.finance.cashCents < storageCostCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: storageCostCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    'Honey carryover storage',
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit',
+        amountCents: storageCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: storageCostCents,
+      },
+    ],
+  );
   return {
-    state,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
     code: 'OK',
-    data: { moisturePct, ...suitability, ...economics },
+    data: { moisturePct, ...suitability, ...economics, storageCostCents },
   };
 }
 
@@ -1243,60 +1338,47 @@ export function manageBeesStanding(
   input: Record<string, unknown>,
   _context?: ToolInvocationContext,
 ): ToolInvocationResult {
-  const prior = state.apiary.find(
-    (entry) => entry.buyerStanding !== undefined,
-  )?.buyerStanding;
-  const deliveredContracts = numberArg(
-    input,
-    'deliveredContracts',
-    prior?.deliveredContracts ?? 0,
-  );
-  const missedContracts = numberArg(
-    input,
-    'missedContracts',
-    prior?.missedContracts ?? 0,
-  );
-  const residueViolations = numberArg(
-    input,
-    'residueViolations',
-    prior?.residueViolations ??
-      state.apiary.filter(
-        (entry) => entry.colony.chemicalResidueViolation === true,
-      ).length,
-  );
-  const yearsTrading = numberArg(
-    input,
-    'yearsTrading',
-    prior?.yearsTrading ?? 1,
-  );
-  const standing = buyerStanding({
-    deliveredContracts,
-    missedContracts,
-    residueViolations,
-    yearsTrading,
-  });
-  const apiary = state.apiary.map((entry) => ({
-    ...entry,
-    buyerStanding: {
-      score: standing.score,
-      band: standing.band,
-      deliveredContracts,
-      missedContracts,
-      residueViolations,
-      yearsTrading,
-      lastUpdateYearIndex: state.clock.yearIndex,
-      lastUpdateDay: state.clock.day,
-    },
-  }));
+  const derived = derivedApiaryBuyerStanding(state);
+  const counters = {
+    deliveredContracts: derived.deliveredContracts ?? 0,
+    missedContracts: derived.missedContracts ?? 0,
+    residueViolations: derived.residueViolations ?? 0,
+    yearsTrading: derived.yearsTrading ?? 1,
+  };
+  const overrides: Partial<typeof counters> = {};
+  for (const key of Object.keys(counters) as (keyof typeof counters)[]) {
+    if (input[key] !== undefined) {
+      overrides[key] = numberArg(input, key, counters[key]);
+    }
+  }
+  const hasOverrides = Object.keys(overrides).length > 0;
+  const effective = { ...counters, ...overrides };
+  const standing = buyerStanding(effective);
+  const persistedStanding = {
+    score: standing.score,
+    band: standing.band,
+    ...effective,
+    lastUpdateYearIndex: state.clock.yearIndex,
+    lastUpdateDay: state.clock.day,
+  };
+  const apiary = hasOverrides
+    ? state.apiary.map((entry) => ({
+        ...entry,
+        buyerStanding: persistedStanding,
+      }))
+    : state.apiary;
   return {
     state: { ...state, apiary },
     code: 'OK',
     data: {
       ...standing,
-      persisted: apiary.length,
+      source: hasOverrides
+        ? 'caller override'
+        : 'settled contracts and residue history',
+      persisted: hasOverrides ? apiary.length : 0,
       colonies: apiary.map((entry) => ({
         colonyId: entry.colony.id,
-        buyerStanding: entry.buyerStanding,
+        buyerStanding: entry.buyerStanding ?? derived,
       })),
     },
   };

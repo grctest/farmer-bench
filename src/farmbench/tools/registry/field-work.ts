@@ -76,9 +76,26 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement.',
-      invoke: (state, args, context) =>
-        createPlantingWorkOrder(state, args, context),
+        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field?.perennialBlock !== undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              fieldId,
+              reason: 'BLOCK_FIELD_OCCUPIED',
+              enablingTool: 'remove_perennial_block',
+            },
+          };
+        }
+        return createPlantingWorkOrder(state, args, context);
+      },
     },
   },
   {

@@ -18,6 +18,7 @@ import {
 } from './compliance-system.ts';
 import { ORG_OWNER_ID, orgChart } from './delegation.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
+import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
 import { operatorQualifiedForOperation } from './scheduler/index.ts';
@@ -88,6 +89,7 @@ export function cachedObservation(
 }
 
 import { advancedReproductionAlerts } from './advanced-reproduction.ts';
+import { apiaryAlerts, apiaryBloomActive } from './bees.ts';
 import { consultationAlerts } from './consultation.ts';
 import { incidentAlerts } from './emergency-response.ts';
 import { securityAlerts } from './farm-security.ts';
@@ -161,7 +163,38 @@ export interface FieldObservation {
 
 /** Named herd observation variant used across observe. */
 export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
-  Partial<Pick<HerdState, 'feedReserveKg' | 'healthPct' | 'waterReserveL'>>;
+  Partial<
+    Pick<
+      HerdState,
+      | 'feedReserveKg'
+      | 'healthPct'
+      | 'waterReserveL'
+      | 'productUnits'
+      | 'avgWeightKg'
+      | 'lactationDay'
+    >
+  > & {
+    readonly breeding?: HerdState['breeding'];
+    readonly calvingDue?: {
+      readonly dueDay: number;
+      readonly dueYearIndex?: number;
+    } | null;
+  };
+
+/** Compact colony-condition view for apiary-only decision making. */
+export interface ApiaryObservation {
+  readonly colonyId: string;
+  readonly healthPct: number;
+  readonly population: number;
+  readonly honeyKg: number;
+  readonly miteLevel: number;
+  readonly queenStatus: string | null;
+  readonly feedEtaTicks: number | null;
+  readonly withdrawalActive: boolean;
+  readonly buyerStanding: string | null;
+  readonly placement: string | null;
+  readonly inBloom: boolean;
+}
 
 /** Compact hired-crew capability view used to plan delegated work. */
 export interface CrewReadinessObservation {
@@ -228,6 +261,8 @@ export interface NoticeObservation {
   readonly phase: Phase;
   /** Calendar date resolved from the run clock for this notice. */
   readonly date?: DateObservation;
+  /** Read tool that explains this notice, when one applies. */
+  readonly enablingTool?: string;
 }
 
 /** Resolved crop-year date fields safe to show to an agent. */
@@ -251,6 +286,8 @@ export interface DeadlineObservation {
   readonly dueDay: number;
   readonly daysUntil: number;
   readonly amountCents: number | null;
+  /** Tool that can act on this deadline, when one applies. */
+  readonly enablingTool?: string;
 }
 
 /** Structured day posting observation exchanged between observe callers. */
@@ -394,6 +431,8 @@ export interface Observation {
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
+  /** Colony-condition slices; present only when an apiary exists. */
+  readonly apiary?: readonly ApiaryObservation[];
   /** Compact crew and herd-care readiness for delegation and daily chores. */
   readonly readiness: {
     readonly crew: readonly CrewReadinessObservation[];
@@ -520,8 +559,50 @@ export function buildObservation(
       ...(herd.waterReserveL === undefined
         ? {}
         : { waterReserveL: herd.waterReserveL }),
+      ...(herd.productUnits === undefined
+        ? {}
+        : { productUnits: herd.productUnits }),
+      ...(herd.avgWeightKg === undefined
+        ? {}
+        : { avgWeightKg: herd.avgWeightKg }),
+      ...(herd.lactationDay === undefined
+        ? {}
+        : { lactationDay: herd.lactationDay }),
+      ...(herd.breeding === undefined ? {} : { breeding: herd.breeding }),
+      ...(() => {
+        const parturition = state.scheduled.find(
+          (item) =>
+            item.kind === 'parturition' &&
+            item.id.startsWith(`BREED-${herd.id}-`),
+        );
+        return parturition === undefined
+          ? {}
+          : {
+              calvingDue: {
+                dueDay: parturition.dueDay,
+                ...(parturition.dueYearIndex === undefined
+                  ? {}
+                  : { dueYearIndex: parturition.dueYearIndex }),
+              },
+            };
+      })(),
     }))
     .sort(byId);
+  const apiary: readonly ApiaryObservation[] = state.apiary.map((entry) => ({
+    colonyId: entry.colony.id,
+    healthPct: entry.colony.healthPct,
+    population: entry.colony.population,
+    honeyKg: entry.colony.honeyKg,
+    miteLevel: entry.colony.miteLevel,
+    queenStatus: entry.queenStatus ?? null,
+    feedEtaTicks: entry.beeFeedTicksRemaining ?? null,
+    withdrawalActive:
+      entry.honeyWithdrawalUntilTick !== undefined &&
+      entry.honeyWithdrawalUntilTick > clock.ticks,
+    buyerStanding: entry.buyerStanding?.band ?? null,
+    placement: entry.placement ?? null,
+    inBloom: apiaryBloomActive(clock.day),
+  }));
   const pendingInputs = state.scheduled
     .filter(
       (item) =>
@@ -698,6 +779,7 @@ export function buildObservation(
     ...consultationAlerts(state),
     ...manureAlerts(state),
     ...poultryAlerts(state),
+    ...apiaryAlerts(state),
     ...predationAlerts(state),
     ...workWindowAlerts(state),
     ...greenhouseAlerts(state),
@@ -711,6 +793,7 @@ export function buildObservation(
     (left, right) =>
       alertPriority(left) - alertPriority(right) || byId(left, right),
   );
+  const dec10CutoffDay = RMA_INSURANCE_DEADLINES.dec10CutoffDay;
   const deadlines = [
     ...[
       ...state.obligations.map((obligation) =>
@@ -725,13 +808,28 @@ export function buildObservation(
         deadline.daysUntil >= -7 &&
         deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS,
     ),
+    {
+      id: 'insurance:rma:dec10_cutoff',
+      kind: 'insurance_claim_cutoff',
+      dueYearIndex: clock.yearIndex,
+      dueDay: dec10CutoffDay,
+      daysUntil: daysUntilYearDay(
+        clock.yearIndex,
+        dec10CutoffDay,
+        clock.yearIndex,
+        clock.day,
+      ),
+      amountCents: null,
+      enablingTool: 'report_crop_loss',
+    },
   ].sort(
     (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
   );
   const notices = state.notices
     .slice(-MAX_OBSERVED_NOTICES)
-    .map(
-      (notice): NoticeObservation => ({
+    .map((notice): NoticeObservation => {
+      const enablingTool = noticeEnablingTool(notice.code);
+      return {
         id: notice.id,
         code: notice.code,
         message: notice.message,
@@ -739,8 +837,9 @@ export function buildObservation(
         yearIndex: notice.yearIndex ?? state.clock.yearIndex,
         phase: notice.phase,
         date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
-      }),
-    )
+        ...(enablingTool === undefined ? {} : { enablingTool }),
+      };
+    })
     .sort(byId);
 
   const dayEvents = state.events
@@ -831,6 +930,15 @@ export function buildObservation(
 
   const crewHired =
     state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
+  const visibleOpportunities = visibleProfitOpportunities(state);
+  const prioritizedOpportunities =
+    state.apiary.length > 0 &&
+    visibleOpportunities.some((item) => item.id === 'bees')
+      ? [
+          ...visibleOpportunities.filter((item) => item.id === 'bees'),
+          ...visibleOpportunities.filter((item) => item.id !== 'bees'),
+        ]
+      : visibleOpportunities;
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -838,7 +946,7 @@ export function buildObservation(
     tick: clock.ticks,
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
-    opportunities: visibleProfitOpportunities(state)
+    opportunities: prioritizedOpportunities
       .slice(0, MAX_OBSERVED_OPPORTUNITIES)
       .map((item) => ({
         id: item.id,
@@ -848,7 +956,10 @@ export function buildObservation(
       })),
     crewHired,
     ...(crewHired === 0
-      ? { crewHint: 'crew: 0 hired — call hire_worker before delegating work' }
+      ? {
+          crewHint:
+            'crew: 0 hired — work with the owner or call hire_worker before delegating work',
+        }
       : {}),
     fieldCount: state.fields.length,
     workOrderCount: workOrders.length,
@@ -870,6 +981,7 @@ export function buildObservation(
     },
     fields,
     herds,
+    ...(state.apiary.length > 0 ? { apiary } : {}),
     readiness: { crew: crewReadiness, herdCare },
     ...(criticalUnreviewed.length === 0
       ? {}
@@ -907,7 +1019,9 @@ export function buildObservation(
               blockedCapabilities: [...blocked],
               alternatives:
                 blocked.length > 0
-                  ? ['assign_task', 'delegate_work_order', 'hire_worker']
+                  ? crewHired === 0
+                    ? ['get_owner_status', 'end_day']
+                    : ['assign_task', 'delegate_work_order', 'hire_worker']
                   : [],
             },
           };
@@ -1463,6 +1577,23 @@ function recordChanges<T extends { readonly id: string }>(
     return undefined;
   }
   return { added, changed, removedIds };
+}
+
+/** Read tool that explains a notice code, when one is published. */
+function noticeEnablingTool(code: string): string | undefined {
+  switch (code) {
+    case 'AUTOMATION_EXECUTED':
+      return 'get_action_capacity';
+    case 'OVERDUE_ORDER':
+    case 'CROP_SETTLEMENT_FAILED':
+      return 'get_work_order_resume';
+    case 'MACHINE_BREAKDOWN':
+      return 'repair_machine';
+    case 'ELEVATOR_REJECTED':
+      return 'manage_storage';
+    default:
+      return undefined;
+  }
 }
 
 /** Alert priority. */

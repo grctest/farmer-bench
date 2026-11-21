@@ -93,6 +93,154 @@ describe('specialty settlement wiring', () => {
     ).toBe(1);
   });
 
+  test('reserved specialty slots create a delivery-window booking consumed at settlement', async () => {
+    const session = eveningSession(
+      await createRun({ seed: 'specialty-window' }),
+    );
+    const reserved = await invokeTool(session, 'settle_specialty_contract', {
+      reserveSlot: true,
+      buyer: 'specialty_processor',
+      deliverySlot: 'morning',
+      quantity: 100,
+      deliveryDay: 40,
+    });
+    expect(reserved.code).toBe('SLOT_RESERVED');
+    const booking = session.run.state.scheduled.find(
+      (item) => item.kind === 'delivery' && item.id.startsWith('SPEC-DELIV-'),
+    );
+    expect(booking).toBeDefined();
+    expect(booking?.dueDay).toBe(40);
+    expect(booking?.quantity).toBe(100);
+
+    stageLot(session);
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
+      quantity: 100,
+      buyer: 'specialty_processor',
+      deliverySlot: 'morning',
+    });
+    expect(settled.code).toBe('OK');
+    expect(
+      session.run.state.scheduled.some((item) =>
+        item.id.startsWith('SPEC-DELIV-'),
+      ),
+    ).toBe(false);
+  });
+
+  test('specialty contract tools write a real signed-contract seam', async () => {
+    const session = eveningSession(await createRun({ seed: 'specialty-sign' }));
+    const signed = await invokeTool(session, 'sign_specialty_contract', {
+      programmeId: 'ip_corn',
+      deliverySlot: 'morning',
+    });
+    expect(signed.code).toBe('OK');
+    const contractId = (signed.data as Record<string, unknown>)[
+      'contractId'
+    ] as string;
+    expect(contractId.length).toBeGreaterThan(0);
+    expect(
+      session.run.state.extendedSystems?.signedSpecialtyContracts?.contracts,
+    ).toHaveLength(1);
+
+    const filed = await invokeTool(session, 'file_specialty_document', {
+      contractId,
+      document: 'approved_seed_sku',
+    });
+    expect(filed.code).toBe('OK');
+    expect(
+      session.run.state.extendedSystems?.signedSpecialtyContracts?.contracts[0]
+        ?.documents,
+    ).toContain('approved_seed_sku');
+    const invalid = await invokeTool(session, 'file_specialty_document', {
+      contractId,
+      document: 'not_a_document',
+    });
+    expect(invalid.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('a filed specialty contract gates and records settlement', async () => {
+    const base = eveningSession(await createRun({ seed: 'specialty-gate' }));
+    stageLot(base);
+    const contractId = 'SPEC-0-1-ip_corn-1';
+    const completeContract = {
+      id: contractId,
+      programmeId: 'ip_corn',
+      status: 'signed' as const,
+      signedYearIndex: 0,
+      signedDay: 1,
+      deliverySlot: null,
+      priceBasis: null,
+      documents: [
+        'approved_seed_sku',
+        'isolation_record',
+        'cleanout_log',
+        'off_type_sample',
+      ],
+      settledLotIds: [],
+    };
+    const session = createSession({
+      ...base.run,
+      state: {
+        ...base.run.state,
+        inventory: base.run.state.inventory.map((lot) => {
+          if (lot.id !== 'LOT-SPEC') return lot;
+          const { storageStructureId: _storage, ...rest } = lot;
+          void _storage;
+          return rest;
+        }),
+        extendedSystems: {
+          ...base.run.state.extendedSystems,
+          signedSpecialtyContracts: { contracts: [completeContract] },
+        },
+      },
+    });
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
+      quantity: 100,
+      contractId,
+    });
+    expect(settled.code).toBe('OK');
+    expect(
+      session.run.state.extendedSystems?.signedSpecialtyContracts?.contracts[0]
+        ?.settledLotIds,
+    ).toContain('LOT-SPEC');
+    const again = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      lotId: 'LOT-SPEC',
+      quantity: 100,
+      contractId,
+    });
+    expect(again.code).toBe('ALREADY_SETTLED');
+  });
+
+  test('specialty rejections name the enabling tool and spec band', async () => {
+    const session = eveningSession(
+      await createRun({ seed: 'specialty-hints' }),
+    );
+    stageLot(session);
+    const malting = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'malting_barley',
+      lotId: 'LOT-SPEC',
+      quantity: 100,
+    });
+    expect(malting.code).toBe('MALTING_SPEC_REQUIRED');
+    const maltingData = malting.data as Record<string, unknown>;
+    expect(maltingData['enablingTool']).toBe('get_specialty_terms');
+    expect(maltingData['specBand']).toBeDefined();
+
+    const blocked = await invokeTool(session, 'settle_specialty_contract', {
+      contractKind: 'ip_corn',
+      quantity: 100,
+      savedTraitSeed: true,
+    });
+    expect(blocked.code).toBe('PLANTING_BLOCKED');
+    expect((blocked.data as Record<string, unknown>)['enablingTool']).toBe(
+      'order_input',
+    );
+  });
+
   test('saved trait seed refuses settlement as PLANTING_BLOCKED', async () => {
     expect(plantingBlocked(true)).toBe(true);
     expect(plantingBlocked(false)).toBe(false);

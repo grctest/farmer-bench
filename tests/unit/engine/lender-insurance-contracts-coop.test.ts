@@ -23,7 +23,7 @@ describe('extended-systems finance advanced', () => {
     expect(borrowingBaseCents(1000, 500, 0.2)).toBe(1200);
     expect(covenantBreached(1000, 100, 8)).toBe(true);
     expect(nonCropPremiumCents(10000, 0.05)).toBe(500);
-    expect(coinsurancePayoutCents(1000, 80, 100)).toBe(800);
+    expect(coinsurancePayoutCents(1000, 800, 1000)).toBe(800);
     expect(contractSettlementCents(10, 500, 100)).toBe(4900);
     expect(contaminationDowngrade('grade_1', true)).toBe('grade_1_downgraded');
     expect(filingPenaltyCents(3, 100, 500)).toBe(300);

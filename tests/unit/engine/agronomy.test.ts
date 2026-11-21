@@ -322,7 +322,7 @@ describe('agronomy system', () => {
       0.9625,
     );
     expect(withBees?.qualityHistory.at(-1)?.pollinationFactor).toBeCloseTo(
-      1.0375,
+      0.978775,
     );
     expect(withBees?.biologicalYieldPerAcre).toBeGreaterThan(
       noBees?.biologicalYieldPerAcre ?? 0,

@@ -9,6 +9,7 @@
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import { insuranceSubsidyCents } from '../insurance-engine.ts';
+import { payableLeaseInstallmentCents } from '../lease-engine.ts';
 import {
   decodeNonCropPolicy,
   nonCropPremiumCents,
@@ -287,8 +288,10 @@ export function leaseRentNight(
       continue;
     }
     if (clock.day === 1 || clock.day === 215) {
-      const amount =
-        clock.day === 1 ? agreement.installments[0] : agreement.installments[1];
+      const amount = payableLeaseInstallmentCents(agreement, clock.day);
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        continue;
+      }
       const shortfallCents = paymentShortfallCents(next, amount);
       if (shortfallCents > 0 && ctx.paymentFailureCandidate === undefined) {
         ctx.paymentFailureCandidate = {

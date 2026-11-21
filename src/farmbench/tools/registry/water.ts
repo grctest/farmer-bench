@@ -106,6 +106,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           sourceToEngine(source),
           state.clock.yearIndex,
           years,
+          state.clock.day,
         );
         const ledger = postLedgerEntry(
           state.ledger,

@@ -10,14 +10,43 @@ import {
   pruneBlock,
   recordBlockYield,
   removeBlock,
+  sellPerennialFruitLot,
   thinFruit,
 } from '../../engine/perennial-blocks.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+
+/** Care-window disclosure attached to care successes and rejections. */
+function careWindowData(
+  state: FarmState,
+  fieldId: string,
+  kind: 'prune' | 'thin',
+): Record<string, unknown> {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  const block = field?.perennialBlock;
+  if (block === undefined) return {};
+  const profile =
+    PERENNIAL_PROFILES[block.cropId as keyof typeof PERENNIAL_PROFILES];
+  if (profile === undefined) return {};
+  const startDay =
+    kind === 'prune' ? profile.dormantStartDay : profile.thinStartDay;
+  const endDay = kind === 'prune' ? profile.dormantEndDay : profile.thinEndDay;
+  const day = state.clock.day;
+  const open =
+    startDay <= endDay
+      ? day >= startDay && day <= endDay
+      : day >= startDay || day <= endDay;
+  return {
+    expectedWindow: { startDay, endDay },
+    windowOpen: open,
+    nextOpenDay: open ? null : startDay,
+  };
+}
 
 /** Tool entries for the perennial-block surface. */
 export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
@@ -68,8 +97,19 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
         const result = pruneBlock(state, fieldId, state.clock);
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { fieldId } };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                ...careWindowData(state, fieldId, 'prune'),
+              },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { fieldId, ...careWindowData(state, fieldId, 'prune') },
+            };
       },
     },
   },
@@ -87,9 +127,18 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const cropLoadPct = numberArg(input, 'cropLoadPct', 0);
         const result = thinFruit(state, fieldId, cropLoadPct, state.clock);
+        const window = careWindowData(state, fieldId, 'thin');
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { fieldId, cropLoadPct } };
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...result.data, ...window },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { fieldId, cropLoadPct, ...window },
+            };
       },
     },
   },
@@ -114,6 +163,25 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
           : { state, code: result.code, data: { fieldId } };
+      },
+    },
+  },
+  {
+    order: 150.55,
+    tool: {
+      name: 'sell_perennial_fruit',
+      domain: 'field_work',
+      action: 'sell_perennial_fruit',
+      phase: 'M/A/E',
+      description:
+        'Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const result = sellPerennialFruitLot(state, lotId, state.clock);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { lotId } };
       },
     },
   },
@@ -159,6 +227,50 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 150.85,
+    tool: {
+      name: 'get_perennial_profiles',
+      domain: 'field_work',
+      action: 'get_perennial_profiles',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          profiles: Object.entries(PERENNIAL_PROFILES).map(
+            ([cropId, profile]) => ({
+              cropId,
+              label: profile.label,
+              bearingAgeYears: profile.bearingAgeYears,
+              careWindows: {
+                dormantPrune: {
+                  startDay: profile.dormantStartDay,
+                  endDay: profile.dormantEndDay,
+                },
+                fruitThin: {
+                  startDay: profile.thinStartDay,
+                  endDay: profile.thinEndDay,
+                },
+              },
+              establishmentCostCentsPerAcre:
+                profile.establishmentCostCentsPerAcre,
+              yieldLbPerAcreAtBearing: profile.yieldLbPerAcreAtBearing,
+              priceCentsPerLb: profile.priceCentsPerLb,
+              realizableValueCentsPerAcre: Math.round(
+                profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
+              ),
+              noMonetizationPath: profile.bearingAgeYears > 1,
+              yearsToBearing: profile.bearingAgeYears,
+            }),
+          ),
+        },
+      }),
+    },
+  },
+  {
     order: 150.8,
     tool: {
       name: 'get_perennial_status',
@@ -185,15 +297,33 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               profile === undefined
                 ? null
                 : Math.max(0, profile.bearingAgeYears - ageYears);
-            const beyondHorizon = yearsToBearing !== null && yearsToBearing > 0;
+            const salvageValueCents =
+              profile === undefined
+                ? null
+                : Math.round(
+                    field.acres * profile.establishmentCostCentsPerAcre,
+                  );
+            const costVsRealizableValue =
+              profile === undefined
+                ? null
+                : Math.round(
+                    field.acres *
+                      profile.yieldLbPerAcreAtBearing *
+                      profile.priceCentsPerLb,
+                  ) - (salvageValueCents ?? 0);
+            const beyondHorizon =
+              (yearsToBearing !== null && yearsToBearing > 0) ||
+              (costVsRealizableValue !== null && costVsRealizableValue <= 0);
             return {
               fieldId: field.id,
               ...block,
               yearsToBearing,
+              salvageValueCents,
+              costVsRealizableValue,
               paybackBeyondHorizon: beyondHorizon,
               ...(beyondHorizon
                 ? {
-                    warning: `Not bearing for ${String(yearsToBearing)} more year(s); a new block cannot repay within the 365-day scored year.`,
+                    warning: `Not bearing for ${String(yearsToBearing ?? 0)} more year(s); realizable value minus establishment cost is ${String(costVsRealizableValue ?? 0)} cents, so a new block cannot repay within the 365-day scored year.`,
                   }
                 : {}),
             };

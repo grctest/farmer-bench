@@ -51,6 +51,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -109,12 +112,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -151,9 +156,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -264,6 +271,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -306,6 +316,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -370,6 +381,12 @@
         "acres": {
           "type": "number"
         },
+        "animalUnitMonths": {},
+        "animal_unit_months": {},
+        "rateCentsPerAcre": {},
+        "rate_cents_per_acre": {},
+        "rateCentsPerAum": {},
+        "rate_cents_per_aum": {},
         "action": {
           "type": "string"
         },
@@ -379,11 +396,9 @@
         "animalId": {
           "type": "string"
         },
-        "animalUnitMonths": {},
         "animal_id": {
           "type": "string"
         },
-        "animal_unit_months": {},
         "appealDay": {
           "type": "number"
         },
@@ -406,6 +421,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -460,12 +478,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -502,9 +522,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -596,10 +618,6 @@
         "rateCents": {
           "type": "number"
         },
-        "rateCentsPerAcre": {},
-        "rateCentsPerAum": {},
-        "rate_cents_per_acre": {},
-        "rate_cents_per_aum": {},
         "reason": {},
         "reportedDay": {
           "type": "number"
@@ -609,6 +627,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -652,6 +673,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -673,8 +695,96 @@
         },
         "zone_id": {
           "type": "string"
+        },
+        "seed_units": {
+          "type": "number"
+        },
+        "seedUnits": {
+          "type": "number"
+        },
+        "rate_l_ac": {},
+        "rateLPerAc": {},
+        "rate_lb_ac": {},
+        "rateLbPerAc": {},
+        "mm": {
+          "type": "number"
+        },
+        "depthMm": {
+          "type": "number"
+        },
+        "depth_mm": {
+          "type": "number"
+        },
+        "operator": {}
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "acres"
+              ],
+              "properties": {
+                "acres": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "required": [
+                "animalUnitMonths"
+              ],
+              "properties": {
+                "animalUnitMonths": {}
+              }
+            },
+            {
+              "required": [
+                "animal_unit_months"
+              ],
+              "properties": {
+                "animal_unit_months": {}
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "rateCentsPerAcre"
+              ],
+              "properties": {
+                "rateCentsPerAcre": {}
+              }
+            },
+            {
+              "required": [
+                "rate_cents_per_acre"
+              ],
+              "properties": {
+                "rate_cents_per_acre": {}
+              }
+            },
+            {
+              "required": [
+                "rateCentsPerAum"
+              ],
+              "properties": {
+                "rateCentsPerAum": {}
+              }
+            },
+            {
+              "required": [
+                "rate_cents_per_aum"
+              ],
+              "properties": {
+                "rate_cents_per_aum": {}
+              }
+            }
+          ]
         }
-      }
+      ]
     },
     "outputSchema": {
       "title": "lease_pastureOutput",

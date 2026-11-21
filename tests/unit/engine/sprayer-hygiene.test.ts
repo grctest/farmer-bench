@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   changeoverReason,
@@ -14,6 +14,7 @@ import {
   notifyPollinators,
   productMode,
   recordContamination,
+  recordSprayResidue,
   registerSprayer,
   sprayerHygieneAlerts,
   storageEfficacyFactor,
@@ -339,6 +340,33 @@ describe('sprayer hygiene and changeover', () => {
       machineId: 'NO-SUCH',
     });
     expect(bad.code).toBe('NOT_FOUND');
+  });
+
+  test('successful clean leaves a serializable state and a callable next tool', async () => {
+    const run = await createRun({ seed: 'hygiene-clean-regression' });
+    const registeredState = registered(run.state);
+    const withResidue = recordSprayResidue(
+      registeredState,
+      MACHINE,
+      'herbicide-broadleaf',
+      run.state.clock,
+    );
+    const cleanedRun = { ...run, state: withResidue };
+    const session = createSession(cleanedRun);
+    const clean = await invokeTool(session, 'manage_sprayer', {
+      action: 'clean',
+      machineId: MACHINE,
+    });
+    expect(clean.code).toBe('OK');
+    expect(() => stateHash(session.run.state)).not.toThrow();
+    const machine = hygieneFor(session.run.state)?.machines.find(
+      (item) => item.machineId === MACHINE,
+    );
+    expect(machine?.residueProductId).toBeUndefined();
+    expect(machine?.residueMode).toBeUndefined();
+    expect(machine?.lastCleanoutDay).toBe(run.state.clock.day);
+    const observation = await invokeTool(session, 'get_observation', {});
+    expect(observation.code).toBe('OK');
   });
 });
 

@@ -1,14 +1,14 @@
 [
   {
-    "name": "bid_on_land_auction",
-    "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
+    "name": "enroll_crp",
+    "description": "Enroll an owned parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled.",
     "domain": "leases",
-    "action": "bid_on_land_auction",
+    "action": "enroll_crp",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "bid_on_land_auctionInput",
-      "description": "Bid on an open catalog land sale, rent or renewal lot. Neighbour farms bid deterministically; a rent/renewal win adds a lease, parcel and field, and a sale win buys the parcel for cash.",
+      "title": "enroll_crpInput",
+      "description": "Enroll an owned parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,17 +39,9 @@
         "assetId": {
           "type": "string"
         },
-        "auctionId": {
-          "type": "string"
-        },
         "batchId": {
           "type": "string"
         },
-        "bid": {},
-        "bidCents": {
-          "type": "number"
-        },
-        "bidCentsPerAcre": {},
         "binId": {
           "type": "string"
         },
@@ -57,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -111,12 +106,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -153,9 +150,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -211,6 +210,9 @@
         "outputProductId": {
           "type": "string"
         },
+        "parcelId": {
+          "type": "string"
+        },
         "policyId": {
           "type": "string"
         },
@@ -254,6 +256,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -296,6 +301,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -321,7 +327,7 @@
       }
     },
     "outputSchema": {
-      "title": "bid_on_land_auctionOutput",
+      "title": "enroll_crpOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -345,15 +351,15 @@
     }
   },
   {
-    "name": "request_rent_renegotiation",
-    "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.",
+    "name": "unenroll_crp",
+    "description": "Remove a parcel from CRP cover enrollment.",
     "domain": "leases",
-    "action": "request_rent_renegotiation",
+    "action": "unenroll_crp",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "request_rent_renegotiationInput",
-      "description": "Request a lease rent renegotiation against the commodity cycle and landlord standing. Records the request; accepted terms update both installments and the parcel rent.",
+      "title": "unenroll_crpInput",
+      "description": "Remove a parcel from CRP cover enrollment.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -394,6 +400,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -448,12 +457,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -490,9 +501,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -501,9 +514,6 @@
         },
         "laborCents": {
           "type": "number"
-        },
-        "leaseId": {
-          "type": "string"
         },
         "limit": {},
         "lineId": {
@@ -551,6 +561,9 @@
         "outputProductId": {
           "type": "string"
         },
+        "parcelId": {
+          "type": "string"
+        },
         "policyId": {
           "type": "string"
         },
@@ -573,10 +586,6 @@
         "program_id": {
           "type": "string"
         },
-        "proposedRentCents": {
-          "type": "number"
-        },
-        "proposedRentCentsPerAcre": {},
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -592,15 +601,14 @@
         "reportedDay": {
           "type": "number"
         },
-        "requestedAnnualRentCents": {
-          "type": "number"
-        },
-        "requestedAnnualRentCentsPerAcre": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -644,6 +652,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -669,7 +678,7 @@
       }
     },
     "outputSchema": {
-      "title": "request_rent_renegotiationOutput",
+      "title": "unenroll_crpOutput",
       "type": "object",
       "properties": {
         "ok": {

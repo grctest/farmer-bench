@@ -153,7 +153,7 @@ export function evaluateRation(
       outputMultiplier: 1,
     };
   }
-  const fed = new Set(fedComponents);
+  const fed = new Set(fedComponents.filter(isRationProduct));
   if (speciesId === 'dairy_cow') {
     if (fed.has('tmr-ration')) {
       return {

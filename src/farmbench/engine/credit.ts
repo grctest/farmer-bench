@@ -8,6 +8,7 @@
  */
 import { FarmBenchValidationError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
+import { CALIBRATED_LENDERS } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -159,11 +160,11 @@ export function creditRatePct(
   if (product === 'emergency_micro') {
     return EMERGENCY_MICRO_PERIOD_PCT * 36.5;
   }
-  if (
-    product === 'government_direct' ||
-    product === 'government_direct_ownership'
-  ) {
-    return Math.max(1, primePct - 1.5);
+  if (product === 'government_direct') {
+    return CALIBRATED_LENDERS.fsaDirectOperating.ratePct;
+  }
+  if (product === 'government_direct_ownership') {
+    return CALIBRATED_LENDERS.fsaDirectOwnership.ratePct;
   }
   return primePct + creditRateSpreadPct(rating);
 }
@@ -596,6 +597,38 @@ export function creditAbsoluteDay(yearIndex: number, day: number): number {
     throw new RangeError('day must be a crop day from 1 to 365');
   }
   return yearIndex * 365 + (day - 1);
+}
+
+/** Funds key recording the stated value of a pledged collateral item. */
+export function collateralValueKey(collateralId: string): string {
+  return `collateral_value:${collateralId}`;
+}
+
+/** Advance rate applied to pledged collateral when sizing the borrowing base. */
+export const COLLATERAL_ADVANCE_PCT = 60;
+
+/** Sum of stated values for all pledged collateral in the funds seam. */
+export function pledgedCollateralValueCents(
+  funds: Readonly<Record<string, number>> | undefined,
+): number {
+  if (funds === undefined) return 0;
+  return Object.entries(funds)
+    .filter(([key]) => key.startsWith('collateral_value:'))
+    .reduce(
+      (total, [, value]) => total + (Number.isFinite(value) ? value : 0),
+      0,
+    );
+}
+
+/** Additional borrowing capacity created by pledged collateral. */
+export function pledgedCollateralHeadroomCents(
+  funds: Readonly<Record<string, number>> | undefined,
+  advancePct: number = COLLATERAL_ADVANCE_PCT,
+): number {
+  if (!Number.isFinite(advancePct) || advancePct < 0 || advancePct > 100) {
+    throw new RangeError('collateral advance percentage must be in [0, 100]');
+  }
+  return Math.round((pledgedCollateralValueCents(funds) * advancePct) / 100);
 }
 
 /** Splits an absolute crop-day index back into a year index and crop day. */

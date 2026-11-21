@@ -126,16 +126,24 @@ export function requireStandPlan(
   const existing = state.apiarySeams?.find(
     (seam) => seam.colonyId === colonyId,
   );
-  const planned =
-    (seamPatch?.standPlanId ?? existing?.standPlanId) !== undefined;
-  if (planned) return null;
+  const movePlan = (state.hiveMovePlans ?? []).find(
+    (plan) =>
+      plan.colonyId === colonyId &&
+      (plan.contractId !== undefined ||
+        (plan.forageTarget !== undefined && plan.forageTarget.length > 0)),
+  );
+  const plannedStandPlanId =
+    seamPatch?.standPlanId ?? existing?.standPlanId ?? movePlan?.id;
+  if (plannedStandPlanId !== undefined) return null;
   return {
     state,
     code: 'STAND_PLAN_REQUIRED',
     data: {
       colonyId,
+      enablingTool: 'manage_bees',
+      argument: 'standPlanId',
       reason:
-        'paid pollination needs a briefed move: field ID, stand plan, numbers and spray-coordination note',
+        'paid pollination needs a briefed move: use manage_bees action:plan_move, then pass standPlanId (the plan id) to place',
     },
   };
 }
@@ -221,10 +229,19 @@ export function planHiveMove(
     plannedYearIndex: state.clock.yearIndex,
     plannedDay: state.clock.day,
   };
+  const withPlan: FarmState = {
+    ...state,
+    hiveMovePlans: [...existing, plan],
+  };
+  const withSeam = upsertApiarySeam(withPlan, colonyId, {
+    colonyId,
+    standPlanId: plan.id,
+    ...(forageTarget.length === 0 ? {} : { fieldId: forageTarget }),
+  });
   return {
-    state: { ...state, hiveMovePlans: [...existing, plan] },
+    state: withSeam,
     code: 'OK',
-    data: { ...plan },
+    data: { ...plan, standPlanId: plan.id },
   };
 }
 

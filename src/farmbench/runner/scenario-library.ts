@@ -85,6 +85,14 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     note: 'Two-field corn/soybean calendar without livestock; canonical crops-only regression.',
   },
   {
+    id: 'custom-hire-operator-year',
+    title: 'Custom-hire operator year',
+    seed: 'scenario-custom-hire-operator',
+    driverId: 'custom_hire_year',
+    days: 365,
+    note: 'Service-enterprise season probe over the custom-hire driver; capital-payback opening is selected separately.',
+  },
+  {
     id: 'dairy-week',
     title: 'One dairy week',
     seed: 'scenario-dairy',

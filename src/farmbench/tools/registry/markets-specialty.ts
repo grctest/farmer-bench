@@ -33,9 +33,183 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+/** One signed specialty programme contract carried on the extended seam. */
+export interface SignedSpecialtyContract {
+  readonly id: string;
+  readonly programmeId: string;
+  readonly status: 'signed' | 'cancelled';
+  readonly signedYearIndex: number;
+  readonly signedDay: number;
+  readonly deliverySlot: string | null;
+  readonly priceBasis: string | null;
+  readonly documents: readonly string[];
+  readonly settledLotIds: readonly string[];
+}
+
+/** Bounded set of signed specialty contracts. */
+export interface SpecialtyContractsState {
+  readonly contracts: readonly SignedSpecialtyContract[];
+}
+
+declare module '../../engine/state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly signedSpecialtyContracts?: SpecialtyContractsState;
+  }
+}
+
+const MAX_SIGNED_SPECIALTY_CONTRACTS = 12;
+
+/** Returns the signed-contract seam, or undefined when absent. */
+function signedContractsFor(
+  state: FarmState,
+): SpecialtyContractsState | undefined {
+  return state.extendedSystems?.signedSpecialtyContracts;
+}
+
+/** Replaces the signed-contract seam while preserving every other seam. */
+function withSignedContracts(
+  state: FarmState,
+  contracts: SpecialtyContractsState,
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      signedSpecialtyContracts: contracts,
+    },
+  };
+}
+
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared specialty market tool entries constant used across markets specialty calculations. */
 export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 31.5,
+    tool: {
+      name: 'sign_specialty_contract',
+      domain: 'markets',
+      action: 'sign_specialty_contract',
+      phase: 'M/A/E',
+      description:
+        'Sign a published specialty programme into a real contract record carrying premium terms, obligations and required documents. File each document with file_specialty_document before settling against the contract id.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const programmeId = stringArgAny(
+          input,
+          'programmeId',
+          'programme',
+          'program',
+        );
+        let terms: ReturnType<typeof specialtyProgrammeTerms>;
+        try {
+          terms = specialtyProgrammeTerms(programmeId);
+        } catch {
+          return {
+            state,
+            code: 'UNKNOWN_PROGRAMME',
+            data: { programmeId, enablingTool: 'get_specialty_terms' },
+          };
+        }
+        const prior = signedContractsFor(state)?.contracts ?? [];
+        if (prior.length >= MAX_SIGNED_SPECIALTY_CONTRACTS) {
+          return {
+            state,
+            code: 'RECORD_CAP_EXCEEDED',
+            data: { programmeId },
+          };
+        }
+        const contract: SignedSpecialtyContract = {
+          id: `SPEC-${state.clock.yearIndex}-${state.clock.day}-${programmeId}-${prior.length + 1}`,
+          programmeId,
+          status: 'signed',
+          signedYearIndex: state.clock.yearIndex,
+          signedDay: state.clock.day,
+          deliverySlot:
+            typeof input['deliverySlot'] === 'string' &&
+            input['deliverySlot'].length > 0
+              ? (input['deliverySlot'] as string)
+              : null,
+          priceBasis:
+            typeof input['priceBasis'] === 'string' &&
+            input['priceBasis'].length > 0
+              ? (input['priceBasis'] as string)
+              : null,
+          documents: [],
+          settledLotIds: [],
+        };
+        return {
+          state: withSignedContracts(state, {
+            contracts: [...prior, contract],
+          }),
+          code: 'OK',
+          data: { contractId: contract.id, ...terms },
+        };
+      },
+    },
+  },
+  {
+    order: 31.6,
+    tool: {
+      name: 'file_specialty_document',
+      domain: 'markets',
+      action: 'file_specialty_document',
+      phase: 'M/A/E',
+      description:
+        'File one required paperwork row against a signed specialty contract. The document must appear in that programme’s published document list; duplicates are idempotent.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const contractId = stringArgAny(input, 'contractId', 'contract_id');
+        const document = stringArgAny(input, 'document', 'doc', 'documentId');
+        const prior = signedContractsFor(state)?.contracts ?? [];
+        const index = prior.findIndex((contract) => contract.id === contractId);
+        const contract = prior[index];
+        if (contract === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_CONTRACT',
+            data: { contractId, enablingTool: 'sign_specialty_contract' },
+          };
+        }
+        const terms = specialtyProgrammeTerms(contract.programmeId);
+        if (!terms.documents.includes(document)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              contractId,
+              document,
+              accepted: [...terms.documents],
+              enablingTool: 'get_specialty_terms',
+            },
+          };
+        }
+        if (contract.documents.includes(document)) {
+          return {
+            state,
+            code: 'OK',
+            data: { contractId, document, filed: false },
+          };
+        }
+        const contracts = [...prior];
+        contracts[index] = {
+          ...contract,
+          documents: [...contract.documents, document],
+        };
+        return {
+          state: withSignedContracts(state, { contracts }),
+          code: 'OK',
+          data: {
+            contractId,
+            document,
+            filed: true,
+            remaining: terms.documents.filter(
+              (row) => !contract.documents.includes(row) && row !== document,
+            ),
+          },
+        };
+      },
+    },
+  },
   {
     order: 32,
     tool: {
@@ -109,6 +283,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               reason:
                 'saved patented-trait seed is licence-blocked; settlement refused',
+              enablingTool: 'order_input',
               settlementCents: 0,
             },
           };
@@ -132,10 +307,11 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               code: 'VALIDATION_ERROR',
               data: {
                 reason: 'slot reservation requires buyer and deliverySlot',
+                enablingTool: 'get_specialty_terms',
               },
             };
           }
-          return reserveProcessorSlot(state, reserveBuyer, reserveSlot);
+          return reserveProcessorSlot(state, input, reserveBuyer, reserveSlot);
         }
         // Settlement consumes a real inventory lot: uncapped caller quantities
         // mint cash from nothing. The base price is the engine market price
@@ -172,6 +348,46 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: { reason: 'lot is empty', lotId },
           };
+        }
+        const contractId = stringArgAny(input, 'contractId', 'contract_id');
+        if (contractId.length > 0) {
+          const contract = signedContractsFor(state)?.contracts.find(
+            (candidate) => candidate.id === contractId,
+          );
+          if (contract === undefined || contract.status !== 'signed') {
+            return {
+              state,
+              code: 'UNKNOWN_CONTRACT',
+              data: {
+                contractId,
+                enablingTool: 'sign_specialty_contract',
+              },
+            };
+          }
+          const required = specialtyProgrammeTerms(
+            contract.programmeId,
+          ).documents;
+          const missing = required.filter(
+            (document) => !contract.documents.includes(document),
+          );
+          if (missing.length > 0) {
+            return {
+              state,
+              code: 'MISSING_DOCUMENT',
+              data: {
+                contractId,
+                missing,
+                enablingTool: 'file_specialty_document',
+              },
+            };
+          }
+          if (contract.settledLotIds.includes(lotId)) {
+            return {
+              state,
+              code: 'ALREADY_SETTLED',
+              data: { contractId, lotId },
+            };
+          }
         }
         const market = state.market ?? createMarketState();
         const marketPriceCents =
@@ -297,6 +513,12 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               code: 'MALTING_SPEC_REQUIRED',
               data: {
                 reason: claim.reason,
+                enablingTool: 'get_specialty_terms',
+                specBand: {
+                  proteinPct: [9, 12.5],
+                  moisturePct: [0, 13.5],
+                  germinationPct: [95, 100],
+                },
                 settlementCents: 0,
                 grade,
                 ipSettlementCents,
@@ -408,6 +630,7 @@ function slotUsageKey(buyer: string, slot: string): string {
  */
 function reserveProcessorSlot(
   state: FarmState,
+  input: Record<string, unknown>,
   buyer: string,
   slot: string,
 ): {
@@ -418,9 +641,25 @@ function reserveProcessorSlot(
   const prior = state.extendedSystems?.marketSalePaths;
   const key = slotReservationKey(buyer, slot);
   const reservations = (prior?.directSales?.[key] ?? 0) + 1;
+  const requestedDay = numberArg(input, 'deliveryDay', state.clock.day);
+  const dueDay = Math.min(365, Math.max(1, Math.round(requestedDay)));
+  const quantity = Math.max(1, numberArg(input, 'quantity', 1));
+  const scheduledId = `SPEC-DELIV-${buyer}-${slot}-${state.clock.yearIndex}-${state.clock.day}-${reservations}`;
   return {
     state: {
       ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: scheduledId,
+          dueDay,
+          dueYearIndex: state.clock.yearIndex,
+          kind: 'delivery',
+          amountCents: null,
+          productId: buyer,
+          quantity,
+        },
+      ],
       extendedSystems: {
         ...state.extendedSystems,
         marketSalePaths: {
@@ -431,7 +670,7 @@ function reserveProcessorSlot(
       },
     },
     code: 'SLOT_RESERVED',
-    data: { buyer, slot, reservations },
+    data: { buyer, slot, reservations, dueDay, scheduledId },
   };
 }
 
@@ -513,6 +752,19 @@ function postSpecialtySettlement(
     };
     slotConsumed = { buyer, slot };
   }
+  if (buyer !== null) {
+    const scheduled = next.scheduled.filter(
+      (item) =>
+        !(
+          item.id.startsWith('SPEC-DELIV-') &&
+          item.kind === 'delivery' &&
+          item.productId === buyer
+        ),
+    );
+    if (scheduled.length !== next.scheduled.length) {
+      next = { ...next, scheduled };
+    }
+  }
   // Contract-doc text: when the settled kind names a premium programme, the
   // full terms ride the response so offers carry paperwork, not just ids.
   let programmeTerms: Record<string, unknown> | null = null;
@@ -521,6 +773,29 @@ function postSpecialtySettlement(
       programmeTerms = { ...specialtyProgrammeTerms(input['contractKind']) };
     } catch {
       programmeTerms = null;
+    }
+  }
+  const boundContractId = stringArgAny(input, 'contractId', 'contract_id');
+  const settledLotId = stringArgAny(input, 'lotId', 'lot_id');
+  if (boundContractId.length > 0 && settledLotId.length > 0) {
+    const seam = next.extendedSystems?.signedSpecialtyContracts;
+    if (seam !== undefined) {
+      const index = seam.contracts.findIndex(
+        (contract) => contract.id === boundContractId,
+      );
+      const bound = seam.contracts[index];
+      if (
+        index >= 0 &&
+        bound !== undefined &&
+        !bound.settledLotIds.includes(settledLotId)
+      ) {
+        const contracts = [...seam.contracts];
+        contracts[index] = {
+          ...bound,
+          settledLotIds: [...bound.settledLotIds, settledLotId],
+        };
+        next = withSignedContracts(next, { contracts });
+      }
     }
   }
   return {

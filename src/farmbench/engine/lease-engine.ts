@@ -7,6 +7,19 @@ import type { MarketState } from './markets.ts';
 import { adjustReputation } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Last calendar day to give termination notice for a one-year lease. */
+export const LEASE_NOTICE_DAY = 185;
+
+/** The two canonical lease-rent installment days. */
+export const LEASE_INSTALLMENT_DAYS: readonly [number, number] = [1, 215];
+
+/**
+ * Lease payment structures. Fixed (and per-AUM grazing) leases post cash
+ * installments; flex and crop-share leases settle through the scheduled
+ * crop-share path instead of the base installment.
+ */
+export type LeaseStructure = 'fixed' | 'flex' | 'crop_share' | 'grazing';
+
 /** Structured lease agreement exchanged between lease engine callers. */
 export interface LeaseAgreement {
   readonly leaseId: string;
@@ -16,6 +29,8 @@ export interface LeaseAgreement {
   readonly noticeDay: number;
   readonly renewalDay: number;
   readonly terminated: boolean;
+  /** Payment structure; legacy agreements without it settle as fixed rent. */
+  readonly structure?: LeaseStructure;
   /** Catalog parcel this agreement covers, when it came from an auction. */
   readonly parcelId?: string;
   /** How the agreement was created; legacy catalog leases omit it. */
@@ -32,20 +47,28 @@ export function createLeaseAgreement(input: {
   leaseId: string;
   acres: number;
   annualRentCentsPerAcre: number;
+  /** Precomputed annual rent (per-AUM grazing); overrides the per-acre product. */
+  annualRentCents?: number;
+  structure?: LeaseStructure;
   parcelId?: string;
   source?: LeaseAgreement['source'];
   commodityCycleIndex?: number;
 }): LeaseAgreement {
-  const annualRentCents = input.acres * input.annualRentCentsPerAcre;
+  const annualRentCents =
+    input.annualRentCents ?? input.acres * input.annualRentCentsPerAcre;
+  if (!Number.isSafeInteger(annualRentCents) || annualRentCents < 0) {
+    throw new RangeError('annual rent must be non-negative whole cents');
+  }
   const installments = splitLeaseRent(annualRentCents);
   return {
     leaseId: input.leaseId,
     acres: input.acres,
     annualRentCents,
     installments,
-    noticeDay: 185,
-    renewalDay: 185,
+    noticeDay: LEASE_NOTICE_DAY,
+    renewalDay: LEASE_NOTICE_DAY,
     terminated: false,
+    ...(input.structure === undefined ? {} : { structure: input.structure }),
     ...(input.parcelId === undefined ? {} : { parcelId: input.parcelId }),
     ...(input.source === undefined ? {} : { source: input.source }),
     ...(input.commodityCycleIndex === undefined
@@ -182,6 +205,23 @@ export function leaseRentDueToday(
 }
 
 /**
+ * Installment that may be posted as cash rent on a given day. Flex and
+ * crop-share leases settle through the scheduled share path instead, and a
+ * non-positive or non-integer amount is never a valid ledger posting.
+ */
+export function payableLeaseInstallmentCents(
+  agreement: LeaseAgreement,
+  currentDay: number,
+  installmentDays: readonly [number, number] = LEASE_INSTALLMENT_DAYS,
+): number {
+  if (agreement.terminated) return 0;
+  const structure = agreement.structure ?? 'fixed';
+  if (structure === 'flex' || structure === 'crop_share') return 0;
+  const due = leaseRentDueToday(agreement, currentDay, installmentDays);
+  return Number.isSafeInteger(due) && due > 0 ? due : 0;
+}
+
+/**
  * Values only unpaid installments in the current contracted term.
  * Future automatic renewals are excluded until the renewal actually occurs.
  */
@@ -250,9 +290,6 @@ export function cropShareSettlement(
   return { landlordCents, tenantCents };
 }
 
-/** Lease payment structures recognized by the settlement helper. */
-export type LeaseStructure = 'fixed' | 'flex' | 'crop_share';
-
 /** Structured lease structure settlement input exchanged between lease engine callers. */
 export interface LeaseStructureSettlementInput {
   readonly structure: LeaseStructure;
@@ -279,7 +316,7 @@ export function leaseStructureSettlement(
   ) {
     throw new RangeError('annual rent must be non-negative whole cents');
   }
-  if (input.structure === 'fixed') {
+  if (input.structure === 'fixed' || input.structure === 'grazing') {
     return {
       landlordCents: input.annualRentCents,
       tenantCents: -input.annualRentCents,
@@ -943,19 +980,9 @@ export function renewLeasesOnNoticeDay(
   const agreements = state.leases?.agreements ?? [];
   if (agreements.length === 0) return state;
   const applications = state.programsState?.applications ?? [];
-  if (
-    !agreements.some(
-      (agreement) =>
-        agreement.parcelId !== undefined ||
-        applications.some((entry) =>
-          entry.startsWith(`lease_notice:${agreement.leaseId}:`),
-        ),
-    )
-  ) {
-    return state;
-  }
   let next = state;
   let updated = [...agreements];
+  let parcels = [...(next.land.parcels ?? [])];
   let changed = false;
   for (const agreement of agreements) {
     if (agreement.terminated) continue;
@@ -964,15 +991,14 @@ export function renewLeasesOnNoticeDay(
     );
     const noticeDay =
       noticeEntry === undefined ? null : Number(noticeEntry.split(':')[2]);
+    const timely =
+      noticeDay === null || !Number.isSafeInteger(noticeDay) ? null : noticeDay;
     if (
       agreement.parcelId === undefined &&
-      (noticeDay === null || !Number.isSafeInteger(noticeDay))
+      (timely === null || timely > LEASE_NOTICE_DAY)
     ) {
       continue;
     }
-    const timely =
-      noticeDay === null || !Number.isSafeInteger(noticeDay) ? null : noticeDay;
-    const renews = leaseRenewsAutomatically(timely);
     const landlordScore =
       next.reputation?.counterparties?.[`lease:${agreement.leaseId}`]?.score ??
       50;
@@ -989,14 +1015,34 @@ export function renewLeasesOnNoticeDay(
         'lease standing',
       );
     }
-    if (renews) {
+    if (terms.renews) {
+      const renewed = withLeaseAnnualRent(
+        agreement,
+        terms.annualRentCents,
+        clock.yearIndex,
+        clock.day,
+      );
       updated = updated.map((candidate) =>
         candidate.leaseId === agreement.leaseId
           ? {
-              ...candidate,
-              noticeDay: candidate.noticeDay + 365,
-              renewalDay: candidate.renewalDay + 365,
+              ...renewed,
+              noticeDay: candidate.noticeDay + LEASE_TERM_LENGTH_DAYS,
+              renewalDay: candidate.renewalDay + LEASE_TERM_LENGTH_DAYS,
             }
+          : candidate,
+      );
+      if (agreement.parcelId !== undefined) {
+        parcels = parcels.map((parcel) =>
+          parcel.parcelId === agreement.parcelId
+            ? { ...parcel, annualRentCents: renewed.annualRentCents }
+            : parcel,
+        );
+      }
+      changed = true;
+    } else if (timely !== null && timely <= agreement.noticeDay) {
+      updated = updated.map((candidate) =>
+        candidate.leaseId === agreement.leaseId
+          ? { ...candidate, terminated: true }
           : candidate,
       );
       changed = true;
@@ -1016,7 +1062,13 @@ export function renewLeasesOnNoticeDay(
       ],
     };
   }
-  return changed ? { ...next, leases: { agreements: updated } } : next;
+  return changed
+    ? {
+        ...next,
+        leases: { agreements: updated },
+        land: { ...next.land, parcels },
+      }
+    : next;
 }
 
 /** Expires pending rent renegotiations after the published decision window. */

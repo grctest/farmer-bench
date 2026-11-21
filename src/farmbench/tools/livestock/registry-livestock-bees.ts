@@ -1,4 +1,4 @@
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -33,7 +33,26 @@ export function manageBees(
   const input = asRecord(args);
   const action = stringArg(input, 'action') || 'inspect';
   if (action === 'inspect') {
-    return { state, code: 'OK', data: state.apiary };
+    const colonyId = stringArg(input, 'colonyId');
+    const apiary =
+      colonyId === ''
+        ? state.apiary
+        : state.apiary.filter((entry) => entry.colony.id === colonyId);
+    return {
+      state,
+      code: colonyId !== '' && apiary.length === 0 ? 'UNKNOWN_ID' : 'OK',
+      data: apiary.map((entry) => ({
+        ...entry,
+        condition: {
+          healthPct: entry.colony.healthPct,
+          population: entry.colony.population,
+          honeyKg: entry.colony.honeyKg,
+          miteLevel: entry.colony.miteLevel,
+          waterL: entry.colony.waterL ?? 0,
+          feedEtaTicks: entry.beeFeedTicksRemaining ?? null,
+        },
+      })),
+    };
   }
   const upkeep = manageApiaryUpkeep(state, args, context);
   if (upkeep !== null) return upkeep;
@@ -134,7 +153,7 @@ export function manageBees(
       apiary: [...state.apiary, apiary],
       finance: {
         ...state.finance,
-        cashCents: state.finance.cashCents - rules.hive_value_cents,
+        cashCents: accountBalanceCents(ledger, 'cash'),
       },
       ledger,
     },

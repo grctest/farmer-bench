@@ -71,12 +71,22 @@ export function parcelSupportsIrrigation(
 }
 
 /** Applies the yearly allocation reset once per crop year. */
-function normalizeWater(water: WaterState, yearIndex: number): WaterState {
-  if (water.lastIrrigationYearIndex === yearIndex) return water;
+function normalizeWater(
+  water: WaterState,
+  yearIndex: number,
+  day = 1,
+): WaterState {
+  if (
+    water.lastIrrigationYearIndex === yearIndex &&
+    water.lastIrrigationDay !== undefined
+  ) {
+    return water;
+  }
   return {
     ...water,
     rights: (water.rights ?? []).map((right) => ({ ...right, usedMl: 0 })),
     lastIrrigationYearIndex: yearIndex,
+    lastIrrigationDay: water.lastIrrigationDay ?? day,
   };
 }
 
@@ -124,10 +134,12 @@ export function ensureFieldWater(
   field: FieldState,
   yearIndex: number,
   parcelFeatures?: readonly string[],
+  day = 1,
 ): ResolvedFieldWater | undefined {
   let next: WaterState = normalizeWater(
     water ?? { rights: [], wells: [], irrigationEvents: [] },
     yearIndex,
+    day,
   );
   const rights = [...(next.rights ?? [])];
   const wells = [...(next.wells ?? [])];
@@ -162,10 +174,12 @@ export function acquireWaterRight(
   source: WaterSourceLike,
   yearIndex: number,
   years = 1,
+  day = 1,
 ): ResolvedFieldWater {
   const base = normalizeWater(
     water ?? { rights: [], wells: [], irrigationEvents: [] },
     yearIndex,
+    day,
   );
   const right: WaterAllocationState = {
     id: permitId(field.id),
@@ -278,6 +292,7 @@ export function checkIrrigationFeasibility(
     input.field,
     input.yearIndex,
     input.parcelFeatures,
+    input.day,
   );
   if (resolved === undefined) {
     return {
@@ -755,6 +770,8 @@ export function applyIrrigateCompletion(
     state.water,
     field,
     completedClock.yearIndex,
+    undefined,
+    completedClock.day,
   );
   if (resolved === undefined) return state;
   const { right, well } = resolved;

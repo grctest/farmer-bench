@@ -3,13 +3,20 @@ import {
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
 } from '../../engine/disaster-aid.ts';
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { cancelEcosystemEnrollmentRecord } from '../../engine/ecosystem-markets.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acreageReportKey,
   type ExtendedProgramDefinition,
   evaluateExtendedProgram,
+  FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  FSA_ENROLMENT_DEADLINE_DAY,
+  fsaEligibility,
+  normalizeProgramId,
   parseAcreageReportKey,
+  programStackingAllowed,
 } from '../../engine/programs.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -73,29 +80,39 @@ const DISASTER_PROGRAMS: Readonly<Record<string, ExtendedProgramDefinition>> = {
   },
 };
 
-/** Provisional cost-share programmes; rates and pools are low-confidence. */
-const COST_SHARE_PROGRAMS: Readonly<
-  Record<
-    string,
-    {
-      readonly rateCentsPerAcre: number;
-      readonly costSharePct: number;
-      readonly poolCents: number;
-      readonly lagDays: number;
-    }
-  >
+/**
+ * Cost-share programmes now run through the shared extended-program gate so
+ * preapproval, conflicts and conservation rejections are reachable. EQIP
+ * requires practice preapproval; both programmes conflict with CRP.
+ */
+const COST_SHARE_DEFINITIONS: Readonly<
+  Record<string, ExtendedProgramDefinition>
 > = {
   eqip: {
+    id: 'eqip',
+    kind: 'cost_share',
+    deadlineDay: 336,
+    paymentLagDays: 45,
+    requiredDocuments: [],
+    conflictsWith: ['crp'],
+    poolCents: 5_000_000,
     rateCentsPerAcre: 4_500,
     costSharePct: 50,
-    poolCents: 5_000_000,
-    lagDays: 45,
+    requiresApprovalBeforePractice: true,
+    conservationRequired: true,
   },
   csp: {
+    id: 'csp',
+    kind: 'cost_share',
+    deadlineDay: 336,
+    paymentLagDays: 60,
+    requiredDocuments: [],
+    conflictsWith: ['crp'],
+    poolCents: 3_000_000,
     rateCentsPerAcre: 3_000,
     costSharePct: 40,
-    poolCents: 3_000_000,
-    lagDays: 60,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: true,
   },
 };
 
@@ -106,8 +123,67 @@ export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
   winter_wheat: 550,
 };
 
-/** ARC/PLC election deadline (day of crop year). Provisional. */
-export const ARC_PLC_DEADLINE_DAY = 306;
+/** Bookkeeping keys that are not programme elections for stacking checks. */
+const NON_PROGRAM_PREFIXES = [
+  'acreage_report:',
+  'filed:',
+  'applied:',
+  'compliance_penalized:',
+  'certification_audited:',
+  'fsa_paid:',
+] as const;
+
+/** Application keys that can take part in a stacking conflict. */
+function stackableApplications(applications: readonly string[]): string[] {
+  return applications.filter(
+    (application) =>
+      !NON_PROGRAM_PREFIXES.some((prefix) => application.startsWith(prefix)),
+  );
+}
+
+/** Recorded crop day for a filed acreage report, if present. */
+function acreageReportDay(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): number | null {
+  const prefix = `fsa_acreage_day:${yearIndex}:${crop}:`;
+  let day: number | null = null;
+  for (const application of applications) {
+    if (!application.startsWith(prefix)) continue;
+    const parsed = Number(application.slice(prefix.length));
+    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
+      day = parsed;
+    }
+  }
+  return day;
+}
+
+/** Conservative gross-income proxy used for the FSA AGI ceiling gate. */
+function fsaAdjustedGrossIncomeCents(state: FarmState): number {
+  return Math.max(
+    0,
+    state.finance.taxLastFiled?.incomeCents ?? state.finance.cashCents,
+  );
+}
+
+/** Recorded crop day for an ARC/PLC election, if present. */
+function fsaElectionDay(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): number | null {
+  const prefix = `fsa_election_day:${yearIndex}:${crop}:`;
+  let day: number | null = null;
+  for (const application of applications) {
+    if (!application.startsWith(prefix)) continue;
+    const parsed = Number(application.slice(prefix.length));
+    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
+      day = parsed;
+    }
+  }
+  return day;
+}
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared programs tool entries constant used across programs calculations. */
@@ -120,10 +196,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply',
       phase: 'M/A/E',
       description:
-        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop); other ids are recorded as submitted.',
+        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
+        const applications = state.programsState?.applications ?? [];
         if (programId !== 'arc_plc') {
           const baseProgram = programId.split(':')[0] ?? programId;
           const disasterDefinition = DISASTER_PROGRAMS[baseProgram];
@@ -132,10 +209,22 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             if (!Number.isFinite(acres) || acres < 0) {
               return { state, code: 'VALIDATION_ERROR', data: { acres } };
             }
-            const applications = state.programsState?.applications ?? [];
+            if (
+              !programStackingAllowed([
+                ...stackableApplications(applications),
+                baseProgram,
+              ])
+            ) {
+              return {
+                state,
+                code: 'PROGRAM_CONFLICT',
+                data: { programId: baseProgram, conflictsWith: applications },
+              };
+            }
             const filedDocuments = Array.isArray(input['filedDocuments'])
               ? input['filedDocuments'].filter(
-                  (item): item is string => typeof item === 'string',
+                  (document): document is string =>
+                    typeof document === 'string',
                 )
               : [];
             const poolRemaining =
@@ -176,9 +265,6 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             const dueYearIndex =
               state.clock.yearIndex + Math.floor((dueDayRaw - 1) / 365);
             const unit = baseProgram === 'bee_disaster' ? 'colony' : 'head';
-            // Rates are still uncalibrated (Plan 19 T8), so an approved
-            // disaster application records eligibility without booking a
-            // zero-value receivable.
             if (decision.paymentCents <= 0) {
               return {
                 state: {
@@ -191,13 +277,14 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                     },
                   },
                 },
-                code: 'OK',
+                code: 'RATES_PENDING',
                 data: {
                   programId,
                   status: 'approved',
                   acres,
                   paymentCents: 0,
                   paymentPendingRates: true,
+                  missingDocuments: decision.missingDocuments,
                 },
               };
             }
@@ -252,15 +339,29 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const definition = COST_SHARE_PROGRAMS[baseProgram];
+          const definition = COST_SHARE_DEFINITIONS[baseProgram];
           if (definition === undefined) {
-            const applications = [
-              ...(state.programsState?.applications ?? []),
-              programId,
-            ];
-            const funds = { ...(state.programsState?.funds ?? {}) };
+            if (
+              !programStackingAllowed([
+                ...stackableApplications(applications),
+                normalizeProgramId(baseProgram),
+              ])
+            ) {
+              return {
+                state,
+                code: 'PROGRAM_CONFLICT',
+                data: { programId: baseProgram, conflictsWith: applications },
+              };
+            }
+            const nextApplications = [...applications, programId];
             return {
-              state: { ...state, programsState: { applications, funds } },
+              state: {
+                ...state,
+                programsState: {
+                  applications: nextApplications,
+                  funds: { ...(state.programsState?.funds ?? {}) },
+                },
+              },
               code: 'OK',
               data: { programId, status: 'submitted' },
             };
@@ -277,6 +378,18 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               data: { acres },
             };
           }
+          if (
+            !programStackingAllowed([
+              ...stackableApplications(applications),
+              baseProgram,
+            ])
+          ) {
+            return {
+              state,
+              code: 'PROGRAM_CONFLICT',
+              data: { programId: baseProgram, conflictsWith: applications },
+            };
+          }
           const eligibleCostCents = numberArg(
             input,
             'eligibleCostCents',
@@ -284,27 +397,41 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           );
           const poolRemaining =
             state.programsState?.funds[baseProgram] ?? definition.poolCents;
-          const requested = Math.min(
-            Math.round(acres * definition.rateCentsPerAcre),
-            Math.round((eligibleCostCents * definition.costSharePct) / 100),
+          const decision = evaluateExtendedProgram(
+            definition,
+            {
+              programId: baseProgram,
+              applicationDay: state.clock.day,
+              acres,
+              eligibleCostCents,
+              filedDocuments: Array.isArray(input['filedDocuments'])
+                ? input['filedDocuments'].filter(
+                    (document): document is string =>
+                      typeof document === 'string',
+                  )
+                : [],
+              activeProgramIds: applications,
+              practiceStarted: input['practiceStarted'] === true,
+              approved: input['approved'] === true,
+              conservationCompliant: input['conservationCompliant'] !== false,
+            },
             poolRemaining,
           );
-          if (requested <= 0) {
+          if (decision.code !== 'OK') {
+            return {
+              state,
+              code: decision.code,
+              data: { ...decision, programId: baseProgram },
+            };
+          }
+          if (decision.paymentCents <= 0) {
             return {
               state,
               code: 'FUNDS_EXHAUSTED',
               data: { programId: baseProgram, poolRemaining },
             };
           }
-          const applications = [
-            ...(state.programsState?.applications ?? []),
-            programId,
-          ];
-          const funds = {
-            ...(state.programsState?.funds ?? {}),
-            [baseProgram]: poolRemaining - requested,
-          };
-          const dueDayRaw = state.clock.day + definition.lagDays;
+          const dueDayRaw = decision.dueDay;
           const dueDay = ((dueDayRaw - 1) % 365) + 1;
           const dueYearIndex =
             state.clock.yearIndex + Math.floor((dueDayRaw - 1) / 365);
@@ -313,7 +440,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             dueDay,
             dueYearIndex,
             kind: 'grant_payment',
-            amountCents: requested,
+            amountCents: decision.paymentCents,
             productId: baseProgram,
             quantity: acres,
             unit: 'acre',
@@ -326,12 +453,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               {
                 accountId: 'receivables',
                 direction: 'debit',
-                amountCents: requested,
+                amountCents: decision.paymentCents,
               },
               {
                 accountId: 'gov_payments',
                 direction: 'credit',
-                amountCents: requested,
+                amountCents: decision.paymentCents,
               },
             ],
           );
@@ -339,7 +466,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             state: {
               ...state,
               ledger,
-              programsState: { applications, funds },
+              programsState: {
+                applications: [...applications, programId],
+                funds: {
+                  ...(state.programsState?.funds ?? {}),
+                  [baseProgram]: decision.poolRemainingAfterCents,
+                },
+              },
               scheduled: [...state.scheduled, item],
             },
             code: 'OK',
@@ -347,10 +480,18 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               programId,
               status: 'approved',
               acres,
-              paymentCents: requested,
+              paymentCents: decision.paymentCents,
               dueDay,
               dueYearIndex,
-              reimbursementLagDays: definition.lagDays,
+              costSharePct: definition.costSharePct,
+              rateCentsPerAcre: definition.rateCentsPerAcre,
+              eligibleCostCents,
+              advertisedPaymentCents: Math.round(
+                acres * definition.rateCentsPerAcre,
+              ),
+              paymentBasis:
+                'payment = min(eligibleCostCents * costSharePct/100, acres * rateCentsPerAcre)',
+              reimbursementLagDays: definition.paymentLagDays,
             },
           };
         }
@@ -374,11 +515,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'crop has no base acres' },
           };
         }
-        if (state.clock.day > ARC_PLC_DEADLINE_DAY) {
+        if (state.clock.day > FSA_ENROLMENT_DEADLINE_DAY) {
           return {
             state,
             code: 'DEADLINE_PASSED',
-            data: { deadlineDay: ARC_PLC_DEADLINE_DAY },
+            data: { deadlineDay: FSA_ENROLMENT_DEADLINE_DAY },
           };
         }
         const filedAcresRaw =
@@ -401,11 +542,74 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const existingElection = applications.find(
+          (application) =>
+            application.startsWith('arc_plc:') &&
+            application.endsWith(`:${crop}`) &&
+            !application.endsWith(`:${election}:${crop}`),
+        );
+        const enrolledDay =
+          existingElection === undefined
+            ? state.clock.day
+            : (fsaElectionDay(applications, state.clock.yearIndex, crop) ??
+              state.clock.day);
+        const reportDay =
+          filedAcres !== null
+            ? state.clock.day
+            : (acreageReportDay(applications, state.clock.yearIndex, crop) ??
+              FSA_ACREAGE_REPORT_DEADLINE_DAY);
+        const eligibility = fsaEligibility({
+          enrolledDay,
+          acreageReportDay: reportDay,
+          baseAcres: state.programs.baseAcres[crop] ?? 0,
+          adjustedGrossIncomeCents: fsaAdjustedGrossIncomeCents(state),
+          conservationCompliant: !(
+            state.extendedSystems?.compliance?.violations ?? []
+          ).some((violation) => violation.kind === 'crp_planting'),
+        });
+        if (!eligibility.eligible) {
+          return {
+            state,
+            code: eligibility.reasons.includes('CONSERVATION_NONCOMPLIANCE')
+              ? 'CONSERVATION_NONCOMPLIANCE'
+              : 'PROGRAM_CONFLICT',
+            data: {
+              programId,
+              crop,
+              reasons: eligibility.reasons,
+              deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+              acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            },
+          };
+        }
         const key = `arc_plc:${election}:${crop}`;
-        let applications = [...(state.programsState?.applications ?? [])];
-        if (!applications.includes(key)) applications.push(key);
+        if (
+          !programStackingAllowed([
+            ...stackableApplications(applications).filter(
+              (application) => application !== key,
+            ),
+            key,
+          ])
+        ) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: { programId, crop, conflictsWith: applications },
+          };
+        }
+        let nextApplications = [...applications];
+        if (!nextApplications.includes(key)) nextApplications.push(key);
+        nextApplications = nextApplications.filter(
+          (application) =>
+            !application.startsWith(
+              `fsa_election_day:${state.clock.yearIndex}:${crop}:`,
+            ),
+        );
+        nextApplications.push(
+          `fsa_election_day:${state.clock.yearIndex}:${crop}:${enrolledDay}`,
+        );
         if (filedAcres !== null) {
-          applications = applications.filter((application) => {
+          nextApplications = nextApplications.filter((application) => {
             const parsed = parseAcreageReportKey(application);
             return !(
               parsed !== null &&
@@ -413,19 +617,28 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               parsed.crop === crop
             );
           });
-          applications.push(
+          nextApplications = nextApplications.filter(
+            (application) =>
+              !application.startsWith(
+                `fsa_acreage_day:${state.clock.yearIndex}:${crop}:`,
+              ),
+          );
+          nextApplications.push(
             acreageReportKey({
               yearIndex: state.clock.yearIndex,
               crop,
               filedAcres,
             }),
           );
+          nextApplications.push(
+            `fsa_acreage_day:${state.clock.yearIndex}:${crop}:${state.clock.day}`,
+          );
         }
         return {
           state: {
             ...state,
             programsState: {
-              applications,
+              applications: nextApplications,
               funds: state.programsState?.funds ?? {},
             },
           },
@@ -435,7 +648,102 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             election,
             crop,
             status: 'elected',
+            deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+            acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
             ...(filedAcres === null ? {} : { filedAcres }),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 24.5,
+    tool: {
+      name: 'cancel_ecosystem_enrollment',
+      domain: 'programs',
+      action: 'cancel_ecosystem_enrollment',
+      phase: 'M/A/E',
+      description:
+        'Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const recordId = stringArg(input, 'recordId');
+        const record = (state.ecosystemMarkets?.records ?? []).find(
+          (candidate) => candidate.id === recordId,
+        );
+        if (record === undefined) {
+          return { state, code: 'NOT_FOUND', data: { recordId } };
+        }
+        if (record.status === 'cancelled') {
+          return { state, code: 'ALREADY_SETTLED', data: { recordId } };
+        }
+        const program = (
+          context?.catalog?.ecosystemMarkets?.programs ?? []
+        ).find((candidate) => candidate.id === record.programId);
+        if (program === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_PROGRAM',
+            data: { recordId, programId: record.programId },
+          };
+        }
+        const yearsHeld = Math.max(
+          0,
+          state.clock.yearIndex - record.startedYearIndex,
+        );
+        const cancellation = cancelEcosystemEnrollmentRecord({
+          record,
+          program,
+          yearsHeld,
+          reversalPct: numberArg(input, 'reversalPct', 0),
+        });
+        const clawbackCents = cancellation.clawback.clawbackCents;
+        let next: typeof state = {
+          ...state,
+          ecosystemMarkets: {
+            ...state.ecosystemMarkets,
+            records: (state.ecosystemMarkets?.records ?? []).map((candidate) =>
+              candidate.id === recordId ? cancellation.record : candidate,
+            ),
+          },
+        };
+        if (clawbackCents > 0) {
+          const ledger = postLedgerEntry(
+            next.ledger,
+            next.clock,
+            `Ecosystem permanence clawback: ${recordId}`,
+            [
+              {
+                accountId: 'fines',
+                direction: 'debit',
+                amountCents: clawbackCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: clawbackCents,
+              },
+            ],
+          );
+          next = {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+        }
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            recordId,
+            programId: record.programId,
+            cancelled: true,
+            yearsHeld,
+            clawbackCents,
+            reason: cancellation.clawback.reason,
           },
         };
       },

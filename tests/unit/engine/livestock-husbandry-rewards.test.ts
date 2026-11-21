@@ -321,7 +321,10 @@ describe('feed hazards and switches have health consequences', () => {
       ),
     };
     const fed = feed(withMilk, herd.id, tmr.id, 50, { moldRisk: 'moldy' });
-    expect(fed.code).toBe('MYCOTOXIN_RISK');
+    expect(fed.code).toBe('OK');
+    expect((fed.data as { feedHazardCode: string }).feedHazardCode).toBe(
+      'MYCOTOXIN_RISK',
+    );
     const after = fed.state.livestock.find(
       (matchingHerd) => matchingHerd.id === herd.id,
     );
@@ -345,7 +348,10 @@ describe('feed hazards and switches have health consequences', () => {
       components: ['cattle-grain', 'hay', 'mineral-mix'],
       rationId: 'summer',
     });
-    expect(abrupt.code).toBe('ACIDOSIS_RISK');
+    expect(abrupt.code).toBe('OK');
+    expect((abrupt.data as { feedHazardCode: string }).feedHazardCode).toBe(
+      'ACIDOSIS_RISK',
+    );
     const afterAbrupt = tickOnce(abrupt.state);
     expect(
       afterAbrupt.notices.some(

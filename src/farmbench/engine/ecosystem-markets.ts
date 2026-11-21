@@ -1,6 +1,7 @@
 /** Models carbon, water-quality and biodiversity market enrolment and settlement. */
 import type { EcosystemProgram } from '../catalog/schemas.ts';
-import type { EcosystemMarketRecordState } from './state/types.ts';
+import type { SimClock } from './clock.ts';
+import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Ecosystem markets]]
 /** Provisional annual credit yield per acre by programme kind. */
@@ -26,6 +27,13 @@ export interface EcosystemEnrollmentInput {
   readonly measurementUncertaintyPct?: number;
 }
 
+/** Evidence a verifier must attach to a practice inspection. */
+export interface EcosystemVerificationEvidence {
+  readonly fieldId: string;
+  readonly loggedActions: readonly string[];
+  readonly practice: string;
+}
+
 /** Structured ecosystem verification input exchanged between ecosystem markets callers. */
 export interface EcosystemVerificationInput {
   readonly record: EcosystemMarketRecordState;
@@ -34,6 +42,7 @@ export interface EcosystemVerificationInput {
   readonly day: number;
   readonly measurementUncertaintyPct?: number;
   readonly practiceVerified: boolean;
+  readonly evidence?: EcosystemVerificationEvidence;
 }
 
 /** Structured ecosystem clawback exchanged between ecosystem markets callers. */
@@ -124,11 +133,29 @@ export function ecosystemEnrollmentRecord(
   };
 }
 
+/** Checks that a verifier's evidence binds to the inspected field and practice. */
+export function ecosystemEvidenceValid(
+  evidence: EcosystemVerificationEvidence | undefined,
+  record: EcosystemMarketRecordState,
+): boolean {
+  return (
+    evidence !== undefined &&
+    evidence.fieldId.trim().length > 0 &&
+    evidence.loggedActions.length > 0 &&
+    evidence.loggedActions.every((action) => action.trim().length > 0) &&
+    evidence.practice === record.practice
+  );
+}
+
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */
 export function verifyEcosystemCredits(
   input: EcosystemVerificationInput,
 ): EcosystemMarketRecordState {
-  if (!input.practiceVerified) {
+  if (
+    !input.practiceVerified ||
+    (input.evidence !== undefined &&
+      !ecosystemEvidenceValid(input.evidence, input.record))
+  ) {
     return { ...input.record, status: 'rejected', creditsIssued: 0 };
   }
   const uncertainty =
@@ -149,6 +176,58 @@ export function verifyEcosystemCredits(
     measurementUncertaintyPct: uncertainty,
     lastVerificationYearIndex: input.yearIndex,
     lastVerificationDay: input.day,
+  };
+}
+
+/**
+ * One-year verification: evidence is mandatory, a field can be verified once
+ * per crop year, and each pass issues only that year's credits.
+ */
+export function verifyEcosystemCreditsForYear(
+  input: EcosystemVerificationInput,
+): EcosystemMarketRecordState {
+  if (!ecosystemEvidenceValid(input.evidence, input.record)) {
+    return { ...input.record, status: 'rejected', creditsIssued: 0 };
+  }
+  if (input.record.lastVerificationYearIndex === input.yearIndex) {
+    return input.record;
+  }
+  const verified = verifyEcosystemCredits(input);
+  if (verified.status !== 'verified') return verified;
+  const uncertainty =
+    input.measurementUncertaintyPct ??
+    input.record.measurementUncertaintyPct ??
+    0;
+  return {
+    ...verified,
+    creditsIssued: ecosystemCreditUnits(
+      input.program,
+      input.record.acres,
+      1,
+      uncertainty,
+    ),
+  };
+}
+
+/** Cancels a verified record and returns the permanence clawback it triggers. */
+export function cancelEcosystemEnrollmentRecord(input: {
+  readonly record: EcosystemMarketRecordState;
+  readonly program: EcosystemProgram;
+  readonly yearsHeld: number;
+  readonly reversalPct?: number;
+}): {
+  readonly record: EcosystemMarketRecordState;
+  readonly clawback: EcosystemClawback;
+} {
+  const clawback = ecosystemPermanenceClawback(input);
+  return {
+    record: {
+      ...input.record,
+      status:
+        clawback.status === 'cancelled' ? 'cancelled' : input.record.status,
+      ...(clawback.status === 'cancelled' ? { creditsIssued: 0 } : {}),
+    },
+    clawback,
   };
 }
 
@@ -188,6 +267,35 @@ export function expireEcosystemRecords(
     }
     return record;
   });
+}
+
+/** Night hook: expires ecosystem records whose contract term has ended. */
+export function expireEcosystemRecordsForState(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const records = state.ecosystemMarkets?.records ?? [];
+  if (records.length === 0) return state;
+  const expired = expireEcosystemRecords(records, clock.yearIndex, clock.day);
+  const newlyExpired = expired.filter(
+    (record, index) => record.status !== records[index]?.status,
+  );
+  if (newlyExpired.length === 0) return state;
+  return {
+    ...state,
+    ecosystemMarkets: { ...state.ecosystemMarkets, records: expired },
+    notices: [
+      ...state.notices,
+      ...newlyExpired.map((record) => ({
+        id: `NOTICE-ECOSYSTEM-EXPIRED-${record.id}-${clock.yearIndex}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'ECOSYSTEM_RECORD_EXPIRED',
+        message: `Ecosystem record ${record.id} reached its contract end`,
+      })),
+    ],
+  };
 }
 
 /** Payment owed for verified credits at the published programme price. */

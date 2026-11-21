@@ -6,6 +6,9 @@ import type { FarmState } from '../engine/state/types.ts';
 import {
   CANONICAL_TOOL_ERROR_CODES,
   isBoundaryResultCode,
+  isDomainRejectionCode,
+  isHarnessFaultCode,
+  isKnownToolCode,
 } from './tool-codes.ts';
 
 /** Structured tool invocation result exchanged between registry types callers.
@@ -263,9 +266,12 @@ export function toolStatusForCode(code: string): ToolStatus {
     if (code === 'PARTIAL_FILL') return 'partial';
     return 'ok';
   }
-  // Boundary and canonical error codes indicate a rejection; anything else
-  // is an unexpected/error outcome at this boundary.
+  // Harness faults are errors; domain rejections and boundary/canonical
+  // refusals are retryable outcomes the agent can act on.
+  if (isHarnessFaultCode(code)) return 'error';
+  if (code.startsWith('UNKNOWN_') && isKnownToolCode(code)) return 'rejected';
   return isBoundaryResultCode(code) ||
+    isDomainRejectionCode(code) ||
     (CANONICAL_TOOL_ERROR_CODES as readonly string[]).includes(code) ||
     code === 'NOT_FOUND' ||
     code === 'VALIDATION_ERROR'

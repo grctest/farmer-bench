@@ -7,6 +7,7 @@
  * defaults when new params are omitted.
  */
 
+import { barleyProteinPctFromNitrogen } from '../../engine/crop-nutrients.ts';
 import {
   stripGuideText,
   ZONE_GDD_TARGETS,
@@ -14,7 +15,12 @@ import {
 } from '../../engine/crop-zones.ts';
 import { describeFieldZones } from '../../engine/field-zones.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
+import {
+  isPerennialCropId,
+  PERENNIAL_PROFILES,
+} from '../../engine/perennial-blocks.ts';
 import { computeDetailedNav } from '../../engine/scoring.ts';
+import { kgHaToLbAc } from '../../engine/soil-variable-rate.ts';
 import {
   gridEntryFor,
   gridMoistureMean,
@@ -34,6 +40,7 @@ import {
 } from '../../engine/zone-observability.ts';
 import {
   asRecord,
+  numberArg,
   type OrderedToolDefinition,
   stringArgAny,
   type ToolInvocationContext,
@@ -53,6 +60,13 @@ function readCursorLimit(input: Record<string, unknown>): {
   const limit =
     typeof input['limit'] === 'number' ? (input['limit'] as number) : 25;
   return { cursor, limit };
+}
+
+/** All zone ids on a field, across the realism and management-zone seams. */
+function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
+  const realism = (field.zones ?? []).map((zone) => zone.id);
+  const managed = (field.managementZones ?? []).map((zone) => zone.id);
+  return [...new Set([...realism, ...managed])];
 }
 
 /** Field list. */
@@ -217,7 +231,7 @@ const getZoneDetail: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
       for (const field of fields) {
-        const zones = (field.zones ?? []) as readonly {
+        const zones = (field.zones ?? field.managementZones ?? []) as readonly {
           readonly id: string;
           readonly acres: number;
           readonly cropId?: string;
@@ -506,9 +520,7 @@ const variableRateApply: OrderedToolDefinition = {
         const scopeField =
           field ??
           state.fields.find((candidateField) =>
-            ((candidateField.zones ?? []) as readonly { id: string }[]).some(
-              (zone) => zone.id === zoneId,
-            ),
+            fieldZoneIds(candidateField).includes(zoneId),
           );
         if (zoneId.length === 0 || scopeField === undefined) {
           results.push({
@@ -519,9 +531,7 @@ const variableRateApply: OrderedToolDefinition = {
           });
           continue;
         }
-        const zoneKnown = (
-          (scopeField.zones ?? []) as readonly { id: string }[]
-        ).some((zone) => zone.id === zoneId);
+        const zoneKnown = fieldZoneIds(scopeField).includes(zoneId);
         if (!zoneKnown) {
           results.push({
             ok: false,
@@ -1014,6 +1024,17 @@ const getCropGuide: OrderedToolDefinition = {
         data: {
           crop,
           gddTarget,
+          ...(isPerennialCropId(crop)
+            ? {
+                perennial: {
+                  cropId: crop,
+                  ...PERENNIAL_PROFILES[crop],
+                  noMonetizationPath:
+                    PERENNIAL_PROFILES[crop].bearingAgeYears > 1,
+                  enablingTool: 'get_perennial_profiles',
+                },
+              }
+            : {}),
           bulletin: {
             stages: [
               'planted',
@@ -1073,6 +1094,96 @@ const getCropGuide: OrderedToolDefinition = {
   },
 };
 
+const getMaltingNGuidance: OrderedToolDefinition = {
+  order: 7.6,
+  tool: {
+    name: 'get_malting_n_guidance',
+    domain: 'observe',
+    action: 'get_malting_n_guidance',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Malting-barley N guidance: published protein response surface, the N-rate band hitting the 9–12.5% protein spec, timing uplifts and germination derived from a real seed lot record. Read-only; no rate is applied.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const timing =
+        input['nitrogenTiming'] === 'top_dress' ||
+        input['nitrogenTiming'] === 'side_dress'
+          ? (input['nitrogenTiming'] as 'top_dress' | 'side_dress')
+          : 'pre_plant';
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field =
+        fieldId.length > 0
+          ? state.fields.find((candidate) => candidate.id === fieldId)
+          : undefined;
+      const supplied = numberArg(input, 'soilNSupplyLbAc', Number.NaN);
+      const soilNSupplyLbAc = Number.isFinite(supplied)
+        ? supplied
+        : field === undefined
+          ? 20
+          : Math.round(kgHaToLbAc(field.soil.nitrogenKgHa) * 10) / 10;
+      const proteinAt = (rate: number) =>
+        barleyProteinPctFromNitrogen({
+          nitrogenRateLbAc: rate,
+          nitrogenTiming: timing,
+          soilNSupplyLbAc,
+        });
+      const responseSurface = Array.from({ length: 11 }, (_, index) => {
+        const rate = index * 20;
+        return { nitrogenRateLbAc: rate, proteinPct: proteinAt(rate) };
+      });
+      const inBand: number[] = [];
+      for (let rate = 0; rate <= 400; rate += 1) {
+        const protein = proteinAt(rate);
+        if (protein >= 9 && protein <= 12.5) inBand.push(rate);
+      }
+      const seedLotId = stringArgAny(input, 'seedLotId', 'lotId', 'seedLotKey');
+      const seedLot =
+        (seedLotId.length > 0
+          ? state.inventory.find(
+              (lot) =>
+                lot.id === seedLotId || lot.seedLot?.lotKey === seedLotId,
+            )?.seedLot
+          : state.inventory.find(
+              (lot) => lot.seedLot?.germinationPct !== undefined,
+            )?.seedLot) ?? undefined;
+      const storageFactor =
+        seedLot?.storageCondition === 'uncontrolled'
+          ? 0.95
+          : seedLot?.storageCondition === 'ambient_shed'
+            ? 0.98
+            : 1;
+      const germinationPct =
+        seedLot?.germinationPct === undefined
+          ? null
+          : Math.round(seedLot.germinationPct * storageFactor * 100) / 100;
+      return {
+        state,
+        code: 'OK',
+        data: {
+          crop: 'barley',
+          targetProteinPct: [9, 12.5],
+          nitrogenTiming: timing,
+          soilNSupplyLbAc,
+          responseSurface,
+          rateBandLbAc:
+            inBand.length > 0
+              ? { min: inBand[0], max: inBand[inBand.length - 1] }
+              : null,
+          timingUplifts: {
+            pre_plant: 1,
+            side_dress: 1.2,
+            top_dress: 1.6,
+          },
+          germinationPct,
+          seedLotKey: seedLot?.lotKey ?? null,
+          enablingTool: germinationPct === null ? 'order_input' : null,
+        },
+      };
+    },
+  },
+};
+
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
@@ -1084,4 +1195,5 @@ export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getZoneAlerts,
   milkTest,
   getCropGuide,
+  getMaltingNGuidance,
 ];

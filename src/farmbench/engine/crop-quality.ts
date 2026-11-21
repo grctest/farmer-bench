@@ -778,3 +778,18 @@ export function beeHazardYieldFactor(input: {
   if (input.sprayedAtBloom && input.coloniesForaging) return 0.88;
   return 1;
 }
+
+/**
+ * Regrades a high-moisture grain lot once drying brings it into safe storage
+ * range. Other grades and lots that remain too wet keep their original label.
+ */
+export function grainGradeAfterDrying(
+  grade: string | null | undefined,
+  moisturePct: number,
+): string | null {
+  if (grade !== 'high moisture') return grade ?? null;
+  assertFinite(moisturePct, 'grain moisture');
+  if (moisturePct <= 15) return 'US No. 2';
+  if (moisturePct <= 18) return 'US No. 3';
+  return grade;
+}

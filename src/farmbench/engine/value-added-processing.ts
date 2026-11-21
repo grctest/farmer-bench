@@ -268,25 +268,32 @@ export function processValueAddedBatch(
   const source = state.inventory.find((lot) => lot.id === lotId);
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  if (source.unit !== 'kg') return { ok: false, code: 'INVALID_QUANTITY' };
-  if (source.productId !== profile.inputProductId) {
+  if (source.unit !== 'kg' && source.unit !== 'lb') {
+    return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  const acceptedInputId =
+    rawInputProductId(source.productId) ?? source.productId;
+  if (acceptedInputId !== profile.inputProductId) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
+  const sourceQuantityKg =
+    source.unit === 'lb' ? source.quantity / LB_PER_KG : source.quantity;
   const dayKey = `${clock.yearIndex}-${clock.day}`;
   const processedKg =
     valueAdded?.processedDayKey === dayKey
       ? (valueAdded.processedTodayKgByLine?.[lineId] ?? 0)
       : 0;
   if (
-    source.quantity > profile.capacityKgPerDay ||
-    processedKg + source.quantity > profile.capacityKgPerDay
+    sourceQuantityKg > profile.capacityKgPerDay ||
+    processedKg + sourceQuantityKg > profile.capacityKgPerDay
   ) {
     return {
       ok: false,
       code: 'CAPACITY_EXCEEDED',
       data: {
         capacityKgPerDay: profile.capacityKgPerDay,
-        remainingKg: Math.max(0, profile.capacityKgPerDay - processedKg),
+        remainingKg:
+          Math.round((profile.capacityKgPerDay - processedKg) * 100) / 100,
       },
     };
   }
@@ -295,16 +302,17 @@ export function processValueAddedBatch(
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const labourCostCents = Math.round(
-    (source.quantity * profile.labourMinutesPerKg * 25) / 60,
+    (sourceQuantityKg * profile.labourMinutesPerKg * 25) / 60,
   );
   const energyCostCents = Math.round(
-    source.quantity * profile.energyCentsPerKg,
+    sourceQuantityKg * profile.energyCentsPerKg,
   );
   const totalCostCents = labourCostCents + energyCostCents;
   if (state.finance.cashCents < totalCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const outputKg = Math.round(source.quantity * profile.yieldRatio * 100) / 100;
+  const outputKg =
+    Math.round(sourceQuantityKg * profile.yieldRatio * 100) / 100;
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   // Value the finished lot at its published sale price rather than at the raw
   // per-kg value: the raw-per-kg rule destroyed value on high-yield-loss lines
@@ -380,7 +388,7 @@ export function processValueAddedBatch(
             ...(valueAdded?.processedDayKey === dayKey
               ? valueAdded.processedTodayKgByLine
               : {}),
-            [lineId]: processedKg + source.quantity,
+            [lineId]: Math.round((processedKg + sourceQuantityKg) * 100) / 100,
           },
         },
       },

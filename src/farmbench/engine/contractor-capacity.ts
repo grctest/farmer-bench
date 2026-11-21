@@ -268,19 +268,22 @@ export function bookContractor(options: {
   readonly weekIndex: number;
   readonly crewDays: number;
   readonly offeredRateCents?: number;
+  readonly bookedCrewDays?: number;
+  readonly contractorScore?: number;
 }): ContractorBookingResult {
   const { seed, service, weekIndex, crewDays } = options;
   if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
     throw new RangeError('crew days must be a positive safe integer');
   }
   const quote = contractorWeekQuote(seed, service, weekIndex);
+  const remainingCapacityPct = contractorAdjustedRemainingPct(quote, options);
   const availableCrewDays = Math.floor(
-    (quote.remainingCapacityPct / 100) * quote.poolCrewDays,
+    (remainingCapacityPct / 100) * quote.poolCrewDays,
   );
-  if (quote.remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
+  if (remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
     const rateCents = contractorQuotedRateCents(
       quote.baseRateCents,
-      quote.remainingCapacityPct,
+      remainingCapacityPct,
     );
     return {
       ok: true,
@@ -310,8 +313,30 @@ export function bookContractor(options: {
     ok: false,
     code: 'CONTRACTOR_UNAVAILABLE',
     nextAvailableWeek: nextOffset === null ? null : weekIndex + nextOffset,
-    remainingCapacityPct: quote.remainingCapacityPct,
+    remainingCapacityPct,
   };
+}
+
+/** Seam describing an agent-specific drawdown and reputation adjustment. */
+export interface ContractorCapacityContext {
+  readonly bookedCrewDays?: number;
+  readonly contractorScore?: number;
+}
+
+/** Applies booked-crew-day drawdown and reputation to a published week quote. */
+export function contractorAdjustedRemainingPct(
+  quote: ContractorWeekQuote,
+  context: ContractorCapacityContext = {},
+): number {
+  const drawn = applyContractorBookings(
+    quote.poolCrewDays,
+    quote.bookedCrewDays,
+    context.bookedCrewDays ?? 0,
+  );
+  return reputationAdjustedContractorCapacityPct(
+    drawn,
+    context.contractorScore ?? 50,
+  );
 }
 
 /** Returns the penalty forfeited when a locked booking is cancelled unused. */

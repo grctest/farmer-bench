@@ -292,12 +292,15 @@ export function cleanSprayer(
   }
   const machines = [...current.machines];
   const machine = machines[index] as SprayerResidueRecord;
+  const {
+    residueProductId: _residueProductId,
+    residueMode: _residueMode,
+    loggedYearIndex: _loggedYearIndex,
+    loggedDay: _loggedDay,
+    ...rest
+  } = machine;
   machines[index] = {
-    ...machine,
-    residueProductId: undefined,
-    residueMode: undefined,
-    loggedYearIndex: undefined,
-    loggedDay: undefined,
+    ...rest,
     lastCleanoutYearIndex: clock.yearIndex,
     lastCleanoutDay: clock.day,
   };

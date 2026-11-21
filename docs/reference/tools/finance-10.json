@@ -1,14 +1,14 @@
 [
   {
-    "name": "join_coop",
-    "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
+    "name": "get_lender_status",
+    "description": "Return borrowing base and covenant status.",
     "domain": "finance",
-    "action": "join_coop",
-    "phase": "M/A/E",
+    "action": "get_lender",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "join_coopInput",
-      "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
+      "title": "get_lender_statusInput",
+      "description": "Return borrowing base and covenant status.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,6 +39,7 @@
         "assetId": {
           "type": "string"
         },
+        "baseRateBps": {},
         "batchId": {
           "type": "string"
         },
@@ -49,6 +50,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -84,7 +88,13 @@
           "type": "string"
         },
         "cursor": {},
+        "day": {
+          "type": "number"
+        },
         "daysLate": {},
+        "debtCents": {
+          "type": "number"
+        },
         "deniedCents": {
           "type": "number"
         },
@@ -96,6 +106,9 @@
           "type": "number"
         },
         "dueYearIndex": {},
+        "ebitdaCents": {
+          "type": "number"
+        },
         "endDay": {
           "type": "number"
         },
@@ -103,12 +116,15 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
+        "filedDocuments": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -118,6 +134,15 @@
           "type": "number"
         },
         "fuelCents": {
+          "type": "number"
+        },
+        "guaranteePct": {
+          "type": "number"
+        },
+        "guaranteedAmountCents": {
+          "type": "number"
+        },
+        "haircutPct": {
           "type": "number"
         },
         "head": {},
@@ -145,10 +170,15 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryCents": {
           "type": "number"
         },
         "inventoryLotId": {
@@ -179,6 +209,7 @@
         "machine_id": {
           "type": "string"
         },
+        "maxRatio": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -188,6 +219,7 @@
         "offerId": {
           "type": "string"
         },
+        "openBreaches": {},
         "operatorId": {
           "type": "string"
         },
@@ -236,7 +268,11 @@
         "rateCents": {
           "type": "number"
         },
+        "rating": {},
         "reason": {},
+        "receivablesCents": {
+          "type": "number"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -245,6 +281,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -270,6 +309,9 @@
         "supplier_id": {
           "type": "string"
         },
+        "tierCapCents": {
+          "type": "number"
+        },
         "toDay": {
           "type": "number"
         },
@@ -288,6 +330,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -317,7 +360,7 @@
       }
     },
     "outputSchema": {
-      "title": "join_coopOutput",
+      "title": "get_lender_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -341,15 +384,15 @@
     }
   },
   {
-    "name": "coop_capital_call",
-    "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
+    "name": "get_coop_equity",
+    "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
     "domain": "finance",
-    "action": "coop_capital_call",
-    "phase": "M/A/E",
+    "action": "get_coop",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "coop_capital_callInput",
-      "description": "Post a co-op capital call as cash into co-op equity at a share of standing equity.",
+      "title": "get_coop_equityInput",
+      "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -389,8 +432,10 @@
         "bin_id": {
           "type": "string"
         },
-        "call": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -441,16 +486,21 @@
         "endDay": {
           "type": "number"
         },
+        "equityCents": {
+          "type": "number"
+        },
         "eventId": {
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -460,6 +510,9 @@
           "type": "number"
         },
         "fuelCents": {
+          "type": "number"
+        },
+        "haircutPct": {
           "type": "number"
         },
         "head": {},
@@ -487,9 +540,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -588,6 +643,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -630,6 +688,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -659,7 +718,7 @@
       }
     },
     "outputSchema": {
-      "title": "coop_capital_callOutput",
+      "title": "get_coop_equityOutput",
       "type": "object",
       "properties": {
         "ok": {

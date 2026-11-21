@@ -1,4 +1,5 @@
 /** Event-linked feed and grazing disaster aid with a 30-day notice clock. */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { claimNoticeMet } from './non-crop-insurance.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -89,10 +90,16 @@ export function evaluateDisasterAid(
       candidate.eventId === input.eventId &&
       candidate.yearIndex === state.clock.yearIndex,
   );
+  const lossTick =
+    state.clock.ticks - (state.clock.day - input.lossDay) * PHASES_PER_DAY;
+  const lossDayStart =
+    lossTick -
+    (((lossTick % PHASES_PER_DAY) + PHASES_PER_DAY) % PHASES_PER_DAY);
+  const lossDayEnd = lossDayStart + PHASES_PER_DAY - 1;
   const active =
     event !== undefined &&
-    state.clock.ticks >= event.startTick &&
-    state.clock.ticks <= event.expiresAtTick;
+    event.startTick <= lossDayEnd &&
+    event.expiresAtTick >= lossDayStart;
   if (
     !active ||
     !(FORAGE_DISASTER_EVENTS as readonly string[]).includes(input.eventId)

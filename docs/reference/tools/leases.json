@@ -1,17 +1,23 @@
 [
   {
     "name": "create_lease",
-    "description": "Create a lease agreement.",
+    "description": "Lease a catalog parcel for cash rent. Requires parcelId; materializes a leased parcel and a plantable field. Rent defaults to the Story County cash-rent band when no rate is supplied.",
     "domain": "leases",
     "action": "create",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "create_leaseInput",
-      "description": "Create a lease agreement.",
+      "description": "Lease a catalog parcel for cash rent. Requires parcelId; materializes a leased parcel and a plantable field. Rent defaults to the Story County cash-rent band when no rate is supplied.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "parcelId": {
+          "type": "string"
+        },
+        "parcel_id": {
+          "type": "string"
+        },
         "acres": {
           "type": "number"
         },
@@ -50,6 +56,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -104,12 +113,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -146,9 +157,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -250,6 +263,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -292,6 +308,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -313,8 +330,54 @@
         },
         "zone_id": {
           "type": "string"
+        },
+        "seed_units": {
+          "type": "number"
+        },
+        "seedUnits": {
+          "type": "number"
+        },
+        "rate_l_ac": {},
+        "rateLPerAc": {},
+        "rate_lb_ac": {},
+        "rateLbPerAc": {},
+        "mm": {
+          "type": "number"
+        },
+        "depthMm": {
+          "type": "number"
+        },
+        "depth_mm": {
+          "type": "number"
+        },
+        "operator": {}
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "parcelId"
+              ],
+              "properties": {
+                "parcelId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "parcel_id"
+              ],
+              "properties": {
+                "parcel_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
         }
-      }
+      ]
     },
     "outputSchema": {
       "title": "create_leaseOutput",
@@ -392,6 +455,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -444,12 +510,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -486,9 +554,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -590,6 +660,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -632,6 +705,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

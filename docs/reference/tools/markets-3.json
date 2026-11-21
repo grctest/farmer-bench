@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_contractor_rate",
-    "description": "Return contractor rate.",
+    "name": "settle_specialty_contract",
+    "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs).",
     "domain": "markets",
-    "action": "get_contractor_rate",
-    "phase": "*",
+    "action": "settle_specialty",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_contractor_rateInput",
-      "description": "Return contractor rate.",
+      "title": "settle_specialty_contractInput",
+      "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,9 +39,6 @@
         "assetId": {
           "type": "string"
         },
-        "baseCents": {
-          "type": "number"
-        },
         "batchId": {
           "type": "string"
         },
@@ -51,13 +48,19 @@
         "bin_id": {
           "type": "string"
         },
+        "buyer": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
         "claimId": {
           "type": "string"
         },
+        "cleanoutHoursLogged": {},
+        "cleanoutHoursRequired": {},
         "clientId": {
           "type": "string"
         },
@@ -68,9 +71,11 @@
           "type": "string"
         },
         "completed": {},
+        "contaminated": {},
         "contractId": {
           "type": "string"
         },
+        "contractKind": {},
         "contract_id": {
           "type": "string"
         },
@@ -88,10 +93,14 @@
         },
         "cursor": {},
         "daysLate": {},
+        "deliverySlot": {},
         "deniedCents": {
           "type": "number"
         },
         "description": {},
+        "discountCents": {
+          "type": "number"
+        },
         "distanceKm": {
           "type": "number"
         },
@@ -106,12 +115,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "feedPriceCentsPerBu": {
+          "type": "number"
+        },
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -123,6 +137,10 @@
         "fuelCents": {
           "type": "number"
         },
+        "germinationPct": {
+          "type": "number"
+        },
+        "grade": {},
         "head": {},
         "headCount": {
           "type": "number"
@@ -148,14 +166,19 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
+        },
+        "ipPremiumCentsPerBu": {
+          "type": "number"
         },
         "laborCents": {
           "type": "number"
@@ -182,12 +205,19 @@
         "machine_id": {
           "type": "string"
         },
+        "malting": {},
+        "maltingPriceCentsPerBu": {
+          "type": "number"
+        },
         "mode": {},
         "moisturePct": {
           "type": "number"
         },
         "nightMove": {},
         "notes": {},
+        "offTypePct": {
+          "type": "number"
+        },
         "offerId": {
           "type": "string"
         },
@@ -206,6 +236,7 @@
         "outputProductId": {
           "type": "string"
         },
+        "passedSpec": {},
         "policyId": {
           "type": "string"
         },
@@ -218,6 +249,7 @@
         "priceCents": {
           "type": "number"
         },
+        "priceCentsPerUnit": {},
         "product": {},
         "productId": {
           "type": "string"
@@ -227,6 +259,9 @@
         },
         "program_id": {
           "type": "string"
+        },
+        "proteinPct": {
+          "type": "number"
         },
         "quantity": {},
         "quantityKg": {
@@ -240,17 +275,19 @@
           "type": "number"
         },
         "reason": {},
-        "remainingCapacityPct": {
-          "type": "number"
-        },
         "reportedDay": {
           "type": "number"
         },
+        "reserveSlot": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
+        "savedTraitSeed": {},
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -290,10 +327,12 @@
         "units": {
           "type": "number"
         },
+        "usedSavedTraitSeed": {},
         "waterCheckPassed": {},
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -323,7 +362,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_contractor_rateOutput",
+      "title": "settle_specialty_contractOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -347,15 +386,15 @@
     }
   },
   {
-    "name": "price_hta",
-    "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
+    "name": "sign_marketing_contract",
+    "description": "Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).",
     "domain": "markets",
-    "action": "price_hta",
+    "action": "sign_contract",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "price_htaInput",
-      "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
+      "title": "sign_marketing_contractInput",
+      "description": "Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -386,6 +425,8 @@
         "assetId": {
           "type": "string"
         },
+        "basis": {},
+        "basisCentsPerUnit": {},
         "batchId": {
           "type": "string"
         },
@@ -395,7 +436,15 @@
         "bin_id": {
           "type": "string"
         },
+        "buyer": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "capacity": {},
+        "capacityBu": {
           "type": "number"
         },
         "channel": {},
@@ -432,6 +481,14 @@
         },
         "cursor": {},
         "daysLate": {},
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliverySlot": {},
+        "delivery_day": {
+          "type": "number"
+        },
+        "delivery_slot": {},
         "deniedCents": {
           "type": "number"
         },
@@ -450,12 +507,16 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
+        "floor": {},
+        "floorPriceCentsPerUnit": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -492,9 +553,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -526,6 +589,13 @@
         "machine_id": {
           "type": "string"
         },
+        "maxMoisture": {},
+        "maxMoisturePct": {
+          "type": "number"
+        },
+        "max_moisture_pct": {
+          "type": "number"
+        },
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -550,6 +620,12 @@
         "outputProductId": {
           "type": "string"
         },
+        "paymentDay": {
+          "type": "number"
+        },
+        "payment_day": {
+          "type": "number"
+        },
         "policyId": {
           "type": "string"
         },
@@ -559,6 +635,7 @@
         "premises_id": {
           "type": "string"
         },
+        "price": {},
         "priceCents": {
           "type": "number"
         },
@@ -571,6 +648,9 @@
         },
         "program_id": {
           "type": "string"
+        },
+        "qty": {
+          "type": "number"
         },
         "quantity": {},
         "quantityKg": {
@@ -592,6 +672,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -626,6 +709,7 @@
         "travelCents": {
           "type": "number"
         },
+        "type": {},
         "unit": {},
         "unitStructure": {},
         "units": {
@@ -635,6 +719,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -664,7 +749,7 @@
       }
     },
     "outputSchema": {
-      "title": "price_htaOutput",
+      "title": "sign_marketing_contractOutput",
       "type": "object",
       "properties": {
         "ok": {

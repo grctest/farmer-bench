@@ -399,6 +399,8 @@ export interface ResumeTelemetry {
   readonly resumeCount: number;
   readonly idleWhilePausedHours: number;
   readonly priorityOverrides: number;
+  /** Paused orders the night re-validation marked eligible to resume. */
+  readonly plannedResumes?: number;
 }
 
 /** Extended-systems augmentation for resume telemetry (additive, optional). */

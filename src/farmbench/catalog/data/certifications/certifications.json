@@ -15,6 +15,19 @@
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
+      "id": "organic_transitional",
+      "name": "Transitional Organic",
+      "category": "organic",
+      "transition_years": 0,
+      "audit_probability_pct": 35,
+      "premium_pct": 9,
+      "fee_cents_per_acre": 1500,
+      "annual_record_requirement": 2,
+      "crop_ids": ["*"],
+      "description": "One-season transitional organic claim at a reduced premium with stricter annual records.",
+      "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
       "id": "welfare_certified",
       "name": "Animal Welfare Certified",
       "category": "welfare",

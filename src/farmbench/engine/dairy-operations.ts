@@ -9,6 +9,17 @@ export {
   woodLactationYieldLbPerDay,
 } from './calibrated-livestock.ts';
 
+import {
+  butterfatPriceAdjustmentCentsPerCwt,
+  CALIBRATED_DAIRY,
+  proteinPriceAdjustmentCentsPerCwt,
+  sccPriceAdjustmentCentsPerCwt,
+  woodLactationYieldLbPerDay,
+} from './calibrated-livestock.ts';
+
+/** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
+const MILK_LB_PER_KG = 2.2046226218;
+
 export interface DairyCow {
   readonly id: string;
   readonly daysInMilk: number;
@@ -45,8 +56,11 @@ export function dailyMilkKg(cow: DairyCow, milkingsPerDay = 2): number {
     throw new RangeError('milkings per day must be 2 or 3');
   }
   const frequencyFactor = milkingsPerDay === 3 ? 1.15 : 1;
+  const peakLbPerDay = cow.peakYieldKg * MILK_LB_PER_KG;
   return (
-    cow.peakYieldKg * lactationCurveFraction(cow.daysInMilk) * frequencyFactor
+    (woodLactationYieldLbPerDay(cow.daysInMilk, peakLbPerDay) /
+      MILK_LB_PER_KG) *
+    frequencyFactor
   );
 }
 
@@ -386,6 +400,83 @@ export function deriveMilkComponents(input: {
   };
 }
 
+/** Class III base price (cents/cwt) used to turn calibrated adjustments into multipliers. */
+export const MILK_CLASS_III_BASE_CENTS_PER_CWT =
+  (CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min +
+    CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.max) /
+  2;
+
+/** The single component/SCC multiplier applied at milk settlement. */
+export function milkSettlementMultiplier(input: {
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  /** Somatic cells in thousands per mL, the live herd-unit convention. */
+  readonly scc: number;
+  readonly antibioticScreenPositive?: boolean;
+}): {
+  readonly componentMultiplier: number;
+  readonly sccDiscount: number;
+  readonly netMultiplier: number;
+  readonly rejected: boolean;
+} {
+  const fatPct = Number.isFinite(input.fatPct)
+    ? input.fatPct
+    : MILK_REFERENCE_FAT_PCT;
+  const proteinPct = Number.isFinite(input.proteinPct)
+    ? input.proteinPct
+    : MILK_REFERENCE_PROTEIN_PCT;
+  const adjustmentCents =
+    proteinPriceAdjustmentCentsPerCwt(proteinPct) +
+    butterfatPriceAdjustmentCentsPerCwt(fatPct);
+  const componentMultiplier = clampRange(
+    1 + adjustmentCents / MILK_CLASS_III_BASE_CENTS_PER_CWT,
+    0.7,
+    1.25,
+  );
+  const scc = sccPriceAdjustmentCentsPerCwt({
+    somaticCellsPerMl: (Number.isFinite(input.scc) ? input.scc : 0) * 1000,
+    antibioticScreenPositive: input.antibioticScreenPositive === true,
+  });
+  const sccDiscount = scc.rejected
+    ? 0
+    : clampRange(
+        1 + scc.adjustmentCentsPerCwt / MILK_CLASS_III_BASE_CENTS_PER_CWT,
+        0,
+        1.25,
+      );
+  return {
+    componentMultiplier: round3(componentMultiplier),
+    sccDiscount: round3(sccDiscount),
+    netMultiplier: scc.rejected ? 0 : round3(componentMultiplier * sccDiscount),
+    rejected: scc.rejected,
+  };
+}
+
+/** Collect books milk at catalog value; pricing waits until settlement. */
+export function milkCollectValueCents(
+  basePriceCentsPerKg: number,
+  quantityKg: number,
+): number {
+  return Math.max(
+    0,
+    Math.round(
+      (Number.isFinite(basePriceCentsPerKg) ? basePriceCentsPerKg : 0) *
+        Math.max(0, quantityKg),
+    ),
+  );
+}
+
+/** Settles a ledger-neutral milk lot with the one component/SCC multiplier. */
+export function milkSettlementValueCents(
+  collectValueCents: number,
+  netMultiplier: number,
+): number {
+  return Math.max(
+    0,
+    Math.round(Math.max(0, collectValueCents) * Math.max(0, netMultiplier)),
+  );
+}
+
 /** Component and SCC price adjustment for one milk settlement. */
 export function milkComponentPricing(input: {
   readonly fatPct: number;
@@ -398,18 +489,19 @@ export function milkComponentPricing(input: {
   readonly sccDiscount: number;
   readonly netMultiplier: number;
 } {
-  const fatPct = Number.isFinite(input.fatPct) ? input.fatPct : 3.5;
-  const proteinPct = Number.isFinite(input.proteinPct) ? input.proteinPct : 3.0;
-  const fatFactor = 1 + (fatPct - MILK_REFERENCE_FAT_PCT) * 0.08;
-  const proteinFactor = 1 + (proteinPct - MILK_REFERENCE_PROTEIN_PCT) * 0.12;
-  const componentMultiplier = clampRange(fatFactor * proteinFactor, 0.7, 1.25);
-  const sccDiscount = milkSccDiscountFactor(input.scc);
+  const fatPct = Number.isFinite(input.fatPct)
+    ? input.fatPct
+    : MILK_REFERENCE_FAT_PCT;
+  const proteinPct = Number.isFinite(input.proteinPct)
+    ? input.proteinPct
+    : MILK_REFERENCE_PROTEIN_PCT;
+  const settlement = milkSettlementMultiplier({ ...input, fatPct, proteinPct });
   return {
     fatPct,
     proteinPct,
-    componentMultiplier: round3(componentMultiplier),
-    sccDiscount: round3(sccDiscount),
-    netMultiplier: round3(componentMultiplier * sccDiscount),
+    componentMultiplier: settlement.componentMultiplier,
+    sccDiscount: settlement.sccDiscount,
+    netMultiplier: settlement.netMultiplier,
   };
 }
 

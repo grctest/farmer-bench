@@ -1,7 +1,9 @@
 /** Livestock depth actions split from registry-livestock for file-size limits. */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { DEFAULT_CULL_WEIGHT_KG } from '../../engine/livestock-breeding.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import {
   type BreedingCandidate,
@@ -39,6 +41,17 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+declare module '../../engine/state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
+  }
+}
+
+/** Key for persisted processor slot usage on a calendar day. */
+function processorUsageKey(state: FarmState): string {
+  return `${state.clock.yearIndex}-${state.clock.day}`;
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /** Reports processor slot queue without requiring a herd id. */
 export function manageProcessorQueue(
@@ -46,6 +59,14 @@ export function manageProcessorQueue(
   args: unknown,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const dailyCapacityHead = numberArg(
+    input,
+    'dailyCapacityHead',
+    DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
+  );
+  const used =
+    state.extendedSystems?.processorDeliveryUsage?.[processorUsageKey(state)] ??
+    0;
   const plan = processorDeliverySlots({
     entries: state.livestock.map((candidate) => ({
       id: candidate.id,
@@ -55,14 +76,43 @@ export function manageProcessorQueue(
       welfareScore: herdWelfare(state, candidate).score,
     })),
     day: state.clock.day,
-    dailyCapacityHead: numberArg(
-      input,
-      'dailyCapacityHead',
-      DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
-    ),
+    dailyCapacityHead: Math.max(0, dailyCapacityHead - used),
     horizonDays: numberArg(input, 'horizonDays', 7),
   });
-  return { state, code: 'OK', data: plan };
+  return {
+    state,
+    code: 'OK',
+    data: {
+      ...plan,
+      dailyCapacityHead,
+      usedToday: used,
+      remainingToday: Math.max(0, dailyCapacityHead - used),
+    },
+  };
+}
+
+/** Book value per head from the catalog meat price, live weight and dressing share. */
+function auctionBookValueCentsPerHead(
+  herd: HerdState,
+  context: ToolInvocationContext | undefined,
+): number {
+  const productId = CULL_PRODUCT_BY_SPECIES[herd.speciesId];
+  const product = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === productId,
+  );
+  if (product === undefined) {
+    return Math.max(1, Math.round(herd.valueCents / Math.max(1, herd.head)));
+  }
+  const weightLb =
+    (herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 80) *
+    2.20462;
+  const pricePerLb =
+    product.base_price.amount_cents /
+    (product.base_price.unit === 'dozen' ? 12 : 1);
+  const bookValue = Math.round(pricePerLb * weightLb * 0.74);
+  return Number.isSafeInteger(bookValue) && bookValue > 0
+    ? bookValue
+    : Math.max(1, Math.round(herd.valueCents / Math.max(1, herd.head)));
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
@@ -201,10 +251,7 @@ export function manageLivestockDepth(
       };
     }
     const welfare = herdWelfare(state, herd);
-    const baseCentsPerHead = Math.max(
-      1,
-      Math.round(herd.valueCents / Math.max(1, herd.head)),
-    );
+    const baseCentsPerHead = auctionBookValueCentsPerHead(herd, context);
     const transportCondition =
       stringArgAny(input, 'transport', 'transportCondition') || 'standard';
     if (
@@ -249,7 +296,8 @@ export function manageLivestockDepth(
     const feeSchedule = auctionFeeSchedule({
       head: headCount,
       repeatSeller: (herd.movements ?? []).some(
-        (movement) => movement.kind === 'sale',
+        (movement) =>
+          movement.kind === 'sale' || movement.kind === 'processing',
       ),
       premiumChannel: input['premiumChannel'] === true,
     });
@@ -401,6 +449,13 @@ export function manageLivestockDepth(
         data: { herdId, ...acceptance },
       };
     }
+    const dailyCapacityHead = numberArg(
+      input,
+      'dailyCapacityHead',
+      DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
+    );
+    const usageKey = processorUsageKey(state);
+    const used = state.extendedSystems?.processorDeliveryUsage?.[usageKey] ?? 0;
     const plan = processorDeliverySlots({
       entries: [
         {
@@ -412,24 +467,17 @@ export function manageLivestockDepth(
         },
       ],
       day: state.clock.day,
-      dailyCapacityHead: numberArg(
-        input,
-        'dailyCapacityHead',
-        DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
-      ),
+      dailyCapacityHead: Math.max(0, dailyCapacityHead - used),
     });
-    const slot = plan.accepted[0] ?? plan.queued[0];
+    const slot = plan.accepted[0];
     if (slot === undefined) {
       return {
         state,
         code: 'NO_DELIVERY_SLOT',
-        data: { herdId, ...plan },
+        data: { herdId, dailyCapacityHead, usedToday: used, ...plan },
       };
     }
-    const baseCentsPerHead = Math.max(
-      1,
-      Math.round(herd.valueCents / Math.max(1, herd.head)),
-    );
+    const baseCentsPerHead = auctionBookValueCentsPerHead(herd, context);
     const amountCents = Math.round(
       baseCentsPerHead * headCount * acceptance.priceMultiplier,
     );
@@ -484,12 +532,28 @@ export function manageLivestockDepth(
       quantity: headCount,
       unit: 'head',
     };
+    const deliveredToday = slot.slotDay === state.clock.day ? headCount : 0;
+    const usage =
+      deliveredToday === 0
+        ? state.extendedSystems?.processorDeliveryUsage
+        : {
+            ...(state.extendedSystems?.processorDeliveryUsage ?? {}),
+            [usageKey]: used + deliveredToday,
+          };
     return {
       state: {
         ...state,
         ledger,
         livestock,
         scheduled: [...state.scheduled, item],
+        ...(usage === undefined
+          ? {}
+          : {
+              extendedSystems: {
+                ...state.extendedSystems,
+                processorDeliveryUsage: usage,
+              },
+            }),
       },
       code: 'OK',
       data: {
@@ -497,6 +561,7 @@ export function manageLivestockDepth(
         headCount,
         slotDay: slot.slotDay,
         amountCents,
+        usedToday: used,
         ...acceptance,
       },
     };

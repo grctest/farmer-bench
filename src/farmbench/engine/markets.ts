@@ -57,6 +57,13 @@ export type ForwardMarketingContractType =
   | 'min_price';
 /** Named contract delivery slot variant used across markets. */
 export type ContractDeliverySlot = 'morning' | 'afternoon' | 'evening';
+/** Returns the effective pricing variant of a contract, including state-valid HTA/basis/min-price terms. */
+export function contractPricingType(
+  contract: ForwardMarketingContract,
+): ForwardMarketingContractType {
+  return contract.pricingVariant ?? contract.type ?? 'forward';
+}
+
 /** Named forward marketing contract status variant used across markets. */
 export type ForwardMarketingContractStatus =
   | 'open'
@@ -68,6 +75,8 @@ export type ForwardMarketingContractStatus =
 export interface ForwardMarketingContract {
   readonly id: string;
   readonly type?: ForwardMarketingContractType;
+  /** Pricing variant for HTA/basis/min-price terms; `type` stays `forward` in state so the contract invariant holds. */
+  readonly pricingVariant?: ForwardMarketingContractType;
   readonly cropId: string;
   readonly buyer: string;
   readonly quantity: number;

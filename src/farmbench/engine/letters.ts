@@ -9,6 +9,7 @@
  */
 // @lat: [[information-programs#Physical letters and light triage]]
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published letter templates with provisional arrival/urgency bands. */
@@ -19,7 +20,7 @@ export const LETTER_TEMPLATES = {
     body: 'The enclosed forage analysis is posted with a delayed result.',
     requiredAction: 'test_forage',
     reliability: 'high',
-    dueDays: 4,
+    dueDays: FORAGE_TEST_TURNAROUND_DAYS,
   },
   supplier_flyer: {
     label: 'Supplier flyer',

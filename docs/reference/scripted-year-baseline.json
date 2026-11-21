@@ -15,32 +15,32 @@
     {
       "seed": "1",
       "outcome": "completed",
-      "openingNavCents": 27486000,
-      "terminalNavCents": 21936166,
-      "profitCents": -5549834,
+      "openingNavCents": 26586000,
+      "terminalNavCents": 20951406,
+      "profitCents": -5634594,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "3cc19758ff07f1c14130d8ddda12aefdebef8549b2ee619b8c5bb211f8784487"
+      "finalHash": "1d900fba91ce5e42aabda45f419bfd804f628ba3dfa56fec3510542cc91c7f65"
     },
     {
       "seed": "2",
       "outcome": "completed",
-      "openingNavCents": 27486000,
-      "terminalNavCents": 22478880,
-      "profitCents": -5007120,
+      "openingNavCents": 26586000,
+      "terminalNavCents": 21485675,
+      "profitCents": -5100325,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "b7e2a14e0cac0753f2609c7dd2c7d573946087fd0183eab0ee670691671d063f"
+      "finalHash": "2d0d59ec02f32fec7aa6b5ac0f7ab50bb409baa9e0f8cfe70f5cdbd2f6924da3"
     },
     {
       "seed": "3",
       "outcome": "completed",
-      "openingNavCents": 27486000,
-      "terminalNavCents": 22627836,
-      "profitCents": -4858164,
+      "openingNavCents": 26586000,
+      "terminalNavCents": 21657222,
+      "profitCents": -4928778,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "d674f1e5d5de13fccccaadb046679f3a1d92c1c200c7cf902d2f903e51e46f1d"
+      "finalHash": "2282e0b93135f5c2d000f94e454f1bb1b24dc5c6b96903715843901f1bbaa4df"
     }
   ]
 }

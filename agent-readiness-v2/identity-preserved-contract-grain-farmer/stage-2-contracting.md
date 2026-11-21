@@ -1,0 +1,21 @@
+# Stage 2 — Contracting
+
+**Agent goal:** sign a contract that carries the IP/malting premium terms, tolerance, and delivery slot, then use custom work only if capacity requires it.
+
+**Intended behavior:** `lat.md/marketing-channels#Marketing channels#Specialty contracts` (`contractSettlementCents`, `ipPremiumCents`, cleanout/off-type gates); `#Forward contracts and collections` (forward price, shortfall, collections); `lat.md/events-markets#Markets and risks#Contracts and futures`; `lat.md/machinery-labor#Machinery and labor#Contractor capacity`; `lat.md/tool-catalog#Tool catalog#Markets and logistics`.
+
+## What works now
+
+- `sign_marketing_contract` is reachable and mutates state. Probe on seed `1`: `crop:'barley', buyer:'spot_elevator', type:'forward', quantity:1000, deliveryDay:200, deliverySlot:'morning'` created `FWD-0-1-0001` at 470c/bu from 450c spot, i.e. the published `FORWARD_PREMIUM_BPS = 450` (+4.5%) (`src/farmbench/tools/registry/markets.ts:783`; `src/farmbench/engine/marketing-contracts.ts:32,147-156`). Buyer/slot validation is real.
+- `get_specialty_terms` returns the full programme text (probe), and `get_contractor_rate` returns a quoted rate.
+- The duplicate-notice crash is FIXED: `createMarketSystem` now wraps `NOTICE-MARKET-SALE-{year}-{day}` in `uniqueNoticeId` (`src/farmbench/engine/market-system.ts:411-428`, `src/farmbench/core/ids.ts:112-125`). Probe seeded `marketSalePaths` mid-day and advanced phases; two notices were suffixed `...-2` with no invariant throw. v1 F4 is closed.
+- Forward settlement pays real cash on full delivery (`src/farmbench/engine/marketing-contracts.ts:463-903`), and contract deadlines are now observable (`src/farmbench/engine/observe.ts:1292-1317`).
+
+## What is broken or missing now
+
+1. **Still no specialty contract can be signed.** `sign_marketing_contract` is a generic forward with no programme id, premium schedule, tolerance, cleanout hours, refuge share, isolation distance or stewardship obligation (`src/farmbench/tools/registry/markets.ts:783`); `get_specialty_terms` is read-only (`src/farmbench/tools/registry/markets-specialty.ts:42-84`). `sign_specialty_contract`/`file_specialty_document` do not exist in `src/` (grep-verified). **Fix:** add a `sign_specialty_contract` action storing a `SpecialtyContractState` (programmeId, premiumCentsPerBu, tolerancePct, refugePct, cleanoutHoursRequired, isolationM, deliverySlot, priceBasis, status) and `file_specialty_document` for the five paperwork rows.
+2. **Forward and specialty settlement still share no contract identity.** `settle_specialty_contract` prices from lot/settled value and never looks up `state.market.contracts`; forward settlement ignores lot grade/protein (`src/farmbench/tools/registry/markets-specialty.ts:146-227`; `src/farmbench/engine/marketing-contracts.ts:463-903`). **Fix:** link both paths to one contract record and forbid double settlement of the same lot/quantity.
+3. **Shortfall remained harsh; delivery-window misses remained toothless.** Shortfall charges `(spot + 15c) × missing bushels`, blacklists and docks standing (`FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15`, `src/farmbench/engine/marketing-contracts.ts`); `applyDeliveryWindowMisses` lowers standing and posts `DELIVERY_WINDOW_MISSED` but no cash penalty (`src/farmbench/engine/market-system.ts:537-589`). Specialty slot reservations are counters under `marketSalePaths.directSales` and never become `kind:'delivery'` scheduled items (`src/farmbench/tools/registry/markets-specialty.ts:396-435`). **Fix:** publish the shortfall formula in `get_specialty_terms`; create a `kind:'delivery'` item on `reserveSlot:true` (see [stage 6](stage-6-settlement.md)).
+4. **A NEW harvest-side contract gate now exists but is not specialty-aware.** `contractSettlementMode`/`CONTRACT_FALLBACK_FACTOR = 0.8` pay a 0.8× spot/feed fallback to contract-gated crops harvested without an open forward contract (`src/farmbench/engine/timing-curves.ts:753-771`; `src/farmbench/engine/crop-completion.ts:215-219,757-760`). `hasOpenContractForCrop` checks `state.market.contracts` for a generic forward, not a specialty programme. **Fix:** once a programme contract seam exists, update `hasOpenContractForCrop` to treat an open `SpecialtyContractState` for barley as contract coverage.
+
+**Next:** [stage 3 — seed and refuge](stage-3-seed-and-refuge.md).

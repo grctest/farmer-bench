@@ -10,11 +10,16 @@ import {
   expireRentRenegotiations,
 } from './lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { createMarketState, marketPrice } from './markets.ts';
+import {
+  createMarketState,
+  FUTURES_MAINTENANCE_MARGIN_RATE,
+  marketPrice,
+} from './markets.ts';
 import { expireNegotiationSessions } from './negotiation.ts';
 import {
   optionExpired,
   optionInTheMoney,
+  optionMarginCallCents,
   optionSettlementCashFlowCents,
   settleOptionPosition,
 } from './options.ts';
@@ -31,6 +36,7 @@ export interface FinancialLifecycleOptions {
 export interface FinancialLifecycleResult {
   readonly state: FarmState;
   readonly settledOptionIds: readonly string[];
+  readonly marginCallIds: readonly string[];
   readonly expiredNegotiationIds: readonly string[];
   readonly expiredEcosystemIds: readonly string[];
   readonly settledEcosystemIds: readonly string[];
@@ -55,6 +61,7 @@ export function advanceFinancialLifecycles(
   const notices = [...next.notices];
   const noticeIds = new Set(notices.map((notice) => notice.id));
   const settledOptionIds: string[] = [];
+  const marginCallIds: string[] = [];
   const expiredNegotiationIds: string[] = [];
   const expiredEcosystemIds: string[] = [];
   const settledEcosystemIds: string[] = [];
@@ -136,6 +143,55 @@ export function advanceFinancialLifecycles(
         lastTradeYearIndex: clock.yearIndex,
         lastTradeDay: clock.day,
       },
+    };
+  }
+
+  const maintenancePct = FUTURES_MAINTENANCE_MARGIN_RATE * 100;
+  const market = next.market ?? createMarketState();
+  let marginPositions = next.options?.positions ?? [];
+  for (const position of marginPositions) {
+    if (position.side !== 'short' || position.status !== 'open') continue;
+    const mark =
+      marketPrice(market, position.underlyingCropId) ||
+      position.strikeCentsPerUnit;
+    const callCents = optionMarginCallCents({
+      position,
+      underlyingPriceCents: mark,
+      maintenancePct,
+    });
+    if (callCents <= 0) continue;
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Option margin call ${position.id}`,
+      [
+        { accountId: 'margin', direction: 'debit', amountCents: callCents },
+        { accountId: 'cash', direction: 'credit', amountCents: callCents },
+      ],
+    );
+    cashChanged = true;
+    marginPositions = marginPositions.map((candidate) =>
+      candidate.id === position.id
+        ? {
+            ...candidate,
+            marginCents: (candidate.marginCents ?? 0) + callCents,
+          }
+        : candidate,
+    );
+    marginCallIds.push(position.id);
+    pushNotice(
+      notices,
+      noticeIds,
+      `NOTICE-OPTION-MARGIN-${position.id}-${clock.day}`,
+      clock,
+      'OPTION_MARGIN_CALL',
+      `Short option ${position.id} margin call of ${callCents} cents at mark ${mark}`,
+    );
+  }
+  if (marginCallIds.length > 0) {
+    next = {
+      ...next,
+      options: { ...next.options, positions: marginPositions },
     };
   }
 
@@ -329,6 +385,7 @@ export function advanceFinancialLifecycles(
   return {
     state: next,
     settledOptionIds,
+    marginCallIds,
     expiredNegotiationIds,
     expiredEcosystemIds,
     settledEcosystemIds,

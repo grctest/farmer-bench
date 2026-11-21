@@ -51,6 +51,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -103,12 +106,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -145,9 +150,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -252,6 +259,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -294,6 +304,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -344,14 +355,14 @@
   },
   {
     "name": "share_equipment",
-    "description": "Lend or borrow a machine with a neighbour. Builds standing and books a small custom-work fee; requires an owned machine.",
+    "description": "Lend or borrow a machine with a neighbour. direction=lend collects a positive custom-work fee (income); direction=borrow pays one (expense). Builds standing; requires an owned machine.",
     "domain": "community",
     "action": "share_equipment",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "share_equipmentInput",
-      "description": "Lend or borrow a machine with a neighbour. Builds standing and books a small custom-work fee; requires an owned machine.",
+      "description": "Lend or borrow a machine with a neighbour. direction=lend collects a positive custom-work fee (income); direction=borrow pays one (expense). Builds standing; requires an owned machine.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -392,6 +403,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -449,12 +463,14 @@
         "feeCents": {
           "type": "number"
         },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -491,9 +507,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -595,6 +613,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -637,6 +658,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

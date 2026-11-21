@@ -178,6 +178,30 @@ function herdStatus(
         minerals: mineralStatus(herd, state.clock),
         standstill: standstillStatus(herd),
         care: careStatus(herd, state.clock),
+        feedReserveKg,
+        lactationDay: herd.lactationDay ?? null,
+        breeding:
+          herd.breeding === undefined
+            ? null
+            : {
+                status: herd.breeding.status,
+                daysBred: herd.breeding.daysBred,
+              },
+        daysOpen: herd.daysOpen ?? null,
+        calvingIntervalDays: herd.calvingIntervalDays ?? null,
+        calvingDue: (() => {
+          const parturition = state.scheduled.find(
+            (item) =>
+              item.kind === 'parturition' &&
+              item.id.startsWith(`BREED-${herd.id}-`),
+          );
+          return parturition === undefined
+            ? null
+            : {
+                dueDay: parturition.dueDay,
+                dueYearIndex: parturition.dueYearIndex,
+              };
+        })(),
       };
       if (resolvedDetail === 'herd') return base;
       const cohorts = ensureCohorts(herd);
@@ -243,6 +267,14 @@ function apiaryQuality(state: FarmState, colonyId: string) {
       buyerStanding: standing,
       extraction: extractionLabour({ honeyKg: entry.colony.honeyKg }),
       chainAudit: entry.chainAudit ?? [],
+      healthPct: entry.colony.healthPct,
+      population: entry.colony.population,
+      honeyKg: entry.colony.honeyKg,
+      miteLevel: entry.colony.miteLevel,
+      queenStatus: entry.queenStatus ?? null,
+      beeFeedTicksRemaining: entry.beeFeedTicksRemaining ?? null,
+      honeyWithdrawalUntilTick: entry.honeyWithdrawalUntilTick ?? null,
+      placement: entry.placement ?? null,
     };
   });
 }

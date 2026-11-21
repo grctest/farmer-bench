@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_transaction_friction",
-    "description": "Return round-trip loss.",
+    "name": "get_contractor_rate",
+    "description": "Return contractor rate.",
     "domain": "markets",
-    "action": "get_friction",
+    "action": "get_contractor_rate",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_transaction_frictionInput",
-      "description": "Return round-trip loss.",
+      "title": "get_contractor_rateInput",
+      "description": "Return contractor rate.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,6 +39,9 @@
         "assetId": {
           "type": "string"
         },
+        "baseCents": {
+          "type": "number"
+        },
         "batchId": {
           "type": "string"
         },
@@ -48,10 +51,10 @@
         "bin_id": {
           "type": "string"
         },
-        "buyCents": {
+        "callPct": {
           "type": "number"
         },
-        "callPct": {
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -106,15 +109,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
-        "feesCents": {
-          "type": "number"
-        },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -151,9 +153,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -243,6 +247,9 @@
           "type": "number"
         },
         "reason": {},
+        "remainingCapacityPct": {
+          "type": "number"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -252,8 +259,8 @@
         "scheduledDay": {
           "type": "number"
         },
-        "sellCents": {
-          "type": "number"
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -297,6 +304,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -326,7 +334,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_transaction_frictionOutput",
+      "title": "get_contractor_rateOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -350,15 +358,15 @@
     }
   },
   {
-    "name": "place_limit_order",
-    "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ",
+    "name": "price_hta",
+    "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
     "domain": "markets",
-    "action": "place_limit",
+    "action": "price_hta",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "place_limit_orderInput",
-      "description": "Place a limit order. EXPERIMENTAL: resting limit/STOP fills have no intraday price-path seam yet (spot closes + forward/HTA/basis/min-price only), so fills are not simulated — do not rely on fills; parked per ",
+      "title": "price_htaInput",
+      "description": "Lock the delivery reference price on an open HTA contract. Unpriced HTAs settle at the delivery-day spot.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -399,6 +407,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -453,15 +464,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
-        "expiresDay": {
-          "type": "number"
-        },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -498,9 +508,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -599,6 +611,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -641,6 +656,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -670,7 +686,7 @@
       }
     },
     "outputSchema": {
-      "title": "place_limit_orderOutput",
+      "title": "price_htaOutput",
       "type": "object",
       "properties": {
         "ok": {

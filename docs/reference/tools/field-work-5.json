@@ -73,6 +73,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "cellM": {},
         "cell_m": {},
         "channel": {},
@@ -169,6 +172,8 @@
           "type": "number"
         },
         "fan_rpm": {},
+        "feeCentsPerUnit": {},
+        "filed": {},
         "finalPlantingOverride": {},
         "final_planting_override": {},
         "focus": {},
@@ -239,9 +244,11 @@
         },
         "incorporationPlanned": {},
         "incorporation_planned": {},
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "instruction": {},
         "instructionText": {},
         "insuredAcres": {
@@ -396,6 +403,9 @@
         "seed_units": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "sieveOpeningMm": {
           "type": "number"
@@ -503,6 +513,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "weightKg": {
           "type": "number"
         },

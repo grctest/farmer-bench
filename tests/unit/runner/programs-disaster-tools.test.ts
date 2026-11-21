@@ -65,7 +65,7 @@ describe('disaster programme applications', () => {
       acres: 40,
       filedDocuments: ['livestock_inventory', 'loss_evidence'],
     });
-    expect(approved.code).toBe('OK');
+    expect(approved.code).toBe('RATES_PENDING');
     expect(approved.data).toMatchObject({
       programId: 'livestock_indemnity',
       status: 'approved',

@@ -2,6 +2,7 @@
 
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
+import { winterRationForHousing } from './grazing.ts';
 import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
 import type {
@@ -18,6 +19,26 @@ export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 export const COLOSTRUM_LITRES_PER_CALF = 2;
 /** Shared colostrum window days constant used across livestock nutrition calculations. */
 export const COLOSTRUM_WINDOW_DAYS = 1;
+/** Fallback forage allowance for ration-fed species with no hay/silage ration. */
+const RATION_FED_FORAGE_KG_PER_HEAD_DAY = 0.1;
+/** Representative mid-winter crop year day used for the forage allowance. */
+const MID_WINTER_CROP_DAY = 350;
+
+/**
+ * Daily home-grown forage allowance (kg/head) derived from the shipped winter
+ * ration table. Ruminants carry a real hay/silage ration; ration-fed species
+ * fall back to a modest minimum so the feed-cover view stays meaningful.
+ */
+export function dailyForageAllowanceKgPerHead(speciesId: string): number {
+  const winter = winterRationForHousing({
+    speciesId,
+    housing: 'range',
+    cropYearDay: MID_WINTER_CROP_DAY,
+    tMinC: -2,
+  });
+  const forageKg = winter.hayKgPerHeadDay + winter.silageKgPerHeadDay;
+  return forageKg > 0 ? forageKg : RATION_FED_FORAGE_KG_PER_HEAD_DAY;
+}
 
 /**
  * Copper-poisoning curve (PROVISIONAL — estimate, low confidence).

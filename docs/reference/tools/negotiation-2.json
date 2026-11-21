@@ -1,14 +1,14 @@
 [
   {
     "name": "make_negotiation_offer",
-    "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses.",
+    "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses. The fair-price base is the one resolved at session open, so a caller fairPriceCents is ignored and reported in ignoredArgs.",
     "domain": "negotiation",
     "action": "offer",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "make_negotiation_offerInput",
-      "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses.",
+      "description": "Submit one farmer offer to an open negotiation; the counterparty counters, accepts or refuses. The fair-price base is the one resolved at session open, so a caller fairPriceCents is ignored and reported in ignoredArgs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -49,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -106,12 +109,14 @@
         "fairPriceCents": {
           "type": "number"
         },
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -148,9 +153,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -294,6 +301,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -344,14 +352,14 @@
   },
   {
     "name": "settle_negotiated_sale",
-    "description": "Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; any caller priceCents is ignored.",
+    "description": "Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; caller priceCents is ignored, and an agreed price outside the published engine-mark band is rejected before any sale posts.",
     "domain": "negotiation",
     "action": "settle",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "settle_negotiated_saleInput",
-      "description": "Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; any caller priceCents is ignored.",
+      "description": "Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; caller priceCents is ignored, and an agreed price outside the published engine-mark band is rejected before any sale posts.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -392,6 +400,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -445,12 +456,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -484,9 +497,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -575,6 +590,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -614,6 +632,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

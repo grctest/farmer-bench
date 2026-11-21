@@ -34,13 +34,24 @@ export function coinsurancePayoutCents(
   lossCents: number,
   carriedCents: number,
   requiredCents: number,
+  maxRecoveryCents: number = carriedCents,
 ): number {
   if (!Number.isFinite(lossCents) || lossCents < 0) {
     throw new RangeError('loss must be finite and non-negative');
   }
-  if (requiredCents <= 0) return Math.round(lossCents);
-  const ratio = Math.min(1, Math.max(0, carriedCents / requiredCents));
-  return Math.round(lossCents * ratio);
+  if (!Number.isFinite(carriedCents) || carriedCents < 0) {
+    throw new RangeError('carried sum insured must be finite and non-negative');
+  }
+  if (!Number.isFinite(maxRecoveryCents) || maxRecoveryCents < 0) {
+    throw new RangeError('max recovery must be finite and non-negative');
+  }
+  const coinsured =
+    requiredCents <= 0
+      ? Math.round(lossCents)
+      : Math.round(
+          lossCents * Math.min(1, Math.max(0, carriedCents / requiredCents)),
+        );
+  return Math.max(0, Math.min(coinsured, Math.round(maxRecoveryCents)));
 }
 
 /** Published coinsurance requirement: a structure must be carried at ~80%. */
@@ -72,11 +83,13 @@ export function deductiblePayoutCents(
   deductibleCents: number,
   carriedCents: number,
   requiredCents: number,
+  maxRecoveryCents: number = carriedCents,
 ): number {
   const afterCoinsurance = coinsurancePayoutCents(
     lossCents,
     carriedCents,
     requiredCents,
+    maxRecoveryCents,
   );
   return Math.max(0, afterCoinsurance - Math.max(0, deductibleCents));
 }
@@ -108,14 +121,20 @@ export function claimPayoutCents(
     readonly carriedCents: number;
     readonly requiredCents: number;
     readonly deductibleCents: number;
+    readonly sumInsuredCents?: number;
   },
 ): number {
   if (!options.noticeMet || !options.policyActive) return 0;
+  const maxRecoveryCents = Math.min(
+    options.carriedCents,
+    options.sumInsuredCents ?? options.carriedCents,
+  );
   return deductiblePayoutCents(
     lossCents,
     options.deductibleCents,
     options.carriedCents,
     options.requiredCents,
+    maxRecoveryCents,
   );
 }
 

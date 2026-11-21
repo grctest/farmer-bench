@@ -1,14 +1,14 @@
 [
   {
     "name": "verify_ecosystem_credits",
-    "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected.",
+    "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).",
     "domain": "ecosystem_markets",
     "action": "verify",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "verify_ecosystem_creditsInput",
-      "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected.",
+      "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -49,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -103,12 +106,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -145,9 +150,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -253,6 +260,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -295,6 +305,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -395,6 +406,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -447,12 +461,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -489,9 +505,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -593,6 +611,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -635,6 +656,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },

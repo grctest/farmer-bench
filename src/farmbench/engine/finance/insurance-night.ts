@@ -5,8 +5,14 @@
  * Owner: engine/finance/. Sync: premium billing runs fifth in the Night order;
  * settlement runs seventh (after payroll).
  */
+import {
+  RMA_CROP_PROFILES,
+  type RmaCropId,
+  rmaHarvestPriceCentsPerBu,
+} from '../calibrated-finance.ts';
 import { applyEffects } from '../effects.ts';
 import {
+  coverageVoidForFilings,
   cropClaimReadiness,
   indemnityCents,
   insuranceSubsidyCents,
@@ -112,6 +118,11 @@ export function insuranceSettlementNight(
     }
     const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
     const guaranteeBuPerAcre = policy.aph * policy.coverageLevel;
+    const indemnityPriceCentsPerBu =
+      policy.harvestPriceCentsPerBu ??
+      (Object.hasOwn(RMA_CROP_PROFILES, cropId)
+        ? rmaHarvestPriceCentsPerBu(cropId as RmaCropId)
+        : policy.projectedPriceCents);
     if (
       policy.insuredAcres > Math.max(1, plantedAcres) * 1.05 &&
       policy.insuredAcres > 0
@@ -167,7 +178,7 @@ export function insuranceSettlementNight(
     const indemnity = indemnityCents(
       guaranteeBuPerAcre,
       actualBuPerAcre,
-      policy.projectedPriceCents,
+      indemnityPriceCentsPerBu,
       policy.insuredAcres,
     );
     if (indemnity <= 0) {
@@ -175,6 +186,31 @@ export function insuranceSettlementNight(
         ...policy,
         settledYear: clock.yearIndex,
         settledCents: 0,
+      };
+      continue;
+    }
+    const coverageVoid = coverageVoidForFilings(
+      next.programsState?.applications ?? [],
+    );
+    if (coverageVoid.voided) {
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INS-VOID-${policy.policyId}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'INSURANCE_COVERAGE_VOID',
+            message: `Indemnity denied for ${policy.policyId}: coverage void for ${coverageVoid.reasons.join(', ')}`,
+          },
+        ],
       };
       continue;
     }

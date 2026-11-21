@@ -382,7 +382,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'promote',
       phase: 'M/A/E',
       description:
-        'Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN.',
+        'Promote an employed hand to foreman so canSupervise accepts them as a manager. Foremen can take direct reports with assign_report and review delegated tasks; assign_report to an ordinary hand returns MANAGER_NOT_FOREMAN. Requires an already employed hand. Delegation tools (assign_report, delegate_work_order, verify_task) stay hidden until the first hire via hire_worker.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
@@ -622,7 +622,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed.',
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind') || stringArg(input, 'task');

@@ -24,7 +24,7 @@ export const farmPlanToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_farm_plan',
       phase: 'M/A/E',
       description:
-        'File one caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Returns a transparent budget; never reveals hidden yields or prices.',
+        'File a caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Pass amend:true to re-baseline the current year with a supersedes link. Returns a transparent budget; never reveals hidden yields or prices.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const acreageByEnterprise: Record<string, number> = {};
@@ -43,6 +43,7 @@ export const farmPlanToolEntries: readonly OrderedToolDefinition[] = [
             plannedExpenseCents: numberArg(input, 'plannedExpenseCents', 0),
             capitalIntentCents: numberArg(input, 'capitalIntentCents', 0),
             acreageByEnterprise,
+            amend: input['amend'] === true,
             note: stringArgAny(input, 'note'),
           },
           state.clock,
@@ -66,11 +67,16 @@ export const farmPlanToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Compare the latest filed plan with realised ledger revenue, expenses, obligations and equity. Read-only.',
+        'Compare a filed plan with realised ledger revenue, expenses, obligations and equity. Pass planId for a specific revision, otherwise the latest plan for the current year. Read-only.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const requested = stringArgAny(input, 'planId');
-        const plan = latestFarmPlan(state);
+        const plans = state.extendedSystems?.farmPlan?.plans ?? [];
+        const plan =
+          (requested === ''
+            ? undefined
+            : plans.find((entry) => entry.id === requested)) ??
+          latestFarmPlan(state);
         if (plan === undefined) {
           return {
             state,

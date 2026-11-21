@@ -404,6 +404,15 @@ export function isSeedProductId(productId: string): boolean {
   );
 }
 /**
+ * Clears a saved-seed licence breach. A relicensing action must be taken
+ * explicitly: saved seed defaults to `traitLicensed: false`, and the returned
+ * lot is a new record so callers cannot mutate persisted state in place.
+ */
+export function relicenseSeedLot(seedLot: SeedLotState): SeedLotState {
+  return { ...seedLot, traitLicensed: true };
+}
+
+/**
  * Mints the named seed lot carried by a seed order. Certified dealer seed
  * defaults to tested, climate-controlled quality; farm-saved seed defaults
  * to untested bin-run quality and earns the 0.8 establishment factor until a
@@ -444,7 +453,7 @@ export function mintOrderedSeedLot(
   if (!Number.isSafeInteger(harvestYear) || harvestYear < 0) {
     return { error: 'harvestYear must be a non-negative safe integer' };
   }
-  const traitLicensed = options?.traitLicensed ?? (saved ? undefined : true);
+  const traitLicensed = options?.traitLicensed ?? !saved;
   if (traitLicensed !== undefined && typeof traitLicensed !== 'boolean') {
     return { error: 'traitLicensed must be boolean' };
   }

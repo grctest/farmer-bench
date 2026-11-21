@@ -1,4 +1,5 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
+import { grainGradeAfterDrying } from './crop-quality.ts';
 import type { InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -240,6 +241,7 @@ export function dryGrainLot(
     quantity: estimate.outputQuantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * estimate.outputQuantityBu),
+    grade: grainGradeAfterDrying(lot.grade, estimate.targetMoisturePct),
   };
   return {
     lot: updatedLot,

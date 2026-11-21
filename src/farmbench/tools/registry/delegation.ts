@@ -32,7 +32,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control.',
+        'Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId =
@@ -91,7 +91,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_org_chart',
       phase: '*',
       description:
-        'Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports.',
+        'Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.',
       invoke: (state) => ({
         state,
         code: 'OK',
@@ -107,7 +107,7 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_task_queue',
       phase: '*',
       description:
-        'Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted.',
+        'Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted. Read-only; the write-side lifecycle tools unlock after the first hire (hire_worker).',
       invoke: (state, args) => {
         const input = asRecord(args);
         const status = stringArg(input, 'status') || undefined;

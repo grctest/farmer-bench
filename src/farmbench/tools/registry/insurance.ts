@@ -89,6 +89,18 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { insuredAcres },
           };
         }
+        const currentDay = state.clock.day;
+        if (currentDay > RMA_INSURANCE_DEADLINES.salesClosingDay) {
+          return {
+            state,
+            code: 'DEADLINE_PASSED',
+            data: {
+              cropId,
+              currentDay,
+              salesClosingDay: RMA_INSURANCE_DEADLINES.salesClosingDay,
+            },
+          };
+        }
         const ignoredArgs = [
           'aph',
           'projectedPriceCents',
@@ -214,6 +226,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             reportedDay,
             noticeMet: reported.claimNoticeMet,
             noticeDays: CROP_CLAIM_NOTICE_DAYS,
+            timelinessReason: reported.claimTimelinessReason,
+            dec10CutoffDay:
+              policy.dec10CutoffDay ?? RMA_INSURANCE_DEADLINES.dec10CutoffDay,
             adjusterHoldUntilDay: reported.adjusterHoldUntilDay,
             adjusterHoldDays: CROP_ADJUSTER_HOLD_DAYS,
             documentsComplete: reported.claimDocumentsComplete,
@@ -328,6 +343,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             acres,
             guaranteeCentsPerAcre,
             factor,
+            finalPlantingDay: policy.finalPlantingDay,
+            harvestPriceCentsPerBu: policy.harvestPriceCentsPerBu,
             indemnityCents: indemnity,
             scheduledId: item.id,
             ignoredArgs: ['guaranteeCentsPerAcre', 'factor'].filter((name) =>
@@ -489,6 +506,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const reportedDay = Math.round(
           numberArg(input, 'reportedDay', state.clock.day),
         );
+        if (lossCents > policy.sumInsuredCents) {
+          return {
+            state,
+            code: 'INVALID_AMOUNT',
+            data: {
+              policyId,
+              lossCents,
+              sumInsuredCents: policy.sumInsuredCents,
+            },
+          };
+        }
         const active = policyActive(
           policy.renewalDay,
           state.clock.day,
@@ -505,6 +533,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           carriedCents: policy.carriedCents,
           requiredCents,
           deductibleCents: policy.deductibleCents,
+          sumInsuredCents: policy.sumInsuredCents,
         });
         const claimKey = nonCropClaimCountKey(policyId);
         const claimCount = Math.max(
@@ -529,6 +558,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               lossCents,
               policy.carriedCents,
               requiredCents,
+              Math.min(policy.carriedCents, policy.sumInsuredCents),
             ),
             ignoredArgs: [
               'sumInsuredCents',
@@ -678,6 +708,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { lossCents },
           };
         }
+        if (lossCents > policy.sumInsuredCents) {
+          return {
+            state,
+            code: 'INVALID_AMOUNT',
+            data: {
+              policyId,
+              lossCents,
+              sumInsuredCents: policy.sumInsuredCents,
+            },
+          };
+        }
         let noticeMet = false;
         try {
           noticeMet = claimNoticeMet(lossDay, reportedDay, CLAIM_NOTICE_DAYS);
@@ -699,6 +740,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           carriedCents: policy.carriedCents,
           requiredCents: policy.requiredCents,
           deductibleCents: policy.deductibleCents,
+          sumInsuredCents: policy.sumInsuredCents,
         });
         if (payout <= 0) {
           return {

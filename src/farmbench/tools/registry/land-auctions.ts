@@ -2,6 +2,7 @@
 import {
   commodityCycleIndex,
   createLeaseAgreement,
+  leaseAuctionReserveCentsPerAcre,
   renegotiateLeaseRent,
   settleLeaseAuction,
   withLeaseAnnualRent,
@@ -11,7 +12,7 @@ import {
   adjustReputation,
   getCounterpartyReputation,
 } from '../../engine/reputation.ts';
-import { createSoil } from '../../engine/soil.ts';
+import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import type {
   FarmState,
   LandAuctionLotState,
@@ -24,9 +25,21 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-/** Next field id. */
+/** Monotonic field id that survives sell-then-rebuy pivots. */
 function nextFieldId(state: FarmState): string {
-  return `F-${String(state.fields.length + 1).padStart(3, '0')}`;
+  let largest = 0;
+  for (const field of state.fields) {
+    const match = /^F-(\d+)$/.exec(field.id);
+    if (match !== null) largest = Math.max(largest, Number(match[1]));
+  }
+  return `F-${String(largest + 1).padStart(3, '0')}`;
+}
+
+/** Provisional soil texture proxy for a catalog soil class. */
+function soilTextureForClass(soilClass: string): SoilTexture {
+  if (soilClass.startsWith('A')) return 'silt_loam';
+  if (soilClass.startsWith('C')) return 'clay_loam';
+  return 'loam';
 }
 
 /** Field for parcel. */
@@ -47,7 +60,7 @@ function fieldForParcel(input: {
     soilClass: input.soilClass,
     trafficable: true,
     gddAccrued: 0,
-    soil: createSoil('loam'),
+    soil: createSoil(soilTextureForClass(input.soilClass)),
   };
 }
 
@@ -121,12 +134,19 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             } satisfies LandAuctionLotState;
           },
         );
+        const lots = catalogLots.map((lot) => ({
+          ...lot,
+          daysUntilClose:
+            lot.status === 'open'
+              ? Math.max(0, lot.closesDay - state.clock.day)
+              : 0,
+        }));
         return {
           state,
           code: 'OK',
           data: {
             landAuctions: {
-              lots: catalogLots,
+              lots,
               renegotiations: state.landAuctions?.renegotiations ?? [],
               ...(state.landAuctions?.lastAuctionYearIndex === undefined
                 ? {}
@@ -218,10 +238,20 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
         const cycle = commodityCycleIndex(state.market);
         const isRent =
           definition.kind === 'rent' || definition.kind === 'renewal';
+        const calibratedReservePerAcre =
+          isRent &&
+          parcel.purchase_price_cents_per_acre !== null &&
+          parcel.acres > 0
+            ? leaseAuctionReserveCentsPerAcre({
+                purchasePriceCentsPerAcre: parcel.purchase_price_cents_per_acre,
+                soilClass: parcel.soil_class,
+                commodityCycleIndex: cycle,
+              })
+            : undefined;
         const reservePerAcre =
           definition.rent_cents_per_acre ??
           (definition.reserve_price_cents === null
-            ? definition.opening_bid_cents
+            ? (calibratedReservePerAcre ?? definition.opening_bid_cents)
             : Math.round(definition.reserve_price_cents / parcel.acres));
         const reserveCents = isRent
           ? reservePerAcre
@@ -270,7 +300,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                 lastAuctionDay: state.clock.day,
               },
             },
-            code: auction.reason,
+            code: `AUCTION_${auction.reason}`,
             data: {
               auctionId,
               commodityCycleIndex: cycle,
@@ -293,6 +323,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             leaseId: `LEASE-${definition.id}`,
             acres: parcel.acres,
             annualRentCentsPerAcre: bidCents,
+            structure: 'fixed',
             parcelId: parcel.id,
             source: 'auction',
             commodityCycleIndex: cycle,

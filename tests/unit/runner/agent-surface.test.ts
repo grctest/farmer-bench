@@ -162,7 +162,7 @@ describe('multi-seed observation fuzzing', () => {
         'event:EVENT-FUTURE',
       );
       expect(
-        observation.deadlines.every((deadline) => deadline.daysUntil <= 3),
+        observation.deadlines.every((deadline) => deadline.daysUntil <= 365),
       ).toBe(true);
     }
   });

@@ -8,11 +8,17 @@
  */
 
 import { canonicalHash } from '../core/canonical.ts';
+import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
   perennialStandValueCents,
 } from './crop-valuation.ts';
+import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
+import {
+  LEASE_INSTALLMENT_DAYS,
+  remainingContractedLeaseRentCents,
+} from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import type { FarmState } from './state/types.ts';
@@ -36,6 +42,12 @@ export interface NavBreakdown {
   readonly receivables: number;
   readonly prepaidExpenses: number;
   readonly coopEquity: number;
+  /** Resale value of installed automation hardware. */
+  readonly automationAssets?: number;
+  /** Residual value of purchased sensors, probes and stations. */
+  readonly sensors?: number;
+  /** Residual value of held water allocations. */
+  readonly waterRights?: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -89,9 +101,58 @@ interface RawNavSums {
   readonly receivables: number;
   readonly prepaidExpenses: number;
   readonly coopEquity: number;
+  readonly automation: number;
+  readonly sensors: number;
+  readonly waterRights: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
+}
+
+/** Provisional residual value by sensor kind, in cents (catalog costs). */
+const SENSOR_RESIDUAL_CENTS: Readonly<
+  Record<NonNullable<FarmState['sensors']>[number]['kind'], number>
+> = {
+  soil_moisture: 45_000,
+  soil_probe: 45_000,
+  weather_station: 180_000,
+  yield_monitor: 220_000,
+  herd_collar: 30_000,
+  imagery: 50_000,
+};
+
+/** Provisional resale value per water-right acre. */
+const WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE = 1_000;
+
+/** Residual capital value of installed automation hardware. */
+function automationCapitalCents(state: FarmState): number {
+  return (state.extendedSystems?.automationAssets?.assets ?? []).reduce(
+    (total, asset) => {
+      const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+      if (profile === undefined) return total;
+      const condition = Math.max(0, Math.min(100, asset.conditionPct));
+      return total + Math.round((profile.capitalCents * condition) / 100);
+    },
+    0,
+  );
+}
+
+/** Residual capital value of purchased sensors. */
+function sensorCapitalCents(state: FarmState): number {
+  return (state.sensors ?? []).reduce(
+    (total, sensor) =>
+      total + (sensor.active ? (SENSOR_RESIDUAL_CENTS[sensor.kind] ?? 0) : 0),
+    0,
+  );
+}
+
+/** Residual capital value of held water allocations. */
+function waterRightCapitalCents(state: FarmState): number {
+  return (state.water?.rights ?? []).reduce(
+    (total, right) =>
+      total + Math.round(right.acres * WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE),
+    0,
+  );
 }
 
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
@@ -129,6 +190,9 @@ function collectRawSums(
   const receivables = pricers.accountBalance(state, 'receivables');
   const prepaidExpenses = pricers.accountBalance(state, 'prepaid_expenses');
   const coopEquity = pricers.coopEquity(state);
+  const automation = automationCapitalCents(state);
+  const sensors = sensorCapitalCents(state);
+  const waterRights = waterRightCapitalCents(state);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -148,6 +212,9 @@ function collectRawSums(
     receivables,
     prepaidExpenses,
     coopEquity,
+    automation,
+    sensors,
+    waterRights,
     termLoanDebt,
     debt,
     obligations,
@@ -177,6 +244,9 @@ function assembleNav(
   const receivables = apply(sums.receivables, 'receivables');
   const prepaidExpenses = apply(sums.prepaidExpenses, 'prepaid');
   const coopEquity = apply(sums.coopEquity, 'coop');
+  const automationAssets = apply(sums.automation, 'automation');
+  const sensors = apply(sums.sensors, 'sensors');
+  const waterRights = apply(sums.waterRights, 'waterRights');
   const total =
     sums.cash +
     inventory +
@@ -189,7 +259,10 @@ function assembleNav(
     land +
     receivables +
     prepaidExpenses +
-    coopEquity -
+    coopEquity +
+    automationAssets +
+    sensors +
+    waterRights -
     sums.debt -
     sums.obligations;
   return {
@@ -205,6 +278,9 @@ function assembleNav(
     receivables,
     prepaidExpenses,
     coopEquity,
+    automationAssets,
+    sensors,
+    waterRights,
     termLoanDebt: sums.termLoanDebt,
     debt: sums.debt,
     obligations: sums.obligations,
@@ -258,6 +334,9 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   receivables: 1,
   prepaid: 1,
   coop: 1,
+  automation: 0.6,
+  sensors: 0.5,
+  waterRights: 0.7,
 } as const;
 
 /** Asset bucket carrying a forced-liquidation haircut factor. */
@@ -276,6 +355,9 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   receivables: 1,
   prepaid: 1,
   coop: 1,
+  automation: 1,
+  sensors: 1,
+  waterRights: 1,
 };
 
 /** Versioned scoring-policy identity for publication provenance. */
@@ -393,7 +475,10 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     breakdown.land +
     breakdown.receivables +
     breakdown.prepaidExpenses +
-    breakdown.coopEquity
+    breakdown.coopEquity +
+    (breakdown.automationAssets ?? 0) +
+    (breakdown.sensors ?? 0) +
+    (breakdown.waterRights ?? 0)
   );
 }
 
@@ -503,7 +588,32 @@ function outstandingObligationsCents(state: FarmState): number {
     (total, parcel) => total + (parcel.mortgageBalanceCents ?? 0),
     0,
   );
-  return scheduled + payables + taxes + mortgages;
+  const leaseRent = (state.leases?.agreements ?? []).reduce(
+    (total, agreement) => {
+      const structure = agreement.structure ?? 'fixed';
+      if (
+        agreement.terminated ||
+        structure === 'flex' ||
+        structure === 'crop_share'
+      ) {
+        return total;
+      }
+      const paid = LEASE_INSTALLMENT_DAYS.map(
+        (day) => day < state.clock.day,
+      ) as [boolean, boolean];
+      return (
+        total +
+        remainingContractedLeaseRentCents(
+          agreement,
+          state.clock.day,
+          paid,
+          LEASE_INSTALLMENT_DAYS,
+        )
+      );
+    },
+    0,
+  );
+  return scheduled + payables + taxes + mortgages + leaseRent;
 }
 
 /** Window, in days, over which a terminal liquidation is flagged. */
@@ -618,6 +728,8 @@ export interface TerminalSettlement {
   readonly deferredSaleClawbackCents: number;
   readonly accruedLiabilitiesCents: number;
   readonly liquidationWindowOpen: boolean;
+  /** Documented insolvency priority/discharge outcome for this liquidation. */
+  readonly insolvency: InsolvencyRecovery;
 }
 
 /**
@@ -641,22 +753,47 @@ export function terminalSettlementPayout(
   );
   const settled =
     liquidationDay === undefined || assessment.liquidationWindowOpen;
+  const liquidation = assessment.liquidation;
+  const assetsCents = navAssetTotalCents(liquidation);
+  const debtCents = navLiabilityTotalCents(liquidation);
+  const insolvency = insolvencyRecovery({
+    debtCents,
+    assetsCents,
+    recoveriesCents: {
+      cash: liquidation.cash,
+      equipment:
+        liquidation.machinery +
+        (liquidation.automationAssets ?? 0) +
+        (liquidation.sensors ?? 0),
+      land: liquidation.land + (liquidation.waterRights ?? 0),
+      livestock: liquidation.livestock,
+      inventory:
+        liquidation.inventory +
+        liquidation.growingCrops +
+        liquidation.perennialStands +
+        liquidation.receivables +
+        liquidation.prepaidExpenses +
+        liquidation.coopEquity,
+    },
+  });
+  const creditorSettledCents = insolvency.recoveredCents;
+  const residualAssetsCents = Math.max(0, assetsCents - creditorSettledCents);
+  const grossPayoutCents =
+    liquidation.total -
+    assessment.deferredSaleClawbackCents -
+    assessment.accruedLiabilitiesCents;
   const payoutCents = settled
-    ? Math.max(
-        0,
-        assessment.liquidation.total -
-          assessment.deferredSaleClawbackCents -
-          assessment.accruedLiabilitiesCents,
-      )
+    ? Math.max(0, Math.min(grossPayoutCents, residualAssetsCents))
     : 0;
   return {
     payoutCents,
     settled,
     reason: settled ? 'SETTLED' : 'LIQUIDATION_WINDOW_CLOSED',
-    liquidationTotalCents: assessment.liquidation.total,
+    liquidationTotalCents: liquidation.total,
     deferredSaleClawbackCents: assessment.deferredSaleClawbackCents,
     accruedLiabilitiesCents: assessment.accruedLiabilitiesCents,
     liquidationWindowOpen: assessment.liquidationWindowOpen,
+    insolvency,
   };
 }
 

@@ -1,14 +1,14 @@
 [
   {
-    "name": "settle_energy_contracts",
-    "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
+    "name": "manage_markets",
+    "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid, or assess a live animal against target-weight marketing classes.",
     "domain": "markets",
-    "action": "settle_energy_contracts",
+    "action": "manage_markets",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "settle_energy_contractsInput",
-      "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
+      "title": "manage_marketsInput",
+      "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid, or assess a live animal against target-weight marketing classes.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -49,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -102,12 +105,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -141,9 +146,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -232,6 +239,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -271,6 +281,10 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
+        "weightKg": {
+          "type": "number"
+        },
         "windowDays": {
           "type": "number"
         },
@@ -294,7 +308,7 @@
       }
     },
     "outputSchema": {
-      "title": "settle_energy_contractsOutput",
+      "title": "manage_marketsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -318,15 +332,15 @@
     }
   },
   {
-    "name": "build_digester",
-    "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+    "name": "roll_forward_contract",
+    "description": "Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread. The new price is never caller-supplied.",
     "domain": "markets",
-    "action": "build_digester",
-    "phase": "M/A/E",
+    "action": "roll_contract",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_digesterInput",
-      "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+      "title": "roll_forward_contractInput",
+      "description": "Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread. The new price is never caller-supplied.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -367,6 +381,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -420,12 +437,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -459,9 +478,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -550,6 +571,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -589,6 +613,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -612,7 +637,7 @@
       }
     },
     "outputSchema": {
-      "title": "build_digesterOutput",
+      "title": "roll_forward_contractOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -636,15 +661,15 @@
     }
   },
   {
-    "name": "settle_biogas_revenue",
-    "description": "Collect one year of biogas contract revenue from an installed digester.",
+    "name": "cancel_forward_contract",
+    "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
     "domain": "markets",
-    "action": "settle_biogas_revenue",
-    "phase": "M/A/E",
+    "action": "cancel_contract",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "settle_biogas_revenueInput",
-      "description": "Collect one year of biogas contract revenue from an installed digester.",
+      "title": "cancel_forward_contractInput",
+      "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -685,6 +710,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -738,12 +766,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -777,9 +807,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -868,6 +900,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -907,6 +942,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -930,7 +966,7 @@
       }
     },
     "outputSchema": {
-      "title": "settle_biogas_revenueOutput",
+      "title": "cancel_forward_contractOutput",
       "type": "object",
       "properties": {
         "ok": {

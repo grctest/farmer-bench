@@ -102,8 +102,10 @@ export const TOOL_RESULT_CODES = [
   'ANIMAL_NOT_FOUND',
   'APPEAL_DENIED',
   'APPEAL_GRANTED',
+  'AUCTION_BELOW_RESERVE',
   'AUCTION_CLOSED',
   'AUCTION_LIMIT_EXCEEDED',
+  'AUCTION_OUTBID',
   'AUCTION_STATE',
   'AUCTION_UNSOLD',
   'AVIAN_EVASION',
@@ -176,6 +178,10 @@ export const TOOL_RESULT_CODES = [
   'INVALID_ACRES',
   'INVALID_AMOUNT',
   'INVALID_APPLICATION',
+  'ENABLING_TOOL_REQUIRED',
+  'NO_MACHINE',
+  'NO_FORAGE_STAND',
+  'SPECIES_NOT_ALLOWED',
   'INVALID_FORECAST_WINDOW',
   'INVALID_HEDGE',
   'INVALID_SALE',
@@ -233,6 +239,7 @@ export const TOOL_RESULT_CODES = [
   'PARTIAL_FILL',
   'QUEUED',
   'QUARANTINE_BLOCK',
+  'RATES_PENDING',
   'REBREEDING_TOO_SOON',
   'REGULATORY_BLOCK',
   'RENEGOTIATION_REFUSED',
@@ -388,11 +395,64 @@ export const TOOL_RESULT_CODES = [
 /** Handler-emitted result code variant. */
 export type HandlerToolResultCode = (typeof TOOL_RESULT_CODES)[number];
 
+/**
+ * Legitimate domain rejections: the call was well-formed but the rules of the
+ * domain refused it. These surface as `rejected` rather than harness faults.
+ */
+export const DOMAIN_REJECTION_CODES = [
+  'ACREAGE_REPORT_MISSING',
+  'APPEAL_DENIED',
+  'AUCTION_BELOW_RESERVE',
+  'AUCTION_OUTBID',
+  'CERT_EXAM_FAILED',
+  'CERTIFICATION_REQUIRED',
+  'CLAIM_DENIED',
+  'CLAIM_LATE',
+  'CONSERVATION_NONCOMPLIANCE',
+  'DEADLINE_PASSED',
+  'DISASTER_PREREQUISITE_MISSING',
+  'ENABLING_TOOL_REQUIRED',
+  'NO_FORAGE_STAND',
+  'NO_MACHINE',
+  'SPECIES_NOT_ALLOWED',
+  'FUNDS_EXHAUSTED',
+  'INSURANCE_CLAIM_BLOCKED',
+  'INSURANCE_CLAIM_LATE',
+  'INSURANCE_REQUIRED',
+  'INVALID_ACRES',
+  'INVALID_AMOUNT',
+  'INVALID_APPLICATION',
+  'MISSING_DOCUMENT',
+  'NO_PERENNIAL_BLOCK',
+  'NOT_CERTIFIED',
+  'RATES_PENDING',
+  'UNLINKED_EVENT',
+] as const satisfies readonly ToolResultCode[];
+
+/** Codes that always indicate a harness fault, never a domain rejection. */
+export const HARNESS_FAULT_CODES = ['HARNESS_ERROR'] as const;
+
 /** O(1) membership sets derived from the literal tuples. */
 const BOUNDARY_RESULT_CODE_SET: ReadonlySet<string> = new Set(
   BOUNDARY_RESULT_CODES,
 );
 const TOOL_RESULT_CODE_SET: ReadonlySet<string> = new Set(TOOL_RESULT_CODES);
+const DOMAIN_REJECTION_CODE_SET: ReadonlySet<string> = new Set(
+  DOMAIN_REJECTION_CODES,
+);
+const HARNESS_FAULT_CODE_SET: ReadonlySet<string> = new Set(
+  HARNESS_FAULT_CODES,
+);
+
+/** True when a code is a well-formed call refused by domain rules. */
+export function isDomainRejectionCode(code: string): boolean {
+  return DOMAIN_REJECTION_CODE_SET.has(code);
+}
+
+/** True when a code denotes a harness fault rather than an agent-facing outcome. */
+export function isHarnessFaultCode(code: string): boolean {
+  return HARNESS_FAULT_CODE_SET.has(code);
+}
 
 /** True when a code is one the dispatcher can emit without a handler. */
 export function isBoundaryResultCode(code: string): boolean {

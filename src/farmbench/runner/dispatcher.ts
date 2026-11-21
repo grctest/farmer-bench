@@ -46,8 +46,13 @@ import {
   standardSystemNames,
 } from '../engine/systems.ts';
 import type { TickSystemName } from '../engine/tick.ts';
+import { OWNER_RECOVERY_DAYS } from '../engine/wellbeing-system.ts';
 import type { RunCheckpoint, RunStore } from '../persistence/run-store.ts';
-import { availableToolsForState, findTool } from '../tools/registry.ts';
+import {
+  availableToolsForState,
+  findTool,
+  toolAcceptsDryRun,
+} from '../tools/registry.ts';
 import {
   asRecord,
   normalizeToolArgKeys,
@@ -283,6 +288,18 @@ export function createSession(
   persistence?: SessionPersistence,
   options: SessionOptions = {},
 ): ToolSession {
+  if (run.state.extendedSystems?.marketRhythm === undefined) {
+    const extended = run.state.extendedSystems;
+    if (extended === undefined) {
+      (run.state as { extendedSystems?: unknown }).extendedSystems = {
+        marketRhythm: { appliedReports: [] },
+      };
+    } else {
+      (extended as { marketRhythm?: unknown }).marketRhythm = {
+        appliedReports: [],
+      };
+    }
+  }
   phaseCapacity(
     run.state.clock,
     capacityResourcesForState(run.state, capacityResources),
@@ -307,7 +324,9 @@ export function createSession(
       : { inspectionProbability: options.inspectionProbability }),
     ...(run.catalog.competitors === undefined
       ? {}
-      : { competitors: createCompetitorSystem(run.catalog.competitors) }),
+      : {
+          competitors: createCompetitorSystem(run.catalog.competitors),
+        }),
     gridWorld,
   };
   return {
@@ -389,12 +408,17 @@ function availableToolsForSession(session: ToolSession) {
   const phase = sessionPhase(session);
   const tools = availableToolsForState(session.run.state, phase);
   if (phase !== 'reflection') return tools;
-  return tools.filter(
-    (tool) =>
+  return tools.filter((tool) => {
+    if (
       tool.domain === 'memory' ||
       tool.name === 'end_day' ||
-      tool.name === 'reflect',
-  );
+      tool.name === 'reflect'
+    ) {
+      return true;
+    }
+    if (tool.name === 'get_observation') return false;
+    return tool.readOnly === true || tool.name.startsWith('get_');
+  });
 }
 
 /** Returns the farm state currently held by a tool session. */
@@ -511,6 +535,8 @@ function envelope<TData>(
 /** Structured rejection options exchanged between dispatcher helpers. */
 interface RejectionOptions {
   readonly chargeRound: boolean;
+  /** Read-only reads rejected in reflection must not consume the exit budget. */
+  readonly readOnly?: boolean;
 }
 
 /** Rejected tool envelope. */
@@ -520,7 +546,9 @@ function rejectedToolEnvelope(
   data: unknown,
   options: RejectionOptions,
 ): ToolEnvelope {
-  if (options.chargeRound) chargeSessionRound(session);
+  const exempt =
+    options.readOnly === true && sessionPhase(session) === 'reflection';
+  if (options.chargeRound && !exempt) chargeSessionRound(session);
   return envelope(session, false, code, data);
 }
 
@@ -627,6 +655,36 @@ type IdempotencySession = Pick<
   'run' | 'reflectionPhase' | 'roundsUsed'
 >;
 
+/** Recursively removes undefined values so canonical hashing never throws. */
+function stripUndefinedValues(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) =>
+      entry === undefined ? null : stripUndefinedValues(entry),
+    );
+  }
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry !== undefined) result[key] = stripUndefinedValues(entry);
+    }
+    return result;
+  }
+  return value;
+}
+
+/** True when any argument value is undefined at any depth. */
+function hasUndefinedArg(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((entry) => entry === undefined || hasUndefinedArg(entry));
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.values(value).some(
+      (entry) => entry === undefined || hasUndefinedArg(entry),
+    );
+  }
+  return false;
+}
+
 /**
  * Composite key: a reused `callId` with different args no longer replays a
  * stale envelope, while the same id + args stays idempotent across rounds in a
@@ -640,7 +698,7 @@ function idempotencyKey(
 ): string {
   const digest = canonicalHash({
     name,
-    args: args ?? null,
+    args: stripUndefinedValues(args ?? null),
     phase: session.reflectionPhase
       ? 'reflection'
       : session.run.state.clock.phase,
@@ -818,14 +876,45 @@ export function invokeToolCore(
     return result;
   }
 
+  const rejectionRead = tool.readOnly === true || name.startsWith('get_');
+  if (asRecord(args)['dry_run'] === true && !toolAcceptsDryRun(name)) {
+    const result = rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      {
+        tool: name,
+        issues: [
+          {
+            path: '/dry_run',
+            message: 'dry_run is not supported for this tool',
+          },
+        ],
+      },
+      { chargeRound: countRound, readOnly: rejectionRead },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+  if (hasUndefinedArg(args)) {
+    const result = rejectedToolEnvelope(
+      session,
+      'VALIDATION_ERROR',
+      {
+        tool: name,
+        issues: [
+          { path: '/', message: 'tool args must not contain undefined values' },
+        ],
+      },
+      { chargeRound: countRound, readOnly: rejectionRead },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
   const clockPhase = session.run.state.clock.phase;
-  // Dry-run previews execute against cloned state without mutating the farm,
-  // so they stay available at night; only real mutations are phase-gated.
-  const isDryRunPreview = asRecord(args)['dry_run'] === true;
   if (
     phase !== 'reflection' &&
     !isInteractivePhase(clockPhase) &&
-    !isDryRunPreview &&
     tool.readOnly !== true &&
     !name.startsWith('get_') &&
     name !== 'end_phase' &&
@@ -852,13 +941,28 @@ export function invokeToolCore(
       blockedCapability,
     ) === true
   ) {
+    const injury = session.run.state.extendedSystems?.ownerInjury;
+    const crewHired =
+      session.run.state.labour?.workers.filter((worker) => worker.employed)
+        .length ?? 0;
+    const severity = injury?.severity;
+    const recoveryDays =
+      typeof severity === 'number'
+        ? (OWNER_RECOVERY_DAYS[severity as keyof typeof OWNER_RECOVERY_DAYS] ??
+          injury?.recoveryDaysRemaining ??
+          0)
+        : (injury?.recoveryDaysRemaining ?? 0);
     const result = rejectedToolEnvelope(
       session,
       'OWNER_CAPABILITY_BLOCKED',
       {
         tool: name,
         capability: blockedCapability,
-        alternatives: ['assign_task', 'delegate_work_order', 'hire_worker'],
+        alternatives:
+          crewHired === 0
+            ? ['get_owner_status', 'end_day']
+            : ['assign_task', 'delegate_work_order', 'hire_worker'],
+        expectedRecoveryDay: session.run.state.clock.day + recoveryDays,
       },
       { chargeRound: countRound },
     );
@@ -916,7 +1020,7 @@ export function invokeToolCore(
           ? { enablingTool: 'hire_worker' }
           : {}),
       },
-      { chargeRound: countRound },
+      { chargeRound: countRound, readOnly: rejectionRead },
     );
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;
@@ -967,6 +1071,7 @@ export function invokeToolCore(
   }
 
   if (name === 'end_day') {
+    const wasReflecting = session.reflectionPhase;
     if (session.reflectionPhase) {
       rememberReflectionResolution(session);
       persistReflectionResolution(session, 'end_day');
@@ -1000,6 +1105,16 @@ export function invokeToolCore(
     const result = envelope(session, true, 'OK', {
       phase: session.run.state.clock.phase,
       day: session.run.state.clock.day,
+      ...(wasReflecting
+        ? {}
+        : {
+            skippedDay: {
+              cause: 'end_day outside reflection advances a full day',
+              phase: session.run.state.clock.phase,
+              day: session.run.state.clock.day,
+              enablingTool: 'end_phase',
+            },
+          }),
     });
     if (callId !== undefined) session.idempotency.set(callId, result);
     return result;

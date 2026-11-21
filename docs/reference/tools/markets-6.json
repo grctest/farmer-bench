@@ -1,14 +1,14 @@
 [
   {
-    "name": "close_position",
-    "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
+    "name": "sell_forage",
+    "description": "Sell a baled hay or silage inventory lot at its catalog price, adjusted by any recorded forage test RFV. Caller-supplied prices are ignored.",
     "domain": "markets",
-    "action": "close_position",
+    "action": "sell_forage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "close_positionInput",
-      "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
+      "title": "sell_forageInput",
+      "description": "Sell a baled hay or silage inventory lot at its catalog price, adjusted by any recorded forage test RFV. Caller-supplied prices are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -51,6 +51,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -83,7 +86,6 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -103,18 +105,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -145,9 +146,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -157,11 +160,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -209,13 +208,6 @@
         "policy_id": {
           "type": "string"
         },
-        "position": {},
-        "positionId": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -224,9 +216,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -249,6 +238,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -277,9 +269,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -292,11 +281,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -305,9 +292,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -321,7 +305,7 @@
       }
     },
     "outputSchema": {
-      "title": "close_positionOutput",
+      "title": "sell_forageOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -345,15 +329,15 @@
     }
   },
   {
-    "name": "send_to_processing",
-    "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
+    "name": "sell_product",
+    "description": "Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.",
     "domain": "markets",
-    "action": "process",
+    "action": "sell_product",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "send_to_processingInput",
-      "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
+      "title": "sell_productInput",
+      "description": "Sell livestock products at catalog prices; extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -394,6 +378,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -448,12 +435,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -490,9 +479,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -570,6 +561,9 @@
         "program_id": {
           "type": "string"
         },
+        "qty": {
+          "type": "number"
+        },
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -590,6 +584,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -621,7 +618,6 @@
         "to_day": {
           "type": "number"
         },
-        "transport": {},
         "travelCents": {
           "type": "number"
         },
@@ -634,6 +630,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -663,7 +660,7 @@
       }
     },
     "outputSchema": {
-      "title": "send_to_processingOutput",
+      "title": "sell_productOutput",
       "type": "object",
       "properties": {
         "ok": {

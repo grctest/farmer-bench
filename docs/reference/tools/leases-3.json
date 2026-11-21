@@ -12,6 +12,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "leaseId": {
+          "type": "string"
+        },
+        "lease_id": {
+          "type": "string"
+        },
         "acres": {
           "type": "number"
         },
@@ -50,6 +56,9 @@
         },
         "bushels": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -105,12 +114,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "flexSharePct": {
           "type": "number"
         },
@@ -150,12 +161,14 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputCostCents": {
           "type": "number"
         },
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -167,12 +180,6 @@
         },
         "landlordSharePct": {
           "type": "number"
-        },
-        "leaseId": {
-          "type": "string"
-        },
-        "lease_id": {
-          "type": "string"
         },
         "limit": {},
         "lineId": {
@@ -265,6 +272,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -308,6 +318,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -329,8 +340,54 @@
         },
         "zone_id": {
           "type": "string"
+        },
+        "seed_units": {
+          "type": "number"
+        },
+        "seedUnits": {
+          "type": "number"
+        },
+        "rate_l_ac": {},
+        "rateLPerAc": {},
+        "rate_lb_ac": {},
+        "rateLbPerAc": {},
+        "mm": {
+          "type": "number"
+        },
+        "depthMm": {
+          "type": "number"
+        },
+        "depth_mm": {
+          "type": "number"
+        },
+        "operator": {}
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "leaseId"
+              ],
+              "properties": {
+                "leaseId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "lease_id"
+              ],
+              "properties": {
+                "lease_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
         }
-      }
+      ]
     },
     "outputSchema": {
       "title": "settle_crop_shareOutput",
@@ -357,15 +414,15 @@
     }
   },
   {
-    "name": "enroll_crp",
-    "description": "Enroll an owned parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled.",
+    "name": "get_lease_status",
+    "description": "Return the current lease agreements with structure, annual rent, installments, notice/renewal days and the next rent due date.",
     "domain": "leases",
-    "action": "enroll_crp",
-    "phase": "M/A/E",
+    "action": "get_lease_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "enroll_crpInput",
-      "description": "Enroll an owned parcel in CRP cover; pays a provisional annual rental and blocks cash-crop planting while enrolled.",
+      "title": "get_lease_statusInput",
+      "description": "Return the current lease agreements with structure, annual rent, installments, notice/renewal days and the next rent due date.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -408,6 +465,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -440,7 +500,6 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -460,18 +519,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -502,9 +560,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -514,11 +574,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -560,16 +616,10 @@
         "outputProductId": {
           "type": "string"
         },
-        "parcelId": {
-          "type": "string"
-        },
         "policyId": {
           "type": "string"
         },
         "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
           "type": "string"
         },
         "priceCents": {
@@ -580,9 +630,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -605,6 +652,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -633,9 +683,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -648,11 +695,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -661,9 +706,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -673,7 +715,7 @@
       }
     },
     "outputSchema": {
-      "title": "enroll_crpOutput",
+      "title": "get_lease_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

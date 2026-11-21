@@ -10,11 +10,14 @@ import {
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   establishBlock,
+  harvestBlock,
   isPerennialCropId,
   perennialBlockAlerts,
   perennialBlockFactor,
   pruneBlock,
   recordBlockYield,
+  removeBlock,
+  sellPerennialFruitLot,
   thinFruit,
 } from '../../../src/farmbench/engine/perennial-blocks.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -193,6 +196,99 @@ describe('orchard and perennial husbandry', () => {
       trainingSystem: 'open_center',
     });
     expect(bad.code).toBe('UNKNOWN_PRODUCT');
+  });
+
+  test('removal is NAV-neutral and care on a blockless field is precise', () => {
+    const state = appleBlock();
+    const structure = state.structures.find(
+      (item) => item.id === `PERENNIAL-${FIELD}`,
+    );
+    if (structure === undefined) throw new TypeError('missing block asset');
+    const cashBefore = state.finance.cashCents;
+    const removed = removeBlock(state, FIELD, state.clock);
+    expect(removed.ok).toBe(true);
+    if (!removed.ok) throw new TypeError('removal failed');
+    expect(removed.data['salvageValueCents']).toBe(structure.resaleValueCents);
+    expect(removed.state.finance.cashCents).toBe(
+      cashBefore + structure.resaleValueCents,
+    );
+    expect(
+      removed.state.structures.some((item) => item.id === structure.id),
+    ).toBe(false);
+    expect(pruneBlock(removed.state, FIELD, state.clock)).toEqual({
+      ok: false,
+      code: 'NO_PERENNIAL_BLOCK',
+    });
+    expect(thinFruit(removed.state, FIELD, 60, state.clock)).toEqual({
+      ok: false,
+      code: 'NO_PERENNIAL_BLOCK',
+    });
+  });
+
+  test('perennial profiles, care windows and occupied fields are disclosed', async () => {
+    const run = await createRun({ seed: 'orchard-disclosure' });
+    const profilesSession = createSession(run);
+    const profiles = await invokeTool(
+      profilesSession,
+      'get_perennial_profiles',
+      {},
+    );
+    expect(profiles.code).toBe('OK');
+    const payload = profiles.data as { profiles: unknown[] };
+    expect(payload.profiles).toHaveLength(4);
+
+    const orchard = appleBlock();
+    const blockedSession = createSession({
+      ...run,
+      state: {
+        ...orchard,
+        clock: { ...orchard.clock, day: 200 },
+      },
+    });
+    const care = await invokeTool(blockedSession, 'prune_perennial_block', {
+      fieldId: FIELD,
+    });
+    expect(care.code).toBe('PRECONDITION_FAILED');
+    expect(
+      (care.data as Record<string, unknown>)['expectedWindow'],
+    ).toBeDefined();
+    const plant = await invokeTool(blockedSession, 'plant_field', {
+      fieldId: FIELD,
+      cropId: 'corn',
+      seed_units: 100,
+    });
+    expect(plant.code).toBe('PRECONDITION_FAILED');
+    expect((plant.data as Record<string, unknown>)['reason']).toBe(
+      'BLOCK_FIELD_OCCUPIED',
+    );
+  });
+
+  test('a harvested fruit lot settles for cash at its book value', async () => {
+    const established = appleBlock();
+    const bearingClock = { ...established.clock, yearIndex: 4, day: 200 };
+    const harvested = harvestBlock(established, FIELD, bearingClock, SEED);
+    expect(harvested.ok).toBe(true);
+    if (!harvested.ok) throw new TypeError('harvest failed');
+    const lotId = harvested.data['lotId'] as string;
+    const cashBefore = harvested.state.finance.cashCents;
+    const sold = sellPerennialFruitLot(harvested.state, lotId, bearingClock);
+    expect(sold.ok).toBe(true);
+    if (!sold.ok) throw new TypeError('sale failed');
+    expect(sold.state.finance.cashCents).toBeGreaterThan(cashBefore);
+    expect(sold.state.inventory.find((lot) => lot.id === lotId)?.quantity).toBe(
+      0,
+    );
+    expect(() => assertStateInvariants(sold.state)).not.toThrow();
+
+    const run = await createRun({ seed: 'orchard-fruit-sale' });
+    const session = createSession({
+      ...run,
+      state: harvested.state,
+    });
+    const dispatched = await invokeTool(session, 'sell_perennial_fruit', {
+      lotId,
+    });
+    expect(dispatched.code).toBe('OK');
   });
 });
 

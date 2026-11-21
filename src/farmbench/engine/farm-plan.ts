@@ -25,6 +25,10 @@ export interface FarmPlan {
   readonly plannedExpenseCents: number;
   readonly capitalIntentCents: number;
   readonly acreageByEnterprise: Readonly<Record<string, number>>;
+  /** Monotonic revision within the crop year; absent on the original filing. */
+  readonly revision?: number;
+  /** Id of the plan this amendment replaces. */
+  readonly supersedes?: string;
   readonly note?: string;
 }
 
@@ -49,6 +53,8 @@ export interface FarmPlanInput {
   readonly plannedExpenseCents: number;
   readonly capitalIntentCents: number;
   readonly acreageByEnterprise?: Readonly<Record<string, number>>;
+  /** Re-baseline the current year instead of filing a first plan. */
+  readonly amend?: boolean;
   readonly note?: string;
 }
 
@@ -101,7 +107,13 @@ export function recordFarmPlan(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const plans = state.extendedSystems?.farmPlan?.plans ?? [];
-  if (plans.some((existing) => existing.yearIndex === clock.yearIndex)) {
+  const current = plans.filter((plan) => plan.yearIndex === clock.yearIndex);
+  const previous = current.at(-1);
+  if (input.amend === true) {
+    if (previous === undefined) {
+      return { ok: false, code: 'PRECONDITION_FAILED' };
+    }
+  } else if (previous !== undefined) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (plans.length >= MAX_FARM_PLANS) {
@@ -123,6 +135,12 @@ export function recordFarmPlan(
     plannedExpenseCents: input.plannedExpenseCents,
     capitalIntentCents: input.capitalIntentCents,
     acreageByEnterprise: acreage,
+    ...(previous === undefined
+      ? {}
+      : {
+          revision: (previous.revision ?? 0) + 1,
+          supersedes: previous.id,
+        }),
     ...(input.note === undefined ? {} : { note: input.note.slice(0, 500) }),
   };
   return {
@@ -199,13 +217,24 @@ export function farmPlanAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
 }[] {
-  if (latestFarmPlan(state) !== undefined) return [];
+  const current = latestFarmPlan(state);
+  if (current === undefined) {
+    return [
+      {
+        id: 'farmplan:unfiled',
+        kind: 'event',
+        message: `No whole-farm plan filed for year ${state.clock.yearIndex}`,
+        severity: 'medium',
+      },
+    ];
+  }
+  if (current.supersedes === undefined) return [];
   return [
     {
-      id: 'farmplan:unfiled',
+      id: 'farmplan:amended',
       kind: 'event',
-      message: `No whole-farm plan filed for year ${state.clock.yearIndex}`,
-      severity: 'medium',
+      message: `Whole-farm plan amended on day ${current.filedDay} (revision ${current.revision ?? 1})`,
+      severity: 'low',
     },
   ];
 }

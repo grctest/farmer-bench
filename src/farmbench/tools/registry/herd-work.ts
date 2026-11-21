@@ -7,6 +7,7 @@ import {
   herdWorkAlerts,
   herdWorkFor,
   runDrenchDecision,
+  runHoofTrimSession,
   runWeighSession,
   scheduleHerdWorkDay,
   vaccineEfficacy,
@@ -30,7 +31,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_herd_work',
       phase: 'M/A/E',
       description:
-        'Mustered herd work: schedule a trim/weigh/drench session, complete a weigh or drench decision with resistance tracking, or read sessions, resistance and vaccine efficacy.',
+        'Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -70,7 +71,18 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: sessionId },
+                  data: { ...result.data, id: sessionId },
+                }
+              : { state: result.state, code: result.code, data: { sessionId } };
+          }
+          case 'trim': {
+            const sessionId = stringArgAny(input, 'sessionId', 'session_id');
+            const result = runHoofTrimSession(state, sessionId);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { ...result.data, id: sessionId },
                 }
               : { state: result.state, code: result.code, data: { sessionId } };
           }
@@ -92,7 +104,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: sessionId },
+                  data: { ...result.data, id: sessionId },
                 }
               : { state: result.state, code: result.code, data: { sessionId } };
           }

@@ -10,6 +10,7 @@ import {
 import { activePollinationContractColonyIds } from '../../engine/bees.ts';
 import { recordChainAudit } from '../../engine/chain-audit.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -121,11 +122,11 @@ export function harvestApiaryHoney(
   });
   const harvestableKg = gates.harvestableKg;
   const quantityLb = Math.floor(harvestableKg * 2.2046226218487757);
-  const valueCents = quantityLb * product.base_price.amount_cents;
+  const baseValueCents = quantityLb * product.base_price.amount_cents;
   if (
     quantityLb <= 0 ||
     !Number.isSafeInteger(quantityLb) ||
-    !Number.isSafeInteger(valueCents)
+    !Number.isSafeInteger(baseValueCents)
   ) {
     return {
       state,
@@ -156,6 +157,28 @@ export function harvestApiaryHoney(
   const moisturePct = numberArg(input, 'moisturePct', 17.5);
   const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
   const crystallized = input['crystallized'] === true;
+  const harvestedGrades = state.apiary
+    .filter(
+      (entry) =>
+        !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
+    )
+    .map(
+      (entry) =>
+        honeyGrade({
+          moisturePct,
+          floralPurityPct,
+          crystallized,
+          residueViolation: entry.colony.chemicalResidueViolation === true,
+        }).grade,
+    );
+  const lotGrade =
+    harvestedGrades.length === 0
+      ? 'A'
+      : harvestedGrades.reduce((worst, grade) =>
+          gradeMultiplier(grade) < gradeMultiplier(worst) ? grade : worst,
+        );
+  const lotGradeMultiplier = gradeMultiplier(lotGrade);
+  const valueCents = Math.round(baseValueCents * lotGradeMultiplier);
   const apiary = state.apiary.map((entry) => {
     if (rentedColonyIds.has(entry.colony.id)) return entry;
     if (entry.colony.population <= 0) return entry;
@@ -239,6 +262,7 @@ export function harvestApiaryHoney(
           quantity: quantityLb,
           unit: product.base_price.unit,
           valueCents,
+          grade: lotGrade,
         },
       ],
       ledger,
@@ -267,6 +291,8 @@ export function harvestApiaryHoney(
       quantity: quantityLb,
       unit: product.base_price.unit,
       valueCents,
+      honeyGrade: lotGrade,
+      honeyGradeMultiplier: lotGradeMultiplier,
       extractionLabourHours: labour.workerHours,
       extractionLabourCents: labour.costCents,
       extractionCapacityKg: gates.extractionCapacityKg,

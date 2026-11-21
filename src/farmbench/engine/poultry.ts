@@ -7,6 +7,7 @@
 // @lat: [[livestock#Poultry lifecycle and hatchery]]
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { checkHousingCapacity, housingOccupancy } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import type {
@@ -255,7 +256,16 @@ export function placeChicks(
   if (batch.birdCount > 0)
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 0;
-  if (herd.head + batch.hatched > cap) {
+  const housing = state.housings?.find((item) => item.id === herd.housingId);
+  if (housing !== undefined) {
+    const assigned =
+      housingOccupancy(state.housings ?? [], state.livestock).get(housing.id) ??
+      0;
+    const capacity = checkHousingCapacity(housing, assigned, batch.hatched);
+    if (!capacity.ok) {
+      return { ok: false, state, code: capacity.code };
+    }
+  } else if (herd.head + batch.hatched > cap) {
     return { ok: false, state, code: 'HOUSING_FULL' };
   }
   const batches = [...cycle.batches];
@@ -361,6 +371,20 @@ export function layerLayMultiplier(batch: PoultryBatchState): number {
   return Math.round(lightFactor * shellFactor * age * 1000) / 1000;
 }
 
+/** Active laying batch and its per-head production factor for the daily tick. */
+export function layerProductionFactor(herd: HerdState): {
+  readonly layingHead: number;
+  readonly multiplier: number;
+} {
+  const batch = herd.poultryCycle?.batches.find(
+    (candidate) => candidate.phase === 'laying',
+  );
+  if (batch === undefined) return { layingHead: 0, multiplier: 0 };
+  const multiplier =
+    batch.moltDay !== undefined ? 0.15 : layerLayMultiplier(batch);
+  return { layingHead: Math.max(0, batch.birdCount), multiplier };
+}
+
 /** Night pass: rearing transitions, photoperiod effects and molt recovery. */
 export function advanceLayerProgramNight(
   state: FarmState,
@@ -411,25 +435,8 @@ export function advanceLayerProgramNight(
       }
       return batch;
     });
-    const laying = batches.find((batch) => batch.phase === 'laying');
-    const multiplier =
-      laying === undefined
-        ? 1
-        : laying.moltDay !== undefined
-          ? 0.15
-          : layerLayMultiplier(laying);
-    const productUnits =
-      multiplier < 1
-        ? Math.floor((herd.productUnits ?? 0) * multiplier)
-        : herd.productUnits;
-    if (!changed && productUnits === herd.productUnits) continue;
+    if (!changed) continue;
     next = withCycle(next, herd.id, { ...cycle, batches });
-    const updatedHerd = herdById(next, herd.id);
-    if (updatedHerd === undefined) continue;
-    next = withHerd(next, herd.id, {
-      ...updatedHerd,
-      ...(productUnits === undefined ? {} : { productUnits }),
-    });
   }
   return next;
 }
@@ -449,6 +456,8 @@ export function poultryAlerts(state: FarmState): readonly {
   }[] = [];
   for (const herd of state.livestock) {
     for (const batch of herd.poultryCycle?.batches ?? []) {
+      const setOrdinal = (batch.setYearIndex ?? 0) * 365 + (batch.setDay ?? 0);
+      const now = state.clock.yearIndex * 365 + state.clock.day;
       if (
         batch.phase === 'rearing' &&
         batch.hatched > 0 &&
@@ -457,9 +466,44 @@ export function poultryAlerts(state: FarmState): readonly {
         alerts.push({
           id: `poultry:place:${batch.id}`,
           kind: 'event',
-          message: `Chicks from ${batch.id} need placement`,
+          message: `Chicks from ${batch.id} need placement (manage_poultry action:place)`,
           severity: 'high',
         });
+      } else if (
+        batch.phase === 'incubating' &&
+        now - setOrdinal >= INCUBATION_DAYS
+      ) {
+        alerts.push({
+          id: `poultry:hatch:${batch.id}`,
+          kind: 'event',
+          message: `Incubator batch ${batch.id} is due to hatch`,
+          severity: 'medium',
+        });
+      } else if (batch.phase === 'laying') {
+        if (batch.moltDay !== undefined) {
+          alerts.push({
+            id: `poultry:molt:${batch.id}`,
+            kind: 'event',
+            message: `${herd.id} is in forced molt; egg output is suppressed until recovery`,
+            severity: 'medium',
+          });
+        }
+        if ((batch.shellQualityPct ?? 96) < 80) {
+          alerts.push({
+            id: `poultry:shell:${batch.id}`,
+            kind: 'event',
+            message: `${herd.id} shell quality is ${batch.shellQualityPct ?? 96}%: eggs grade below top price`,
+            severity: 'medium',
+          });
+        }
+        if ((batch.photoperiodHours ?? 12) < STIMULATORY_LIGHT_HOURS) {
+          alerts.push({
+            id: `poultry:light:${batch.id}`,
+            kind: 'event',
+            message: `${herd.id} light is below ${STIMULATORY_LIGHT_HOURS}h: raise photoperiod to lift lay rate`,
+            severity: 'low',
+          });
+        }
       }
     }
   }

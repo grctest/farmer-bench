@@ -397,7 +397,7 @@
       "purchase_price_cents": 3500000,
       "used_price_cents": 1837500,
       "lease_cents_per_month": 78750,
-      "capabilities": ["bale_straw"],
+      "capabilities": ["bale_straw", "bale_forage"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",
@@ -640,7 +640,12 @@
       "purchase_price_cents": 1200000,
       "used_price_cents": 630000,
       "lease_cents_per_month": 27000,
-      "capabilities": ["harvest", "terminate_cover"],
+      "capabilities": [
+        "harvest",
+        "terminate_cover",
+        "mow_forage",
+        "rake_forage"
+      ],
       "crop_scope": ["alfalfa", "cover_mix"],
       "provenance": {
         "source": "estimate",

@@ -300,9 +300,24 @@ export interface SpecialtyProgrammeTerms {
   readonly name: string;
   /** Paperwork the premium pays for (mirrors the offers rows). */
   readonly documents: readonly string[];
+  /** Seed SKUs eligible for the programme's premium; empty when seed is not gated. */
+  readonly approvedSkuIds: readonly string[];
   readonly premiumText: string;
   readonly obligations: readonly string[];
   readonly traps: readonly string[];
+}
+
+/** Whether a seed SKU is on a programme's approved list. */
+export function isApprovedSeedSku(
+  programmeId: string,
+  skuId: string | undefined,
+): boolean {
+  if (skuId === undefined) return false;
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms === undefined) return false;
+  return terms.approvedSkuIds.includes(skuId);
 }
 
 /**
@@ -320,6 +335,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'cleanout_log',
       'off_type_sample',
     ],
+    approvedSkuIds: ['seed-corn'],
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -342,6 +358,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'cleanout_log',
       'off_type_sample',
     ],
+    approvedSkuIds: ['seed-soybean'],
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -364,6 +381,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
       'malting_spec',
     ],
+    approvedSkuIds: ['seed-barley'],
     premiumText:
       'Contract price on in-spec grain; failed spec falls back to feed price less discount.',
     obligations: [
@@ -384,6 +402,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'cleanout_log',
       'off_type_sample',
     ],
+    approvedSkuIds: ['seed-soybean'],
     premiumText:
       'Premium per bushel, sometimes with a fixed delivery window; segregated storage required.',
     obligations: [
@@ -396,6 +415,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     programmeId: 'ethanol_processor',
     name: 'Ethanol-plant and processor delivery programme',
     documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
+    approvedSkuIds: [],
     premiumText:
       'Basis premium for delivery inside the contracted period or slot.',
     obligations: [
@@ -417,4 +437,88 @@ export function specialtyProgrammeTerms(
     throw new RangeError(`unknown specialty programme: ${programmeId}`);
   }
   return terms;
+}
+
+/**
+ * Identity evidence persisted on an IP field or lot. Tools fill these fields
+ * from plant/settle actions; each gate is only as strong as the record kept.
+ */
+export interface SpecialtyIdentityRecord {
+  readonly approvedSkuId?: string;
+  readonly isolationDistanceM?: number;
+  readonly isolationRequiredM?: number;
+  readonly cleanoutHoursLogged?: number;
+  readonly cleanoutHoursRequired?: number;
+  readonly offTypePct?: number;
+  readonly refugeAcres?: number;
+  readonly refugeTotalAcres?: number;
+  readonly stewardshipAuditPassed?: boolean;
+}
+
+/** Per-gate result for one identity-preservation settlement claim. */
+export interface SpecialtyIdentityGates {
+  readonly approvedSku: boolean;
+  readonly isolation: boolean;
+  readonly cleanout: boolean;
+  readonly offType: boolean;
+  readonly refuge: boolean;
+  readonly audit: boolean;
+  readonly allMet: boolean;
+}
+
+/**
+ * Validates a persisted IP record against the programme's paperwork. Gates
+ * whose document is not part of the programme are waived; gates with a document
+ * but no recorded evidence fail closed.
+ */
+export function specialtyIdentityGates(
+  programmeId: string,
+  record: SpecialtyIdentityRecord,
+): SpecialtyIdentityGates {
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms === undefined) {
+    throw new RangeError(`unknown specialty programme: ${programmeId}`);
+  }
+  const has = (documentId: string): boolean =>
+    terms.documents.includes(documentId);
+  const approvedSku =
+    terms.approvedSkuIds.length === 0 ||
+    (record.approvedSkuId !== undefined &&
+      isApprovedSeedSku(programmeId, record.approvedSkuId));
+  const isolation =
+    !has('isolation_record') ||
+    (record.isolationDistanceM !== undefined &&
+      record.isolationRequiredM !== undefined &&
+      isolationDistanceMet(
+        record.isolationDistanceM,
+        record.isolationRequiredM,
+      ));
+  const cleanout =
+    !has('cleanout_log') ||
+    (record.cleanoutHoursLogged !== undefined &&
+      record.cleanoutHoursRequired !== undefined &&
+      cleanoutComplete(
+        record.cleanoutHoursLogged,
+        record.cleanoutHoursRequired,
+      ));
+  const offType =
+    !has('off_type_sample') ||
+    (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
+  const refuge =
+    record.refugeTotalAcres === undefined ||
+    (record.refugeAcres !== undefined &&
+      refugeComplianceMet(record.refugeAcres, record.refugeTotalAcres));
+  const audit =
+    terms.approvedSkuIds.length === 0 || record.stewardshipAuditPassed === true;
+  const gates = {
+    approvedSku,
+    isolation,
+    cleanout,
+    offType,
+    refuge,
+    audit,
+  };
+  return { ...gates, allMet: Object.values(gates).every(Boolean) };
 }

@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_fsa_payment",
-    "description": "Return FSA payment. Calculator mode (baseAcres/rate/enrolled) or ARC/PLC mode (programId arc_plc + crop: uses the recorded election, base acres, APH yield, and the market-vs-reference shortfall).",
+    "name": "schedule_coop_capital_call",
+    "description": "Schedule a co-op capital call for Night settlement instead of posting it now. The call is a known payable in get_upcoming_obligations and is posted as cash into co-op equity by the Night sweep; no ledger cash moves until then.",
     "domain": "finance",
-    "action": "get_fsa",
-    "phase": "*",
+    "action": "schedule_coop_capital_call",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_fsa_paymentInput",
-      "description": "Return FSA payment. Calculator mode (baseAcres/rate/enrolled) or ARC/PLC mode (programId arc_plc + crop: uses the recorded election, base acres, APH yield, and the market-vs-reference shortfall).",
+      "title": "schedule_coop_capital_callInput",
+      "description": "Schedule a co-op capital call for Night settlement instead of posting it now. The call is a known payable in get_upcoming_obligations and is posted as cash into co-op equity by the Night sweep; no ledger cash moves until then.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,9 +39,6 @@
         "assetId": {
           "type": "string"
         },
-        "baseAcres": {
-          "type": "number"
-        },
         "batchId": {
           "type": "string"
         },
@@ -52,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -86,7 +86,6 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -102,23 +101,21 @@
         "endDay": {
           "type": "number"
         },
-        "enrolled": {},
         "eventId": {
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -149,9 +146,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -161,11 +160,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -207,14 +202,10 @@
         "outputProductId": {
           "type": "string"
         },
-        "paymentRateCentsPerAcre": {},
         "policyId": {
           "type": "string"
         },
         "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
           "type": "string"
         },
         "priceCents": {
@@ -225,13 +216,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program": {},
-        "programId": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -255,6 +239,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -267,7 +254,6 @@
         "speciesId": {
           "type": "string"
         },
-        "spotCheck": {},
         "standPlanId": {
           "type": "string"
         },
@@ -283,9 +269,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -298,11 +281,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -311,9 +292,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -327,7 +305,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_fsa_paymentOutput",
+      "title": "schedule_coop_capital_callOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -351,15 +329,15 @@
     }
   },
   {
-    "name": "record_arc_benchmark",
-    "description": "Record per-crop ARC base history and the benchmark revenue the Night ARC/PLC posting prices ARC elections from (rates stay Lane-A review items).",
+    "name": "record_coop_failure",
+    "description": "Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.",
     "domain": "finance",
-    "action": "record_arc_benchmark",
+    "action": "record_coop_failure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_arc_benchmarkInput",
-      "description": "Record per-crop ARC base history and the benchmark revenue the Night ARC/PLC posting prices ARC elections from (rates stay Lane-A review items).",
+      "title": "record_coop_failureInput",
+      "description": "Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -402,6 +380,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -434,7 +415,6 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
         "daysLate": {},
         "deniedCents": {
           "type": "number"
@@ -454,18 +434,17 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
-          "type": "number"
-        },
-        "from_day": {
           "type": "number"
         },
         "fuelCents": {
@@ -496,9 +475,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -508,11 +489,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -560,14 +537,7 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
-        "price": {},
         "priceCents": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
           "type": "number"
         },
         "product": {},
@@ -575,9 +545,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -600,6 +567,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -628,9 +598,6 @@
         "toDay": {
           "type": "number"
         },
-        "to_day": {
-          "type": "number"
-        },
         "travelCents": {
           "type": "number"
         },
@@ -643,11 +610,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -656,11 +621,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
-        "yields": {},
-        "yieldsBuPerAcre": {},
         "zoneId": {
           "type": "string"
         },
@@ -674,7 +634,7 @@
       }
     },
     "outputSchema": {
-      "title": "record_arc_benchmarkOutput",
+      "title": "record_coop_failureOutput",
       "type": "object",
       "properties": {
         "ok": {

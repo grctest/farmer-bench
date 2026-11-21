@@ -1,14 +1,14 @@
 [
   {
-    "name": "appeal_contract_default",
-    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+    "name": "send_to_processing",
+    "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
     "domain": "markets",
-    "action": "appeal_default",
+    "action": "process",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "appeal_contract_defaultInput",
-      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+      "title": "send_to_processingInput",
+      "description": "Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash 14 days later.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -48,8 +48,10 @@
         "bin_id": {
           "type": "string"
         },
-        "buyer": {},
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -104,12 +106,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -146,9 +150,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -247,6 +253,9 @@
         "scheduledDay": {
           "type": "number"
         },
+        "sessionId": {
+          "type": "string"
+        },
         "shares": {},
         "site": {},
         "siteId": {
@@ -277,6 +286,7 @@
         "to_day": {
           "type": "number"
         },
+        "transport": {},
         "travelCents": {
           "type": "number"
         },
@@ -289,6 +299,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -318,7 +329,7 @@
       }
     },
     "outputSchema": {
-      "title": "appeal_contract_defaultOutput",
+      "title": "send_to_processingOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -342,15 +353,15 @@
     }
   },
   {
-    "name": "get_market_standing",
-    "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+    "name": "get_input_market",
+    "description": "Return input market availability and discounts.",
     "domain": "markets",
-    "action": "get_market_standing",
+    "action": "get_input_market",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_market_standingInput",
-      "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
+      "title": "get_input_marketInput",
+      "description": "Return input market availability and discounts.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -393,6 +404,9 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -431,6 +445,9 @@
           "type": "number"
         },
         "description": {},
+        "discountRate": {
+          "type": "number"
+        },
         "distanceKm": {
           "type": "number"
         },
@@ -445,12 +462,14 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -487,9 +506,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -582,11 +603,16 @@
         "reportedDay": {
           "type": "number"
         },
+        "reputation": {},
+        "requested": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -606,12 +632,14 @@
         "startDay": {
           "type": "number"
         },
+        "stock": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
+        "threshold": {},
         "toDay": {
           "type": "number"
         },
@@ -622,6 +650,9 @@
           "type": "number"
         },
         "unit": {},
+        "unitPriceCents": {
+          "type": "number"
+        },
         "unitStructure": {},
         "units": {
           "type": "number"
@@ -630,6 +661,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -659,7 +691,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_market_standingOutput",
+      "title": "get_input_marketOutput",
       "type": "object",
       "properties": {
         "ok": {

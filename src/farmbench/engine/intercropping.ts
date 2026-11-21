@@ -47,6 +47,9 @@ export type IntercropId = keyof typeof INTERCROP_PROFILES;
 /** Upper bound on retained grazing bouts per field. */
 export const MAX_GRAZING_RECORDS = 8;
 
+/** Minimum stand age in days before a companion crop may be terminated. */
+export const INTERCROP_MIN_TERMINATION_AGE_DAYS = 30;
+
 /** forageKgHa consumed per head per grazing day. */
 export const FORAGE_KG_PER_HEAD_DAY = 25;
 
@@ -242,6 +245,13 @@ export function terminateIntercrop(
     return { ok: false, code: 'UNKNOWN_FIELD' };
   }
   if (intercrop.terminatedYearIndex !== undefined) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const age =
+    (clock.yearIndex - intercrop.plantedYearIndex) * 365 +
+    clock.day -
+    intercrop.plantedDay;
+  if (age < INTERCROP_MIN_TERMINATION_AGE_DAYS) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const profile = INTERCROP_PROFILES[intercrop.companionId as IntercropId];

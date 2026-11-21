@@ -79,7 +79,8 @@ describe('intercropping and polyculture', () => {
     const state = planted();
     const nitrateBefore = state.fields.find((f) => f.id === FIELD)?.soil
       .nitrateNitrogenKgHa;
-    const ended = terminateIntercrop(state, FIELD, state.clock);
+    const matureClock = { ...state.clock, day: state.clock.day + 30 };
+    const ended = terminateIntercrop(state, FIELD, matureClock);
     expect(ended.ok).toBe(true);
     if (!ended.ok) throw new TypeError('terminate failed');
     const field = ended.state.fields.find((item) => item.id === FIELD);

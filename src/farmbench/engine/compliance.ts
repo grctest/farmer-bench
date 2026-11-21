@@ -8,6 +8,7 @@ import {
   evaluateComplianceFiling,
   scheduledComplianceDueDay,
 } from './compliance-system.ts';
+import { expireEcosystemRecordsForState } from './ecosystem-markets.ts';
 import { isNitrogenFertilizerProductId } from './fertilizer.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
@@ -225,9 +226,10 @@ export function sweepComplianceFilings(
   clock: SimClock,
   forceMajeureGrantedNight: boolean,
 ): FarmState {
-  const applications = state.programsState?.applications ?? [];
-  if (applications.length === 0) return state;
-  let next = state;
+  const swept = expireEcosystemRecordsForState(state, clock);
+  const applications = swept.programsState?.applications ?? [];
+  if (applications.length === 0) return swept;
+  let next = swept;
   const apps = [...applications];
   let appsChanged = false;
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {

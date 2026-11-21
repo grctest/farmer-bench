@@ -2,7 +2,11 @@
 
 import {
   bookContractor,
+  type ContractorService,
+  contractorAdjustedRemainingPct,
+  contractorQuotedRateCents,
   contractorWeekQuote,
+  nextWeekWithCapacity,
 } from '../../engine/contractor-capacity.ts';
 import { applyCropWorkOrderCompletion } from '../../engine/crop-completion.ts';
 import { applyFieldOperationCompletion } from '../../engine/crop-operations.ts';
@@ -10,17 +14,20 @@ import { applyEffects } from '../../engine/effects.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  applyMachineWear,
   auctionSettlement,
   dayOrdinal,
   equipmentLeadTimeDays,
   factoryOptionsAdjustments,
   machineDelivered,
+  machineFuelBurnL,
   machineGrounded,
   machineHoursUntilService,
   machineMaintenanceCostCents,
   resolveFactoryOptions,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
+import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -42,6 +49,46 @@ import { repairToolEntries } from './machinery-repair.ts';
 
 const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
 const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
+
+const CONTRACTOR_SERVICES: readonly ContractorService[] = [
+  'combine_harvest',
+  'spraying',
+  'hauling',
+  'tiling',
+  'baling',
+  'trucking',
+  'till',
+  'plant',
+  'drill',
+];
+
+/** Crew-days already booked on this farm for one contractor service week. */
+function bookedCrewDaysForWeek(
+  state: FarmState,
+  service: string,
+  weekIndex: number,
+): number {
+  return state.scheduled
+    .filter(
+      (item) =>
+        item.kind === 'contractor_booking' &&
+        item.productId === service &&
+        Math.floor(((item.dueDay ?? 1) - 1) / 7) === weekIndex,
+    )
+    .reduce((total, item) => total + (item.quantity ?? 0), 0);
+}
+
+/** Agent-specific contractor capacity context derived from state. */
+function contractorContext(
+  state: FarmState,
+  service: string,
+  weekIndex: number,
+): { bookedCrewDays: number; contractorScore: number } {
+  return {
+    bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex),
+    contractorScore: getCounterpartyReputation(state, 'contractor').score,
+  };
+}
 
 /**
  * Parses factory option ids shared by the buy and lease path.
@@ -100,40 +147,73 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, and hours until routine service is due.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          machines: state.machinery.machines.map((machine) => ({
-            machineId: machine.machineId,
-            equipmentId: machine.equipmentId ?? null,
-            condition: machine.condition,
-            engineHours: machine.engineHours,
-            outOfService: machine.outOfService === true,
-            hoursUntilService: machineHoursUntilService(machine),
-            maintenanceScheduled: machine.maintenanceScheduled === true,
-            grounded: machineGrounded(machine),
-            delivered: machineDelivered(
-              machine,
-              state.clock.yearIndex,
-              state.clock.day,
-            ),
-            availableDay: machine.availableDay ?? null,
-            availableYearIndex: machine.availableYearIndex ?? null,
-            readyTick: machine.readyTick ?? null,
-            partsStatus: machine.partsStatus ?? null,
-            repairTimeDays: machine.repairTimeDays ?? null,
-            repairVendor: machine.repairVendor ?? null,
-            fuelTankL: machine.fuelTankL ?? null,
-            fuelCapacityL: machine.fuelCapacityL ?? null,
-            winterDiesel: machine.winterDiesel === true,
-            calibrationDays: machine.calibrationDays ?? {},
-            attachmentId: machine.attachmentId ?? null,
-            headerId: machine.headerId ?? null,
-          })),
-        },
-      }),
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, and the regional contractor market quote for each service over the next eight weeks.',
+      invoke: (state, _args, context) => {
+        const seed = context?.seed ?? 'farmbench';
+        const weekIndex = Math.floor((state.clock.day - 1) / 7);
+        const quotes = CONTRACTOR_SERVICES.map((service) => {
+          const base = contractorWeekQuote(seed, service, weekIndex);
+          const remainingByWeek = Array.from({ length: 8 }, (_, offset) => {
+            const quote = contractorWeekQuote(
+              seed,
+              service,
+              weekIndex + offset,
+            );
+            return contractorAdjustedRemainingPct(
+              quote,
+              contractorContext(state, service, weekIndex + offset),
+            );
+          });
+          const nextAvailableOffset = nextWeekWithCapacity(remainingByWeek, 0);
+          const adjusted = remainingByWeek[0] ?? 0;
+          return {
+            ...base,
+            remainingCapacityPct: adjusted,
+            quotedRateCents:
+              adjusted > 0
+                ? contractorQuotedRateCents(base.baseRateCents, adjusted)
+                : 0,
+            nextAvailableWeek:
+              nextAvailableOffset === null
+                ? null
+                : weekIndex + nextAvailableOffset,
+          };
+        });
+        return {
+          state,
+          code: 'OK' as const,
+          data: {
+            contractor: { weekIndex, quotes },
+            machines: state.machinery.machines.map((machine) => ({
+              machineId: machine.machineId,
+              equipmentId: machine.equipmentId ?? null,
+              condition: machine.condition,
+              engineHours: machine.engineHours,
+              outOfService: machine.outOfService === true,
+              hoursUntilService: machineHoursUntilService(machine),
+              maintenanceScheduled: machine.maintenanceScheduled === true,
+              grounded: machineGrounded(machine),
+              delivered: machineDelivered(
+                machine,
+                state.clock.yearIndex,
+                state.clock.day,
+              ),
+              availableDay: machine.availableDay ?? null,
+              availableYearIndex: machine.availableYearIndex ?? null,
+              readyTick: machine.readyTick ?? null,
+              partsStatus: machine.partsStatus ?? null,
+              repairTimeDays: machine.repairTimeDays ?? null,
+              repairVendor: machine.repairVendor ?? null,
+              fuelTankL: machine.fuelTankL ?? null,
+              fuelCapacityL: machine.fuelCapacityL ?? null,
+              winterDiesel: machine.winterDiesel === true,
+              calibrationDays: machine.calibrationDays ?? {},
+              attachmentId: machine.attachmentId ?? null,
+              headerId: machine.headerId ?? null,
+            })),
+          },
+        };
+      },
     },
   },
   {
@@ -760,6 +840,29 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { service, validServices },
           };
         }
+        const bookOnly =
+          input['bookOnly'] === true || input['book_only'] === true;
+        const startDayRaw = input['startDay'] ?? input['start_day'];
+        if (!bookOnly && startDayRaw === undefined) {
+          const immediateEnabling: Record<string, string> = {
+            spraying: 'spray_field',
+            plant: 'plant_field',
+            drill: 'plant_field',
+          };
+          const enablingTool = immediateEnabling[service];
+          if (enablingTool !== undefined) {
+            return {
+              state,
+              code: 'ENABLING_TOOL_REQUIRED',
+              data: {
+                service,
+                enablingTool,
+                reason:
+                  'immediate contractor use records no field effect; book a window and call the enabling tool',
+              },
+            };
+          }
+        }
         const field = state.fields.find((field) => field.id === fieldId);
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
@@ -782,9 +885,6 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // burning capacity now. The booking holds no cash; cancelling it (or
         // leaving it unused) collects the documented 25% penalty via
         // cancel_contractor_booking.
-        const bookOnly =
-          input['bookOnly'] === true || input['book_only'] === true;
-        const startDayRaw = input['startDay'] ?? input['start_day'];
         if (bookOnly || startDayRaw !== undefined) {
           const boundaryId = stringArgAny(input, 'boundaryId', 'boundary_id');
           if (boundaryId.length > 64) {
@@ -864,9 +964,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           const crewDays = Math.max(1, Math.ceil(acres / 10));
           const future = bookContractor({
             seed,
-            service: service as never,
+            service: service as ContractorService,
             weekIndex: startWeek,
             crewDays,
+            ...contractorContext(state, service, startWeek),
           });
           if (!future.ok) {
             return {
@@ -903,10 +1004,18 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             startDay < state.clock.day
               ? state.clock.yearIndex + 1
               : state.clock.yearIndex;
-          const bookingId = `CONTRACTOR-${service}-${startDay}-${existingBookings.length + 1}`;
+          const bookingPrefix = `CONTRACTOR-${service}-${startDay}-`;
+          const usedBookingIds = new Set(
+            existingBookings.map((item) => item.id),
+          );
+          let bookingSequence = 1;
+          while (usedBookingIds.has(`${bookingPrefix}${bookingSequence}`)) {
+            bookingSequence += 1;
+          }
+          const bookingId = `${bookingPrefix}${bookingSequence}`;
           const startQuote = contractorWeekQuote(
             seed,
-            service as never,
+            service as ContractorService,
             startWeek,
           );
           const bookingItem = {
@@ -942,7 +1051,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               ratePerAcre,
               lockedCostCents,
               weekIndex: startWeek,
-              remainingCapacityPct: startQuote.remainingCapacityPct,
+              remainingCapacityPct: contractorAdjustedRemainingPct(
+                startQuote,
+                contractorContext(state, service, startWeek),
+              ),
               cancellationPct: CONTRACTOR_SPEC_CANCELLATION_PCT,
               cancellationPenaltyCents:
                 contractorSpecPenaltyCents(lockedCostCents),
@@ -953,9 +1065,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const crewDays = Math.max(1, Math.ceil(acres / 10));
         const booking = bookContractor({
           seed,
-          service: service as never,
+          service: service as ContractorService,
           weekIndex,
           crewDays,
+          ...contractorContext(state, service, weekIndex),
         });
         if (!booking.ok) {
           return {
@@ -1086,6 +1199,45 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             { accountId: 'cash', direction: 'credit', amountCents: costCents },
           ],
         );
+        const workMachine = next.machinery.machines.find((candidate) => {
+          return (
+            candidate.condition > 0 &&
+            !candidate.outOfService &&
+            !machineGrounded(candidate) &&
+            machineDelivered(candidate, next.clock.yearIndex, next.clock.day)
+          );
+        });
+        let chargedLedger = ledger;
+        let fuelCents = 0;
+        let wearHours = 0;
+        let machines = next.machinery.machines;
+        if (workMachine !== undefined) {
+          wearHours = Math.max(1, Math.ceil(acres / 5));
+          const worn = applyMachineWear(workMachine, {
+            hours: wearHours,
+            wearFactor: 0.5,
+          });
+          machines = machines.map((candidate) =>
+            candidate.machineId === workMachine.machineId ? worn : candidate,
+          );
+          fuelCents = Math.max(
+            1,
+            Math.round(machineFuelBurnL(wearHours, 6) * 100),
+          );
+          chargedLedger = postLedgerEntry(
+            chargedLedger,
+            next.clock,
+            `Contractor fuel ${service} ${field.id}`,
+            [
+              { accountId: 'fuel', direction: 'debit', amountCents: fuelCents },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: fuelCents,
+              },
+            ],
+          );
+        }
         const orderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-C`;
         const contractorOrder = {
           id: orderId,
@@ -1113,9 +1265,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ...next,
             finance: {
               ...next.finance,
-              cashCents: next.finance.cashCents - costCents,
+              cashCents: accountBalanceCents(chargedLedger, 'cash'),
             },
-            ledger,
+            ledger: chargedLedger,
+            machinery: { ...next.machinery, machines },
             workOrders: [...next.workOrders, contractorOrder],
           },
           code: 'OK',
@@ -1127,6 +1280,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ratePerAcre,
             weekIndex,
             effect: effectNote,
+            fuelCents,
+            wearHours,
+            machineId: workMachine?.machineId ?? null,
             booking: {
               crewDays,
               quotedRateCents: booking.booking.quotedRateCents,

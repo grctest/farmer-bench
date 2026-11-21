@@ -20,6 +20,7 @@ export const REPORTABLE_PATHOGENS = [
   'scrapie',
   'bse',
   'high_path_ai',
+  'asf',
 ] as const;
 
 /** Named reportable pathogen variant used across livestock reportable. */

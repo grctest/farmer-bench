@@ -1,5 +1,6 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
 import { compareCodeUnits } from '../../core/canonical.ts';
+import { uniform } from '../../core/rng.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
   livestockProductLotAmounts,
@@ -12,6 +13,7 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
+import { vaccineEfficacy } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
@@ -248,20 +250,35 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         );
         let next = recordCareTask(paid, herdId, rawTask, state.clock);
         let vaccinatedPathogen: string | undefined;
+        let vaccineColdChain:
+          | { readonly efficacy: number; readonly effective: boolean }
+          | undefined;
         if (rawTask === 'vaccinate') {
           vaccinatedPathogen = stringArg(input, 'pathogen') || 'respiratory';
-          next = {
-            ...next,
-            livestock: next.livestock.map((candidate) =>
-              candidate.id === herdId
-                ? vaccinateHerd(
-                    candidate,
-                    vaccinatedPathogen ?? 'respiratory',
-                    state.clock,
-                  )
-                : candidate,
-            ),
-          };
+          const efficacy = vaccineEfficacy(state);
+          const coldChainRoll = uniform(
+            'farmbench',
+            'livestock',
+            state.clock.day,
+            `vaccine:${herdId}:${state.clock.yearIndex}`,
+            0,
+          );
+          const effective = coldChainRoll < efficacy;
+          vaccineColdChain = { efficacy, effective };
+          if (effective) {
+            next = {
+              ...next,
+              livestock: next.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? vaccinateHerd(
+                      candidate,
+                      vaccinatedPathogen ?? 'respiratory',
+                      state.clock,
+                    )
+                  : candidate,
+              ),
+            };
+          }
         }
         // Shearing is committable and rewarded: wool lands in product
         // stores, and shearing before heat cuts flystrike habitat.
@@ -438,6 +455,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               : { animalIds: scope.animalIds }),
             ...(scope.tag === undefined ? {} : { tag: scope.tag }),
             ...(vaccinatedPathogen === undefined ? {} : { vaccinatedPathogen }),
+            ...(vaccineColdChain === undefined
+              ? {}
+              : {
+                  vaccineEfficacy: vaccineColdChain.efficacy,
+                  vaccineEffective: vaccineColdChain.effective,
+                }),
             ...(auditId === undefined ? {} : { auditId }),
             ...(woolLb === 0
               ? {}

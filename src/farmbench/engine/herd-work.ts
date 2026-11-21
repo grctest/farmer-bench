@@ -4,7 +4,9 @@
  */
 // @lat: [[livestock-systems#Herd-work days]]
 import { uniform } from '../core/rng.ts';
+import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { RESIDUE_TESTED_PRODUCTS } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
 import { recordTreatment } from './livestock-health.ts';
@@ -57,7 +59,11 @@ export type HerdWorkResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly [key: string]: unknown;
+      };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
 
@@ -195,6 +201,30 @@ export function runWeighSession(
   };
 }
 
+/** Completes a hoof-trim session and stamps the herd's foot-care ledger. */
+export function runHoofTrimSession(
+  state: FarmState,
+  sessionId: string,
+): HerdWorkResult {
+  const current = herdWorkFor(state);
+  const index = current.sessions.findIndex((item) => item.id === sessionId);
+  const session = current.sessions[index];
+  if (session === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (session.kind !== 'hoof_trim')
+    return { ok: false, state, code: 'WRONG_SPECIES' };
+  if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const herd = state.livestock.find((item) => item.id === session.herdId);
+  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  const sessions = [...current.sessions];
+  sessions[index] = { ...session, complete: true };
+  const cared = recordCareTask(state, session.herdId, 'foot_trim');
+  return {
+    ok: true,
+    state: withWork(cared, { ...current, sessions }),
+    data: { id: sessionId, costCents: 0 },
+  };
+}
+
 /** FEC-directed drench with a compounding resistance accumulator. */
 export function runDrenchDecision(
   state: FarmState,
@@ -237,11 +267,12 @@ export function runDrenchDecision(
   sessions[index] = { ...session, complete: true };
   const herd = state.livestock.find((item) => item.id === session.herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  const withdrawalTicks = Math.round(14 * 4);
   const treatment = recordTreatment(
     herd.id,
     product,
     clock.ticks,
-    Math.round(14 * 4),
+    withdrawalTicks,
   );
   return {
     ok: true,
@@ -260,7 +291,12 @@ export function runDrenchDecision(
           : item,
       ),
     },
-    data: { id: sessionId, costCents: 0 },
+    data: {
+      id: sessionId,
+      costCents: 0,
+      withdrawalTicks,
+      residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
+    },
   };
 }
 

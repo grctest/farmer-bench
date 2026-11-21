@@ -62,6 +62,8 @@ Standing Night rules are free intents; a purchased asset is the priced equipment
 
 ## Crew capacity caveat
 
-[[src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState]] derives slots from employed hands and the delivered, serviceable fleet, with [[src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES]] as a floor, so hiring or buying kit raises real binding capacity and `get_action_capacity` reports the same slots. Crop-work tools bind a runnable machine/operator or queue the work rather than charging a `proposed` order that never runs; specialist root harvesters activate, and repairing a machine auto-resumes paused orders.
+[[src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState]] derives real slots from hands and the serviceable fleet; hiring or buying kit raises binding capacity.
+
+[[src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES]] is the floor and `get_action_capacity` reports the same slots. Crop-work tools bind a runnable machine/operator or queue work rather than charging a `proposed` order that never runs; specialist root harvesters activate, and repairing a machine auto-resumes paused orders.
 
 The agent-readiness audit at [[agent-readiness/large-crew-multi-foreman-farmer/findings-and-fixes.md]] records the verified implemented-state gap and its proposed fix.

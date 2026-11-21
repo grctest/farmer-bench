@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_lender_status",
-    "description": "Return borrowing base and covenant status.",
+    "name": "complete_upkeep",
+    "description": "Complete a deferred upkeep item, clearing its debt clock and posting the real labour and materials cost to the ledger.",
     "domain": "finance",
-    "action": "get_lender",
-    "phase": "*",
+    "action": "complete_upkeep",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_lender_statusInput",
-      "description": "Return borrowing base and covenant status.",
+      "title": "complete_upkeepInput",
+      "description": "Complete a deferred upkeep item, clearing its debt clock and posting the real labour and materials cost to the ledger.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -39,7 +39,6 @@
         "assetId": {
           "type": "string"
         },
-        "baseRateBps": {},
         "batchId": {
           "type": "string"
         },
@@ -50,6 +49,9 @@
           "type": "string"
         },
         "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
         "channel": {},
@@ -84,14 +86,7 @@
         "crop_id": {
           "type": "string"
         },
-        "cursor": {},
-        "day": {
-          "type": "number"
-        },
         "daysLate": {},
-        "debtCents": {
-          "type": "number"
-        },
         "deniedCents": {
           "type": "number"
         },
@@ -103,9 +98,6 @@
           "type": "number"
         },
         "dueYearIndex": {},
-        "ebitdaCents": {
-          "type": "number"
-        },
         "endDay": {
           "type": "number"
         },
@@ -113,31 +105,20 @@
           "type": "string"
         },
         "evidenceComplete": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
-        "filedDocuments": {},
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "fuelCents": {
-          "type": "number"
-        },
-        "guaranteePct": {
-          "type": "number"
-        },
-        "guaranteedAmountCents": {
-          "type": "number"
-        },
-        "haircutPct": {
           "type": "number"
         },
         "head": {},
@@ -165,13 +146,12 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
-          "type": "number"
-        },
-        "inventoryCents": {
           "type": "number"
         },
         "inventoryLotId": {
@@ -180,11 +160,7 @@
         "laborCents": {
           "type": "number"
         },
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "lossDay": {
@@ -202,7 +178,6 @@
         "machine_id": {
           "type": "string"
         },
-        "maxRatio": {},
         "mode": {},
         "moisturePct": {
           "type": "number"
@@ -212,7 +187,6 @@
         "offerId": {
           "type": "string"
         },
-        "openBreaches": {},
         "operatorId": {
           "type": "string"
         },
@@ -234,9 +208,6 @@
         "policy_id": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "priceCents": {
           "type": "number"
         },
@@ -245,9 +216,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "quantity": {},
@@ -261,11 +229,7 @@
         "rateCents": {
           "type": "number"
         },
-        "rating": {},
         "reason": {},
-        "receivablesCents": {
-          "type": "number"
-        },
         "reportedDay": {
           "type": "number"
         },
@@ -274,6 +238,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -299,13 +266,7 @@
         "supplier_id": {
           "type": "string"
         },
-        "tierCapCents": {
-          "type": "number"
-        },
         "toDay": {
-          "type": "number"
-        },
-        "to_day": {
           "type": "number"
         },
         "travelCents": {
@@ -320,11 +281,9 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
         },
         "workerId": {
           "type": "string"
@@ -333,9 +292,6 @@
           "type": "string"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
         },
@@ -349,7 +305,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_lender_statusOutput",
+      "title": "complete_upkeepOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -373,15 +329,121 @@
     }
   },
   {
-    "name": "get_coop_equity",
-    "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
+    "name": "get_upcoming_obligations",
+    "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
     "domain": "finance",
-    "action": "get_coop",
+    "action": "get_obligations",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_coop_equityInput",
-      "description": "Return co-op equity value; defaults to the farm state unless equityCents is supplied.",
+      "title": "get_upcoming_obligationsInput",
+      "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "horizonDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "horizon_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_upcoming_obligationsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "project_cash_flow",
+    "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
+    "domain": "finance",
+    "action": "project_cash_flow",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "project_cash_flowInput",
+      "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "horizonDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "horizon_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "project_cash_flowOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_credit_status",
+    "description": "Return a credit decision.",
+    "domain": "finance",
+    "action": "get_credit",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_credit_statusInput",
+      "description": "Return a credit decision.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -424,6 +486,10 @@
         "callPct": {
           "type": "number"
         },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "cashFlowProjectionFiled": {},
         "channel": {},
         "claimId": {
           "type": "string"
@@ -437,6 +503,7 @@
         "colony_id": {
           "type": "string"
         },
+        "commercialDenialOnRecord": {},
         "completed": {},
         "contractId": {
           "type": "string"
@@ -465,6 +532,9 @@
         "distanceKm": {
           "type": "number"
         },
+        "downPaymentPct": {
+          "type": "number"
+        },
         "dueDay": {
           "type": "number"
         },
@@ -472,19 +542,19 @@
         "endDay": {
           "type": "number"
         },
-        "equityCents": {
-          "type": "number"
-        },
         "eventId": {
           "type": "string"
         },
         "evidenceComplete": {},
+        "farmPlanFiled": {},
+        "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
         },
         "field_id": {
           "type": "string"
         },
+        "filed": {},
         "focus": {},
         "force": {},
         "fromDay": {
@@ -494,9 +564,6 @@
           "type": "number"
         },
         "fuelCents": {
-          "type": "number"
-        },
-        "haircutPct": {
           "type": "number"
         },
         "head": {},
@@ -524,9 +591,11 @@
         "implement_id": {
           "type": "string"
         },
+        "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspectorSignoff": {},
         "insuredAcres": {
           "type": "number"
         },
@@ -562,6 +631,7 @@
         "moisturePct": {
           "type": "number"
         },
+        "newStorage": {},
         "nightMove": {},
         "notes": {},
         "offerId": {
@@ -604,6 +674,7 @@
         "program_id": {
           "type": "string"
         },
+        "promotionalRateOffered": {},
         "quantity": {},
         "quantityKg": {
           "type": "number"
@@ -615,6 +686,7 @@
         "rateCents": {
           "type": "number"
         },
+        "rating": {},
         "reason": {},
         "reportedDay": {
           "type": "number"
@@ -624,6 +696,9 @@
         },
         "scheduledDay": {
           "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
         },
         "shares": {},
         "site": {},
@@ -667,6 +742,7 @@
         "wearCents": {
           "type": "number"
         },
+        "weatherRecord": {},
         "windowDays": {
           "type": "number"
         },
@@ -696,7 +772,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_coop_equityOutput",
+      "title": "get_credit_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

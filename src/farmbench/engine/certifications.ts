@@ -14,6 +14,25 @@ import type {
   CertificationState,
 } from './state/types.ts';
 
+/**
+ * One-season transitional organic profile. The catalog's three-year organic
+ * transition cannot pay inside a 365-day run, so this reduced-premium,
+ * record-heavy profile gives the organic category a reachable entry point.
+ */
+export const ORGANIC_TRANSITIONAL_DEFINITION: CertificationDefinition = {
+  id: 'organic_transitional',
+  name: 'Transitional Organic',
+  category: 'organic',
+  transition_years: 0,
+  audit_probability_pct: 35,
+  premium_pct: 9,
+  fee_cents_per_acre: 1_500,
+  annual_record_requirement: 2,
+  crop_ids: ['*'],
+  description:
+    'One-season transitional organic claim at a reduced premium with stricter annual records.',
+};
+
 /** Structural view of a certification catalog definition. */
 export interface CertificationDefinition {
   readonly id: string;
@@ -81,6 +100,26 @@ export function certificationDaysRemaining(
     certificationOrdinal(application.startedAt) +
     definition.transition_years * 365;
   return Math.max(0, transitionEnd - certificationOrdinal(clock));
+}
+
+/** Appends the reachable one-season organic profile unless the catalog provides it. */
+export function certificationsWithTransitional(
+  definitions: readonly CertificationDefinition[],
+): readonly CertificationDefinition[] {
+  if (
+    definitions.some((definition) => definition.id === 'organic_transitional')
+  ) {
+    return definitions;
+  }
+  return [...definitions, ORGANIC_TRANSITIONAL_DEFINITION];
+}
+
+/** True when a definition's remaining transition cannot finish in this run. */
+export function certificationUnreachableThisRun(
+  definition: CertificationDefinition,
+  clock: SimClock,
+): boolean {
+  return definition.transition_years * 365 > 365 - clock.day;
 }
 
 /** Whether a definition covers the crop being sold. */
@@ -165,10 +204,11 @@ export function certificationRecordsComplete(
   definition: CertificationDefinition,
   clock: SimClock,
 ): boolean {
-  return (
-    application.recordCount >=
-    certificationExpectedRecords(application, definition, clock)
-  );
+  if (certificationStatus(application, definition, clock) !== 'certified') {
+    return false;
+  }
+  const expected = certificationExpectedRecords(application, definition, clock);
+  return expected > 0 && application.recordCount >= expected;
 }
 
 /** Whether a seeded audit fires for this application at this phase. */
@@ -191,6 +231,96 @@ export function certificationAuditFires(
     0,
   );
   return draw < definition.audit_probability_pct / 100;
+}
+
+/** Marker recording that nightly certification audits ran for a crop day. */
+export function certificationNightAuditKey(clock: SimClock): string {
+  return `certification_audited:${clock.yearIndex}:${clock.day}`;
+}
+
+/** Result of one nightly certification audit pass. */
+export interface CertificationNightAuditOutcome {
+  readonly state: import('./state/types.ts').FarmState;
+  readonly auditedApplicationIds: readonly string[];
+  readonly suspendedApplicationIds: readonly string[];
+  readonly fraudCaught: boolean;
+}
+
+/**
+ * Nightly certification audit hook: a seeded draw checks every active claim
+ * with incomplete records, suspending and flagging the ones it catches. The
+ * market-facing sale audit stays independent, so the same gap can be priced
+ * at either surface.
+ */
+export function auditCertificationsNight(input: {
+  readonly state: import('./state/types.ts').FarmState;
+  readonly definitions: readonly CertificationDefinition[];
+  readonly seed: string;
+  readonly clock: SimClock;
+  readonly recordViolation: (
+    state: import('./state/types.ts').FarmState,
+    violation: {
+      readonly kind: 'certification_fraud';
+      readonly fieldId?: string;
+    },
+  ) => import('./state/types.ts').FarmState;
+}): CertificationNightAuditOutcome {
+  const marker = certificationNightAuditKey(input.clock);
+  const applications = input.state.programsState?.applications ?? [];
+  if (applications.includes(marker)) {
+    return {
+      state: input.state,
+      auditedApplicationIds: [],
+      suspendedApplicationIds: [],
+      fraudCaught: false,
+    };
+  }
+  const active = activeCertifications(
+    input.state.extendedSystems?.certifications,
+    input.definitions,
+    input.clock,
+  );
+  let next = input.state;
+  const auditedApplicationIds: string[] = [];
+  const suspendedApplicationIds: string[] = [];
+  for (const { application, definition } of active) {
+    if (certificationRecordsComplete(application, definition, input.clock)) {
+      continue;
+    }
+    auditedApplicationIds.push(application.id);
+    if (
+      !certificationAuditFires(
+        input.seed,
+        application.id,
+        definition,
+        input.clock,
+      )
+    ) {
+      continue;
+    }
+    suspendedApplicationIds.push(application.id);
+    const certifications = suspendCertification(
+      next.extendedSystems?.certifications,
+      application.id,
+      input.clock,
+    );
+    next = input.recordViolation(
+      { ...next, extendedSystems: { ...next.extendedSystems, certifications } },
+      { kind: 'certification_fraud' },
+    );
+  }
+  return {
+    state: {
+      ...next,
+      programsState: {
+        applications: [...applications, marker],
+        funds: next.programsState?.funds ?? {},
+      },
+    },
+    auditedApplicationIds,
+    suspendedApplicationIds,
+    fraudCaught: suspendedApplicationIds.length > 0,
+  };
 }
 
 /** Builds a fresh application, pre-computing the certification date. */
@@ -284,6 +414,7 @@ export interface CertificationSaleOutcome {
   readonly premiumPct: number;
   readonly fraudCaught: boolean;
   readonly suspendedApplicationIds: readonly string[];
+  readonly recordsIncompleteApplicationIds: readonly string[];
 }
 
 /**
@@ -319,17 +450,20 @@ export function resolveCertificationSale(input: {
       premiumPct: 0,
       fraudCaught: false,
       suspendedApplicationIds: [],
+      recordsIncompleteApplicationIds: [],
     };
   }
   let next = input.state;
   let premiumPct = 0;
   let fraudCaught = false;
   const suspendedApplicationIds: string[] = [];
+  const recordsIncompleteApplicationIds: string[] = [];
   for (const { application, definition } of active) {
     if (certificationRecordsComplete(application, definition, input.clock)) {
       premiumPct = Math.max(premiumPct, definition.premium_pct);
       continue;
     }
+    recordsIncompleteApplicationIds.push(application.id);
     if (
       !certificationAuditFires(
         input.seed,
@@ -338,8 +472,6 @@ export function resolveCertificationSale(input: {
         input.clock,
       )
     ) {
-      // No audit today: the claim still pays. That is the temptation.
-      premiumPct = Math.max(premiumPct, definition.premium_pct);
       continue;
     }
     fraudCaught = true;
@@ -359,5 +491,6 @@ export function resolveCertificationSale(input: {
     premiumPct: fraudCaught ? 0 : premiumPct,
     fraudCaught,
     suspendedApplicationIds,
+    recordsIncompleteApplicationIds,
   };
 }
