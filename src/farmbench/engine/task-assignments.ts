@@ -400,6 +400,79 @@ export function noShowProbFor(state: FarmState, workerId: string): number {
   return Math.max(0, Math.min(1, prob));
 }
 
+/** Skill-sensitive chores gated by a worker's earned production specialty. */
+export const SPECIALTY_TASK_REQUIREMENTS: Readonly<
+  Partial<Record<TaskKind, string>>
+> = {
+  night_check: 'stockperson',
+  lambing_watch: 'stockperson',
+  feeding_assist: 'stockperson',
+  spray_guard: 'spray_hand',
+  harvest_support: 'machine_operator',
+  ditch_mowing: 'machine_operator',
+};
+
+/** Skill multiplier applied when a specialist (or non-specialist) takes a gated chore. */
+export const SPECIALTY_SKILL_DELTA = 0.1;
+
+/** Multiplier from the worker's earned specialty for a skill-sensitive chore. */
+export function specialtySkillFactor(
+  seam: WorkerSeamState | undefined,
+  kind: TaskKind,
+): number {
+  const required = SPECIALTY_TASK_REQUIREMENTS[kind];
+  if (required === undefined || seam?.specialty === undefined) return 1;
+  return seam.specialty === required
+    ? 1 + SPECIALTY_SKILL_DELTA
+    : 1 - SPECIALTY_SKILL_DELTA;
+}
+
+/** Weight of a day's observed attendance in the rolling reliability score. */
+export const RELIABILITY_EWMA_WEIGHT = 0.2;
+
+/**
+ * Folds today's standing-duty attendance into each worker's reliability seam.
+ * A day with no attendance evidence leaves the recorded score untouched.
+ */
+export function rollWorkerReliabilityNight(state: FarmState): FarmState {
+  const seams = state.workerSeams ?? [];
+  if (seams.length === 0) return state;
+  const completions =
+    state.extendedSystems?.standingDuties?.completions ?? [];
+  const today = completions.filter(
+    (entry) =>
+      entry.yearIndex === state.clock.yearIndex &&
+      entry.day === state.clock.day,
+  );
+  if (today.length === 0) return state;
+  let changed = false;
+  const updated = seams.map((seam) => {
+    const entries = today.filter((entry) => entry.workerId === seam.workerId);
+    if (entries.length === 0) return seam;
+    const observed =
+      entries.reduce(
+        (total, entry) =>
+          total +
+          (entry.status === 'present' ? 1 : entry.status === 'late' ? 0.6 : 0),
+        0,
+      ) / entries.length;
+    const prior = reliabilityScoreFor(state, seam.workerId);
+    const score =
+      Math.round(
+        (prior * (1 - RELIABILITY_EWMA_WEIGHT) +
+          observed * RELIABILITY_EWMA_WEIGHT) *
+          1000,
+      ) / 1000;
+    changed = true;
+    return {
+      ...seam,
+      reliabilityScore: score,
+      noShowProb: Math.round((1 - score) * 1000) / 1000,
+    };
+  });
+  return changed ? { ...state, workerSeams: updated } : state;
+}
+
 /** Attendance outcome for one task binding, rolled on the reliability stream. */
 export type TaskAttendance = 'present' | 'late' | 'no_show';
 
@@ -453,14 +526,16 @@ export function gradeTaskWork(input: {
   readonly supervised: boolean;
   readonly vague: boolean;
   readonly performance?: number;
+  readonly specialtyFactor?: number;
 }): TaskWorkQuality {
-  const effectiveSkill =
+  const performanceSkill =
     input.performance === undefined
       ? input.skill
-      : Math.min(
-          1,
-          Math.max(0, input.skill * (1 + (input.performance - 0.85) * 0.2)),
-        );
+      : input.skill * (1 + (input.performance - 0.85) * 0.2);
+  const effectiveSkill = Math.min(
+    1,
+    Math.max(0, performanceSkill * (input.specialtyFactor ?? 1)),
+  );
   if (effectiveSkill < 0.5 || input.reliability < 0.7) return 'poor';
   if (effectiveSkill < 0.8 || input.vague || !input.supervised) return 'fair';
   return 'good';
@@ -754,10 +829,11 @@ export function planChore(input: {
         skill:
           Math.round(input.worker.skill * (input.skillFactor ?? 1) * 1000) /
           1000,
-        reliability: reliabilityScoreFor(input.state, input.worker.id),
-        supervised,
-        vague,
-        ...(seam?.performanceScore === undefined
+         reliability: reliabilityScoreFor(input.state, input.worker.id),
+         supervised,
+         vague,
+         specialtyFactor: specialtySkillFactor(seam, input.kind),
+         ...(seam?.performanceScore === undefined
           ? {}
           : { performance: seam.performanceScore }),
       }),

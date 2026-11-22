@@ -217,6 +217,19 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   zone_id: 'zoneId',
   implement_id: 'implementId',
   animal_id: 'animalId',
+  certificate_id: 'certificateId',
+  to_premises_id: 'toPremisesId',
+  counterparty_id: 'counterpartyId',
+  standstill_days: 'standstillDays',
+  indemnity_rate: 'indemnityRate',
+  withdrawal_ticks: 'withdrawalTicks',
+  map_ref: 'mapRef',
+  rate_card_id: 'rateCardId',
+  read_back: 'readBack',
+  ration_id: 'rationId',
+  head_count: 'headCount',
+  quantity_kg: 'quantityKg',
+  dose_ml_per_head: 'doseMlPerHead',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.

@@ -43,6 +43,7 @@ export interface HerdWorkSession {
 export interface HerdWorkState {
   readonly sessions: readonly HerdWorkSession[];
   readonly drenchResistance: Readonly<Record<string, number>>;
+  readonly lastDrenchProduct?: Readonly<Record<string, string>>;
   readonly fridgeTempC: number;
   readonly fridgeExcursions: number;
 }
@@ -73,6 +74,7 @@ export function herdWorkFor(state: FarmState): HerdWorkState {
     state.extendedSystems?.herdWork ?? {
       sessions: [],
       drenchResistance: {},
+      lastDrenchProduct: {},
       fridgeTempC: VACCINE_FRIDGE_TARGET_C,
       fridgeExcursions: 0,
     }
@@ -242,12 +244,20 @@ export function runDrenchDecision(
   if (session.kind !== 'drench')
     return { ok: false, state, code: 'WRONG_SPECIES' };
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const dueOrdinal =
+    session.scheduledYearIndex * 365 + session.scheduledDay;
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  if (dueOrdinal > nowOrdinal) {
+    return { ok: false, state, code: 'NOT_YET_DUE' };
+  }
   const resistance = current.drenchResistance[session.herdId] ?? 0;
+  const lastProduct = current.lastDrenchProduct?.[session.herdId] ?? null;
+  const rotated = lastProduct === null || lastProduct !== product;
   const outcome = drenchEfficacy({
     daysSinceFec,
     fecEpg,
     product,
-    lastDrenchProduct: product,
+    lastDrenchProduct: lastProduct,
     refugiaShare: 0.1,
   });
   const roll = uniform(
@@ -257,11 +267,17 @@ export function runDrenchDecision(
     `drench:${sessionId}`,
     0,
   );
-  const nextResistance = Math.min(
-    1,
-    resistance +
-      (outcome.resistanceRisk || outcome.efficacy < 0.8 ? 0.05 : 0) +
-      (roll < 0.1 ? 0.02 : 0),
+  const selectionPressure = outcome.resistanceRisk
+    ? 0.05
+    : outcome.efficacy >= 0.9
+      ? -0.02
+      : 0.01;
+  const nextResistance = Math.max(
+    0,
+    Math.min(
+      1,
+      resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0),
+    ),
   );
   const sessions = [...current.sessions];
   sessions[index] = { ...session, complete: true };
@@ -273,6 +289,8 @@ export function runDrenchDecision(
     product,
     clock.ticks,
     withdrawalTicks,
+    undefined,
+    sessionId,
   );
   return {
     ok: true,
@@ -284,6 +302,10 @@ export function runDrenchDecision(
           ...current.drenchResistance,
           [session.herdId]: nextResistance,
         },
+        lastDrenchProduct: {
+          ...(current.lastDrenchProduct ?? {}),
+          [session.herdId]: product,
+        },
       }),
       livestock: state.livestock.map((item) =>
         item.id === herd.id
@@ -294,6 +316,12 @@ export function runDrenchDecision(
     data: {
       id: sessionId,
       costCents: 0,
+      product,
+      rotated,
+      efficacy: outcome.efficacy,
+      resistanceRisk: outcome.resistanceRisk,
+      resistance: nextResistance,
+      note: outcome.note,
       withdrawalTicks,
       residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
     },
@@ -338,7 +366,7 @@ export function advanceHerdWorkNight(
 /** Efficacy of stored vaccine after fridge excursions. */
 export function vaccineEfficacy(state: FarmState): number {
   const work = herdWorkFor(state);
-  return Math.max(0.5, 1 - work.fridgeExcursions * 0.1);
+  return Math.max(0, 1 - work.fridgeExcursions * 0.1);
 }
 
 /** Alerts for due sessions and fridge excursions. */

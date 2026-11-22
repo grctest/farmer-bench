@@ -51,10 +51,11 @@ export {
   onboardingRampDays,
 } from './labour-ramp.ts';
 
-/** Job satisfaction from fatigue and stress, bounded to [0, 1]. */
+/** Job satisfaction from fatigue, stress and payroll lateness, bounded to [0, 1]. */
 export function jobSatisfaction(
   _worker: WorkerState,
   wellbeing: { readonly fatigue: number; readonly stress: number },
+  payrollOverdueDays = 0,
 ): number {
   const fatigue = wellbeing.fatigue;
   const stress = wellbeing.stress;
@@ -64,7 +65,9 @@ export function jobSatisfaction(
   if (!Number.isFinite(stress) || stress < 0) {
     throw new RangeError('stress must be finite and non-negative');
   }
-  const score = 1 - (fatigue + stress) / 200;
+  const overdueDays = Math.max(0, Math.round(payrollOverdueDays));
+  const latePenalty = Math.min(0.3, overdueDays * 0.01);
+  const score = 1 - (fatigue + stress) / 200 - latePenalty;
   return Math.max(0, Math.min(1, Math.round(score * 1000) / 1000));
 }
 

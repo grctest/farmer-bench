@@ -20,6 +20,7 @@ export const LAND_ENTERPRISES = {
     restrictsCropping: true,
     accountId: 'gov_payments',
     notice: 'Easement Stewardship',
+    dutyDueDay: 120,
   },
   hunting_lease: {
     label: 'Hunting lease',
@@ -27,8 +28,30 @@ export const LAND_ENTERPRISES = {
     restrictsCropping: false,
     accountId: 'other_income',
     notice: 'Hunting Lease Safety',
+    dutyDueDay: 90,
   },
 } as const;
+
+/** Published terms for every agent-addressable land enterprise. */
+export function publishedLandEnterpriseBands(): readonly {
+  readonly id: LandEnterpriseId;
+  readonly label: string;
+  readonly annualPaymentCentsPerAcre: number;
+  readonly restrictsCropping: boolean;
+  readonly notice: string;
+  readonly earlyExitClawbackShare: number;
+  readonly dutyDueDay: number;
+}[] {
+  return Object.entries(LAND_ENTERPRISES).map(([id, profile]) => ({
+    id: id as LandEnterpriseId,
+    label: profile.label,
+    annualPaymentCentsPerAcre: profile.annualPaymentCentsPerAcre,
+    restrictsCropping: profile.restrictsCropping,
+    notice: profile.notice,
+    earlyExitClawbackShare: EARLY_EXIT_CLAWBACK_SHARE,
+    dutyDueDay: profile.dutyDueDay,
+  }));
+}
 
 /** One land enterprise id. */
 export type LandEnterpriseId = keyof typeof LAND_ENTERPRISES;
@@ -41,6 +64,16 @@ export function isLandEnterpriseId(value: string): value is LandEnterpriseId {
   return Object.hasOwn(LAND_ENTERPRISES, value);
 }
 
+/** One bounded obligation carried by a land-enterprise enrollment. */
+export interface LandEnterpriseDuty {
+  readonly code: string;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly acknowledgedYearIndex?: number;
+  readonly acknowledgedDay?: number;
+  readonly breached: boolean;
+}
+
 /** One bounded annual land-enterprise enrollment. */
 export interface LandEnrollment {
   readonly id: string;
@@ -51,6 +84,7 @@ export interface LandEnrollment {
   readonly enrolledDay: number;
   readonly annualPaymentCents: number;
   readonly expiresYearIndex: number;
+  readonly duties: readonly LandEnterpriseDuty[];
 }
 
 /** Optional farm-level land-enterprise state. */
@@ -125,7 +159,15 @@ export function enrollLandEnterprise(
     enrolledYearIndex: clock.yearIndex,
     enrolledDay: clock.day,
     annualPaymentCents,
-    expiresYearIndex: clock.yearIndex + 1,
+    expiresYearIndex: clock.yearIndex,
+    duties: [
+      {
+        code: profile.notice,
+        dueYearIndex: clock.yearIndex,
+        dueDay: profile.dutyDueDay,
+        breached: false,
+      },
+    ],
   };
   const ledger = postLedgerEntry(
     swept.ledger,
@@ -225,7 +267,7 @@ export function terminateLandEnterprise(
   const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
   const enrollment = enrollments.find((entry) => entry.id === enrollmentId);
   if (enrollment === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (enrollment.expiresYearIndex <= clock.yearIndex) {
+  if (enrollment.expiresYearIndex < clock.yearIndex) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const profile = LAND_ENTERPRISES[enrollment.kind];
@@ -282,6 +324,156 @@ export function terminateLandEnterprise(
   };
 }
 
+/** Acknowledges a stewardship/safety duty before its due day. */
+export function honourLandEnterpriseDuty(
+  state: FarmState,
+  enrollmentId: string,
+  dutyCode: string,
+  clock: SimClock,
+): LandEnterpriseResult {
+  const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  const enrollment = enrollments.find((entry) => entry.id === enrollmentId);
+  if (enrollment === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (enrollment.expiresYearIndex < clock.yearIndex) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const duty = enrollment.duties.find((entry) => entry.code === dutyCode);
+  if (duty === undefined) return { ok: false, code: 'UNKNOWN_DUTY' };
+  if (duty.breached || duty.acknowledgedDay !== undefined) {
+    return { ok: false, code: 'ALREADY_RESOLVED' };
+  }
+  const overdue =
+    duty.dueYearIndex < clock.yearIndex ||
+    (duty.dueYearIndex === clock.yearIndex && clock.day > duty.dueDay);
+  if (overdue) return { ok: false, code: 'DUTY_OVERDUE' };
+  const updated: LandEnrollment = {
+    ...enrollment,
+    duties: enrollment.duties.map((entry) =>
+      entry.code === dutyCode
+        ? {
+            ...entry,
+            acknowledgedYearIndex: clock.yearIndex,
+            acknowledgedDay: clock.day,
+          }
+        : entry,
+    ),
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        landEnterprises: {
+          enrollments: enrollments.map((entry) =>
+            entry.id === enrollmentId ? updated : entry,
+          ),
+        },
+      },
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-LAND-DUTY-${enrollmentId}-${dutyCode}-${clock.yearIndex}`,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          phase: clock.phase,
+          code: `${dutyCode} Honoured`,
+          message: `${dutyCode} honoured for ${enrollment.fieldId}`,
+        },
+      ],
+    },
+    data: { enrollment: updated, amountCents: 0 },
+  };
+}
+
+/** Sweeps expired terms and claws back any duty left unhonoured past due. */
+export function advanceLandEnterpriseNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  let next = sweepExpiredLandEnterprises(state, clock);
+  const enrollments = next.extendedSystems?.landEnterprises?.enrollments ?? [];
+  let updated: readonly LandEnrollment[] | undefined;
+  for (const enrollment of enrollments) {
+    const breached = enrollment.duties.filter(
+      (duty) =>
+        !duty.breached &&
+        duty.acknowledgedDay === undefined &&
+        (duty.dueYearIndex < clock.yearIndex ||
+          (duty.dueYearIndex === clock.yearIndex && clock.day > duty.dueDay)),
+    );
+    if (breached.length === 0) continue;
+    const profile = LAND_ENTERPRISES[enrollment.kind];
+    const clawbackCents = Math.min(
+      next.finance.cashCents,
+      Math.round(
+        (enrollment.annualPaymentCents *
+          EARLY_EXIT_CLAWBACK_SHARE *
+          breached.length) /
+          Math.max(1, enrollment.duties.length),
+      ),
+    );
+    const breachedCodes = new Set(breached.map((duty) => duty.code));
+    const revised: LandEnrollment = {
+      ...enrollment,
+      duties: enrollment.duties.map((duty) =>
+        breachedCodes.has(duty.code) ? { ...duty, breached: true } : duty,
+      ),
+    };
+    updated = (updated ?? enrollments).map((entry) =>
+      entry.id === enrollment.id ? revised : entry,
+    );
+    const ledger =
+      clawbackCents > 0
+        ? postLedgerEntry(
+            next.ledger,
+            clock,
+            `Land enterprise duty breach: ${enrollment.kind}`,
+            [
+              {
+                accountId: profile.accountId,
+                direction: 'debit',
+                amountCents: clawbackCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: clawbackCents,
+              },
+            ],
+          )
+        : next.ledger;
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-LAND-BREACH-${enrollment.id}-${clock.yearIndex}`,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          phase: clock.phase,
+          code: 'LAND_ENTERPRISE_BREACH',
+          message: `${profile.label}: ${[...breachedCodes].join(', ')} unhonoured; ${clawbackCents}c clawed back`,
+        },
+      ],
+    };
+  }
+  if (updated === undefined) return next;
+  return {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      landEnterprises: { enrollments: updated },
+    },
+  };
+}
+
 /** Alerts for active land enterprises and their obligations. */
 export function landEnterpriseAlerts(state: FarmState): readonly {
   readonly id: string;
@@ -289,7 +481,7 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
 }[] {
-  return (state.extendedSystems?.landEnterprises?.enrollments ?? []).map(
+  const base = (state.extendedSystems?.landEnterprises?.enrollments ?? []).map(
     (entry) => ({
       id: `land:${entry.id}`,
       kind: 'event' as const,
@@ -297,4 +489,22 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
       severity: 'low' as const,
     }),
   );
+  const duties = (state.extendedSystems?.landEnterprises?.enrollments ?? []).flatMap(
+    (entry) =>
+      entry.duties.map((duty) => ({
+        id: `land-duty:${entry.id}:${duty.code}`,
+        kind: 'event' as const,
+        message: duty.breached
+          ? `${duty.code} breached on ${entry.fieldId}; clawback posted`
+          : duty.acknowledgedDay !== undefined
+            ? `${duty.code} honoured on ${entry.fieldId}`
+            : `${duty.code} due day ${duty.dueDay} on ${entry.fieldId}`,
+        severity: duty.breached
+          ? ('high' as const)
+          : duty.acknowledgedDay !== undefined
+            ? ('low' as const)
+            : ('medium' as const),
+      })),
+  );
+  return [...base, ...duties];
 }

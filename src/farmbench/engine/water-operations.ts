@@ -5,12 +5,17 @@
 // @lat: [[land-water#Water operations]]
 
 import type { SimClock } from './clock.ts';
-import { addInfoDays } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState } from './state/types.ts';
 import { frostProtectionOutcome } from './water-rights.ts';
 import { dailyWeather } from './weather.ts';
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly frostGuardSurvivalFactor?: number;
+  }
+}
 
 /** Cost of one pivot service call. */
 export const PIVOT_SERVICE_COST_CENTS = 6_000;
@@ -64,7 +69,12 @@ export type WaterOpsResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: Record<string, unknown>;
+    };
 
 /** Returns the seam, or an empty shape for reads. */
 export function waterOpsFor(state: FarmState): WaterOpsState {
@@ -115,8 +125,7 @@ export function armFrostProtection(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   const ops = waterOpsFor(state);
-  const target = addInfoDays({ yearIndex: clock.yearIndex, day: clock.day }, 1);
-  const targetOrdinal = target.yearIndex * 365 + target.day;
+  const targetOrdinal = clock.yearIndex * 365 + clock.day;
   if (
     ops.frostArms.some(
       (arm) =>
@@ -130,17 +139,13 @@ export function armFrostProtection(
   if (state.finance.cashCents < FROST_PROTECTION_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
-  const arrival = addInfoDays(
-    { yearIndex: clock.yearIndex, day: clock.day },
-    1,
-  );
   const record: FrostArmRecord = {
     id: `FROST-${clock.yearIndex}-${clock.day}-${fieldId}`,
     fieldId,
     armedYearIndex: clock.yearIndex,
     armedDay: clock.day,
-    targetYearIndex: arrival.yearIndex,
-    targetDay: arrival.day,
+    targetYearIndex: clock.yearIndex,
+    targetDay: clock.day,
     resolved: false,
   };
   return {
@@ -195,7 +200,13 @@ export function advanceWaterOpsNight(
       ),
     }),
     fields: state.fields.map((field) =>
-      guarded.has(field.id) ? { ...field, frostGuardOrdinal: now } : field,
+      guarded.has(field.id)
+        ? {
+            ...field,
+            frostGuardOrdinal: now,
+            frostGuardSurvivalFactor: outcome.survivalFactor,
+          }
+        : field,
     ),
     notices: [...state.notices, ...notices],
   };
@@ -313,7 +324,16 @@ export function setDrainageOutlet(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   if (field.drainage === undefined)
-    return { ok: false, state, code: 'NOT_FOUND' };
+    return {
+      ok: false,
+      state,
+      code: 'NOT_FOUND',
+      data: {
+        fieldId,
+        reason: 'tile drainage must be installed before setting an outlet',
+        enablingTool: 'install_tile',
+      },
+    };
   return {
     ok: true,
     state: {
@@ -333,6 +353,55 @@ export function setDrainageOutlet(
     },
     data: { id: fieldId, costCents: 0 },
   };
+}
+
+/** Blocks or clears a tile outlet through the water-operations seam. */
+export function setDrainageBlocked(
+  state: FarmState,
+  fieldId: string,
+  blocked: boolean,
+): WaterOpsResult {
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
+  if (field.drainage === undefined)
+    return {
+      ok: false,
+      state,
+      code: 'NOT_FOUND',
+      data: {
+        fieldId,
+        reason: 'tile drainage must be installed before blocking an outlet',
+        enablingTool: 'install_tile',
+      },
+    };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fields: state.fields.map((item) =>
+        item.id === fieldId && item.drainage !== undefined
+          ? { ...item, drainage: { ...item.drainage, outletBlocked: blocked } }
+          : item,
+      ),
+    },
+    data: { id: fieldId, costCents: 0 },
+  };
+}
+
+/** Controlled outlets hold a bounded share of drainage after they are set. */
+export function controlledDrainageRetention(
+  drainage:
+    | {
+        readonly outletControl?: 'free' | 'controlled';
+        readonly outletSetDay?: number;
+      }
+    | undefined,
+  currentDay: number,
+): number {
+  if (drainage?.outletControl !== 'controlled') return 0;
+  const setDay = drainage.outletSetDay ?? currentDay;
+  const age = Math.max(0, currentDay - setDay);
+  return Math.min(0.6, 0.35 + Math.min(age, 30) / 100);
 }
 
 /** Alerts for unresolved frost arms and frozen water. */

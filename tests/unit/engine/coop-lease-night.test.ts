@@ -131,9 +131,19 @@ describe('crop-share and flex lease settlement', () => {
     const run = await createRun({ seed: 'crop-share-settle' });
     const leaseId = run.state.leases?.agreements[0]?.leaseId;
     if (leaseId === undefined) throw new Error('missing starting lease');
+    const shareState: FarmState = {
+      ...run.state,
+      leases: {
+        agreements: (run.state.leases?.agreements ?? []).map((agreement) =>
+          agreement.leaseId === leaseId
+            ? { ...agreement, structure: 'crop_share' as const }
+            : agreement,
+        ),
+      },
+    };
     const scheduled = invoke(
       leasesToolEntries,
-      run.state,
+      shareState,
       'settle_crop_share',
       {
         leaseId,
@@ -164,9 +174,19 @@ describe('crop-share and flex lease settlement', () => {
     const run = await createRun({ seed: 'flex-settle' });
     const leaseId = run.state.leases?.agreements[0]?.leaseId;
     if (leaseId === undefined) throw new Error('missing starting lease');
+    const flexState: FarmState = {
+      ...run.state,
+      leases: {
+        agreements: (run.state.leases?.agreements ?? []).map((agreement) =>
+          agreement.leaseId === leaseId
+            ? { ...agreement, structure: 'flex' as const }
+            : agreement,
+        ),
+      },
+    };
     const scheduled = invoke(
       leasesToolEntries,
-      run.state,
+      flexState,
       'settle_crop_share',
       {
         leaseId,
@@ -199,7 +219,8 @@ describe('lease renewal on notice day', () => {
     };
     const next = nightTick(parcelLease, 185);
     const renewed = next.leases?.agreements[0];
-    expect(renewed?.renewalDay).toBe(185 + 365);
+    expect(renewed?.renewalDay).toBe(185);
+    expect(renewed?.renewalYearIndex).toBe(1);
     expect(next.notices.some((notice) => notice.code === 'LEASE_RENEWAL')).toBe(
       true,
     );

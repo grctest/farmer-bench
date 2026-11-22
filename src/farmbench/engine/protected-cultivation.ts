@@ -17,6 +17,7 @@ export const PROTECTED_STRUCTURES = {
     id: 'greenhouse',
     label: 'Greenhouse',
     capitalCentsPerAcre: 6_000_000,
+    coveredAcres: 1,
     yieldMultiplier: 1.35,
     energyCentsPerNight: 900,
     seasonExtensionDays: 90,
@@ -25,6 +26,7 @@ export const PROTECTED_STRUCTURES = {
     id: 'high_tunnel',
     label: 'High tunnel',
     capitalCentsPerAcre: 2_400_000,
+    coveredAcres: 1,
     yieldMultiplier: 1.18,
     energyCentsPerNight: 100,
     seasonExtensionDays: 45,
@@ -33,6 +35,7 @@ export const PROTECTED_STRUCTURES = {
     id: 'nursery',
     label: 'Nursery',
     capitalCentsPerAcre: 1_800_000,
+    coveredAcres: 0.5,
     yieldMultiplier: 1.1,
     energyCentsPerNight: 200,
     seasonExtensionDays: 30,
@@ -41,6 +44,7 @@ export const PROTECTED_STRUCTURES = {
     id: 'cold_frame',
     label: 'Cold frame',
     capitalCentsPerAcre: 600_000,
+    coveredAcres: 0.25,
     yieldMultiplier: 1.06,
     energyCentsPerNight: 0,
     seasonExtensionDays: 20,
@@ -91,6 +95,29 @@ export function frostBufferC(field: FieldState): number {
   return FROST_BUFFER_C[kind] ?? 0;
 }
 
+/** Covered acres of one installed structure, zero on open ground. */
+export function protectedCoverAcres(field: FieldState): number {
+  const kind = field.protectedStructure?.kind;
+  return kind === undefined ? 0 : (PROTECTED_STRUCTURES[kind]?.coveredAcres ?? 0);
+}
+
+/** Price one structure by its covered footprint, not by the whole field. */
+export function protectedStructureCostCents(kind: ProtectedStructureKind): number {
+  const profile = PROTECTED_STRUCTURES[kind];
+  return Math.max(
+    1,
+    Math.round(profile.coveredAcres * profile.capitalCentsPerAcre),
+  );
+}
+
+/** Forecast minimum felt by the crop after the structure's frost buffer. */
+export function frostAdjustedForecastMinC(
+  field: FieldState,
+  forecastMinC: number,
+): number {
+  return forecastMinC + frostBufferC(field);
+}
+
 /** Field quality multiplier from an installed protected structure. */
 export function protectedYieldFactor(field: FieldState): number {
   const kind = field.protectedStructure?.kind;
@@ -127,10 +154,7 @@ export function buildProtectedStructure(
   if (hasProtectedStructure(field)) {
     return { ok: false, code: 'ALREADY_PROTECTED' };
   }
-  const costCents = Math.max(
-    1,
-    Math.round(field.acres * profile.capitalCentsPerAcre),
-  );
+  const costCents = protectedStructureCostCents(kind);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -175,10 +199,10 @@ export function buildProtectedStructure(
         {
           id: structure.id,
           name: `${profile.label} on ${fieldId}`,
-          capacity: Math.round(field.acres),
+          capacity: profile.coveredAcres,
           capacityUnit: 'acres',
           condition: 100,
-          resaleValueCents: Math.round(costCents * 0.5),
+          resaleValueCents: costCents,
         },
       ],
       extendedSystems: {

@@ -1,0 +1,45 @@
+        "model": "scripted-1",
+        "rank": 1,
+        "runCount": 2
+      }
+    ]
+  },
+  "leaderboardBadReplacement": {
+    "name": "leaderboardBadReplacement",
+    "ok": true,
+    "value": [
+      {
+        "model": "scripted-1",
+        "rank": 1,
+        "runCount": 2
+      }
+    ]
+  },
+  "reportBadReplacement": {
+    "name": "reportBadReplacement",
+    "ok": true,
+    "value": {
+      "leaderboardEntries": 1,
+      "allAttemptsEntries": 1,
+      "failures": {
+        "completed": 1,
+        "provider_failure": 1
+      },
+      "hasDriftField": false,
+      "hasRerunField": false,
+      "hasReplacementField": false,
+      "keys": [
+        "allAttemptsLeaderboard",
+        "failures",
+        "generatedAt",
+        "leaderboard",
+        "modelCosts",
+        "navAudits",
+        "noActionPolicy",
+        "schemaVersion",
+        "seasonId",
+        "totals"
+      ]
+    }
+  }
+}

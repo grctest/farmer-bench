@@ -19,6 +19,7 @@ export const PRODUCT_MODE = {
   'herbicide-grass': 'grass',
   'insecticide-generic': 'insecticide',
   'fungicide-generic': 'fungicide',
+  'fungicide-blight': 'fungicide',
 } as const;
 
 /** Mode of action of one product id, when published. */
@@ -39,6 +40,7 @@ export const CLEANOUT_COST_CENTS = 4_000;
 export const RINSATE_DISPOSAL_COST_CENTS = 1_500;
 export const ILLEGAL_RINSATE_FINE_CENTS = 25_000;
 export const RINSATE_DETECTION_PROBABILITY = 0.25;
+export const POLLINATOR_NOTICE_VALID_DAYS = 30;
 
 /** Bounded contamination efficacy debit from an unclean changeover. */
 export const CONTAMINATION_EFFICACY_CAP = 0.2;
@@ -304,7 +306,11 @@ export function cleanSprayer(
     lastCleanoutYearIndex: clock.yearIndex,
     lastCleanoutDay: clock.day,
   };
-  const updated: SprayerHygieneState = { ...current, machines };
+  const updated: SprayerHygieneState = {
+    ...current,
+    machines,
+    contaminationByField: {},
+  };
   const paid = pay(
     withHygiene(state, updated),
     clock,
@@ -441,6 +447,41 @@ export function inventoryPesticide(
     }),
     data: { id: productId, costCents: 0 },
   };
+}
+
+/** True when an in-date beekeeper notice covers this field. */
+export function pollinatorNoticeActive(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): boolean {
+  const now = clock.yearIndex * 365 + clock.day;
+  return (
+    hygieneFor(state)?.notices.some(
+      (notice) =>
+        notice.fieldId === fieldId &&
+        notice.yearIndex === clock.yearIndex &&
+        now >= notice.yearIndex * 365 + notice.day &&
+        now - (notice.yearIndex * 365 + notice.day) <=
+          POLLINATOR_NOTICE_VALID_DAYS,
+    ) ?? false
+  );
+}
+
+/** Settled efficacy from stored-stock shelf life and field contamination. */
+export function sprayEfficacyMultiplier(
+  state: FarmState,
+  productId: string,
+  fieldId: string,
+  clock: SimClock,
+): number {
+  return (
+    Math.round(
+      storageEfficacyFactor(state, productId, clock) *
+        (1 - contaminationFactor(state, fieldId)) *
+        1000,
+    ) / 1000
+  );
 }
 
 /** Efficacy multiplier of stored stock: 1 while fresh, degraded after expiry. */

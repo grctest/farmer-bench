@@ -14,7 +14,9 @@ import {
   scoutGreenhouse,
   setGreenhouseClimate,
 } from '../../engine/greenhouse-climate.ts';
+import { protectedCoverAcres } from '../../engine/protected-cultivation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { transplantAlerts } from '../../engine/transplants.ts';
 import {
   asRecord,
   numberArg,
@@ -122,6 +124,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                     const climate = greenhouseFor(state, field.id);
                     return {
                       fieldId: field.id,
+                      coveredAcres: protectedCoverAcres(field),
                       mode: climate?.mode ?? null,
                       setpointC: climate?.setpointC ?? null,
                       humidityPct: climate?.humidityPct ?? null,
@@ -135,6 +138,11 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                     };
                   }),
                 alerts: greenhouseAlerts(state).map((alert) => alert.id),
+                transplantAlerts: transplantAlerts(state).map((alert) => ({
+                  id: alert.id,
+                  message: alert.message,
+                  severity: alert.severity,
+                })),
               },
             };
           }

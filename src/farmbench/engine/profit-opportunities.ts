@@ -1,5 +1,6 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
 import { isForageCropId } from './forage.ts';
+import { coverTerminationReady, RUMINANT_SPECIES } from './intercropping.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
@@ -65,7 +66,13 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     id: 'terminate_intercrop',
     label: 'Terminate a cover crop to bank nitrogen',
     tool: 'terminate_intercrop',
-    requires: 'a standing cover/intercrop',
+    requires: 'a mature standing cover/intercrop',
+  },
+  {
+    id: 'graze_cover_crop',
+    label: 'Graze a mature cover with a ruminant herd',
+    tool: 'graze_cover_crop',
+    requires: 'a mature standing cover/intercrop and a ruminant herd',
   },
   {
     id: 'protected_structure',
@@ -84,6 +91,12 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     label: 'Add a postharvest grading line',
     tool: 'build_postharvest_line',
     requires: 'capital and a raw lot',
+  },
+  {
+    id: 'soil_test',
+    label: 'Sample soil to author management zones and a variable-rate plan',
+    tool: 'soil_test',
+    requires: 'cash and a field',
   },
   {
     id: 'precision',
@@ -109,6 +122,12 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     label: 'File a whole-farm budget and variance',
     tool: 'record_farm_plan',
     requires: 'none',
+  },
+  {
+    id: 'tax',
+    label: 'Pay estimated tax or file the annual return',
+    tool: 'pay_estimated_tax',
+    requires: 'measured ledger income and an unfiled quarter',
   },
   {
     id: 'herd',
@@ -320,7 +339,14 @@ function opportunityAvailable(
     case 'perennial':
       return state.fields.length > 0 && state.finance.cashCents > 0;
     case 'terminate_intercrop':
-      return state.fields.some((field) => field.intercrop !== undefined);
+      return state.fields.some((field) =>
+        coverTerminationReady(field, state.clock),
+      );
+    case 'graze_cover_crop':
+      return (
+        state.fields.some((field) => coverTerminationReady(field, state.clock)) &&
+        state.livestock.some((herd) => RUMINANT_SPECIES.has(herd.speciesId))
+      );
     case 'protected_structure':
     case 'postharvest_line':
       return state.fields.length > 0 && state.finance.cashCents > 0;
@@ -411,8 +437,20 @@ function opportunityRelevance(
     case 'value_added_batch':
       return valueAddedActive ? 30 : 0;
     case 'terminate_intercrop':
-      return state.fields.some((field) => field.intercrop !== undefined)
+    case 'graze_cover_crop':
+      return state.fields.some((field) =>
+        coverTerminationReady(field, state.clock),
+      )
         ? 30
+        : 0;
+    case 'land_enterprise':
+      return (state.extendedSystems?.landEnterprises?.enrollments.length ?? 0) > 0
+        ? 25
+        : 0;
+    case 'tax':
+      return state.clock.day >= 90 &&
+        state.finance.taxLastFiled?.yearIndex !== state.clock.yearIndex
+        ? 20
         : 0;
     case 'greenhouse':
       return state.fields.some((field) => field.greenhouseClimate !== undefined)
@@ -461,7 +499,14 @@ function opportunityRelevance(
     case 'hedge_futures':
     case 'negotiation':
     case 'market_rhythm':
-      return coopActive ? 25 : 0;
+      return coopActive ? 25 : 5;
+    case 'soil_test':
+    case 'precision':
+    case 'beneficials':
+    case 'plan':
+    case 'automation':
+    case 'programs':
+      return 6;
     case 'risk_crop_policy':
     case 'risk_noncrop_policy':
     case 'risk_loss_claim':

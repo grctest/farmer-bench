@@ -56,14 +56,25 @@ export function recordBinEntry(
   },
   clock: SimClock,
 ): FarmState {
+  const lot = state.inventory.find((candidate) => candidate.id === input.lotId);
+  if (lot === undefined || !Number.isFinite(input.dustFireRiskIndex)) {
+    return state;
+  }
   const prior = state.extendedSystems?.binEntries ?? [];
+  const idPrefix = `BIN-ENTRY-${clock.yearIndex}-${clock.day}-`;
+  let sequence = 1;
+  for (const priorEntry of prior) {
+    if (!priorEntry.id.startsWith(idPrefix)) continue;
+    const suffix = Number(priorEntry.id.slice(idPrefix.length));
+    if (Number.isSafeInteger(suffix)) sequence = Math.max(sequence, suffix + 1);
+  }
   const entry: BinEntryState = {
-    id: `BIN-ENTRY-${clock.yearIndex}-${clock.day}-${prior.length + 1}`,
+    id: `${idPrefix}${sequence}`,
     lotId: input.lotId,
     yearIndex: clock.yearIndex,
     day: clock.day,
     allowed: input.allowed,
-    dustFireRiskIndex: input.dustFireRiskIndex,
+    dustFireRiskIndex: Math.min(100, Math.max(0, input.dustFireRiskIndex)),
     reasons: [...input.reasons],
   };
   let next: FarmState = {
@@ -73,9 +84,7 @@ export function recordBinEntry(
       binEntries: [...prior, entry].slice(-MAX_BIN_ENTRIES),
     },
   };
-  const lot = state.inventory.find((candidate) => candidate.id === input.lotId);
   if (
-    lot === undefined ||
     !input.allowed ||
     input.dustFireRiskIndex <= BIN_DUST_FIRE_LOSS_THRESHOLD
   ) {

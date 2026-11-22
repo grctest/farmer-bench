@@ -43,7 +43,19 @@ export interface LeaseAgreement {
   readonly commodityCycleIndex?: number;
   readonly lastRenegotiatedYearIndex?: number;
   readonly lastRenegotiatedDay?: number;
+  /** Rent basis of a grazing lease. */
+  readonly basis?: 'per_acre' | 'per_aum';
+  readonly animalUnitMonths?: number;
+  readonly rateCentsPerAum?: number;
+  /** Field materialised or bound to carry the leased grazing acres. */
+  readonly pastureFieldId?: string;
+  /** Crop year in which the next notice/renewal falls. */
+  readonly noticeYearIndex?: number;
+  readonly renewalYearIndex?: number;
 }
+
+/** Grazing acres carried by one animal-unit-month at sustainable stocking. */
+export const GRAZING_ACRES_PER_AUM = 1;
 
 // @lat: [[land-water#Land, leases, and water#Leases]]
 /** Creates a land-lease record from the negotiated lease terms. */
@@ -57,6 +69,12 @@ export function createLeaseAgreement(input: {
   parcelId?: string;
   source?: LeaseAgreement['source'];
   commodityCycleIndex?: number;
+  basis?: LeaseAgreement['basis'];
+  animalUnitMonths?: number;
+  rateCentsPerAum?: number;
+  pastureFieldId?: string;
+  noticeYearIndex?: number;
+  renewalYearIndex?: number;
 }): LeaseAgreement {
   const annualRentCents =
     input.annualRentCents ?? input.acres * input.annualRentCentsPerAcre;
@@ -78,6 +96,22 @@ export function createLeaseAgreement(input: {
     ...(input.commodityCycleIndex === undefined
       ? {}
       : { commodityCycleIndex: input.commodityCycleIndex }),
+    ...(input.basis === undefined ? {} : { basis: input.basis }),
+    ...(input.animalUnitMonths === undefined
+      ? {}
+      : { animalUnitMonths: input.animalUnitMonths }),
+    ...(input.rateCentsPerAum === undefined
+      ? {}
+      : { rateCentsPerAum: input.rateCentsPerAum }),
+    ...(input.pastureFieldId === undefined
+      ? {}
+      : { pastureFieldId: input.pastureFieldId }),
+    ...(input.noticeYearIndex === undefined
+      ? {}
+      : { noticeYearIndex: input.noticeYearIndex }),
+    ...(input.renewalYearIndex === undefined
+      ? {}
+      : { renewalYearIndex: input.renewalYearIndex }),
   };
 }
 
@@ -359,10 +393,10 @@ export function leaseStructureSettlement(
       });
       return { landlordCents, tenantCents: -landlordCents };
     }
-    const cycle = clampCommodityCycleIndex(input.commodityCycleIndex ?? 1);
-    const share = Math.max(0, Math.min(100, input.flexSharePct ?? 50)) / 100;
-    const landlordCents = Math.round(
-      input.annualRentCents * (1 + (cycle - 1) * share),
+    const landlordCents = flexLeaseRentCents(
+      input.annualRentCents,
+      input.commodityCycleIndex ?? 1,
+      input.flexSharePct ?? 50,
     );
     return {
       landlordCents,
@@ -401,12 +435,15 @@ export function flexLeaseRentCents(
   commodityCycleIndex: number,
   flexSharePct = 50,
 ): number {
-  return leaseStructureSettlement({
-    structure: 'flex',
-    annualRentCents: baseAnnualRentCents,
-    commodityCycleIndex,
-    flexSharePct,
-  }).landlordCents;
+  if (
+    !Number.isSafeInteger(baseAnnualRentCents) ||
+    baseAnnualRentCents < 0
+  ) {
+    throw new RangeError('base annual rent must be non-negative whole cents');
+  }
+  const cycle = clampCommodityCycleIndex(commodityCycleIndex);
+  const share = Math.max(0, Math.min(100, flexSharePct)) / 100;
+  return Math.round(baseAnnualRentCents * (1 + (cycle - 1) * share));
 }
 
 /** Early-termination refund when the tenant has prepaid rent. */
@@ -888,11 +925,21 @@ export function settleDueCropShare(
     if (agreement === undefined || leaseId === undefined) continue;
     const funds = next.programsState?.funds ?? {};
     if (item.unit === 'flex') {
+      const revenueCents = funds[`cropshare_${item.id}_revenueCents`];
+      const triggerCents = funds[`cropshare_${item.id}_triggerCents`];
       const settlement = leaseStructureSettlement({
         structure: 'flex',
         annualRentCents: item.amountCents ?? 0,
         commodityCycleIndex: funds[`cropshare_${item.id}_cycle`] ?? 1,
         flexSharePct: funds[`cropshare_${item.id}_flexPct`] ?? 50,
+        ...(revenueCents !== undefined && triggerCents !== undefined
+          ? {
+              revenueCents,
+              triggerCents,
+              bonusSharePct:
+                funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
+            }
+          : {}),
       });
       if (settlement.landlordCents <= 0) continue;
       next = applyEffects(
@@ -1062,8 +1109,10 @@ export function renewLeasesOnNoticeDay(
         candidate.leaseId === agreement.leaseId
           ? {
               ...renewed,
-              noticeDay: candidate.noticeDay + LEASE_TERM_LENGTH_DAYS,
-              renewalDay: candidate.renewalDay + LEASE_TERM_LENGTH_DAYS,
+              noticeDay: LEASE_NOTICE_DAY,
+              renewalDay: LEASE_NOTICE_DAY,
+              noticeYearIndex: clock.yearIndex + 1,
+              renewalYearIndex: clock.yearIndex + 1,
             }
           : candidate,
       );

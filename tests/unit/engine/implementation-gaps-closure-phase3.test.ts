@@ -743,7 +743,7 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       seed: 'round3-tax-audit-test',
     });
     expect(after.notices.some((notice) => notice.code === 'TAX_AUDIT')).toBe(
-      true,
+      false,
     );
   });
 

@@ -1,0 +1,55 @@
+{
+  "seed": "1",
+  "toolCount": 403,
+  "policyTools": [
+    "release_lien",
+    "release_beneficials"
+  ],
+  "observationOk": true,
+  "observationKeys": [
+    "activity",
+    "alerts",
+    "allowExternalLabor",
+    "capacity",
+    "cashCents",
+    "cashFlow",
+    "contractor",
+    "crewHint",
+    "crewHired",
+    "date",
+    "day",
+    "deadlines",
+    "domains",
+    "fieldCount",
+    "fields",
+    "finance",
+    "herds",
+    "marketReport",
+    "noticeCount",
+    "notices",
+    "opportunities",
+    "pendingInputs",
+    "phase",
+    "readiness",
+    "reputation",
+    "rumours",
+    "tax",
+    "tick",
+    "workOrderCount",
+    "workOrderIds",
+    "workOrders",
+    "yearIndex"
+  ],
+  "clockBefore": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "clockAfter": {
+    "yearIndex": 0,
+    "day": 2,
+    "phase": "morning",
+    "ticks": 4
+  }
+}

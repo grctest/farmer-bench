@@ -1,6 +1,10 @@
 /** FSA ARC/PLC Night posting: election, acreage spot check, payment, haircut. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import {
+  FSA_CALIBRATED_REFERENCE_CENTS,
+  fsaNetPaymentCents,
+} from '../../../src/farmbench/engine/calibrated-finance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -42,7 +46,7 @@ describe('FSA ARC/PLC Night posting', () => {
     });
     expect(elected.code).toBe('OK');
     // Filed acres match the planted stand so the spot check passes; market
-    // spot below the 370c reference so PLC pays on 85% of base acres.
+    // spot below the calibrated reference so PLC pays on 85% of base acres.
     const withMarket: FarmState = {
       ...session.run.state,
       fields: session.run.state.fields.map((field) => ({
@@ -73,12 +77,14 @@ describe('FSA ARC/PLC Night posting', () => {
     };
     const govBefore = accountBalanceCents(withMarket.ledger, 'gov_payments');
     const next = nightTick(withMarket, 215);
-    const expected = plcPaymentCents({
-      baseAcres: 20,
-      paymentYieldBuPerAcre: 180,
-      referencePriceCentsPerBu: 370,
-      effectivePriceCentsPerBu: 300,
-    });
+    const expected = fsaNetPaymentCents(
+      plcPaymentCents({
+        baseAcres: session.run.state.programs.baseAcres.corn ?? 20,
+        paymentYieldBuPerAcre: session.run.state.programs.aph.corn ?? 180,
+        referencePriceCentsPerBu: FSA_CALIBRATED_REFERENCE_CENTS.corn,
+        effectivePriceCentsPerBu: 300,
+      }),
+    );
     expect(expected).toBeGreaterThan(0);
     expect(accountBalanceCents(next.ledger, 'gov_payments')).toBe(
       govBefore + expected,
@@ -102,7 +108,7 @@ describe('FSA ARC/PLC Night posting', () => {
     });
     const next = nightTick(session.run.state, 215);
     expect(
-      next.notices.some((notice) => notice.code === 'FSA_SPOT_CHECK_FAILED'),
+      next.notices.some((notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED'),
     ).toBe(true);
     expect(accountBalanceCents(next.ledger, 'gov_payments')).toBe(
       accountBalanceCents(session.run.state.ledger, 'gov_payments'),

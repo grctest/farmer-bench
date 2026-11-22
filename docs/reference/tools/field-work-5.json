@@ -1,42 +1,35 @@
 [
   {
-    "name": "fertilise_field",
-    "description": "Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
+    "name": "inspect_pivot",
+    "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
     "domain": "field_work",
-    "action": "fertilize",
-    "phase": "M/A/E",
+    "action": "inspect",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "fertilise_fieldInput",
-      "description": "Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.",
+      "title": "inspect_pivotInput",
+      "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "fieldId": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "productId": {
-          "type": "string"
-        },
-        "rate_lb_ac": {},
-        "rateLbPerAc": {},
         "acres": {
           "type": "number"
         },
         "action": {
           "type": "string"
         },
+        "adult": {},
         "amountCents": {
           "type": "number"
         },
         "animalId": {
           "type": "string"
+        },
+        "animalIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "animal_id": {
           "type": "string"
@@ -53,31 +46,34 @@
         "assetId": {
           "type": "string"
         },
-        "attachmentId": {
-          "type": "string"
-        },
         "batchId": {
           "type": "string"
         },
+        "benchmarkRevenueCentsPerAcre": {},
+        "bidSpreadFraction": {},
         "binId": {
           "type": "string"
         },
         "bin_id": {
           "type": "string"
         },
-        "boomHeight": {},
-        "boomHeightM": {},
-        "boom_height_m": {},
-        "calibrationDaysAgo": {},
-        "calibration_days_ago": {},
+        "bred": {},
+        "bufferM": {},
+        "buffer_m": {},
+        "bunkCmPerHead": {},
+        "bunk_cm_per_head": {},
         "callPct": {
           "type": "number"
         },
         "cancelFeeCents": {
           "type": "number"
         },
-        "cellM": {},
-        "cell_m": {},
+        "certificateId": {
+          "type": "string"
+        },
+        "certificate_id": {
+          "type": "string"
+        },
         "channel": {},
         "claimId": {
           "type": "string"
@@ -85,14 +81,30 @@
         "clientId": {
           "type": "string"
         },
+        "cohortId": {
+          "type": "string"
+        },
+        "collateralId": {
+          "type": "string"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_id": {
+          "type": "string"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
         "colonyId": {
           "type": "string"
         },
         "colony_id": {
           "type": "string"
         },
+        "commissionBps": {},
         "completed": {},
-        "contained": {},
+        "components": {},
         "contractId": {
           "type": "string"
         },
@@ -101,6 +113,12 @@
         },
         "costCents": {
           "type": "number"
+        },
+        "counterpartyId": {
+          "type": "string"
+        },
+        "counterparty_id": {
+          "type": "string"
         },
         "coverageLevel": {},
         "crewSize": {},
@@ -115,41 +133,41 @@
           "type": "string"
         },
         "cursor": {},
-        "cylinderConcave": {},
-        "cylinderConcaveMm": {
-          "type": "number"
-        },
-        "cylinder_concave_mm": {
-          "type": "number"
-        },
         "daysLate": {},
+        "debtCents": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
         "deniedCents": {
           "type": "number"
         },
-        "depthIn": {},
-        "depthMm": {
-          "type": "number"
-        },
-        "depth_in": {},
-        "depth_mm": {
-          "type": "number"
-        },
         "description": {},
+        "dest": {},
         "distanceKm": {
           "type": "number"
         },
-        "distanceToSensitiveM": {},
-        "distance_km": {
-          "type": "number"
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
-        "distance_to_sensitive_m": {},
-        "downForce": {},
-        "downForcePsi": {},
-        "down_force_psi": {},
+        "documents": {},
+        "doseMlPerHead": {},
+        "dose_ml_per_head": {},
         "dueDay": {
           "type": "number"
         },
         "dueYearIndex": {},
+        "durationDays": {
+          "type": "number"
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "election": {},
         "endDay": {
           "type": "number"
         },
@@ -157,64 +175,44 @@
           "type": "string"
         },
         "evidenceComplete": {},
-        "expired": {},
-        "expiredOverride": {},
-        "expiredStock": {},
-        "expiredStockOverride": {},
-        "expired_override": {},
-        "expired_stock": {},
-        "expired_stock_override": {},
-        "expiryDay": {
-          "type": "number"
-        },
-        "expiry_day": {
-          "type": "number"
-        },
-        "fanRpm": {},
-        "fanSpeed": {
-          "type": "number"
-        },
-        "fan_rpm": {},
         "feeCentsPerUnit": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
         "filed": {},
-        "finalPlantingOverride": {},
-        "final_planting_override": {},
+        "filedDocuments": {},
+        "flowLpm": {},
         "focus": {},
         "force": {},
-        "forecastMinC": {},
-        "forecast_min_c": {},
         "fromDay": {
           "type": "number"
         },
         "from_day": {
           "type": "number"
         },
-        "frostOverride": {},
-        "frost_override": {},
         "fuelCents": {
           "type": "number"
         },
-        "groundSpeed": {
+        "grainKg": {
           "type": "number"
         },
-        "groundSpeedKph": {},
-        "ground_speed_kph": {},
-        "growthStage": {},
-        "growthStageAtApplication": {},
-        "growth_stage": {},
-        "harvestDay": {
-          "type": "number"
+        "grainLotId": {
+          "type": "string"
         },
-        "harvest_day": {
+        "haircutPct": {
           "type": "number"
         },
         "head": {},
         "headCount": {
           "type": "number"
         },
-        "headerId": {
-          "type": "string"
+        "head_count": {
+          "type": "number"
         },
+        "heatedWater": {},
         "herdId": {
           "type": "string"
         },
@@ -227,39 +225,37 @@
         "horizonDays": {
           "type": "number"
         },
-        "hoursSinceApplication": {},
-        "hours_since_application": {},
         "id": {
           "type": "string"
         },
         "implementId": {
           "type": "string"
         },
-        "implementWeightKg": {
-          "type": "number"
-        },
-        "implementWidthM": {},
         "implement_id": {
           "type": "string"
         },
-        "implement_weight_kg": {
+        "indemnityRate": {
           "type": "number"
         },
-        "incorporationPlanned": {},
-        "incorporation_planned": {},
+        "indemnity_rate": {
+          "type": "number"
+        },
         "index": {},
         "inputProductId": {
           "type": "string"
         },
+        "inspect": {},
         "inspectorSignoff": {},
-        "instruction": {},
-        "instructionText": {},
         "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryCents": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
+        "kind": {},
         "laborCents": {
           "type": "number"
         },
@@ -285,27 +281,23 @@
         "machine_id": {
           "type": "string"
         },
-        "maturityAtCut": {},
-        "maturity_at_cut": {},
-        "meterSetting": {},
-        "mixingPadContained": {},
-        "mm": {
-          "type": "number"
+        "mapRef": {},
+        "map_ref": {},
+        "maxRatio": {},
+        "mineralLotId": {
+          "type": "string"
         },
         "mode": {},
         "moisturePct": {
           "type": "number"
         },
-        "nearWellhead": {},
-        "near_wellhead": {},
+        "moldRisk": {},
         "nightMove": {},
         "notes": {},
-        "nozzleId": {
-          "type": "string"
-        },
         "offerId": {
           "type": "string"
         },
+        "openBreaches": {},
         "operatorId": {
           "type": "string"
         },
@@ -321,99 +313,93 @@
         "outputProductId": {
           "type": "string"
         },
-        "plantBackElapsedDays": {
-          "type": "number"
-        },
-        "plant_back_elapsed_days": {
-          "type": "number"
-        },
-        "planterDepth": {
-          "type": "number"
-        },
-        "planterDepthIn": {},
+        "pathogen": {},
+        "phase": {},
         "policyId": {
           "type": "string"
         },
         "policy_id": {
           "type": "string"
         },
-        "populationFactor": {},
-        "population_factor": {},
+        "premisesId": {
+          "type": "string"
+        },
         "premises_id": {
           "type": "string"
         },
-        "pressure": {
-          "type": "number"
-        },
-        "pressurePsi": {},
-        "pressure_psi": {},
+        "premiumChannel": {},
         "priceCents": {
           "type": "number"
         },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
         "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
         "program_id": {
           "type": "string"
         },
+        "proteinLotId": {
+          "type": "string"
+        },
         "quantity": {},
+        "quantityBu": {
+          "type": "number"
+        },
         "quantityKg": {
           "type": "number"
         },
         "quantityL": {},
+        "quantity_kg": {
+          "type": "number"
+        },
         "rate": {
           "type": "number"
+        },
+        "rateCardId": {
+          "type": "string"
         },
         "rateCents": {
           "type": "number"
         },
-        "rateLPerAcre": {},
-        "rateLbPerAcre": {},
-        "rateTonsPerAcre": {},
-        "rate_l_ac": {},
-        "rate_t_ac": {},
+        "rate_card_id": {
+          "type": "string"
+        },
+        "rationId": {
+          "type": "string"
+        },
+        "ration_id": {
+          "type": "string"
+        },
+        "readBack": {},
+        "read_back": {},
         "reason": {},
-        "reiAcknowledgedBy": {},
-        "reiOverride": {},
-        "replant": {},
+        "receivablesCents": {
+          "type": "number"
+        },
         "reportedDay": {
           "type": "number"
         },
-        "rotorSpeed": {
-          "type": "number"
-        },
-        "rotorSpeedRpm": {},
-        "rotor_speed_rpm": {},
-        "rowSpacingM": {},
-        "row_spacing_m": {},
+        "reserveCentsPerHead": {},
+        "route": {},
         "salePriceCentsPerKg": {
           "type": "number"
         },
-        "savedTraitSeed": {},
         "scheduledDay": {
           "type": "number"
         },
-        "seedLotId": {
-          "type": "string"
-        },
-        "seedPlateId": {
-          "type": "string"
-        },
-        "seedSkuId": {
-          "type": "string"
-        },
-        "seedUnits": {
-          "type": "number"
-        },
-        "seed_units": {
-          "type": "number"
-        },
+        "service": {},
         "sessionId": {
           "type": "string"
         },
+        "severity": {},
         "shares": {},
-        "sieveOpeningMm": {
-          "type": "number"
-        },
-        "sieve_opening_mm": {
+        "shrinkPct": {
           "type": "number"
         },
         "site": {},
@@ -427,75 +413,54 @@
         "speciesId": {
           "type": "string"
         },
-        "speedKmh": {},
-        "spillKg": {
-          "type": "number"
-        },
-        "spill_kg": {
-          "type": "number"
-        },
-        "spreaderId": {
-          "type": "string"
-        },
-        "spreaderLimeCapable": {},
-        "spreader_lime_capable": {},
+        "spotCheck": {},
         "standPlanId": {
           "type": "string"
+        },
+        "standstillDays": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
         },
         "startDay": {
           "type": "number"
         },
-        "supervisorOverride": {},
+        "stopRule": {},
+        "stop_rule": {},
         "supplierId": {
           "type": "string"
         },
         "supplier_id": {
           "type": "string"
         },
-        "tankMix": {},
-        "tankMixIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "tank_mix": {},
-        "tank_mix_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "targetPopulation": {
-          "type": "number"
-        },
-        "targetPopulationPerAcre": {},
-        "target_population": {
-          "type": "number"
-        },
-        "tenderCleanoutVerified": {},
-        "tender_cleanout_verified": {},
+        "tankTempC": {},
         "toDay": {
           "type": "number"
+        },
+        "toPremisesId": {
+          "type": "string"
         },
         "to_day": {
           "type": "number"
         },
-        "tonsPerAcre": {},
-        "tons_per_acre": {},
-        "tool": {},
-        "trafficLaneId": {
+        "to_premises_id": {
           "type": "string"
         },
         "trainingSystem": {},
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
         "travelCents": {
           "type": "number"
         },
-        "tyrePressure": {
-          "type": "number"
-        },
-        "tyrePressureKpa": {},
-        "tyre_pressure_kpa": {},
+        "troughSpaces": {},
         "uniformityPct": {
           "type": "number"
         },
@@ -507,23 +472,21 @@
         "units": {
           "type": "number"
         },
-        "usedSavedTraitSeed": {},
-        "variety": {},
+        "unreported": {},
+        "vetScriptId": {
+          "type": "string"
+        },
         "waterCheckPassed": {},
-        "waterVolume": {},
-        "waterVolumeLPerAc": {},
-        "water_volume": {},
-        "water_volume_l_ac": {},
         "wearCents": {
           "type": "number"
         },
         "weatherRecord": {},
-        "weightKg": {
-          "type": "number"
-        },
+        "whatIf": {},
         "windowDays": {
           "type": "number"
         },
+        "withdrawalTicks": {},
+        "withdrawal_ticks": {},
         "work_order_id": {
           "type": "string"
         },
@@ -533,118 +496,26 @@
         "worker_id": {
           "type": "string"
         },
-        "wornSpreader": {},
-        "worn_spreader": {},
+        "yardageCentsPerHead": {},
         "yearIndex": {},
         "year_index": {
           "type": "number"
         },
         "yieldScore": {},
-        "zoneAcres": {
-          "type": "number"
-        },
         "zoneId": {
           "type": "string"
-        },
-        "zoneIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "zone_acres": {
-          "type": "number"
         },
         "zone_id": {
           "type": "string"
         },
-        "zone_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "zones": {},
-        "rateLPerAc": {},
-        "operator": {},
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "product_id"
-              ],
-              "properties": {
-                "product_id": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "productId"
-              ],
-              "properties": {
-                "productId": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "rate_lb_ac"
-              ],
-              "properties": {
-                "rate_lb_ac": {}
-              }
-            },
-            {
-              "required": [
-                "rateLbPerAc"
-              ],
-              "properties": {
-                "rateLbPerAc": {}
-              }
-            }
-          ]
-        }
-      ]
+      }
     },
     "outputSchema": {
-      "title": "fertilise_fieldOutput",
+      "title": "inspect_pivotOutput",
       "type": "object",
       "properties": {
         "ok": {

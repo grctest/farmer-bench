@@ -154,7 +154,7 @@ describe('SP-4 pork curing accepts lb lots through the raw-input map', () => {
       lot.id.startsWith('VAL-LOT-'),
     );
     expect(finished?.productId).toBe('processed_curing');
-    expect(finished?.quantity).toBeCloseTo((100 / 2.2046226218) * 0.72, 2);
+    expect(finished?.quantity).toBe(Math.round((100 / 2.2046226218) * 0.72));
     expect(finished?.unit).toBe('kg');
   });
 });

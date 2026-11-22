@@ -5,6 +5,7 @@
  * realized loss by `theftDeterrenceFactor`, so controls and fresh patrols have
  * real economic value rather than a read-only indicator.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { installedSecurityCameras } from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
@@ -64,6 +65,16 @@ export const INVESTIGATION_COST_CENTS = 800;
 /** True when a string names a published security control. */
 export function isSecurityControlId(value: string): value is SecurityControlId {
   return Object.hasOwn(SECURITY_CONTROLS, value);
+}
+
+export function isValidSecuritySite(state: FarmState, siteId: string): boolean {
+  if (siteId.trim().length === 0) return false;
+  if (siteId === 'yard') return true;
+  return (
+    state.structures.some((structure) => structure.id === siteId) ||
+    state.fields.some((field) => field.id === siteId) ||
+    (state.land?.parcels ?? []).some((parcel) => parcel.parcelId === siteId)
+  );
 }
 
 /** One bounded installed control at a farm site. */
@@ -139,7 +150,9 @@ export function installSecurityControl(
 ): SecurityResult {
   const profile = SECURITY_CONTROLS[controlId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
-  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (!isValidSecuritySite(state, siteId)) {
+    return { ok: false, code: 'UNKNOWN_SITE' };
+  }
   const controls = state.extendedSystems?.security?.controls ?? [];
   if (controls.length >= MAX_SECURITY_CONTROLS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -147,7 +160,7 @@ export function installSecurityControl(
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `SEC-${siteId}-${controlId}-${controls.length + 1}`;
+  const id = uniqueNoticeId(`SEC-${siteId}-${controlId}`, controls);
   const record: SecurityControlRecord = {
     id,
     siteId,
@@ -193,7 +206,9 @@ export function runSecurityPatrol(
   siteId: string,
   clock: SimClock,
 ): SecurityResult {
-  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (!isValidSecuritySite(state, siteId)) {
+    return { ok: false, code: 'UNKNOWN_SITE' };
+  }
   if (state.finance.cashCents < PATROL_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -229,7 +244,9 @@ export function raiseSecurityAlarm(
   clock: SimClock,
   seed: string,
 ): SecurityResult {
-  if (siteId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (!isValidSecuritySite(state, siteId)) {
+    return { ok: false, code: 'UNKNOWN_SITE' };
+  }
   const alarms = state.extendedSystems?.security?.alarms ?? [];
   if (alarms.length >= MAX_SECURITY_ALARMS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -241,7 +258,10 @@ export function raiseSecurityAlarm(
     `alarm:${siteId}:${clock.yearIndex}`,
     0,
   );
-  const id = `ALARM-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
+  const id = uniqueNoticeId(
+    `ALARM-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`,
+    alarms,
+  );
   const record: SecurityAlarmRecord = {
     id,
     siteId,

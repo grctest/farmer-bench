@@ -359,10 +359,11 @@ describe('crop identity and water depth', () => {
         (source) => source.id === 'river_surface_right',
       )?.annual_limit_ml,
     );
+    const river = catalog.water.sources.find(
+      (source) => source.id === 'river_surface_right',
+    );
     expect(bought.state.water?.wells?.[0]?.capacityLpm).toBe(
-      catalog.water.sources.find(
-        (source) => source.id === 'river_surface_right',
-      )?.max_flow_lpm,
+      Math.round((river?.max_flow_lpm ?? 0) * ((river?.reliability_pct ?? 100) / 100)),
     );
     expect(bought.state.finance.cashCents).toBeLessThan(
       run.state.finance.cashCents,

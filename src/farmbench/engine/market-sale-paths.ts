@@ -1,4 +1,5 @@
 /** Classifies sale routes and their settlement behavior for farm products. */
+import { reputationPriceMultiplier } from './reputation.ts';
 // NOTE: salePathSettlementCents and deferredPaymentDay were deleted
 // (audit proved zero callers; wiring them would double-apply grade math).
 // Settlement sites use qualityAdjustedPriceCents and sellSpotLot directly.
@@ -77,6 +78,10 @@ export interface SettledLotPricingInput {
   readonly basePriceCentsPerUnit?: number | null;
   readonly grade?: string | null | undefined;
   readonly marketPriceCentsPerUnit: number;
+  /** Buyer reputation score applied after the grade floor (neutral = 50). */
+  readonly counterpartyScore?: number;
+  /** Cash penalty from prior missed delivery windows, in cents. */
+  readonly deliveryMissPenaltyCents?: number;
 }
 
 /** Resolved per-unit sale price and the state signals behind it. */
@@ -115,6 +120,19 @@ export function settledLotPriceCents(
     marketPrice,
     grade,
   );
+  const applyCounterpartyTerms = (price: number): number => {
+    const repriced =
+      input.counterpartyScore === undefined
+        ? price
+        : Math.max(
+            1,
+            Math.round(price * reputationPriceMultiplier(input.counterpartyScore)),
+          );
+    const penalty = input.deliveryMissPenaltyCents ?? 0;
+    const perUnitPenalty =
+      penalty > 0 ? Math.round(penalty / Math.max(1, input.quantity)) : 0;
+    return Math.max(1, repriced - perUnitPenalty);
+  };
   const basePrice = isPositive(input.basePriceCentsPerUnit)
     ? input.basePriceCentsPerUnit
     : marketPrice;
@@ -150,11 +168,13 @@ export function settledLotPriceCents(
       (isPositive(input.qualityIndex) && input.qualityIndex > 1) ||
       (explicitGrade && !discountGrade);
     return {
-      priceCentsPerUnit: Math.max(
-        premiumSignalled
-          ? settledValueCentsPerUnit
-          : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents),
-        gradeAdjustedMarketPriceCents,
+      priceCentsPerUnit: applyCounterpartyTerms(
+        Math.max(
+          premiumSignalled
+            ? settledValueCentsPerUnit
+            : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents),
+          gradeAdjustedMarketPriceCents,
+        ),
       ),
       settledValueCentsPerUnit,
       gradeAdjustedMarketPriceCents,
@@ -163,7 +183,7 @@ export function settledLotPriceCents(
     };
   }
   return {
-    priceCentsPerUnit: gradeAdjustedMarketPriceCents,
+    priceCentsPerUnit: applyCounterpartyTerms(gradeAdjustedMarketPriceCents),
     settledValueCentsPerUnit: null,
     gradeAdjustedMarketPriceCents,
     grade,

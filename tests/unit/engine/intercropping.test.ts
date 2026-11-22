@@ -57,7 +57,13 @@ describe('intercropping and polyculture', () => {
 
   test('grazing moves forage into feed and respects the rest window', () => {
     const state = planted();
-    const grazed = grazeCoverCrop(state, FIELD, HERD, 2, state.clock);
+    const herdState = {
+      ...state,
+      livestock: state.livestock.map((herd) =>
+        herd.id === HERD ? { ...herd, speciesId: 'beef_cow_calf' } : herd,
+      ),
+    };
+    const grazed = grazeCoverCrop(herdState, FIELD, HERD, 2, state.clock);
     expect(grazed.ok).toBe(true);
     if (!grazed.ok) throw new TypeError('graze failed');
     const field = grazed.state.fields.find((item) => item.id === FIELD);

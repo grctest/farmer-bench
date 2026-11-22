@@ -135,18 +135,18 @@ describe('finance system lease obligations', () => {
     state = financeSystem.run(state, {
       completedClock: { ...state.clock, day: 1, phase: 'night' },
     });
-    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(150_000);
+    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(148_000);
 
     state = financeSystem.run(state, {
       completedClock: { ...state.clock, day: 31, phase: 'night' },
     });
-    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(75_000);
+    expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(74_000);
 
     state = financeSystem.run(state, {
       completedClock: { ...state.clock, day: 214, phase: 'night' },
     });
     expect(accountBalanceCents(state.ledger, 'taxes_payable')).toBe(0);
-    expect(accountBalanceCents(state.ledger, 'taxes')).toBe(150_000);
+    expect(accountBalanceCents(state.ledger, 'taxes')).toBe(148_000);
     assertStateInvariants(state);
   });
 

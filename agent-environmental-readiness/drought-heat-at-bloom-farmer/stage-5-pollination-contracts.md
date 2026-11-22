@@ -1,0 +1,28 @@
+# Stage 5 — Pollination contracts
+
+Does heat-scaled pollination actually reduce settlement on active contracts? **No.** Contracts are offered, accepted, reserved and settled with real cash, but settlement is a flat `feeCentsPerHive × fulfilledColonies` with no heat, drought, bloom-quality or `pollinationFactor` input. A stand killed at anthesis still counts as "delivered".
+
+## What works
+
+- The public surface is real. `manage_bees` dispatches `offers`/`accept_contract`/`inspect_contracts` through `manageApiaryContracts` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts:81-191`). `nextPollinationOffer` (`:24-77`) derives a bounded, seeded ±10% bid around the catalog `pollination_fee_cents_per_colony`, limits hives to live healthy colonies, and bounds offers to the nectar season. `accept_contract` writes an `ApiaryPollinationContract` into `state.apiaryContracts` (`:171-189`) — real state mutation. [[lat.md/tool-plumbing#Bees and apiary]]
+- Settling is real and posts cash. `createApiarySystem` resolves each accepted contract at `night` of `endDay` (`engine/bees.ts:964-1020`): it checks each colony has an apiary seam with a `fieldId`, that field has a `cropStand` with `pollinationSensitivity > 0`, and the colony is alive (`:973-988`). It marks the contract `settled`, records `fulfilledColonies`/`settlementCents`/`pollinationDelivered`, and posts a balanced `cash`/`apiary` ledger entry (`:1032-1040`). With zero deliveries it pays only `POLLINATION_BOOKING_FEE_SHARE`. [[lat.md/livestock#Apiary]]
+- Reserved colonies are genuinely withheld from honey production: `activePollinationContractColonyIds` (`bees.ts:463-480`) feeds both the apiary tick (`bees.ts:620-624,745-753`) and `harvestApiaryHoney` (`tools/livestock/registry-apiary-harvest.ts:37-44`), so a contract has a real opportunity cost. [[lat.md/enterprise-economics#Apiary quality]]
+
+## What is broken or missing for an AI agent
+
+- **F-05 — settlement is heat-blind.** `settlementCents = contract.feeCentsPerHive * fulfilledColonies` (`bees.ts:991-993`); there is no multiplication by `pollinationFactor`, `forageIndex`, `floweringHeatFactor`, drought severity or bloom quality. The only variation is the number of colonies that were physically present on a pollinator-sensitive crop. [[lat.md/events-markets#Contracts and futures]]
+- **F-05 — a heat-killed stand still counts as delivered.** The delivery test (`bees.ts:979-987`) only requires `field.cropStand !== undefined` and `pollinationSensitivity(cropId) > 0`. The anthesis heat gate sets `stage:'failed'` but **retains** `cropStand` with its `cropId` (`agronomy.ts:1109-1123`), so the contract pays in full even when heat destroyed pollination. Likewise, a drought-zeroed or desiccated field pays full fee.
+- **F-03 — calibrated bands never reach the ledger.** `CALIBRATED_APIARY.pollinationContractCentsPerHive` is only attached as a metadata field (`calibratedFeeBandCentsPerHive`, `bees.ts:1011-1012`); the fee actually paid comes from the seeded offer, not the calibrated band. The `heat_dome` 5–10%/day pollination-loss band (`calibrated-weather.ts:262-270`) has no settlement caller.
+- **F-07 — no pre-settlement signal.** The agent cannot see a heat/drought risk to a contracted field: `ApiaryObservation` has no contract/field heat fields (`observe.ts:212-225`), `get_field_status` exposes no pollination factor or bloom heat risk (`tools/registry/observability.ts:158-207`), and the apiary alerts are queen/feed/withdrawal only (`bees.ts:513-592`). The first sign of trouble is the `settlementNote: 'booking fee only'` after the season.
+- **F-10 — contract delivery requires a briefed seam.** A colony only counts as delivered if its apiary seam names a field (`bees.ts:974-975`); `manageBeesPlace` requires a stand plan (`registry-livestock-bees-actions.ts:78-86`). An agent that places hives at `site:'near_bloom'` without a briefing has placement but no delivery, and is paid only the booking-fee share.
+
+## How to fix
+
+1. Compute a settlement factor at `night` settlement from the same live channels used for crop quality: `pollinationFactor` (`bees.ts:403-428`) and/or the new calibrated `floweringHeatYieldFactor` and drought severity. Apply it to each delivered colony: `settlementCents = round(feeCentsPerHive * delivered * factor)` (`bees.ts:990-998`), bounded and safe-integer checked.
+2. Exclude failed stands from delivery: add `field.cropStand.stage !== 'failed'` (and ideally `stage === 'flowering'` during the contract window) to the predicate at `bees.ts:979-987`; record `heatLoss`/`droughtLoss` cents in `settlementNote` so the agent can learn.
+3. Source the fee from `CALIBRATED_APIARY.pollinationContractCentsPerHive` (`calibrated-livestock.ts:293`) in `nextPollinationOffer` (`registry-apiary-contracts.ts:71-74`) instead of only publishing it as metadata.
+4. Publish a "contract at risk" alert before `endDay` in `apiaryAlerts` (`bees.ts:513`) driven by heat/drought risk per contracted field. See [stage-4-anthesis-heat.md](stage-4-anthesis-heat.md) and [stage-6-harvest-and-grade.md](stage-6-harvest-and-grade.md).
+
+## Evidence
+
+Source-verified: `tools/livestock/registry-apiary-contracts.ts:24-77,81-191`; `engine/bees.ts:463-480,620-624,745-753,964-1040`; `engine/agronomy.ts:1109-1123`; `engine/timing-curves.ts:457-475`; `engine/calibrated-weather.ts:262-270`; `engine/calibrated-livestock.ts:283-294`; `tools/livestock/registry-apiary-harvest.ts:37-44`; `engine/observe.ts:212-225`; `tools/registry/observability.ts:158-207`. [[lat.md/livestock#Apiary]] [[lat.md/enterprise-economics#Apiary quality]]

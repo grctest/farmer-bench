@@ -378,3 +378,21 @@ export function checkZoneSprayBlocks(input: {
   }
   return { blocks };
 }
+
+export function checkStandardSprayBlocks(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly productId: string;
+  readonly rateLPerAcre: number;
+  readonly seed: string;
+  readonly operatorId: string;
+  readonly legal?: ZoneSprayLegalContext;
+}): { readonly blocks: readonly ZoneSprayBlock[] } {
+  const blocks = checkZoneSprayBlocks({
+    ...input,
+    targetZoneIds: [input.field.id],
+  }).blocks;
+  return {
+    blocks: blocks.map((block) => ({ ...block, zoneId: input.field.id })),
+  };
+}

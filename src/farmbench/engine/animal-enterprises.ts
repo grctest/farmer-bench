@@ -29,6 +29,12 @@ export const FISH_FEED_CENTS_PER_FINGERLING = 100;
 export const FISH_GROWTH_DAYS = 120;
 export const FISH_LB_PER_FINGERLING = 1.5;
 export const FISH_CENTS_PER_LB = 180;
+export const FISH_GRADE_MULTIPLIER: Readonly<Record<string, number>> = {
+  A: 1.1,
+  B: 1,
+  C: 0.85,
+};
+export const POND_CARE_COST_CENTS = 500;
 
 /** Upper bound on fish ponds. */
 export const MAX_FISH_PONDS = 20;
@@ -548,6 +554,10 @@ export function harvestFishPond(
     Math.round(surviving * FISH_LB_PER_FINGERLING * growthFactor),
   );
   if (quantityLb <= 0) return { ok: false, code: 'NO_SURVIVORS' };
+  const grade = fishGrade(pond.healthPct);
+  const valueCents = Math.round(
+    quantityLb * FISH_CENTS_PER_LB * (FISH_GRADE_MULTIPLIER[grade] ?? 1),
+  );
   const lotId = uniqueNoticeId(
     `FISH-${pondId}-${clock.yearIndex}-${clock.day}`,
     state.inventory,
@@ -571,8 +581,8 @@ export function harvestFishPond(
           productId: 'fish',
           quantity: quantityLb,
           unit: 'lb',
-          valueCents: quantityLb * FISH_CENTS_PER_LB,
-          grade: fishGrade(pond.healthPct),
+          valueCents,
+          grade,
         },
       ],
       extendedSystems: {
@@ -624,6 +634,11 @@ export function careForFishPond(
     lastCareYearIndex: clock.yearIndex,
     lastCareDay: clock.day,
   };
+  const costCents = Math.round(POND_CARE_COST_CENTS * Math.max(1, pond.acres));
+  const ledger = postLedgerEntry(state.ledger, clock, `Pond care: ${pondId}`, [
+    { accountId: 'feed', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
   const id = uniqueNoticeId(
     `NOTICE-POND-CARE-${clock.yearIndex}-${clock.day}-${pondId}`,
     state.notices,
@@ -635,6 +650,11 @@ export function careForFishPond(
     pondId,
     state: {
       ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
       notices: [
         ...state.notices,
         {
@@ -675,16 +695,24 @@ export function sellFish(
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
   let remaining = quantityLb;
+  let revenueCents = 0;
   const inventory = [...state.inventory];
   for (const lot of lots) {
     if (remaining <= 0) break;
     const index = inventory.findIndex((entry) => entry.id === lot.id);
     const take = Math.min(remaining, lot.quantity);
     remaining -= take;
+    const perLb = lot.quantity > 0 ? lot.valueCents / lot.quantity : FISH_CENTS_PER_LB;
+    revenueCents += Math.max(0, Math.round(perLb * take));
     if (take >= lot.quantity) inventory.splice(index, 1);
-    else inventory[index] = { ...lot, quantity: lot.quantity - take };
+    else {
+      inventory[index] = {
+        ...lot,
+        quantity: lot.quantity - take,
+        valueCents: Math.max(0, lot.valueCents - Math.round(perLb * take)),
+      };
+    }
   }
-  const revenueCents = quantityLb * FISH_CENTS_PER_LB;
   const ledger = postLedgerEntry(state.ledger, clock, 'Aquaculture sale', [
     { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
     {

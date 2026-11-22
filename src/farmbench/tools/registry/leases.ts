@@ -7,6 +7,7 @@ import {
   CROP_SHARE_KIND,
   createLeaseAgreement,
   cropShareSettlement,
+  GRAZING_ACRES_PER_AUM,
   LEASE_INSTALLMENT_DAYS,
   type LeaseStructure,
   leaseStructureSettlement,
@@ -461,22 +462,109 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'grazing lease rent must be positive' },
           };
         }
-        const acres =
-          typeof rawAcres === 'number' && rawAcres > 0 ? rawAcres : 1;
+        const perAum =
+          typeof rawAum === 'number' &&
+          rawAum > 0 &&
+          typeof rawRateAum === 'number' &&
+          rawRateAum > 0;
+        const quotedAcres =
+          typeof rawAcres === 'number' && rawAcres > 0
+            ? rawAcres
+            : perAum
+              ? Math.round(rawAum * GRAZING_ACRES_PER_AUM * 100) / 100
+              : 0;
+        const requestedFieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const boundField = state.fields.find(
+          (field) => field.id === requestedFieldId,
+        );
+        const acres = boundField === undefined ? quotedAcres : boundField.acres;
+        if (!Number.isFinite(acres) || acres <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'grazing lease needs positive acres or AUM' },
+          };
+        }
+        const leaseId =
+          stringArg(input, 'leaseId') ||
+          `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`;
+        const parcelId =
+          boundField?.parcelId ??
+          stringArgAny(input, 'parcelId', 'parcel_id') ??
+          `GRAZING-${leaseId}`;
+        const fieldId = boundField?.id ?? nextFieldId(state);
         const lease = createLeaseAgreement({
-          leaseId:
-            stringArg(input, 'leaseId') ||
-            `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`,
+          leaseId,
           acres,
-          annualRentCentsPerAcre: Math.round(annualRentCents / acres),
+          annualRentCentsPerAcre: Math.max(
+            1,
+            Math.round(annualRentCents / acres),
+          ),
           annualRentCents,
           structure: 'grazing',
+          parcelId,
+          basis: perAum ? 'per_aum' : 'per_acre',
+          ...(perAum
+            ? { animalUnitMonths: rawAum, rateCentsPerAum: rawRateAum }
+            : {}),
+          pastureFieldId: fieldId,
+          source: 'negotiated',
         });
-        const agreements = [...(state.leases?.agreements ?? []), lease];
+        const fields = state.fields.map((field) =>
+          field.id === fieldId
+            ? {
+                ...field,
+                pastureAcres: Math.min(field.acres, acres),
+                forageKgHa: field.forageKgHa ?? 1500,
+              }
+            : field,
+        );
+        const sideM = Math.max(
+          10,
+          Math.round(Math.sqrt(acres * 4046.8564224)),
+        );
+        const materialized =
+          boundField === undefined
+            ? [
+                ...fields,
+                {
+                  id: fieldId,
+                  parcelId,
+                  acres,
+                  widthM: sideM,
+                  lengthM: sideM,
+                  soilClass: 'loam',
+                  trafficable: true,
+                  gddAccrued: 0,
+                  soil: createSoil('loam' as SoilTexture),
+                  pastureAcres: acres,
+                  forageKgHa: 1500,
+                },
+              ]
+            : fields;
+        const parcels = state.land.parcels.some(
+          (parcel) => parcel.parcelId === parcelId,
+        )
+          ? state.land.parcels
+          : [
+              ...state.land.parcels,
+              {
+                parcelId,
+                acres,
+                soilClass: 'loam',
+                tenure: 'leased' as const,
+                annualRentCents: lease.annualRentCents,
+              },
+            ];
         return {
-          state: { ...state, leases: { agreements } },
+          state: {
+            ...state,
+            leases: { agreements: [...(state.leases?.agreements ?? []), lease] },
+            fields: materialized,
+            land: { ...state.land, parcels },
+          },
           code: 'OK',
-          data: lease,
+          data: { ...lease, fieldId, pastureAcres: acres },
         };
       },
     },
@@ -489,7 +577,41 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_crop_share',
       phase: 'M/A/E',
       description:
-        'Schedule a crop-share or flex lease settlement; the Night pass delivers bushels x share as a crop_sales split (crop-share) or posts flex rent.',
+        'Schedule a crop-share or flex lease settlement; the Night pass delivers bushels x share as a crop_sales split (crop-share) or posts flex rent. The lease structure is derived from the agreement, so fixed leases cannot be double-charged.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          leaseId: { type: 'string' },
+          lease_id: { type: 'string' },
+          structure: { type: 'string' },
+          commodityCycleIndex: { type: 'number' },
+          flexSharePct: { type: 'number' },
+          revenueCents: { type: 'number' },
+          triggerCents: { type: 'number' },
+          bonusSharePct: { type: 'number' },
+          bushels: { type: 'number' },
+          quantity: { type: 'number' },
+          priceCentsPerUnit: { type: 'number' },
+          price: { type: 'number' },
+          landlordSharePct: { type: 'number' },
+          inputCostCents: { type: 'number' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['leaseId'],
+                properties: { leaseId: { type: 'string' } },
+              },
+              {
+                required: ['lease_id'],
+                properties: { lease_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const leaseId =
@@ -504,12 +626,16 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { leaseId },
           };
         }
-        const structure = stringArg(input, 'structure') || 'crop_share';
+        const structure = agreement.structure ?? 'fixed';
         if (structure !== 'crop_share' && structure !== 'flex') {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { structure, reason: 'structure must be crop_share or flex' },
+            data: {
+              leaseId,
+              structure,
+              reason: 'only crop_share and flex leases settle through shares',
+            },
           };
         }
         const id = `CS-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
@@ -577,6 +703,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   ...(state.programsState?.funds ?? {}),
                   [`cropshare_${id}_cycle`]: cycle,
                   [`cropshare_${id}_flexPct`]: flexPct,
+                  ...(hasTrigger
+                    ? {
+                        [`cropshare_${id}_revenueCents`]: rawRevenue,
+                        [`cropshare_${id}_triggerCents`]: rawTrigger,
+                        [`cropshare_${id}_bonusSharePct`]: bonusSharePct,
+                      }
+                    : {}),
                 },
               },
             },

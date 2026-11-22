@@ -421,7 +421,7 @@ describe('E2-02 reportable orders, minerals and colostrum', () => {
     const late = tool('give_colostrum').invoke(
       {
         ...fed.state,
-        clock: { ...fed.state.clock, day: fed.state.clock.day + 2 },
+        clock: { ...fed.state.clock, day: fed.state.clock.day + 3 },
       },
       { herdId: 'H-001', calves: 1 },
       { catalog },

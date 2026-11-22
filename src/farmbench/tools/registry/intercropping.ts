@@ -1,7 +1,10 @@
 /** Tools for companion crops and cover-crop grazing. */
 // @lat: [[crops#Intercropping and polyculture]]
 import {
+  coverTerminationReady,
   grazeCoverCrop,
+  INTERCROP_MIN_TERMINATION_AGE_DAYS,
+  INTERCROP_PROFILES,
   intercropAlerts,
   intercropFactor,
   isIntercropId,
@@ -51,7 +54,7 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       description:
         'Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -62,10 +65,21 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
           herdId,
           days,
           state.clock,
+          typeof context?.seed === 'string' ? context.seed : 'farmbench',
         );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { fieldId, herdId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                fieldId,
+                herdId,
+                ...(result.code === 'UNSUPPORTED_SPECIES'
+                  ? { enablingTool: 'buy_livestock' }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -103,11 +117,40 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
         data: {
           fields: state.fields
             .filter((field) => field.intercrop !== undefined)
-            .map((field) => ({
-              fieldId: field.id,
-              ...field.intercrop,
-              qualityFactor: intercropFactor(field, state.clock),
-            })),
+            .map((field) => {
+              const intercrop = field.intercrop;
+              const age =
+                (state.clock.yearIndex - (intercrop?.plantedYearIndex ?? 0)) *
+                  365 +
+                state.clock.day -
+                (intercrop?.plantedDay ?? 1);
+              const lastGrazing = intercrop?.grazing.at(-1);
+              const restDays =
+                lastGrazing === undefined
+                  ? null
+                  : (state.clock.yearIndex - lastGrazing.yearIndex) * 365 +
+                    state.clock.day -
+                    lastGrazing.day;
+              const profile =
+                intercrop === undefined
+                  ? undefined
+                  : INTERCROP_PROFILES[
+                      intercrop.companionId as keyof typeof INTERCROP_PROFILES
+                    ];
+              return {
+                fieldId: field.id,
+                ...intercrop,
+                ageDays: intercrop === undefined ? 0 : age,
+                forageKgHa: field.forageKgHa ?? 0,
+                nitrogenCreditKgHa: profile?.nitrogenCreditKgHa ?? 0,
+                restDays,
+                parasiteLoad: field.coverGrazingPaddock?.parasiteLoad ?? 0,
+                minimumTerminationAgeDays:
+                  INTERCROP_MIN_TERMINATION_AGE_DAYS,
+                terminationEligible: coverTerminationReady(field, state.clock),
+                qualityFactor: intercropFactor(field, state.clock),
+              };
+            }),
           alerts: intercropAlerts(state).length,
         },
       }),

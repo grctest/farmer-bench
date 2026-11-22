@@ -38,7 +38,10 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const noiseMultiplier = numberArg(input, 'noiseMultiplier', 1);
+        const rawNoise = numberArg(input, 'noiseMultiplier', 1);
+        const noiseMultiplier = Number.isFinite(rawNoise)
+          ? Math.min(2, Math.max(0.5, rawNoise))
+          : 1;
         const costCents = scoutingCostCents(field.acres);
         if (state.finance.cashCents < costCents) {
           return {

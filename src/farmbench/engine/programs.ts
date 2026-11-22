@@ -1,4 +1,8 @@
 /** Validates and computes farm-program applications, eligibility, and benefits. */
+import {
+  FSA_CALIBRATED_REFERENCE_CENTS,
+  fsaNetPaymentCents,
+} from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { createMarketState, marketCrop, marketPrice } from './markets.ts';
@@ -109,17 +113,18 @@ export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
 /** Shared fsa payment day constant used across programs calculations. */
 export const FSA_PAYMENT_DAY = 215;
 
-/**
- * Provisional PLC reference prices (cents/unit) mirrored from the tool-layer
- * ARC/PLC table (tools/registry/programs.ts ARC_PLC_REFERENCE_CENTS). The
- * engine Night posting path consumes this mirror so the engine never imports
- * the tool layer; the tool table stays canonical for readouts.
- */
-export const FSA_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
-  corn: 370,
-  soybean: 840,
-  winter_wheat: 550,
-};
+/** Reference prices shared by the Night posting path and readouts. */
+export const FSA_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> =
+  FSA_CALIBRATED_REFERENCE_CENTS;
+
+/** Single code used by the settlement notice and the FSA readout tool. */
+export const FSA_SPOT_CHECK_CODE = 'ACREAGE_SPOT_CHECK_FAILED';
+
+/** Prefix for a recorded programme-document closure marker. */
+export const PROGRAM_DOCS_CLOSED_PREFIX = 'program_docs_closed:';
+
+/** Prefix for a filed programme document in the applications seam. */
+export const PROGRAM_DOC_FILED_PREFIX = 'program_doc:';
 /** Shared fsa payment limit cents constant used across programs calculations. */
 export const FSA_PAYMENT_LIMIT_CENTS = 12_500_000;
 /** Shared fsa agi ceiling cents constant used across programs calculations. */
@@ -537,6 +542,60 @@ export function programDocumentClosure(
     }
   }
   return [...visited].sort();
+}
+
+/** Marker recording a closed required-document set for a programme. */
+export function programDocsClosedKey(programId: string): string {
+  if (programId.trim().length === 0) {
+    throw new RangeError('programme id must not be blank');
+  }
+  return `${PROGRAM_DOCS_CLOSED_PREFIX}${programId}`;
+}
+
+/** Marker recording one filed programme document. */
+export function programDocFiledKey(documentId: string): string {
+  if (documentId.trim().length === 0) {
+    throw new RangeError('document id must not be blank');
+  }
+  return `${PROGRAM_DOC_FILED_PREFIX}${documentId}`;
+}
+
+/** Filed programme documents read from the typed applications seam. */
+export function filedProgramDocuments(
+  applications: readonly string[],
+): readonly string[] {
+  return applications
+    .filter((entry) => entry.startsWith(PROGRAM_DOC_FILED_PREFIX))
+    .map((entry) => entry.slice(PROGRAM_DOC_FILED_PREFIX.length))
+    .filter((entry) => entry.length > 0);
+}
+
+/** Outcome of checking a programme's required-document closure. */
+export interface ProgramDocumentClosureStatus {
+  readonly complete: boolean;
+  readonly required: readonly string[];
+  readonly missing: readonly string[];
+  readonly closed: boolean;
+}
+
+/** Resolves the transitive document closure and its unfiled remainder. */
+export function programDocumentClosureStatus(input: {
+  readonly requiredDocuments: readonly string[];
+  readonly references: Readonly<Record<string, readonly string[]>>;
+  readonly filedDocuments: readonly string[];
+  readonly closed?: boolean;
+}): ProgramDocumentClosureStatus {
+  const required = programDocumentClosure(
+    input.requiredDocuments,
+    input.references,
+  );
+  const filed = new Set(input.filedDocuments);
+  return {
+    complete: required.every((document) => filed.has(document)),
+    required,
+    missing: required.filter((document) => !filed.has(document)),
+    closed: input.closed === true,
+  };
 }
 
 /** Assert optional crop day. */
@@ -983,7 +1042,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
-            code: 'FSA_SPOT_CHECK_FAILED',
+            code: FSA_SPOT_CHECK_CODE,
             message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
           },
         ],
@@ -1015,6 +1074,9 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
         });
       }
     }
+    if (paymentCents <= 0) continue;
+    const grossCents = paymentCents;
+    paymentCents = fsaNetPaymentCents(grossCents);
     if (paymentCents <= 0) continue;
     const valuation = fsaReceivableValuation(
       paymentCents,
@@ -1054,7 +1116,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'FSA_PAYMENT',
-          message: `FSA ${electionKind} payment for ${crop}: ${paymentCents}c (receivable haircut ${valuation.haircutCents}c)`,
+          message: `FSA ${electionKind} payment for ${crop}: ${paymentCents}c net of ${grossCents - paymentCents}c sequestration (receivable haircut ${valuation.haircutCents}c)`,
         },
       ],
     };

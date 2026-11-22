@@ -7,6 +7,7 @@
  * package is thin, re-checks published covenants at the review dates, and can
  * refuse to roll the operating line over at Day 275.
  */
+import { COLLATERAL_ADVANCE_PCT } from './credit.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -22,7 +23,7 @@ export const OPERATING_LINE_DUE_DAY = 275;
 
 // @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** Advance rate applied to eligible collateral in the borrowing base. */
-export const ADVANCE_RATE_PCT = 0.7;
+export const ADVANCE_RATE_PCT = COLLATERAL_ADVANCE_PCT / 100;
 
 /** Line-limit haircut applied when the review package is incomplete. */
 export const INCOMPLETE_PACKAGE_LIMIT_PCT = 0.8;
@@ -120,6 +121,39 @@ export interface EligibleCollateral {
   readonly endOfLifeMachineryCents?: number;
   /** Acres without insurance — ineligible. */
   readonly uninsuredCropCents?: number;
+  /** Owned-land equity (market value less mortgage) — eligible. */
+  readonly ownedLandEquityCents?: number;
+}
+
+/** Builds the state-derived eligible collateral picture for a farm. */
+export function eligibleCollateralFromState(state: FarmState): EligibleCollateral {
+  const inventoryValueCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'inventory'),
+  );
+  const prepaidCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'prepaid_expenses'),
+  );
+  const ownedLandEquityCents = (state.land?.parcels ?? [])
+    .filter((parcel) => parcel.tenure === 'owned')
+    .reduce((total, parcel) => {
+      const value = parcel.marketValueCents ?? 0;
+      const mortgage = parcel.mortgageBalanceCents ?? 0;
+      return total + Math.max(0, value - mortgage);
+    }, 0);
+  return {
+    grainWithReceiptsCents: inventoryValueCents,
+    livestockWithIdCents: 0,
+    prepaidInputsCents: prepaidCents,
+    insuredGrowingCropCents: 0,
+    ownedLandEquityCents,
+  };
+}
+
+/** State-derived borrowing base used by lender readouts and draw checks. */
+export function borrowingBaseFromState(state: FarmState): number {
+  return collateralAdvanceCents(eligibleCollateralFromState(state));
 }
 
 /** Published share of eligible collateral the lender advances. */
@@ -130,7 +164,8 @@ export function eligibleCollateralCents(
     collateral.grainWithReceiptsCents +
     collateral.livestockWithIdCents +
     collateral.prepaidInputsCents +
-    collateral.insuredGrowingCropCents;
+    collateral.insuredGrowingCropCents +
+    (collateral.ownedLandEquityCents ?? 0);
   if (!Number.isFinite(eligible) || eligible < 0) {
     throw new RangeError('collateral amounts must be finite and non-negative');
   }

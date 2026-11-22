@@ -163,6 +163,43 @@ export function limeRecommendationTonsPerAcre(input: {
   const gap = input.targetPh - input.ph;
   return Math.round(gap * (1 + buffer) * 2 * 100) / 100;
 }
+export interface ZoneLimeRecommendation {
+  readonly zoneId: string;
+  readonly acres: number;
+  readonly tonsPerAcre: number;
+  readonly totalTons: number;
+}
+
+export function limeRecommendationsByZone(input: {
+  readonly zones: readonly ManagementZone[];
+  readonly targetPh: number;
+  readonly bufferPh?: number;
+}): {
+  readonly zones: readonly ZoneLimeRecommendation[];
+  readonly totalTons: number;
+} {
+  const zones = input.zones.map((zone) => {
+    const tonsPerAcre = limeRecommendationTonsPerAcre({
+      ph: zone.ph,
+      targetPh: input.targetPh,
+      ...(input.bufferPh === undefined ? {} : { bufferPh: input.bufferPh }),
+    });
+    return {
+      zoneId: zone.id,
+      acres: zone.acres,
+      tonsPerAcre,
+      totalTons: Math.round(tonsPerAcre * zone.acres * 1000) / 1000,
+    };
+  });
+  return {
+    zones,
+    totalTons:
+      Math.round(
+        zones.reduce((sum, zone) => sum + zone.totalTons, 0) * 1000,
+      ) / 1000,
+  };
+}
+
 /** A per-zone variable-rate prescription and its total product. */
 export interface VariableRatePrescription {
   readonly nutrient: PrescriptionNutrient;
@@ -453,6 +490,8 @@ export interface PersistVariableRateInput {
   readonly maxZones?: number;
   readonly nutrients?: readonly PrescriptionNutrient[];
   readonly soilClass?: string;
+  readonly limeTargetPh?: number;
+  readonly limeBufferPh?: number;
 }
 
 /** Structured persist variable rate result exchanged between soil variable rate callers. */
@@ -461,6 +500,10 @@ export interface PersistVariableRateResult {
   readonly zones: readonly ZoneState[];
   readonly legacyZones: readonly ManagementZoneState[];
   readonly prescriptions: readonly ManagementPrescriptionState[];
+  readonly lime?: {
+    readonly zones: readonly ZoneLimeRecommendation[];
+    readonly totalTons: number;
+  };
   readonly variableRate: Readonly<
     Record<
       string,
@@ -511,6 +554,29 @@ export function buildVariableRatePersistence(
     nitrogen: 'N',
   };
   const prescriptions: ManagementPrescriptionState[] = [];
+  const lime =
+    input.limeTargetPh === undefined
+      ? undefined
+      : limeRecommendationsByZone({
+          zones: rebalanced,
+          targetPh: input.limeTargetPh,
+          ...(input.limeBufferPh === undefined
+            ? {}
+            : { bufferPh: input.limeBufferPh }),
+        });
+  if (lime !== undefined) {
+    for (const line of lime.zones) {
+      if (line.tonsPerAcre <= 0) continue;
+      prescriptions.push({
+        id: `RX-LIME-${line.zoneId}`,
+        zoneId: line.zoneId,
+        productId: 'lime',
+        ratePerAcre: line.tonsPerAcre,
+        unit: 't/ac',
+        status: 'planned' as const,
+      });
+    }
+  }
   const variableRate: Record<
     string,
     {
@@ -548,6 +614,7 @@ export function buildVariableRatePersistence(
     zones,
     legacyZones: managementZonesToLegacy(rebalanced, input.soilClass),
     prescriptions,
+    ...(lime === undefined ? {} : { lime }),
     variableRate,
   };
 }

@@ -24,6 +24,7 @@ import {
   COOP_CAPITAL_CALL_KIND,
   COOP_FAILURE_PREFIX,
 } from '../../engine/coop-system.ts';
+import { creditRatingFromApplications } from '../../engine/credit.ts';
 import {
   creditDecision,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
@@ -39,40 +40,38 @@ import {
 } from '../../engine/finance.ts';
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
-import { fsaPaymentCents } from '../../engine/fsa.ts';
+import { fsaPaymentCents, fsaPaymentReadout } from '../../engine/fsa.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
+  borrowingBaseFromState,
   covenantBreached,
+  covenantInputsFromState,
+  covenantResults,
   type LenderReadoutExtras,
+  lenderFiledDocuments,
   lenderPackageStatus,
   lenderReadoutExtras,
   lenderReviewWindowOpen,
+  openCovenantBreaches,
   operatingLineLimit,
   operatingLineRollover,
 } from '../../engine/lender.ts';
-import {
-  createMarketState,
-  marketCrop,
-  marketPrice,
-} from '../../engine/markets.ts';
+import { marketCrop } from '../../engine/markets.ts';
 import {
   acreageReportKey,
-  acreageSpotCheck,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_ACREAGE_SPOT_TOLERANCE_PCT,
   FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
-  filedAcreageFor,
+  FSA_SPOT_CHECK_CODE,
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
+import { computeNav } from '../../engine/scoring.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
-  depreciationExpenseCents,
-  estimatedTaxDue,
-  expensingDeductionCents,
-  taxableIncome,
+  stateDerivedTaxPosition,
+  validateTaxElection,
 } from '../../engine/tax.ts';
 import {
   completeUpkeepItem,
@@ -94,7 +93,6 @@ import {
 } from '../registry-types.ts';
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
-import { ARC_PLC_REFERENCE_CENTS } from './programs.ts';
 
 /** Owner hours available for ancillary work on a normal day. */
 const OWNER_ANCILLARY_HOURS_AVAILABLE = 12;
@@ -442,69 +440,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'File the year-end tax return from stated income/deductions at a provisional 20% rate, net of recorded prepayments; posts any balance due.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const income = numberArg(input, 'incomeCents', 0);
-        let deductions = numberArg(input, 'deductionsCents', 0);
-        const assetCostCents = numberArg(input, 'assetCostCents', 0);
-        const usefulLifeYears = numberArg(input, 'usefulLifeYears', 0);
-        const expensingEligibleCents = numberArg(
-          input,
-          'expensingEligibleCents',
-          0,
-        );
         const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
-        if (
-          !Number.isSafeInteger(income) ||
-          income < 0 ||
-          !Number.isSafeInteger(deductions) ||
-          deductions < 0 ||
-          !Number.isSafeInteger(assetCostCents) ||
-          assetCostCents < 0 ||
-          !Number.isSafeInteger(usefulLifeYears) ||
-          usefulLifeYears < 0 ||
-          !Number.isSafeInteger(expensingEligibleCents) ||
-          expensingEligibleCents < 0 ||
-          !Number.isSafeInteger(expensingLimitCents) ||
-          expensingLimitCents < 0
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { income, deductions },
-          };
-        }
-        // Depreciation and Section-179-style expensing add to stated
-        // deductions; the Night underpayment sweep reads the filed totals.
-        let depreciationCents = 0;
-        let expensingCents = 0;
-        try {
-          if (assetCostCents > 0 && usefulLifeYears > 0) {
-            depreciationCents = depreciationExpenseCents(
-              assetCostCents,
-              usefulLifeYears,
-            );
-          }
-          if (expensingEligibleCents > 0 || expensingLimitCents > 0) {
-            expensingCents = expensingDeductionCents(
-              expensingEligibleCents,
-              expensingLimitCents,
-            );
-          }
-        } catch (error) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { message: errorMessage(error) },
-          };
-        }
-        deductions += depreciationCents + expensingCents;
-        const due = estimatedTaxDue(
-          {
-            incomeCents: income,
-            deductionsCents: deductions,
-            estimatedPaymentsCents: 0,
-          },
-          2000,
-        );
+        const assetCostCents = numberArg(input, 'assetCostCents', 0);
+        const validation = validateTaxElection(state, {
+          expensingLimitCents,
+          assetCostCents,
+        });
+        const position = stateDerivedTaxPosition(state);
+        const income = position.incomeCents;
+        const depreciationCents = position.depreciationCents;
+        const expensingCents = position.expensingCents;
+        const deductions =
+          position.deductionsCents + depreciationCents + expensingCents;
+        const due = position.taxDueCents;
         const prepaid = state.finance.taxPrepaidCents ?? 0;
         const payable = Math.max(0, due - prepaid);
         const refund = Math.max(0, prepaid - due);
@@ -590,17 +538,16 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: {
-            taxableIncomeCents: taxableIncome({
-              incomeCents: income,
-              deductionsCents: deductions,
-              estimatedPaymentsCents: 0,
-            }),
+            taxableIncomeCents: position.taxableIncomeCents,
             taxDueCents: due,
             prepaidCents: prepaid,
             payableCents: payable,
             refundCents: refund,
             depreciationCents,
             expensingCents,
+            election: validation.election,
+            violations: validation.violations,
+            ignoredArgs: validation.ignoredArgs,
           },
         };
       },
@@ -1026,46 +973,89 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return borrowing base and covenant status.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const base = borrowingBaseCents(
-          numberArg(input, 'receivablesCents', 0),
-          numberArg(input, 'inventoryCents', 0),
-          numberArg(input, 'haircutPct', 0.2),
-        );
-        const breached = covenantBreached(
-          numberArg(input, 'debtCents', 0),
-          numberArg(input, 'ebitdaCents', 0),
-          numberArg(input, 'maxRatio', 8),
-        );
-        const day = Math.round(numberArg(input, 'day', 1));
-        const filed = Array.isArray(input['filedDocuments'])
-          ? input['filedDocuments'].filter(
+        const whatIf = input['whatIf'] === true;
+        const applications = state.programsState?.applications ?? [];
+        let navCents = 0;
+        try {
+          navCents = Math.max(0, computeNav(state).total);
+        } catch {
+          navCents = state.finance.cashCents;
+        }
+        const covenantInputs = covenantInputsFromState(state, navCents);
+        const filed = lenderFiledDocuments(applications);
+        const base = borrowingBaseFromState(state);
+        const day = state.clock.day;
+        const openBreaches = openCovenantBreaches(
+          applications,
+          state.clock.yearIndex,
+        ).length;
+        const results = covenantResults(covenantInputs);
+        const breached = results.some((result) => result.breached);
+        const tierCapCents = state.finance.operatingLineCents;
+        let effectiveBase = base;
+        let effectiveBreached = breached;
+        let effectiveDay = day;
+        let effectiveFiled = filed;
+        let effectiveOpenBreaches = openBreaches;
+        let effectiveTierCap = tierCapCents;
+        let rating = creditRatingFromApplications(applications);
+        let guaranteePct = 0;
+        let guaranteedAmountCents = 0;
+        let baseRateBps = 0;
+        if (whatIf) {
+          effectiveBase = borrowingBaseCents(
+            numberArg(input, 'receivablesCents', 0),
+            numberArg(input, 'inventoryCents', 0),
+            numberArg(input, 'haircutPct', 0.2),
+          );
+          effectiveBreached = covenantBreached(
+            numberArg(input, 'debtCents', covenantInputs.debtCents),
+            numberArg(input, 'ebitdaCents', 0),
+            numberArg(input, 'maxRatio', 8),
+          );
+          effectiveDay = Math.round(numberArg(input, 'day', day));
+          if (Array.isArray(input['filedDocuments'])) {
+            effectiveFiled = input['filedDocuments'].filter(
               (item): item is string => typeof item === 'string',
-            )
-          : [];
-        const packageStatus = lenderPackageStatus(filed);
-        const openBreaches = Math.max(
-          0,
-          Math.round(numberArg(input, 'openBreaches', 0)),
-        );
+            );
+          }
+          effectiveOpenBreaches = Math.max(
+            0,
+            Math.round(numberArg(input, 'openBreaches', openBreaches)),
+          );
+          effectiveTierCap = numberArg(input, 'tierCapCents', tierCapCents);
+          const callerRating = stringArg(input, 'rating');
+          if (
+            callerRating === 'A' ||
+            callerRating === 'B' ||
+            callerRating === 'C'
+          ) {
+            rating = callerRating;
+          }
+          guaranteePct = numberArg(input, 'guaranteePct', 0);
+          guaranteedAmountCents = numberArg(input, 'guaranteedAmountCents', 0);
+          baseRateBps = numberArg(input, 'baseRateBps', 0);
+        }
+        const effectivePackage = lenderPackageStatus(effectiveFiled);
         const lineLimit = operatingLineLimit(
-          numberArg(input, 'tierCapCents', base),
-          base,
-          packageStatus,
+          effectiveTierCap,
+          effectiveBase,
+          effectivePackage,
         );
         const rollover = operatingLineRollover({
-          day,
-          packageStatus,
-          openBreaches,
+          day: effectiveDay,
+          packageStatus: effectivePackage,
+          openBreaches: effectiveOpenBreaches,
         });
         let extras: LenderReadoutExtras;
         try {
           extras = lenderReadoutExtras({
-            openBreaches,
-            packageComplete: packageStatus.complete,
-            rating: stringArg(input, 'rating') || 'B',
-            guaranteePct: numberArg(input, 'guaranteePct', 0),
-            guaranteedAmountCents: numberArg(input, 'guaranteedAmountCents', 0),
-            baseRateBps: numberArg(input, 'baseRateBps', 0),
+            openBreaches: effectiveOpenBreaches,
+            packageComplete: effectivePackage.complete,
+            rating,
+            guaranteePct,
+            guaranteedAmountCents,
+            baseRateBps,
           });
         } catch (error) {
           return {
@@ -1078,14 +1068,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
-            borrowingBaseCents: base,
-            covenantBreached: breached,
-            reviewWindowOpen: lenderReviewWindowOpen(day),
-            package: packageStatus,
+            borrowingBaseCents: effectiveBase,
+            covenantBreached: effectiveBreached,
+            covenants: results,
+            covenantInputs,
+            navCents,
+            reviewWindowOpen: lenderReviewWindowOpen(effectiveDay),
+            package: effectivePackage,
+            filedDocuments: effectiveFiled,
             lineLimit,
             rollover,
             standingBand: extras.standingBand,
             rating: extras.rating,
+            whatIf,
             ...(extras.guarantee === undefined
               ? {}
               : { guarantee: extras.guarantee }),
@@ -1117,158 +1112,46 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           stringArg(input, 'programId') === 'arc_plc' ||
           stringArg(input, 'program') === 'arc_plc'
         ) {
-          const crop = stringArg(input, 'crop');
-          const electionEntry = (state.programsState?.applications ?? []).find(
-            (candidate) =>
-              candidate === `arc_plc:ARC:${crop}` ||
-              candidate === `arc_plc:PLC:${crop}`,
-          );
-          const baseAcres = state.programs.baseAcres[crop] ?? 0;
-          const aphYield = state.programs.aph[crop] ?? 0;
-          const referenceCents = ARC_PLC_REFERENCE_CENTS[crop] ?? 0;
-          const enrolled =
-            electionEntry !== undefined &&
-            state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
-          if (
-            input['spotCheck'] === true &&
-            filedAcreageFor(
-              state.programsState?.applications ?? [],
-              state.clock.yearIndex,
-              crop,
-            ) === null
-          ) {
-            return {
-              state,
-              code: 'ACREAGE_REPORT_MISSING',
-              data: {
-                programId: 'arc_plc',
-                crop,
-                paymentCents: 0,
-                enrolled,
-                reason: 'no acreage report is on file for this crop year',
-              },
-            };
-          }
-          if (!enrolled || referenceCents <= 0 || baseAcres <= 0) {
-            return {
-              state,
-              code: 'OK',
-              data: {
-                programId: 'arc_plc',
-                crop,
-                paymentCents: 0,
-                enrolled,
-              },
-            };
-          }
-          const spot =
-            marketPrice(
-              state.market ?? createMarketState(),
-              marketCrop(crop),
-            ) ?? 0;
-          // Provisional PLC-style deficiency: shortfall vs reference, paid on
-          // 85% of base acres times APH program yield.
-          const shortfall = Math.max(0, referenceCents - spot);
-          const paymentCents = Math.round(
-            shortfall * baseAcres * 0.85 * aphYield,
-          );
-          const applications = state.programsState?.applications ?? [];
-          const filed = filedAcreageFor(
-            applications,
-            state.clock.yearIndex,
+          const crop =
+            stringArg(input, 'crop') ||
+            stringArgAny(input, 'commodity', 'cropId');
+          const readout = fsaPaymentReadout(state, {
             crop,
-          );
-          const plantedAcres = state.fields.reduce((total, field) => {
-            const stand = field.cropStand;
-            if (stand === undefined) return total;
-            return marketCrop(stand.cropId) === marketCrop(crop)
-              ? total + field.acres
-              : total;
-          }, 0);
-          const spotCheckRequested =
-            input['spotCheck'] === true || filed !== null;
-          const election = electionEntry?.split(':')[1];
-          const funds = state.programsState?.funds ?? {};
-          const benchmarkCentsPerAcre = funds[`fsa_arc_benchmark_${crop}`] ?? 0;
-          const benchmarkHistoryYears =
-            funds[`fsa_arc_history_years_${crop}`] ?? 0;
-          const benchmark =
-            election === 'ARC'
-              ? {
-                  benchmarkCentsPerAcre,
-                  benchmarkHistoryYears,
-                }
-              : {};
-          if (spotCheckRequested) {
-            if (filed === null) {
-              return {
-                state,
-                code: 'ACREAGE_REPORT_MISSING',
-                data: {
-                  programId: 'arc_plc',
-                  crop,
-                  paymentCents: 0,
-                  enrolled,
-                  plantedAcres,
-                  reason: 'no acreage report is on file for this crop year',
-                },
-              };
-            }
-            const verification = acreageSpotCheck({
-              filedAcres: filed.filedAcres,
-              plantedAcres,
-              tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
-            });
-            if (!verification.passed) {
-              return {
-                state,
-                code: 'ACREAGE_SPOT_CHECK_FAILED',
-                data: {
-                  programId: 'arc_plc',
-                  crop,
-                  paymentCents: 0,
-                  enrolled,
-                  election: electionEntry?.split(':')[1],
-                  baseAcres,
-                  filedAcres: filed.filedAcres,
-                  plantedAcres,
-                  acreageSpotCheck: verification,
-                  reason: verification.code,
-                },
-              };
-            }
-            return {
-              state,
-              code: 'OK',
-              data: {
-                programId: 'arc_plc',
-                crop,
-                election: electionEntry?.split(':')[1],
-                baseAcres,
-                referenceCentsPerUnit: referenceCents,
-                spotCentsPerUnit: spot,
-                paymentCents,
-                enrolled,
-                filedAcres: filed.filedAcres,
-                plantedAcres,
-                acreageSpotCheck: verification,
-                ...benchmark,
-              },
-            };
-          }
+            spotCheck: input['spotCheck'] === true,
+          });
+          const code =
+            readout.code === 'OK'
+              ? 'OK'
+              : readout.code === FSA_SPOT_CHECK_CODE
+                ? 'ACREAGE_SPOT_CHECK_FAILED'
+                : 'ACREAGE_REPORT_MISSING';
           return {
             state,
-            code: 'OK',
+            code,
             data: {
               programId: 'arc_plc',
-              crop,
-              election: electionEntry?.split(':')[1],
-              baseAcres,
-              referenceCentsPerUnit: referenceCents,
-              spotCentsPerUnit: spot,
-              paymentCents,
-              enrolled,
-              ...benchmark,
+              crop: readout.crop,
+              election: readout.election,
+              enrolled: readout.enrolled,
+              baseAcres: readout.baseAcres,
+              plantedAcres: readout.plantedAcres,
+              plantedSource: readout.plantedSource,
+              filedAcres: readout.filedAcres,
+              referenceCentsPerUnit: readout.referenceCentsPerUnit,
+              spotCentsPerUnit: readout.spotCentsPerUnit,
+              benchmarkCentsPerAcre: readout.benchmarkCentsPerAcre,
+              grossPaymentCents: readout.grossPaymentCents,
+              sequestrationCents: readout.sequestrationCents,
+              paymentCents: readout.paymentCents,
+              acreageSpotCheck: readout.verification,
+              ...(readout.code === 'OK'
+                ? {}
+                : {
+                    reason:
+                      readout.code === FSA_SPOT_CHECK_CODE
+                        ? 'filed acres diverge from planted-acre evidence'
+                        : 'no acreage report is on file for this crop year',
+                  }),
             },
           };
         }
@@ -1626,7 +1509,29 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           'dueYearIndex',
           state.clock.yearIndex,
         );
-        const id = `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        if (
+          !Number.isSafeInteger(dueDay) ||
+          dueDay < 1 ||
+          dueDay > 365 ||
+          !Number.isSafeInteger(dueYearIndex) ||
+          dueYearIndex < 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'due date must be a whole day within a crop year' },
+          };
+        }
+        const idPrefix = `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-`;
+        let sequence = 1;
+        for (const item of state.scheduled) {
+          if (!item.id.startsWith(idPrefix)) continue;
+          const suffix = Number(item.id.slice(idPrefix.length));
+          if (Number.isSafeInteger(suffix)) {
+            sequence = Math.max(sequence, suffix + 1);
+          }
+        }
+        const id = `${idPrefix}${sequence}`;
         return {
           state: {
             ...state,

@@ -5,6 +5,7 @@
  * actions that record bounded results. Herds without a programme are untouched,
  * so standard runs keep their existing state and hashes.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -200,7 +201,10 @@ export function runHealthDiagnostic(
     ],
   );
   const notice = {
-    id: `NOTICE-HEALTH-${herdId}-${clock.yearIndex}-${clock.day}-${kind}`,
+    id: uniqueNoticeId(
+      `NOTICE-HEALTH-${herdId}-${clock.yearIndex}-${clock.day}-${kind}`,
+      state.notices,
+    ),
     yearIndex: clock.yearIndex,
     day: clock.day,
     phase: clock.phase,

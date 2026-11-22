@@ -6,12 +6,14 @@ import {
   parseArcBaseHistoryKey,
   recordArcBenchmark,
 } from '../../engine/programs.ts';
+import { CALIBRATED_TAX } from '../../engine/calibrated-finance.ts';
 import {
   depreciationScheduleCents,
   estimatedTaxDue,
-  expensingDeductionCents,
+  stateDerivedTaxPosition,
   TAX_EXTENSION_PREFIX,
-  taxFormReadout,
+  validateTaxElection,
+  type TaxAssetClass,
 } from '../../engine/tax.ts';
 import {
   asRecord,
@@ -85,56 +87,52 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         'Return the income-tax form readout (income, deductions with depreciation/expensing schedules, tax due, prepayments, balance/refund), the quarterly estimated-payment status, and the year-end completion state.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const income = numberArg(input, 'incomeCents', 0);
-        const deductions = numberArg(input, 'deductionsCents', 0);
-        const assetCostCents = numberArg(input, 'assetCostCents', 0);
-        const usefulLifeYears = numberArg(input, 'usefulLifeYears', 0);
-        const expensingEligibleCents = numberArg(
-          input,
-          'expensingEligibleCents',
-          0,
-        );
-        const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
-        const rateBps = Math.round(numberArg(input, 'rateBps', 2000));
+        const rawAssetCost = input['assetCostCents'];
+        const rawExpensingLimit = input['expensingLimitCents'];
+        const rawRateBps = input['rateBps'];
+        const nonNegativeNumber = (value: unknown) =>
+          value !== undefined &&
+          (typeof value !== 'number' || !Number.isFinite(value) || value < 0);
         if (
-          !Number.isSafeInteger(income) ||
-          income < 0 ||
-          !Number.isSafeInteger(deductions) ||
-          deductions < 0 ||
-          !Number.isSafeInteger(assetCostCents) ||
-          assetCostCents < 0 ||
-          !Number.isSafeInteger(usefulLifeYears) ||
-          usefulLifeYears < 0 ||
-          !Number.isSafeInteger(expensingEligibleCents) ||
-          expensingEligibleCents < 0 ||
-          !Number.isSafeInteger(expensingLimitCents) ||
-          expensingLimitCents < 0 ||
-          !Number.isFinite(rateBps) ||
-          rateBps < 0
+          nonNegativeNumber(rawAssetCost) ||
+          nonNegativeNumber(rawExpensingLimit) ||
+          nonNegativeNumber(rawRateBps)
         ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { income, deductions },
+            data: { assetCostCents: rawAssetCost, expensingLimitCents: rawExpensingLimit },
           };
         }
-        let depreciationCents = 0;
+        const rawAssetClass = input['assetClass'];
+        const assetClass =
+          typeof rawAssetClass === 'string' &&
+          Object.hasOwn(CALIBRATED_TAX.macrsLifeYears, rawAssetClass)
+            ? (rawAssetClass as TaxAssetClass)
+            : undefined;
+        const validation = validateTaxElection(state, {
+          ...(assetClass === undefined ? {} : { assetClass }),
+          ...(typeof rawExpensingLimit === 'number'
+            ? { expensingLimitCents: Math.round(rawExpensingLimit) }
+            : {}),
+          ...(typeof rawAssetCost === 'number'
+            ? { assetCostCents: Math.round(rawAssetCost) }
+            : {}),
+        });
+        const election = validation.election;
+        const form = stateDerivedTaxPosition(state);
+        const remainingBasisCents = Math.round(
+          Math.max(
+            0,
+            election.eligibleSpendCents - election.expensingDeductionCents,
+          ),
+        );
         let depreciationSchedule: readonly number[] = [];
-        let expensingCents = 0;
         try {
-          if (assetCostCents > 0 && usefulLifeYears > 0) {
-            depreciationSchedule = depreciationScheduleCents(
-              assetCostCents,
-              usefulLifeYears,
-            );
-            depreciationCents = depreciationSchedule[0] ?? 0;
-          }
-          if (expensingEligibleCents > 0 || expensingLimitCents > 0) {
-            expensingCents = expensingDeductionCents(
-              expensingEligibleCents,
-              expensingLimitCents,
-            );
-          }
+          depreciationSchedule = depreciationScheduleCents(
+            remainingBasisCents,
+            election.usefulLifeYears,
+          );
         } catch (error) {
           return {
             state,
@@ -142,15 +140,6 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
-        const prepaidCents = state.finance.taxPrepaidCents ?? 0;
-        const form = taxFormReadout({
-          incomeCents: income,
-          deductionsCents: deductions,
-          depreciationCents,
-          expensingCents,
-          prepaidCents,
-          rateBps,
-        });
         const filed = state.finance.taxLastFiled;
         const filedThisYear = filed?.yearIndex === state.clock.yearIndex;
         const extensionThisYear = (
@@ -160,16 +149,16 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         const elapsedQuarters = quarterlyDueDays.filter(
           (day) => state.clock.day >= day,
         ).length;
-        const lastAnnualDue =
+        const annualDueCents =
           filed === undefined
-            ? 0
+            ? form.taxDueCents
             : estimatedTaxDue(
                 {
                   incomeCents: filed.incomeCents,
                   deductionsCents: 0,
                   estimatedPaymentsCents: 0,
                 },
-                rateBps,
+                2000,
               );
         return {
           state,
@@ -177,17 +166,32 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             form,
             depreciationSchedule,
-            depreciationCents,
-            expensingCents,
+            depreciationCents: election.depreciationCents,
+            expensingCents: election.expensingDeductionCents,
+            election: {
+              assetClass: election.assetClass,
+              eligibleSpendCents: election.eligibleSpendCents,
+              expensingLimitCents: election.expensingLimitCents,
+              usefulLifeYears: election.usefulLifeYears,
+              bonusDepreciationPct: election.bonusDepreciationPct,
+            },
+            validation: {
+              ok: validation.ok,
+              violations: validation.violations,
+              ignoredArgs: [
+                ...validation.ignoredArgs,
+                ...(rawRateBps === undefined ? [] : ['rateBps']),
+              ],
+            },
             filed: filed ?? null,
             filedThisYear,
             extensionThisYear,
             yearEndComplete: filedThisYear || extensionThisYear,
-            prepaidCents,
+            prepaidCents: form.prepaidCents,
             quarterly: {
               dueDays: quarterlyDueDays,
               elapsedQuarters,
-              suggestedQuarterlyCents: Math.round(lastAnnualDue / 4),
+              suggestedQuarterlyCents: Math.round(annualDueCents / 4),
             },
           },
         };

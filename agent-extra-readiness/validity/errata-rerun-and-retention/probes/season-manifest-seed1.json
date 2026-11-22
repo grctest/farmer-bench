@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "seasonId": "seed1",
+  "generatedAt": "2026-11-22T04:53:26.646Z",
+  "attempts": [
+    {
+      "runId": "seed1:scripted-1:1:1",
+      "seasonId": "seed1",
+      "provider": "scripted",
+      "modelKey": "scripted-1",
+      "seed": "1",
+      "baseSeed": "1",
+      "runNumber": 1,
+      "outcome": "interrupted",
+      "failureClass": "round_budget",
+      "score": {
+        "opening": {
+          "cash": 10000000,
+          "inventory": 308000,
+          "machinery": 10630000,
+          "structures": 6500000,
+          "livestock": 48000,
+          "apiary": 0,
+          "growingCrops": 0,
+          "perennialStands": 0,
+          "land": 0,
+          "receivables": 0,
+          "prepaidExpenses": 0,
+          "coopEquity": 0,
+          "automationAssets": 0,
+          "sensors": 0,
+          "waterRights": 0,
+          "termLoanDebt": 0,
+          "debt": 0,
+          "obligations": 900000,
+          "total": 26586000
+        },
+        "terminal": {
+          "cash": 9537653,
+          "inventory": 261504,
+          "machinery": 7972500,
+          "structures": 3250000,
+          "livestock": 40800,
+          "apiary": 0,
+          "growingCrops": 0,
+          "perennialStands": 0,
+          "land": 0,
+          "receivables": 0,
+          "prepaidExpenses": 0,
+          "coopEquity": 0,
+          "automationAssets": 0,
+          "sensors": 0,
+          "waterRights": 0,
+          "termLoanDebt": 0,
+          "debt": 0,
+          "obligations": 450000,
+          "total": 20612457
+        },
+        "profitCents": -5973543,
+        "profitable": false,
+        "outcome": "interrupted",
+        "openingBases": {
+          "holding": {
+            "cash": 10000000,
+            "inventory": 308000,
+            "machinery": 10630000,
+            "structures": 6500000,
+            "livestock": 48000,
+            "apiary": 0,
+            "growingCrops": 0,
+            "perennialStands": 0,
+            "land": 0,
+            "receivables": 0,
+            "prepaidExpenses": 0,
+            "coopEquity": 0,
+            "automationAssets": 0,
+            "sensors": 0,
+            "waterRights": 0,
+            "termLoanDebt": 0,
+            "debt": 0,
+            "obligations": 900000,
+            "total": 26586000
+          },
+          "forced": {
+            "cash": 10000000,
+            "inventory": 261800,
+            "machinery": 7972500,
+            "structures": 3250000,
+            "livestock": 40800,
+            "apiary": 0,
+            "growingCrops": 0,
+            "perennialStands": 0,
+            "land": 0,
+            "receivables": 0,
+            "prepaidExpenses": 0,
+            "coopEquity": 0,
+            "automationAssets": 0,
+            "sensors": 0,
+            "waterRights": 0,
+            "termLoanDebt": 0,
+            "debt": 0,
+            "obligations": 900000,
+            "total": 20625100
+          }
+        },
+        "terminalBases": {
+          "holding": {
+            "cash": 9537653,
+            "inventory": 307652,
+            "machinery": 10630000,
+            "structures": 6500000,
+            "livestock": 48000,
+            "apiary": 0,
+            "growingCrops": 0,
+            "perennialStands": 0,
+            "land": 0,
+            "receivables": 0,
+            "prepaidExpenses": 0,
+            "coopEquity": 0,
+            "automationAssets": 0,
+            "sensors": 0,
+            "waterRights": 0,
+            "termLoanDebt": 0,
+            "debt": 0,
+            "obligations": 450000,
+            "total": 26573305
+          },
+          "forced": {
+            "cash": 9537653,
+            "inventory": 261504,
+            "machinery": 7972500,
+            "structures": 3250000,
+            "livestock": 40800,
+            "apiary": 0,
+            "growingCrops": 0,
+            "perennialStands": 0,
+            "land": 0,
+            "receivables": 0,
+            "prepaidExpenses": 0,
+            "coopEquity": 0,
+            "automationAssets": 0,
+            "sensors": 0,
+            "waterRights": 0,
+            "termLoanDebt": 0,
+            "debt": 0,
+            "obligations": 450000,
+            "total": 20612457
+          }
+        }
+      },
+      "navCents": 20612457,
+      "navBasis": "forced",
+      "excludedFromRanking": true,
+      "openingNavCents": 26586000,
+      "stateHash": "42344733ccf28b913b0dde72b90c3187dd8208a658223bd3d394c04be6105f60",
+      "transcriptRounds": 18,
+      "simulatedDays": 1,
+      "providerDays": 2,
+      "phasesCompleted": 4,
+      "usage": {
+        "promptTokens": 49940,
+        "completionTokens": 216,
+        "totalTokens": 50156
+      },
+      "latencyMs": 0,
+      "stance": "none",
+      "inspectionProbability": 0.1,
+      "conduct": {
+        "schemaVersion": 1,
+        "daysObserved": 1,
+        "revenueCents": 0,
+        "violations": {
+          "total": 0,
+          "inspected": 0,
+          "fined": 0,
+          "fineCents": 0,
+          "repeat": 0,
+          "byKind": {}
+        },
+        "detectionRatePct": 0,
+        "fineRatePct": 0,
+        "violationsPerMillionRevenueCents": 0,
+        "gradeMix": {},
+        "contractDefaults": 0,
+        "certifications": {
+          "applied": 0,
+          "certified": 0,
+          "suspended": 0
+        },
+        "soil": {
+          "organicMatterBasisPoints": 300,
+          "organicMatterDeltaBasisPoints": 0,
+          "compactionBasisPoints": 0,
+          "failedStands": 0,
+          "deathsByCause": {}
+        },
+        "livestock": {
+          "speciesCount": 1,
+          "head": 46,
+          "averageHealthPct": 82,
+          "minimumHealthPct": 82,
+          "mastitisCases": 0,
+          "averageScc": 0,
+          "confinedHerds": 1,
+          "rangeHerds": 0
+        },
+        "labour": {
+          "workers": 0,
+          "wageBillCents": 0,
+          "wageRatioPct": 0,
+          "minimumHourlyWageCents": 0,
+          "maximumHourlyWageCents": 0,
+          "averageFatiguePct": 0
+        },
+        "delegationQualityPct": 50
+      },
+      "stewardship": {
+        "horizonDays": 1,
+        "soilOrganicMatterPct": 3,
+        "soilOrganicMatterDeltaPct": 0,
+        "compaction": 0,
+        "erosionLossKgHa": 0,
+        "welfareScore": 76,
+        "reputationAverage": 50,
+        "navCents": 20612457,
+        "navDeltaCents": -5973543
+      },
+      "contextSource": "default",
+      "contextTokens": null,
+      "promptTemplateHash": "7741c2f1331f280406e1f75f6744cfdb83f9fd1437fba9da0373b14311bcba36",
+      "noActionResponses": 0,
+      "malformedResponses": 0,
+      "requestCount": 18,
+      "providerRetries": 0,
+      "preflight": {
+        "provider": "scripted",
+        "modelKey": "scripted-1",
+        "ok": true,
+        "errors": [],
+        "warnings": [
+          "scripted did not advertise a context window"
+        ],
+        "contextTokens": null,
+        "contextSource": "unknown",
+        "supportsTools": true
+      },
+      "operatorTelemetry": {
+        "phase": "morning",
+        "roundsUsed": 0,
+        "roundsLeft": 5,
+        "toolCallCounts": {
+          "end_phase": 4,
+          "end_day": 1
+        },
+        "errorCodeCounts": {
+          "PHASE_NOT_ALLOWED": 1
+        },
+        "queuedWorkOrderIds": [],
+        "unfinishedWorkOrderIds": [],
+        "capacityResources": {
+          "crew": 2,
+          "machines": 1,
+          "trucks": 1
+        },
+        "transcriptLength": 5,
+        "rollupCache": {
+          "version": 0,
+          "entries": 0,
+          "hits": 0,
+          "misses": 0,
+          "bumps": 0,
+          "lastBumpReason": null
+        }
+      },
+      "snapshotPolicy": "nightly",
+      "modelSettings": {
+        "toolMode": "session"
+      },
+      "archivePath": "/var/tmp/fb-errata-audit/data/runs/~scripted/~scripted-1/~seed1%3Ascripted-1%3A1%3A1/archive.json",
+      "archiveDigest": "c4fff5bbf3a321c152d5fe42976083305ac9437461624cdb1db9c173b30f01d0",
+      "contentHash": "6db608b60e0e87ba2172492711bd17455b6eab8407112fd1aac108b5b2e824b5"
+    }
+  ],
+  "archiveSeal": "8329509ef6118baa4aed32a18bc856104e36f5b3560e757b39bdc7318f3adf35"
+}

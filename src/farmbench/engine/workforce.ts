@@ -46,6 +46,7 @@ const TRAINING_SKILL_GAIN = 0.1;
 export const CERT_EXAM_COST_CENTS = 6_000;
 export const CERT_EXAM_BASE_PASS_PROB = 0.7;
 export const MAX_CERT_ATTEMPTS = 12;
+export const CERT_RETRY_COOLDOWN_DAYS = 7;
 
 /** Provisional estimate of delegated spend per acre, for authority checks. */
 export const DELEGATED_SPEND_CENTS_PER_ACRE = 1_800;
@@ -97,7 +98,17 @@ export type WorkforceResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: {
+        readonly costCents: number;
+        readonly passProbability: number;
+        readonly attempts: number;
+        readonly nextAttemptDay: number;
+      };
+    };
 
 /** Returns the roster state, or undefined when unused. */
 export function standingDutiesFor(
@@ -454,17 +465,29 @@ export function attemptCertification(
     ...(seam ?? {}),
     certAttempts: attempts + 1,
   });
-  const passed = bernoulli(
+  const passProbability =
     CERT_EXAM_BASE_PASS_PROB *
-      Math.min(1, worker.skill / WORKER_SPECIALTIES.machine_operator.minSkill),
+    Math.min(1, worker.skill / WORKER_SPECIALTIES.machine_operator.minSkill);
+  const passed = bernoulli(
+    passProbability,
     seed,
     'labour.cert',
     clock.day,
-    certification,
-    0,
+    `${certification}:${workerId}`,
+    attempts,
   );
   if (!passed) {
-    return { ok: false, state: counted, code: 'CERT_EXAM_FAILED' };
+    return {
+      ok: false,
+      state: counted,
+      code: 'CERT_EXAM_FAILED',
+      data: {
+        costCents: CERT_EXAM_COST_CENTS,
+        passProbability,
+        attempts: attempts + 1,
+        nextAttemptDay: clock.day + CERT_RETRY_COOLDOWN_DAYS,
+      },
+    };
   }
   // Mirrors labour-management.trainWorker without importing it: the import
   // would close a cycle through spray-ticket-terms -> delegation.

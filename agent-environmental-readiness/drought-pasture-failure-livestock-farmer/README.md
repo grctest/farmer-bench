@@ -1,0 +1,36 @@
+# Drought-pasture-failure livestock farmer — agentic readiness audit
+
+This folder audits whether an agent playing **one narrow environmental strategy** — detect a declared drought, raise per-head water demand, track withering pasture, draw down feed reserves and bridge the gap with forage disaster aid — can run a full 365-day season through FarmBench's public tool surface. The persona never runs crop irrigation hardware, breeding programmes or marketing; drought survival is the whole edge.
+
+## Scope and method
+
+- Grounded in every non-test `lat.md` doc (especially [[lat.md/events-markets#Events]], [[lat.md/land-water#Water operations]], [[lat.md/compliance-trade]], [[lat.md/nutrient-herd-detail#Reserves and mortality]], [[lat.md/livestock-systems#Housing and grazing]], [[lat.md/tool-domains#Schema fallbacks]], [[lat.md/tool-catalog]], [[lat.md/simulation]], [[lat.md/scheduler]], [[lat.md/scoring]], [[lat.md/validity-evidence]]) plus `README.md`.
+- Verified every section-4 symbol against real source with file/symbol/line citations and traced callers across `src/`: dispatcher/registry assembly, tool schemas, work orders, night passes and simulation systems. Given the environment's OS-level EIO injection, source files were read through a retry-caching read path; all 368 `src/**` files were successfully captured and inspected.
+- Intended fixed-seed probes (`bun run farmbench --help`, `catalog check`, seeded driver) could **not** run: every available Bun binary fails with `EIO reading "/workspace/farmer-bench/src/farmbench/..."`. No live model provider was invoked. Findings are therefore source-verified plus committed-artifact evidence (`docs/reference/scripted-year-baseline.json`); runtime unreproducibility is itself recorded in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Verdict
+
+**Not agent-ready for the declared-drought / pasture-failure lens.** The *water-demand* half of the tech tree is genuinely live: `createLivestockSystem` wires the `isEventActive` drought flag into the herd tick (`src/farmbench/engine/livestock.ts:306-310,450`), and `advanceHerdForTick` applies a 1.5× per-head water multiplier under drought (`src/farmbench/engine/livestock-tick.ts:801-802`), which really debits `waterReserveL` and drives shortfall mortality in `updateLivestock` (`src/farmbench/engine/livestock.ts:199-237`). The *pasture-failure* half is not: declared drought never reduces forage supply, every field-level pasture/grazing path is gated on a `pastureAcres` field that no code or catalog ever writes, and the detailed reserves/mortality helpers documented as live (`dailyMortality`, `reserveCoverageDays`) are either superseded stubs or reachable only with drought-blind inputs. `claim_disaster_aid` is registered, schema-complete and settles a real ledger receivable plus a 45-day scheduled cash payment, but it is almost entirely caller-trusted (acres, loss day, event id and document IDs all come from tool arguments) and a late-season claim's due day can roll past the 365-day horizon. Water can also be refilled for free (`manage_livestock action=water` posts no ledger entry), so the drought water penalty has no economic bite. No fixed-seed drought/livestock driver exists and the published reference year is unprofitable on all three seeds (seed 1: −$56,345.94).
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Drought alerts, raw reserves and generic opportunities surface; no water-demand, cover-days or pasture view. |
+| 2. Drought declaration | [stage-2-drought-declaration.md](stage-2-drought-declaration.md) | Event flag, rolling and herd wiring all work; 12% annual chance, 7-day window, no drought driver. |
+| 3. Water demand | [stage-3-water-demand.md](stage-3-water-demand.md) | 1.5× multiplier is applied and debits reserves, but free water top-ups erase the cost. |
+| 4. Pasture failure | [stage-4-pasture-failure.md](stage-4-pasture-failure.md) | **No drought-driven withering**; all field pasture/grazing paths gated on an unset `pastureAcres`. |
+| 5. Feed reserves | [stage-5-feed-reserves.md](stage-5-feed-reserves.md) | Real feed consumption + shortfall mortality, but via a different path than the documented helper; cover-days readout drought-blind. |
+| 6. Forage disaster aid | [stage-6-forage-disaster-aid.md](stage-6-forage-disaster-aid.md) | Tool wired and settles cash, but caller-trusted and with a horizon-crossing payout. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | **No fixed seed is profitable; no drought/livestock driver exists; survival cannot move the score.** |
+| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-10 with exact file/symbol fixes and fix order. |
+
+## Cross-cutting facts
+
+- Phase clock is 4 phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; [[lat.md/simulation#Phase clock]], [[lat.md/core-primitives#Calendar]]). `standard` is the default ruleset ([[lat.md/architecture#Rulesets and comparability]]).
+- The drought event is a catalog record (`src/farmbench/catalog/data/events/events.json`: `drought`, `annual_probability: 0.12`, `duration_ticks: 28`), rolled by `createEventSystem` into `state.events` with `startTick`/`expiresAtTick` (`src/farmbench/engine/events.ts:84-142`) and registered in `createStandardSystems` (`src/farmbench/engine/systems.ts:146`).
+- The live drought consumers are exactly: herd water ×1.5 (`livestock-tick.ts:802`), crop rain=0 / ET×1.5 / drought-kill (`agronomy.ts:521-523,585,695-696,741,843,1082-1098,1129`), irrigation well-capacity severity (`water-rights.ts:244-245,805`), and aid eligibility (`disaster-aid.ts:12-19`). Nothing in the pasture/grazing chain reads the drought flag.
+- `isPastureGrowingSeason` (`src/farmbench/engine/grazing.ts:125-137`) is a static Mar–Oct calendar gate, not a weather- or event-driven condition; `paddockGrowthKgHa` (`grazing.ts:143-162`) zeros growth outside that window and otherwise derives regrowth from rain/nitrogen only.
+- `field.pastureAcres` is optional (`src/farmbench/engine/state/field-state.ts:81`) and has **no writer** anywhere in `src/` or the catalog data. The nightly pasture-growth branch (`livestock.ts:365-381`) and the grazing-consumption/stocking block (`livestock-tick.ts:539-597`) are therefore inert in standard runs, even though `src/farmbench/engine/housing-grazing.ts:2-7` carries a partly-stale "believed-unused dead code" banner.
+- `claim_disaster_aid` is registered (`src/farmbench/tools/registry.ts:27,154`), typed via the generated fallback schema (`src/farmbench/tools/input-schema-fallbacks.json`) whose keys include `kind`, `eventId`, `lossDay`, `reportedDay`, `acres`, `filedDocuments`, and settles a `receivables`/`gov_payments` ledger pair plus a `grant_payment` scheduled item (`src/farmbench/tools/registry/disaster-aid.ts:101-147`), settled to cash by `grantReceiptsNight` (`src/farmbench/engine/finance/transfers-night.ts:149-208`).
+- Reference evidence: `docs/reference/scripted-year-baseline.json` records profitCents −5,634,594 / −5,100,325 / −4,928,778 for seeds 1/2/3, `profitable:false` on all three, `harvestedCropLots:1`; the scripted driver is crop-only. [[lat.md/validity-evidence#Baselines]]

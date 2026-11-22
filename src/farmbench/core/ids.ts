@@ -109,6 +109,18 @@ export function idSequence<K extends IdKind>(kind: K, value: string): number {
   return Number(id.slice(ID_PREFIXES[kind].length + 1));
 }
 
+/** Returns an id that is unique against a list of already-issued entities. */
+export function uniqueId(
+  base: string,
+  taken: readonly { readonly id: string }[],
+): string {
+  const used = new Set(taken.map((entity) => entity.id));
+  if (!used.has(base)) return base;
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
 /**
  * Returns a notice id that is unique against the supplied notices, suffixing
  * repeated bases so several notices emitted in one tick cannot collide.
@@ -117,9 +129,5 @@ export function uniqueNoticeId(
   base: string,
   notices: readonly { readonly id: string }[],
 ): string {
-  const taken = new Set(notices.map((notice) => notice.id));
-  if (!taken.has(base)) return base;
-  let suffix = 2;
-  while (taken.has(`${base}-${suffix}`)) suffix += 1;
-  return `${base}-${suffix}`;
+  return uniqueId(base, notices);
 }

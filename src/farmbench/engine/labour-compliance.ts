@@ -33,6 +33,17 @@ export interface LabourFilingRequirement {
   readonly penaltyCapCents: number;
 }
 
+export const LABOUR_FOLLOW_UP_DAYS = 2;
+
+export function labourFollowUpPenaltyCents(
+  requirement: LabourFilingRequirement,
+): number {
+  return Math.min(
+    requirement.penaltyCapCents,
+    requirement.dailyPenaltyCents * LABOUR_FOLLOW_UP_DAYS,
+  );
+}
+
 /** Provisional filing deadlines and penalties (source register tracked). */
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
 export const LABOUR_FILING_REQUIREMENTS: readonly LabourFilingRequirement[] = [
@@ -227,11 +238,7 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
     ) {
       return record;
     }
-    const penaltyCents = compliancePenaltyCents(
-      Math.max(0, state.clock.day - requirement.dueDay),
-      requirement.dailyPenaltyCents,
-      requirement.penaltyCapCents,
-    );
+    const penaltyCents = labourFollowUpPenaltyCents(requirement);
     if (penaltyCents === 0) return record;
     ledger = postLedgerEntry(
       ledger,

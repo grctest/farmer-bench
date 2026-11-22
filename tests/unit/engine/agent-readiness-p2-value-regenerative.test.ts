@@ -133,7 +133,7 @@ describe('value-added capital and provenance', () => {
     );
     expect(canned.ok).toBe(true);
     if (!canned.ok) throw new TypeError('canning failed');
-    expect(canned.data.processedKg).toBeCloseTo(90.72, 2);
+    expect(canned.data.processedKg).toBe(91);
 
     const curing = buildProcessingLine(wealthy(), 'curing', wealthy().clock);
     if (!curing.ok) throw new TypeError('build failed');

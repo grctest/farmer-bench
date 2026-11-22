@@ -19,6 +19,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
+import { deliveryMissPenaltyCents } from '../../engine/market-system.ts';
 import { clearBuyerDefaultMarkers } from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
@@ -524,6 +525,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           valueCents: lot.valueCents,
           ...(finishedPrice === undefined ? { grade: lot.grade } : {}),
           marketPriceCentsPerUnit: channelPrice,
+          ...(priorSales?.counterpartyStanding?.[channelId] === undefined
+            ? {}
+            : { counterpartyScore: standing }),
+          deliveryMissPenaltyCents: deliveryMissPenaltyCents(
+            state.programsState?.funds,
+            channelId,
+          ),
         }).priceCentsPerUnit;
         const price = Math.round(
           settledPrice * (1 + certificationOutcome.premiumPct / 100),

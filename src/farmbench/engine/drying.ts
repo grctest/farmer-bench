@@ -1,6 +1,8 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
+import type { SimClock } from './clock.ts';
 import { grainGradeAfterDrying } from './crop-quality.ts';
-import type { InventoryLotState } from './state/types.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
   BIN_PREP_MULTIPLIER_PREPPED,
@@ -236,11 +238,12 @@ export function dryGrainLot(
     rateCentsPerBu,
   );
   const pricePerBu = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
+  const quantityBu = Math.round(estimate.outputQuantityBu);
   const updatedLot: InventoryLotState = {
     ...lot,
-    quantity: estimate.outputQuantityBu,
+    quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
-    valueCents: Math.round(pricePerBu * estimate.outputQuantityBu),
+    valueCents: Math.round(pricePerBu * quantityBu),
     grade: grainGradeAfterDrying(lot.grade, estimate.targetMoisturePct),
   };
   return {
@@ -568,5 +571,107 @@ export function storageValueCents(input: StorageValuationInput): {
     damageCents,
     storageCostCents,
     netCents: gross - shrinkCents - damageCents - storageCostCents,
+  };
+}
+
+export interface AerateGrainInput {
+  readonly lotId: string;
+  readonly airTemperatureC: number;
+  readonly airflowHours: number;
+  readonly exchangeRatePerHour: number;
+  readonly fanCostCentsPerHour: number;
+  readonly relativeHumidityPct?: number;
+}
+
+export function aerateGrainLot(
+  state: FarmState,
+  input: AerateGrainInput,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: Readonly<Record<string, number | string>>;
+    }
+  | { readonly ok: false; readonly code: string } {
+  const lot = state.inventory.find((candidate) => candidate.id === input.lotId);
+  if (lot === undefined || typeof lot.moisturePct !== 'number') {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (
+    !Number.isFinite(input.airTemperatureC) ||
+    input.airTemperatureC < -40 ||
+    input.airTemperatureC > 60 ||
+    !Number.isFinite(input.airflowHours) ||
+    input.airflowHours <= 0 ||
+    input.airflowHours > 168 ||
+    !Number.isFinite(input.exchangeRatePerHour) ||
+    input.exchangeRatePerHour < 0 ||
+    input.exchangeRatePerHour > 1 ||
+    (input.relativeHumidityPct !== undefined &&
+      (!Number.isFinite(input.relativeHumidityPct) ||
+        input.relativeHumidityPct < 0 ||
+        input.relativeHumidityPct > 100))
+  ) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const relativeHumidityPct = input.relativeHumidityPct ?? 50;
+  const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
+    input.airTemperatureC,
+    relativeHumidityPct,
+  );
+  const moisturePct =
+    Math.round(
+      aeratedMoisturePct(
+        lot.moisturePct,
+        equilibriumMoisturePct,
+        input.airflowHours,
+        input.exchangeRatePerHour,
+      ) * 10,
+    ) / 10;
+  const fanCostCents = Math.round(
+    input.airflowHours * input.fanCostCentsPerHour,
+  );
+  if (state.finance.cashCents < fanCostCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Aerate grain lot ${lot.id}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: fanCostCents },
+      { accountId: 'cash', direction: 'credit', amountCents: fanCostCents },
+    ],
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      inventory: state.inventory.map((candidate) =>
+        candidate.id === lot.id
+          ? {
+              ...candidate,
+              moisturePct,
+              grade: grainGradeAfterDrying(candidate.grade, moisturePct),
+            }
+          : candidate,
+      ),
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    data: {
+      lotId: lot.id,
+      previousMoisturePct: lot.moisturePct,
+      moisturePct,
+      equilibriumMoisturePct,
+      relativeHumidityPct,
+      airTemperatureC: input.airTemperatureC,
+      airflowHours: input.airflowHours,
+      fanCostCents,
+    },
   };
 }

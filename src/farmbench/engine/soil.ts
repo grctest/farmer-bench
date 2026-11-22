@@ -40,6 +40,7 @@ export interface SoilUpdate {
   readonly precipMm: number;
   readonly et0Mm: number;
   readonly airTempC: number;
+  readonly drainageRetentionFactor?: number;
 }
 
 /** Structured nutrient application exchanged between soil callers. */
@@ -348,10 +349,13 @@ export function updateSoilWithFlux(
   validateWaterInputs(soil, update);
   const infiltrated = Math.min(update.precipMm, 50);
   const runoff = update.precipMm - infiltrated;
-  const drainage = Math.max(
+  const retention = Math.max(
     0,
-    soil.waterMm + infiltrated - soil.fieldCapacityMm,
+    Math.min(0.9, update.drainageRetentionFactor ?? 0),
   );
+  const drainage =
+    Math.max(0, soil.waterMm + infiltrated - soil.fieldCapacityMm) *
+    (1 - retention);
   const waterAfterDrain = soil.waterMm + infiltrated - drainage;
   const et = Math.min(waterAfterDrain - soil.wiltingPointMm, update.et0Mm);
   const evapotranspiration = Math.max(0, et);

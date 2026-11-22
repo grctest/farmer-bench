@@ -1,0 +1,29 @@
+# Stage 3 — Flight gating
+
+This is the heart of the lens: are flyable and non-flyable days actually distinguished by temperature, rain and wind? Rain is — hard. Cold is — for part of the early nectar season. Wind and heat are not: their bands are generated outside the thresholds that would suppress flight, so the constants are effectively decorative in a standard one-year run.
+
+## What works
+
+- `forageIndex` (`src/farmbench/engine/apiary-quality.ts:181-215`) is the live gate: 0 when `!blooming` (`:187`), 0 when `precipMm > 5` (`:199`), temperature score 0.2 / 0.65 / 1 from the three bands (`:200-206`), wind score down to 0.2 (`:207-208`), rain score `1 − precip/5` (`:209-210`), and a 0.7 frost penalty when `tMinC < 2` (`:211`).
+- The bands are ordered and live constants, not typos: `FORAGE_MIN_BLOOM_TEMP_C = 12`, `FORAGE_MAX_BLOOM_TEMP_C = 38`, `FORAGE_OPTIMAL_MAX_TEMP_C = 32` (`apiary-quality.ts:24,26,28`; 12 < 32 < 38). They are read by `forageIndex` at `:201-205` and that function has two production callers: the apiary tick (`bees.ts:737-743`) and the `manage_bees action:forage` report (`registry-livestock-bees-actions.ts:1319-1322`). [[lat.md/weather#Daily weather]]
+- Rain is genuinely generated in nectar-season amounts large enough to trip the >5 mm cutoff. `dailyWeather` computes `precipMm = (normal.precip / daysInMonth) * rainIntensity` with `rainIntensity` up to `4/1.28 ≈ 3.125` (`weather.ts:121-126`, `RAIN_INTENSITY_MEAN` at `:92`); that gives wet-day ceilings of roughly 8.3 mm (Apr), 10.9 mm (May), 12.0 mm (Jun) and 10.4 mm (Jul/Aug) from the monthly normals at `:77-88`. Wet days in the main bloom period therefore zero nectar outright.
+- Cold does bind early. Nectar season starts day 60 (`catalog/data/apiary/apiary.json`; read at `bees.ts:625-627`), when monthly tMax normals are 4 °C (Feb) and 10 °C (Mar) (`weather.ts:77-79`). With `FORAGE_MIN_BLOOM_TEMP_C = 12`, those days get temperature score 0.2, and sub-2 °C minima add the 0.7 frost penalty. So a cold April day measurably suppresses honey.
+
+## What is broken or missing for an AI agent
+
+- **Wind suppression is unreachable (F-02).** `dailyWeather` sets `windMs = 2 + 3 * uniform(...)` (`weather.ts:129`), so wind is always in **[2, 5] m/s**. In `forageIndex` the wind penalty starts only above 4 m/s and is `1 − (windMs − 4) × 0.12` (`apiary-quality.ts:207-208`), giving a worst case of **0.88** at 5 m/s. The advertised "windy day" gate never materially suppresses flight; the 0.2 floor in the formula is dead. `pollinationForageWeather` has the same issue with a softer floor (0.867 at 5 m/s; `agronomy.ts:155`).
+- **The hot band is unreachable in a standard year (F-03).** Monthly tMax normals peak at 30 °C (`weather.ts:83`) with at most ±1 °C from the two uniform draws (`:119-120`). `FORAGE_MAX_BLOOM_TEMP_C = 38` and the 18–32 °C optimum (`apiary-quality.ts:26,28,204`) are therefore never exceeded on year 0, which `climateRegimeForYear` pins to `neutral` (`weather.ts:402,410`). The heat regime's +4 °C (`weather.ts:630-635`) only appears in multi-year runs. A hot day in the audited season cannot zero honey.
+- **"Out-of-band temperature → zero" is overstated.** Even when cold does bind, `forageIndex` returns 0.2 × other factors, not zero (`:200-206`). Only rain >5 mm and `blooming === false` produce a true zero. The persona's expectation of no flight on cold/hot days is not how the code behaves.
+- **A third, dead weather factor muddies the model (F-08).** `forageWeatherFactor` (`src/farmbench/engine/bees.ts:437-461`) implements a similar temperature/rain/wind product but has **zero callers** in `src/`. The two live formulas disagree: `forageIndex` zeroes above 5 mm and uses tMax bands; `pollinationForageWeather` (`agronomy.ts:143-157`) uses mean temperature, a 0.25 floor, and only a 0.25 rain discount at 20 mm. Honey and pollination read different “forage weather” for the same day.
+- **The forage report can disagree with the simulation outside year 0 (F-12).** `manageBeesForage` calls `dailyWeather(seed, state.clock.day)` (`registry-livestock-bees-actions.ts:1305-1308`) while the tick calls `weatherForRunDay({seed, climate, yearIndex, day})` (`bees.ts:614-619`; `weather.ts:956-971`). Year 0 is neutral so they agree in a one-year run; a wet multi-year regime multiplies precipitation ×1.45 (`weather.ts:624-629`) and only the simulation sees it.
+
+## How to fix
+
+- Widen the generated wind range in `dailyWeather` (`weather.ts:129`) to include genuinely windy days (e.g. `2 + 10 * u`, giving 2–12 m/s) and add a fixed-seed assertion that some nectar-season day yields `forageIndex` windScore < 0.5; otherwise lower the `forageIndex` wind threshold to the generator's real range (e.g. start the penalty above 4 m/s with a steeper slope) and document the calibration.
+- Calibrate the hot band to the Ames normals: lower `FORAGE_MAX_BLOOM_TEMP_C` (`apiary-quality.ts:26`) toward ~34 °C and the optimum ceiling (`FORAGE_OPTIMAL_MAX_TEMP_C`, `:28`) toward ~30 °C, or inject realistic heat days into `dailyWeather`; add a seed-1 assertion that at least one day classifies as hot during days 60–240.
+- Decide a single rain semantics. Either keep the >5 mm hard zero and make `pollinationForageWeather` reuse `forageIndex`, or replace both with one shared helper that takes the bloom flag. Delete `forageWeatherFactor` (`bees.ts:437-461`) so there is one live curve.
+- Make the forage report call `weatherForRunDay` with `state.climate` and `state.clock.yearIndex` (`registry-livestock-bees-actions.ts:1305`) so the reported index matches the honey mutation in every year.
+
+## Evidence
+
+Source-verified: `apiary-quality.ts:24,26,28,181-215,411`; `bees.ts:437-461,614-619,737-743`; `weather.ts:77-88,92,103-148,402,410,609,624-635,956-971`; `agronomy.ts:143-157`; `registry-livestock-bees-actions.ts:1305-1322`; `catalog/data/apiary/apiary.json`. Runtime probes unavailable (environment EIO), see folder README.

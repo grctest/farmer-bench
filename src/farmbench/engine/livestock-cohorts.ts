@@ -30,8 +30,10 @@
 
 import { compareCodeUnits } from '../core/canonical.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { calibratedPeakYieldKg } from './calibrated-livestock.ts';
 import {
   dailyMilkKg,
+  deriveMilkComponents,
   mastitisSccUplift,
   milkAndBlock,
   missedMilkingFactor,
@@ -43,6 +45,7 @@ import {
   SPECIES_GROWTH_CURVES,
   weightAtAgeKg,
 } from './livestock-growth.ts';
+import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   isWithdrawalComplete,
   withdrawalTicksRemaining,
@@ -317,7 +320,7 @@ export function ensureIndividuals(
               {
                 id: stableAnimalId(herd.id, headIndex),
                 daysInMilk: lactationDay,
-                peakYieldKg: 27,
+                peakYieldKg: calibratedPeakYieldKg(),
                 somaticCellCount: scc ?? 100,
                 mastitisCases: 0,
               },
@@ -822,6 +825,40 @@ export function parseAnimalScope(
 // Genetics ledger (revived GeneticsRecordState)
 // ---------------------------------------------------------------------------
 
+export function purchaseBirthDate(
+  clock: { readonly yearIndex: number; readonly day: number },
+  ageDays: number,
+): { readonly bornYearIndex: number; readonly bornDay: number } {
+  const ordinal = clock.yearIndex * 365 + clock.day - Math.max(0, ageDays);
+  const bornYearIndex = Math.max(0, Math.floor(ordinal / 365));
+  const rawDay = ordinal - Math.floor(ordinal / 365) * 365;
+  const bornDay = Math.max(1, Math.min(365, rawDay));
+  return { bornYearIndex, bornDay };
+}
+
+export function normalizeGeneticsBirthDate(
+  record: GeneticsRecordState,
+): GeneticsRecordState {
+  if (record.bornYearIndex === undefined || record.bornDay === undefined) {
+    return record;
+  }
+  const bornYearIndex =
+    Number.isFinite(record.bornYearIndex) && record.bornYearIndex >= 0
+      ? Math.floor(record.bornYearIndex)
+      : 0;
+  const rawDay = Number.isFinite(record.bornDay)
+    ? Math.floor(record.bornDay)
+    : 1;
+  const bornDay = Math.max(1, Math.min(365, rawDay));
+  if (
+    bornYearIndex === record.bornYearIndex &&
+    bornDay === record.bornDay
+  ) {
+    return record;
+  }
+  return { ...record, bornYearIndex, bornDay };
+}
+
 /** Bounded append; dead records archived first, then oldest. */
 export function appendGeneticsRecord(
   state: GeneticsState | undefined,
@@ -830,7 +867,7 @@ export function appendGeneticsRecord(
   const rows = [...(state?.records ?? [])];
   // Validate pedigree depth: truncate ancestor chains beyond the cap.
   void PEDIGREE_DEPTH_CAP;
-  rows.push(record);
+  rows.push(normalizeGeneticsBirthDate(record));
   while (rows.length > GENETICS_LEDGER_CAP) {
     const deadIdx = rows.findIndex(
       (geneticsRecord) =>
@@ -946,6 +983,8 @@ export interface PerCowMilk {
   readonly milkLbDay: number;
   readonly dumpedLbDay: number;
   readonly scc: number;
+  readonly fatPct: number;
+  readonly proteinPct: number;
   readonly saleBlocked: boolean;
   readonly blockReason: 'OK' | 'WITHDRAWAL' | 'TEMPERATURE' | 'SCC';
 }
@@ -983,7 +1022,7 @@ export function dairyPerCow(
         {
           id: cow.id,
           daysInMilk: cow.lactationDay ?? 0,
-          peakYieldKg: 27,
+          peakYieldKg: calibratedPeakYieldKg(),
           somaticCellCount: cow.scc ?? 100,
           mastitisCases: 0,
         },
@@ -999,6 +1038,10 @@ export function dairyPerCow(
       // Convert kg→lb for the tank aggregate (canonical tool unit is lb).
       const milkLbDay = Math.round(result.milkKg * 2.20462 * 100) / 100;
       const dumpedLbDay = Math.round(result.dumpedKg * 2.20462 * 100) / 100;
+      const components = deriveMilkComponents({
+        daysInMilk: cow.lactationDay ?? 0,
+        scc: cow.scc ?? 100,
+      });
       void missedMilkingFactor(Math.min(3, missedSessions));
       void mastitisSccUplift(cow.scc ?? 100, 0);
       return {
@@ -1006,6 +1049,8 @@ export function dairyPerCow(
         milkLbDay,
         dumpedLbDay,
         scc: cow.scc ?? 100,
+        fatPct: components.fatPct,
+        proteinPct: components.proteinPct,
         saleBlocked: result.saleBlocked,
         blockReason: result.blockReason,
       };
@@ -1172,17 +1217,54 @@ export function saleGateForHerd(
   }[],
   currentTick: number,
   animalIds?: readonly string[],
+  gateContext?: {
+    readonly movements?: readonly {
+      readonly kind: string;
+      readonly yearIndex: number;
+      readonly day: number;
+    }[];
+    readonly clockOrdinal?: number;
+  },
 ): {
   readonly allowed: boolean;
   readonly code:
     | 'OK'
     | 'WITHDRAWAL_BLOCKED'
     | 'WITHDRAWAL_ACTIVE'
-    | 'COHORT_MIXED_WITHDRAWAL';
+    | 'COHORT_MIXED_WITHDRAWAL'
+    | 'QUARANTINE_BLOCK'
+    | 'STANDSTILL_BLOCK';
   readonly blockedIds: readonly string[];
   readonly withdrawalTicksRemaining: number;
   readonly blockingTreatmentId: string | null;
 } {
+  if (herd.disease?.quarantined === true) {
+    return {
+      allowed: false,
+      code: 'QUARANTINE_BLOCK',
+      blockedIds: [],
+      withdrawalTicksRemaining: 0,
+      blockingTreatmentId: null,
+    };
+  }
+  if (
+    gateContext?.movements !== undefined &&
+    gateContext.clockOrdinal !== undefined
+  ) {
+    const arrival = arrivalStandstill(
+      gateContext.movements,
+      gateContext.clockOrdinal,
+    );
+    if (arrival.blocked) {
+      return {
+        allowed: false,
+        code: 'STANDSTILL_BLOCK',
+        blockedIds: [],
+        withdrawalTicksRemaining: arrival.daysRemaining * 4,
+        blockingTreatmentId: null,
+      };
+    }
+  }
   let remaining = 0;
   let blocking: string | null = null;
   for (const r of groupRecords) {

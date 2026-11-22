@@ -295,6 +295,16 @@ describe('direct channels and residues', () => {
         unit: 'egg',
         valueCents: 1,
       }),
+    ).toBe(false);
+    expect(
+      traceabilityComplete({
+        id: 'L-1',
+        productId: 'eggs',
+        quantity: 1,
+        unit: 'egg',
+        valueCents: 1,
+        seedLotId: 'SEED-1',
+      }),
     ).toBe(true);
     let failed = false;
     for (let index = 0; index < 50 && !failed; index += 1) {

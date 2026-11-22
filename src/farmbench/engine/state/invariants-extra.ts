@@ -31,6 +31,7 @@ import {
   isHealthTaskKind,
   MAX_HEALTH_TASKS_PER_HERD,
 } from '../herd-health-programme.ts';
+import { assertTillageSystem } from '../tillage-policy.ts';
 import { isImageryProductId, MAX_IMAGERY_ORDERS } from '../imagery.ts';
 import { isIntercropId, MAX_GRAZING_RECORDS } from '../intercropping.ts';
 import {
@@ -1317,12 +1318,12 @@ export function assertFarmPlanState(state: FarmState): void {
     throw new TypeError('farmPlan must be a bounded array');
   }
   const ids = new Set<string>();
-  const years = new Set<number>();
+  const currentByYear = new Map<number, string>();
+  const supersededTargets = new Set<string>();
   for (const plan of plans) {
     if (
       plan.id.length === 0 ||
       ids.has(plan.id) ||
-      years.has(plan.yearIndex) ||
       !Number.isSafeInteger(plan.yearIndex) ||
       plan.yearIndex < 0 ||
       plan.filedDay < 1 ||
@@ -1339,8 +1340,31 @@ export function assertFarmPlanState(state: FarmState): void {
     ) {
       throw new TypeError(`farm plan ${plan.id} is invalid`);
     }
+    if (
+      plan.revision !== undefined &&
+      (!Number.isSafeInteger(plan.revision) || plan.revision < 1)
+    ) {
+      throw new TypeError(`farm plan ${plan.id} is invalid`);
+    }
+    if (plan.supersedes !== undefined) {
+      const superseded = plans.find((entry) => entry.id === plan.supersedes);
+      if (
+        !ids.has(plan.supersedes) ||
+        supersededTargets.has(plan.supersedes) ||
+        superseded === undefined ||
+        superseded.yearIndex !== plan.yearIndex ||
+        plan.revision === undefined ||
+        plan.revision !== (superseded.revision ?? 0) + 1
+      ) {
+        throw new TypeError(`farm plan ${plan.id} is invalid`);
+      }
+      supersededTargets.add(plan.supersedes);
+    } else if (currentByYear.has(plan.yearIndex)) {
+      throw new TypeError(`farm plan ${plan.id} is invalid`);
+    } else {
+      currentByYear.set(plan.yearIndex, plan.id);
+    }
     ids.add(plan.id);
-    years.add(plan.yearIndex);
   }
 }
 
@@ -1392,5 +1416,21 @@ export function assertOperationsLogState(state: FarmState): void {
       throw new TypeError(`operations log entry ${entry.id} is invalid`);
     }
     ids.add(entry.id);
+  }
+}
+
+export function assertTillageState(state: FarmState): void {
+  const pending = state.workOrders.filter(
+    (order) =>
+      order.status !== 'complete' &&
+      order.status !== 'cancelled' &&
+      order.status !== 'failed',
+  );
+  if (pending.length === 0) return;
+  for (const field of state.fields) {
+    for (const order of pending) {
+      if (order.fieldId !== field.id) continue;
+      assertTillageSystem(field, order.operation);
+    }
   }
 }

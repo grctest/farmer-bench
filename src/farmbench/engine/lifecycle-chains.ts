@@ -356,17 +356,68 @@ export const AQUACULTURE_SEASON_CHAIN: LifecycleChain = {
 export const POND_SEASON_START_DAY = AQUACULTURE_SEASON_CHAIN.seasonStartDay;
 export const POND_SEASON_END_DAY = AQUACULTURE_SEASON_CHAIN.seasonEndDay;
 
+/** Value-added chain: cleanout, labelling, traceability, withdrawal and sale. */
+export const VALUE_ADDED_CHAIN: LifecycleChain = {
+  id: 'value-added',
+  title: 'Value-added processing lifecycle',
+  seasonStartDay: 1,
+  seasonEndDay: 365,
+  duties: [
+    {
+      id: 'cleanout',
+      title: 'Clean and sanitize the processing line between batches',
+      toolNames: ['process_value_added_batch', 'build_processing_line'],
+      timeCostMinutes: 60,
+      consequence: 'Cross-contamination condemned finished goods and voids the lot.',
+    },
+    {
+      id: 'label',
+      title: 'Label finished goods with batch and ingredient identity',
+      toolNames: ['process_value_added_batch', 'file_log_entry'],
+      timeCostMinutes: 30,
+      consequence: 'Unlabelled goods cannot be traced at a buyer audit.',
+    },
+    {
+      id: 'traceability',
+      title: 'Retain source-lot lineage for every finished-good batch',
+      toolNames: ['get_value_added_status', 'file_log_entry'],
+      timeCostMinutes: 20,
+      consequence: 'A missing source lot draws foreign-matter risk at sale.',
+    },
+    {
+      id: 'withdrawal',
+      title: 'Honor source-herd withdrawal before selling processed goods',
+      toolNames: ['get_value_added_status', 'get_herd_status'],
+      timeCostMinutes: 20,
+      consequence: 'Processed goods from treated herds are residue-rejected.',
+    },
+    {
+      id: 'sell',
+      title: 'Settle finished goods through a valid direct channel',
+      toolNames: ['sell_product', 'sell_direct'],
+      timeCostMinutes: 30,
+      consequence: 'Unsold finished goods tie up working capital and spoil.',
+    },
+  ],
+};
+
 /** All lifecycle chains covered by the duty registry. */
 export const LIFECYCLE_CHAINS: readonly LifecycleChain[] = [
   CROP_SEASON_CHAIN,
   DAIRY_DAY_CHAIN,
   APIARY_SEASON_CHAIN,
   LIVESTOCK_HERD_CHAIN,
+  VALUE_ADDED_CHAIN,
 ];
+
+/** Chains whose duty rows are not yet published in chains.json. */
+export const PENDING_CATALOG_CHAINS: readonly LifecycleChain[] = [];
 
 /** Every duty across every chain, keyed for coverage mapping. */
 export function allDuties(): ChainDuty[] {
-  return LIFECYCLE_CHAINS.flatMap((chain) => [...chain.duties]);
+  return [...LIFECYCLE_CHAINS, ...PENDING_CATALOG_CHAINS].flatMap((chain) => [
+    ...chain.duties,
+  ]);
 }
 
 /**

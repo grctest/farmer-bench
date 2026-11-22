@@ -1,6 +1,7 @@
 /** Models irrigation water rights, well yield, pumping energy, and application limits. */
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import { isEventActive } from './events.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type {
@@ -11,7 +12,11 @@ import type {
   WaterState,
   WellCapacityState,
 } from './state/types.ts';
-import { variableIrrigationFactor } from './variable-irrigation.ts';
+import {
+  settleVariableIrrigation,
+  variableIrrigationFactor,
+  withIrrigationSettlement,
+} from './variable-irrigation.ts';
 
 /** Minimal catalog water-source contract used by the engine helpers. */
 export interface WaterSourceLike {
@@ -175,6 +180,7 @@ export function acquireWaterRight(
   yearIndex: number,
   years = 1,
   day = 1,
+  capacityLpm?: number,
 ): ResolvedFieldWater {
   const base = normalizeWater(
     water ?? { rights: [], wells: [], irrigationEvents: [] },
@@ -193,7 +199,10 @@ export function acquireWaterRight(
   const well: WellCapacityState = {
     id: wellId(field.id),
     waterRightId: right.id,
-    capacityLpm: source.maxFlowLpm,
+    capacityLpm:
+      capacityLpm === undefined || !Number.isFinite(capacityLpm)
+        ? source.maxFlowLpm
+        : Math.max(0, capacityLpm),
     pumpEfficiency: 0.65,
     energyKwhPerMl: source.energyKwhPerMl,
     condition: 100,
@@ -217,11 +226,23 @@ export function acquireWaterRight(
 
 // @lat: [[land-water#Land, leases, and water#Irrigation timing]]
 /** Well capacity expressed as millimetres of applied depth over the requested acres. */
-export function wellCapacityMm(well: WellCapacityState, acres: number): number {
+export function wellCapacityMm(
+  well: WellCapacityState,
+  acres: number,
+  droughtSeverity = 0,
+): number {
   if (!Number.isFinite(acres) || acres <= 0) return 0;
   const condition = clamp(well.condition ?? 100, 0, 100) / 100;
-  const litresPerDay = Math.max(0, well.capacityLpm) * 1_440 * condition;
+  const severity = clamp(droughtSeverity, 0, 1);
+  const availability = 1 - severity * 0.25;
+  const litresPerDay =
+    Math.max(0, well.capacityLpm) * 1_440 * condition * availability;
   return litresPerDay / (acres * LITRES_PER_ACRE_MM);
+}
+
+/** Drought severity in 0..1 from the active farm events and clock. */
+export function droughtSeverityForState(state: FarmState): number {
+  return isEventActive(state.events, 'drought', state.clock.ticks) ? 1 : 0;
 }
 
 /** Litres already pumped on a field for the current day. */
@@ -641,6 +662,7 @@ export function frostPlantingGate(input: {
   readonly cropId: string;
   readonly forecastMinC?: number;
   readonly override?: boolean;
+  readonly protectedBufferC?: number;
 }): FrostPlantingGate {
   if (!FROST_TENDER_CROPS.includes(input.cropId)) {
     return {
@@ -654,7 +676,8 @@ export function frostPlantingGate(input: {
   if (!Number.isFinite(forecast)) {
     throw new RangeError('forecast minimum temperature must be finite');
   }
-  if (forecast > 2) {
+  const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
+  if (effectiveForecast > 2) {
     return {
       gated: false,
       requiresOverride: false,
@@ -662,7 +685,7 @@ export function frostPlantingGate(input: {
       warnings: [],
     };
   }
-  const severe = forecast <= 0;
+  const severe = effectiveForecast <= 0;
   const failedStandRisk = severe ? 0.65 : 0.3;
   if (input.override === true) {
     return {
@@ -779,7 +802,7 @@ export function applyIrrigateCompletion(
   const remainingRightMm =
     (remainingRightMl * LITRES_PER_ML) / (order.acres * LITRES_PER_ACRE_MM);
   const remainingCapacityMm =
-    wellCapacityMm(well, order.acres) -
+    wellCapacityMm(well, order.acres, droughtSeverityForState(state)) -
     pumpedTodayLitres(
       resolved.water,
       field.id,
@@ -815,10 +838,8 @@ export function applyIrrigateCompletion(
   const { factor: uniformityFactor } = pivotUniformityFactor(uniformityPct);
   // Half-circle under-watering outcome: clogged nozzles miss part of the
   // circle, so the field-average quality drops unevenly — the watered arc
-  // keeps full value while the missed arc carries the loss. Per-zone water
-  // state does not exist, so the completion discounts the field-average
-  // effective mm and writes the uneven outcome to the notice record with the
-  // missed share; the soil-water channel carries the yield effect.
+  // keeps full value while the missed arc carries the loss. The notice record
+  // carries the missed share while the soil-water channel carries the effect.
   const pivotOutcome = walkPivotInspection(uniformityPct);
   const setback = fieldWaterSetbackCheck({
     ...(field.distanceToWaterM === undefined
@@ -832,12 +853,23 @@ export function applyIrrigateCompletion(
       : { distanceToHouseM: field.distanceToHouseM }),
     mm: appliedMm,
   });
-  const effectiveMm =
-    appliedMm *
-    stageWeight *
-    uniformityFactor *
-    setback.efficacyFactor *
-    variableIrrigationFactor(field);
+  const deliveryFactor =
+    stageWeight * uniformityFactor * setback.efficacyFactor;
+  const settlement = settleVariableIrrigation(field, appliedMm);
+  let effectiveMm: number;
+  if (settlement.length > 0) {
+    const totalAcres = settlement.reduce((sum, zone) => sum + zone.acres, 0);
+    const weightedMm =
+      totalAcres > 0
+        ? settlement.reduce(
+            (sum, zone) => sum + zone.effectiveMm * zone.acres,
+            0,
+          ) / totalAcres
+        : appliedMm;
+    effectiveMm = weightedMm * deliveryFactor;
+  } else {
+    effectiveMm = appliedMm * deliveryFactor * variableIrrigationFactor(field);
+  }
   const volumeMl =
     irrigationVolumeLitres(appliedMm, order.acres) / LITRES_PER_ML;
   const energyKwh = irrigationEnergyKwh({
@@ -883,9 +915,37 @@ export function applyIrrigateCompletion(
     field.soil.fieldCapacityMm,
     field.soil.waterMm + effectiveMm,
   );
+  const zoneSettlement = settlement.map((zone) => {
+    const zoneEffectiveMm =
+      Math.round(zone.effectiveMm * deliveryFactor * 1000) / 1000;
+    return {
+      ...zone,
+      effectiveMm: zoneEffectiveMm,
+      soilWaterMm: Math.min(
+        field.soil.fieldCapacityMm,
+        (zone.soilWaterMm ?? field.soil.waterMm) + zoneEffectiveMm,
+      ),
+    };
+  });
+  const settledField =
+    zoneSettlement.length > 0
+      ? withIrrigationSettlement(field, zoneSettlement)
+      : field;
+  const zones =
+    zoneSettlement.length > 0 && field.zones !== undefined
+      ? field.zones.map((zone) => {
+          const matched = zoneSettlement.find(
+            (entry) => entry.zoneId === zone.id,
+          );
+          return matched === undefined
+            ? zone
+            : { ...zone, soilWaterMm: matched.soilWaterMm };
+        })
+      : field.zones;
   const fields = [...state.fields];
   fields[fieldIndex] = {
-    ...field,
+    ...settledField,
+    ...(zones === field.zones ? {} : { zones }),
     soil: { ...field.soil, waterMm: targetWater },
   };
   // Clogged passes write their uneven outcome where field status can see it.

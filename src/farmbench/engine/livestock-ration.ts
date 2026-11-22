@@ -390,7 +390,7 @@ export const SEMEN_CONCEPTION: Readonly<Record<SemenSku, number>> = {
 /** Heat-detection quality factors. */
 export const HEAT_DETECTION: Readonly<Record<string, number>> = {
   observed: 1,
-  synchronized: 0.95,
+  synchronized: 1.05,
   none: 0.6,
 };
 

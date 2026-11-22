@@ -205,9 +205,22 @@ export function latestFarmPlan(
   state: FarmState,
   yearIndex: number = state.clock.yearIndex,
 ): FarmPlan | undefined {
-  return [...(state.extendedSystems?.farmPlan?.plans ?? [])]
-    .filter((plan) => plan.yearIndex === yearIndex)
-    .at(-1);
+  const plans = (state.extendedSystems?.farmPlan?.plans ?? []).filter(
+    (plan) => plan.yearIndex === yearIndex,
+  );
+  const supersededIds = new Set(
+    plans
+      .map((plan) => plan.supersedes)
+      .filter((id): id is string => id !== undefined),
+  );
+  const current = plans.filter((plan) => !supersededIds.has(plan.id));
+  return (current.length > 0 ? current : plans).reduce<FarmPlan | undefined>(
+    (latest, plan) =>
+      latest === undefined || (plan.revision ?? 0) > (latest.revision ?? 0)
+        ? plan
+        : latest,
+    undefined,
+  );
 }
 
 /** Alert when the current year has no filed whole-farm plan. */

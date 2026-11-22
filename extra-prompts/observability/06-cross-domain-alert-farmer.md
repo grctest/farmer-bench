@@ -1,0 +1,47 @@
+# Prompt: The cross-domain-alert-farmer
+
+You are auditing FarmBench for agentic readiness under **one narrow systems lens: the alert fan-in preserves severity order, uniqueness and late-activating seams**. The purpose is to find out whether this narrower slice of the benchmark works end-to-end through the public tool surface and the 365-day season — not whether the whole farming life works. Treat every documented guarantee as suspect until you have traced a live caller and an observable effect; a published helper with no caller, an advisory-only record, or a metric that cannot change a decision is a finding, not a passing result.
+
+## 1. Read the design docs first, and only these
+
+Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+
+- `lat.md/tools.md#Observations` — how the many alert feeds are merged into the agent's observation.
+- `lat.md/engine-support.md#Zones and spatial readers` — how zone and spatial alerts are produced.
+
+From these documents first, understand how the world, the four-phase clock, the relevant simulation contract, and the public tool surface are supposed to work, and what alert fan-in is supposed to guarantee.
+
+## 2. Adopt the persona
+
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Each phase, read the merged alerts and verify that critical alerts outrank warnings, that duplicate alerts do not crowd out distinct ones, and that a critical alert from a domain that only becomes active late in the season still appears. Reconcile the merged list against the individual `*Alerts` feeds. The audit is not about whether the farm is broadly profitable; it is about whether alert fan-in is live, observable and correct.
+
+## 3. Trace the entire end-to-end operational loop
+
+Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+
+1. **Tool exposure** — is the observe tool registered, routed by the dispatcher and callable from a fixed-seed run?
+2. **Alert sources** — enumerate every `*Alerts` feed that the observation pulls from.
+3. **Fan-in** — trace how `buildObservation` merges the feeds into one alert list.
+4. **Severity order** — confirm critical alerts are not pushed below lower-severity alerts by the merge or a later sort.
+5. **Uniqueness** — confirm duplicate ids are collapsed without losing distinct alerts.
+6. **Late-activating seams** — confirm a critical alert from a domain that activates late still reaches the merged list.
+7. **Action** — can the agent act on a critical alert through a real tool and settle it?
+8. **Evidence and settlement** — does a fixed-seed 365-day year produce observable evidence that alert ordering and uniqueness hold, or is the mechanic cosmetic?
+
+## 4. Verify reality against intent in the codebase
+
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** dozens of `*Alerts` feeds may be sorted or truncated by arrival order so a critical late-domain alert is buried below routine alerts, and duplicate ids may collapse distinct alerts. Specifically verify:
+
+- `src/farmbench/engine/observe.ts#buildObservation` — find the alert fan-in, any sort, and any cap applied after merging.
+- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` — check the zone alerts that feed the fan-in and their severity labels.
+- For every helper the docs name, find its live caller: a published function with no live caller is a defect to record.
+- Confirm a critical alert from a late-active domain outranks earlier warnings in a seeded run.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — does the agent see the relevant state and enabling tools before it acts?
+
+## 5. Scope guardrails
+
+Keep scope focused on agentic farming operations and system functionality — the farmer's home life and post-death succession planning are out of scope. Do not audit unrelated tech trees except where alert fan-in directly changes them. The lens is whether alert ordering and uniqueness are live, observable and correct.
+
+## 6. Deliverables
+
+Create a new folder named `agent-extra-readiness/observability/cross-domain-alert-farmer/` in the root of the project (keep it separate from `agent-readiness/`, `agent-sales-readiness/`, and `testing-readiness/` so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and the relevant system contracts, citing the `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes. Every finding must cite either a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` dispatcher probe showing the observed result.

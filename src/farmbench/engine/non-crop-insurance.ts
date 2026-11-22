@@ -383,6 +383,34 @@ export type NonCropLossResolution =
       readonly code: 'NO_LOSS_RECORD' | 'VALIDATION_ERROR' | 'INVALID_AMOUNT';
     };
 
+/** Published base annual premium rates by insured asset class. */
+export const NON_CROP_BASE_RATE_PCT = {
+  equipment: 2,
+  structure: 1.5,
+  other: 5,
+} as const;
+
+/** Asset class resolved from a real machine, equipment or structure id. */
+export function nonCropAssetClass(
+  state: FarmState,
+  policyId: string,
+): keyof typeof NON_CROP_BASE_RATE_PCT {
+  const machine = (state.machinery?.machines ?? []).find(
+    (candidate) =>
+      candidate.machineId === policyId || candidate.equipmentId === policyId,
+  );
+  if (machine !== undefined) return 'equipment';
+  if ((state.structures ?? []).some((structure) => structure.id === policyId)) {
+    return 'structure';
+  }
+  return 'other';
+}
+
+/** State-derived premium rate for a policy's insured asset. */
+export function nonCropRateForAsset(state: FarmState, policyId: string): number {
+  return NON_CROP_BASE_RATE_PCT[nonCropAssetClass(state, policyId)] / 100;
+}
+
 /** Book value of the asset a policy insures, matched by asset id. */
 function insuredAssetValueCents(
   state: FarmState,

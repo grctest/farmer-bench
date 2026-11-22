@@ -227,6 +227,7 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
       unit: 'lb',
       valueCents,
       grade,
+      seedLotId: `${id}-origin`,
     });
     const sales: number[] = [];
     for (const [seed, lot] of [
@@ -241,6 +242,7 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
           unit: 'lb',
           valueCents: 18_000,
           grade: 'A',
+          seedLotId: 'LOT-LAMB-origin',
         },
       ],
       [
@@ -252,6 +254,7 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
           unit: 'head',
           valueCents: 1_500,
           grade: 'processing',
+          seedLotId: 'LOT-HENS-origin',
         },
       ],
     ] as const) {

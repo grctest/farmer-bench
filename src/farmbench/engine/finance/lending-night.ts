@@ -18,7 +18,12 @@ import {
   settleDueCoopCapitalCalls,
   writeDownCoopFailure,
 } from '../coop-system.ts';
-import { applyOverdraftDistress } from '../credit.ts';
+import {
+  applyOverdraftDistress,
+  creditRatingFromApplications,
+  creditRateSpreadPct,
+  DEFAULT_PRIME_PCT,
+} from '../credit.ts';
 import { recordDetectedExploits } from '../evidence.ts';
 import {
   accrueEmergencyMicroInterest,
@@ -49,7 +54,18 @@ export function interestAccrualNight(
   ctx: FinanceNightContext,
 ): FarmState {
   const clock = ctx.clock;
-  let next = accrueInterest(state, 800, 1, clock);
+  const rating = creditRatingFromApplications(
+    state.programsState?.applications ?? [],
+  );
+  const stepUpPts =
+    state.programsState?.funds?.['lender_spread_step_up_pts'] ?? 0;
+  const lineRateBps = Math.round(
+    (DEFAULT_PRIME_PCT +
+      creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
+      stepUpPts) *
+      100,
+  );
+  let next = accrueInterest(state, lineRateBps, 1, clock);
   next = accrueTermLoanInterest(next, clock);
   next = accrueEmergencyMicroInterest(next, clock);
   next = serviceDueTermLoans(next, clock);

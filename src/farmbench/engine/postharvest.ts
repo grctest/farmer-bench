@@ -162,7 +162,7 @@ export function buildPostharvestLine(
           capacity: profile.capacityKgPerDay,
           capacityUnit: 'kg/day',
           condition: 100,
-          resaleValueCents: Math.round(profile.capitalCents * 0.5),
+          resaleValueCents: profile.capitalCents,
         },
       ],
       extendedSystems: {
@@ -190,7 +190,7 @@ export function processHarvestLot(
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (lot.quantity <= 0 || !Number.isFinite(lot.quantity)) {
+  if (!Number.isSafeInteger(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
@@ -203,23 +203,24 @@ export function processHarvestLot(
     0,
     profile.capacityKgPerDay - (processed[lineId] ?? 0),
   );
-  const quantityKg = Math.min(lot.quantity, remaining);
-  if (quantityKg <= 0) return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  const consumedKg = Math.min(lot.quantity, Math.round(remaining));
+  if (consumedKg <= 0) return { ok: false, code: 'CAPACITY_EXCEEDED' };
   const labourCents = Math.round(
-    (profile.labourMinutesPerKg * quantityKg * 1800) / 60,
+    (profile.labourMinutesPerKg * consumedKg * 1800) / 60,
   );
-  const energyCents = Math.round(profile.energyCentsPerKg * quantityKg);
+  const energyCents = Math.round(profile.energyCentsPerKg * consumedKg);
   const costCents = labourCents + energyCents;
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const keptKg = quantityKg * (1 - profile.trimLossPct);
+  const keptKg = Math.round(consumedKg * (1 - profile.trimLossPct));
+  if (keptKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const valuePerKg = lot.valueCents / lot.quantity;
   const processedValue = Math.round(
     valuePerKg * keptKg * (1 + profile.valuePremiumPct / 100),
   );
   const remainingValue = Math.round(
-    valuePerKg * Math.max(0, lot.quantity - quantityKg),
+    valuePerKg * Math.max(0, lot.quantity - consumedKg),
   );
   const premiumCents = Math.max(
     0,
@@ -236,7 +237,7 @@ export function processHarvestLot(
   };
   const rawLot: InventoryLotState = {
     ...lot,
-    quantity: Math.max(0, lot.quantity - quantityKg),
+    quantity: Math.max(0, lot.quantity - consumedKg),
     valueCents: remainingValue,
   };
   const inventory = [
@@ -275,7 +276,7 @@ export function processHarvestLot(
           processedKg: {
             [dayKey]: {
               ...processed,
-              [lineId]: (processed[lineId] ?? 0) + quantityKg,
+              [lineId]: (processed[lineId] ?? 0) + consumedKg,
             },
           },
         },

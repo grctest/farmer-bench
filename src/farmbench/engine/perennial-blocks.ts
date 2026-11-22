@@ -89,6 +89,16 @@ export const TRAINING_SYSTEMS = [
   'spur_pruned',
 ] as const;
 
+/** Published yield and establishment-cost effects of each training system. */
+export const TRAINING_SYSTEM_FACTORS: Readonly<
+  Record<TrainingSystem, { readonly yieldFactor: number; readonly costFactor: number }>
+> = {
+  open_center: { yieldFactor: 1, costFactor: 1 },
+  vertical_shoot: { yieldFactor: 1.08, costFactor: 1.05 },
+  pergola: { yieldFactor: 1.15, costFactor: 1.18 },
+  spur_pruned: { yieldFactor: 0.96, costFactor: 0.92 },
+};
+
 /** One orchard crop id. */
 export type PerennialCropId = keyof typeof PERENNIAL_PROFILES;
 
@@ -114,14 +124,18 @@ function blockStructureId(fieldId: string): string {
 }
 
 /** Undepreciated establishment cost, carried as a NAV-bearing structure. */
-function perennialBlockValueCents(
+export function perennialBlockValueCents(
   field: FieldState,
   cropId: PerennialCropId,
+  trainingSystem: TrainingSystem,
 ): number {
   const profile = PERENNIAL_PROFILES[cropId];
+  const costFactor = TRAINING_SYSTEM_FACTORS[trainingSystem]?.costFactor ?? 1;
   return Math.max(
     1,
-    Math.round(field.acres * profile.establishmentCostCentsPerAcre),
+    Math.round(
+      field.acres * profile.establishmentCostCentsPerAcre * costFactor,
+    ),
   );
 }
 
@@ -159,10 +173,7 @@ export function establishBlock(
   if (field.perennialBlock !== undefined) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
-  const costCents = Math.max(
-    1,
-    Math.round(field.acres * profile.establishmentCostCentsPerAcre),
-  );
+  const costCents = perennialBlockValueCents(field, cropId, trainingSystem);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -197,7 +208,7 @@ export function establishBlock(
     capacity: Math.round(field.acres),
     capacityUnit: 'ac',
     condition: 100,
-    resaleValueCents: perennialBlockValueCents(field, cropId),
+    resaleValueCents: perennialBlockValueCents(field, cropId, trainingSystem),
   };
   return {
     ok: true,
@@ -389,9 +400,14 @@ export function harvestBlock(
     return { ok: false, code: 'ALREADY_HARVESTED' };
   }
   const qualityFactor = perennialBlockFactor(field, clock, seed);
+  const yieldFactor =
+    TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem]?.yieldFactor ??
+    1;
   const quantityLb = Math.max(
     1,
-    Math.round(field.acres * profile.yieldLbPerAcreAtBearing * qualityFactor),
+    Math.round(
+      field.acres * profile.yieldLbPerAcreAtBearing * qualityFactor * yieldFactor,
+    ),
   );
   const grade =
     qualityFactor >= 0.85
@@ -425,6 +441,7 @@ export function harvestBlock(
       valueCents,
       grade,
       qualityFactor,
+      trainingSystemYieldFactor: yieldFactor,
       saleRedirect: ['sell_perennial_fruit'],
     },
   };
@@ -478,7 +495,12 @@ export function sellPerennialFruitLot(
   );
   return {
     ok: true,
-    state: sale.state,
+    state: {
+      ...sale.state,
+      inventory: sale.state.inventory.filter(
+        (item) => item.id !== lot.id || item.quantity > 0,
+      ),
+    },
     data: {
       lotId: lot.id,
       cropId: lot.productId,
@@ -504,7 +526,11 @@ export function removeBlock(
   if (PERENNIAL_PROFILES[cropId] === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  const salvageValueCents = perennialBlockValueCents(field, cropId);
+  const salvageValueCents = perennialBlockValueCents(
+    field,
+    cropId,
+    block.trainingSystem as TrainingSystem,
+  );
   const fields = state.fields.map((candidate) => {
     if (candidate.id !== fieldId) return candidate;
     const { perennialBlock: _removed, ...rest } = candidate;

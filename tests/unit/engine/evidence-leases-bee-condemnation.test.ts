@@ -119,7 +119,7 @@ describe('crop-share lease settlement', () => {
 
   test('missed notice recurs to the next lease term deadline', () => {
     const base = leaseNoticeRequiredDay();
-    expect(missedNoticeRecurrenceDay(365)).toBe(365 + base);
+    expect(missedNoticeRecurrenceDay(365)).toBe(185);
     expect(missedNoticeRecurrenceDay(730)).toBe(730 + base);
     expect(missedNoticeRecurrenceDay(365) + 365 - 365).toBe(365 + base);
     expect(() => missedNoticeRecurrenceDay(-1)).toThrow(RangeError);

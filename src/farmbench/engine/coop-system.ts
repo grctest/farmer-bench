@@ -59,6 +59,38 @@ export function settleDueCoopCapitalCalls(
   let next = state;
   for (const item of due) {
     const callCents = item.amountCents ?? 0;
+    const deferralKey = `coop_call_deferrals:${item.id}`;
+    const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
+    if (next.finance.cashCents < callCents && deferrals < 3) {
+      const shiftedDay = Math.min(365, clock.day + 7);
+      next = {
+        ...next,
+        scheduled: next.scheduled.map((scheduledItem) =>
+          scheduledItem.id === item.id
+            ? { ...scheduledItem, dueDay: shiftedDay }
+            : scheduledItem,
+        ),
+        programsState: {
+          applications: next.programsState?.applications ?? [],
+          funds: {
+            ...(next.programsState?.funds ?? {}),
+            [deferralKey]: deferrals + 1,
+          },
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-COOP-CALL-DEFERRED-${item.id}-${deferrals}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'COOP_CAPITAL_CALL_DEFERRED',
+            message: `Co-op capital call ${item.id} deferred to day ${shiftedDay}: insufficient cash`,
+          },
+        ],
+      };
+      continue;
+    }
     const ledger = postLedgerEntry(
       next.ledger,
       clock,

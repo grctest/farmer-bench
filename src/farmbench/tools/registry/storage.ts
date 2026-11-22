@@ -1,6 +1,7 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
 import { grainGradeAfterDrying } from '../../engine/crop-quality.ts';
 import {
+  aerateGrainLot,
   binEntryAllowed,
   type DryerState,
   dryGrainLot,
@@ -38,6 +39,8 @@ import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
 const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
+
+const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
 
 /** Published weight conversions for root-capacity structures. */
 const CWT_PER_TONNE = 22.046226;
@@ -431,7 +434,15 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               data: { lotId, reason: 'inventory lot must exist' },
             };
           }
-          const targetMoisturePct = numberArg(input, 'targetMoisturePct', 15);
+          const cropHandlingProfile =
+            context?.catalog?.grainHandling.profiles.find(
+              (profile) =>
+                profile.crop_id === lot.productId ||
+                profile.crop_id === marketCrop(lot.productId),
+            );
+          const targetMoisturePct = Object.hasOwn(input, 'targetMoisturePct')
+            ? numberArg(input, 'targetMoisturePct', 15)
+            : (cropHandlingProfile?.safe_storage_moisture_pct?.min ?? 15);
           const rateCentsPerBu = numberArg(input, 'rateCentsPerBu', 8);
           // Capacity-limited plan FIRST: one call dries at most
           // capacityBuPerHour x availableHours; the rest stays wet.
@@ -626,6 +637,27 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (action === 'aerate') {
+          const result = aerateGrainLot(
+            state,
+            {
+              lotId: stringArg(input, 'lotId'),
+              airTemperatureC: numberArg(input, 'airTemperatureC', 20),
+              airflowHours: numberArg(input, 'airflowHours', 24),
+              exchangeRatePerHour: numberArg(input, 'exchangeRatePerHour', 0.1),
+              fanCostCentsPerHour: AERATION_FAN_COST_CENTS_PER_HOUR,
+              relativeHumidityPct: numberArg(input, 'relativeHumidityPct', 50),
+            },
+            state.clock,
+          );
+          return result.ok
+            ? {
+                state: result.state,
+                code: 'OK',
+                data: { action, ...result.data },
+              }
+            : { state, code: result.code, data: {} };
+        }
         if (action === 'move') {
           const moveLotId = stringArg(input, 'lotId');
           const toStructureId =
@@ -782,6 +814,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           'enter_bin',
           'dry',
           'dry_batch',
+          'aerate',
           'move',
         ] as const;
         if (!allowedActions.some((candidate) => candidate === action)) {
@@ -1408,8 +1441,8 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const storedYearIndex = workingState.clock.yearIndex;
-        const storedDay = workingState.clock.day;
+        const storedYearIndex = quality.storedYearIndex;
+        const storedDay = quality.storedDay;
         return {
           state: {
             ...workingState,

@@ -237,6 +237,12 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   if (lastInspectionDays !== null && lastInspectionDays > 14) {
     reasons.push('inspection');
   }
+  if (herd.care !== undefined && (herd.feedReserveKg ?? 0) <= 0) {
+    reasons.push('feed_reserve_empty');
+  }
+  if (herd.care !== undefined && (herd.waterReserveL ?? 0) <= 0) {
+    reasons.push('water_reserve_empty');
+  }
   return {
     herdId: herd.id,
     hasLedger: herd.care !== undefined,

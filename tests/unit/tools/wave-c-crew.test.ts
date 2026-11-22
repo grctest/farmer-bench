@@ -169,6 +169,7 @@ describe('Wave C: crew organization mechanics', () => {
     const firstHire = await invokeTool(session, 'hire_worker', {
       role: 'field',
       index: first.index,
+      seasonPhase: 'normal',
     });
     expect(firstHire.code).toBe('OK');
     const firstData = firstHire.data as {
@@ -189,6 +190,7 @@ describe('Wave C: crew organization mechanics', () => {
     const secondHire = await invokeTool(session, 'hire_worker', {
       role: 'field',
       index: different.index,
+      seasonPhase: 'normal',
     });
     expect(secondHire.code).toBe('OK');
     expect((secondHire.data as { skill: number }).skill).toBe(different.skill);

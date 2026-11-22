@@ -3,6 +3,7 @@ import {
   varietyIdFromSeedProductId,
   varietySeedCostCentsPerAcre,
 } from '../catalog/varieties.ts';
+import { seedPopulationBandFor } from '../catalog/seed-populations.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
@@ -13,6 +14,11 @@ import {
   yearsSinceCrop,
 } from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
+import {
+  frostAdjustedForecastMinC,
+  frostBufferC,
+  protectedCoverAcres,
+} from '../engine/protected-cultivation.ts';
 import {
   isHeterogeneousField,
   type ZoneWithCrop,
@@ -302,6 +308,16 @@ export function createPlantingWorkOrder(
   }
   const targetUnits = seedRate.quantity * field.acres;
   const populationFactor = Math.min(1, seedUnits / targetUnits);
+  const populationBand = seedPopulationBandFor(
+    crop.id as Parameters<typeof seedPopulationBandFor>[0],
+  );
+  const effectiveSeedsPerAcre = seedUnits / field.acres;
+  const populationWarning =
+    populationBand === undefined ||
+    (effectiveSeedsPerAcre >= populationBand.minSeedsPerAcre &&
+      effectiveSeedsPerAcre <= populationBand.maxSeedsPerAcre)
+      ? null
+      : `population_out_of_band:${Math.round(effectiveSeedsPerAcre)}:${populationBand.minSeedsPerAcre}_${populationBand.maxSeedsPerAcre}`;
   // Prefer real seed inventory when the agent bought SKUs; fall back to the
   // provisional 10%-of-gross estimate so legacy drivers/tests keep working.
   const seedProductId = `seed-${crop.id}`;
@@ -414,6 +430,7 @@ export function createPlantingWorkOrder(
           seedLotId,
           fineCents: fined.audit.fineCents,
           reason: 'saving patented trait seed is a licence breach',
+          enablingTool: 'relicense_seed',
         },
       };
     }
@@ -579,6 +596,7 @@ export function createPlantingWorkOrder(
   };
   const soilTempC = field.soil.temperatureC;
   const warnings: string[] = [];
+  if (populationWarning !== null) warnings.push(populationWarning);
   // Best-effort agronomic warnings (non-blocking to preserve legacy drivers):
   // cold seedbed and off-window planting reduce germination/fitness downstream.
   // Per-crop seedbed gate from the planting-slopes table (flat 4 C fallback
@@ -695,9 +713,16 @@ export function createPlantingWorkOrder(
   ) {
     forecastMinC = dailyWeather(context.seed, state.clock.day).tMinC;
   }
+  const bufferC = frostBufferC(field);
+  const effectiveForecastMinC =
+    forecastMinC === undefined
+      ? undefined
+      : frostAdjustedForecastMinC(field, forecastMinC);
   const frostGate = frostPlantingGate({
     cropId: crop.id,
-    ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    ...(effectiveForecastMinC === undefined
+      ? {}
+      : { forecastMinC: effectiveForecastMinC }),
     ...(frostOverride === undefined ? {} : { override: frostOverride }),
   });
   if (frostGate.requiresOverride) {
@@ -708,6 +733,9 @@ export function createPlantingWorkOrder(
         fieldId,
         cropId: crop.id,
         forecastMinC,
+        protectedBufferC: bufferC,
+        coveredAcres: protectedCoverAcres(field),
+        effectiveForecastMinC,
         failedStandRisk: frostGate.failedStandRisk,
         warnings: frostGate.warnings,
         requiresOverride: true,
@@ -817,6 +845,18 @@ export function createPlantingWorkOrder(
       ...asRecord(result.data),
       seedCostCents,
       seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
+      protectedBufferC: bufferC,
+      effectiveForecastMinC,
+      predictedSeedQuality,
+      settlementRisk:
+        predictedSeedQuality < 0.8
+          ? {
+              reason: 'cold_seedbed',
+              soilTempC,
+              minGerminationTempC: coldGerminationMinC,
+              predictedSeedQuality,
+            }
+          : null,
       rotationInterval: {
         cropId: crop.id,
         intervalYears: rotationIntervalYears,

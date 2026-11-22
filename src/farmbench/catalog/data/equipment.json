@@ -451,7 +451,7 @@
       "purchase_price_cents": 12000000,
       "used_price_cents": null,
       "lease_cents_per_month": null,
-      "capabilities": ["irrigate_run"],
+      "capabilities": ["irrigate_run", "winterise_irrigation"],
       "crop_scope": [],
       "provenance": {
         "source": "estimate",

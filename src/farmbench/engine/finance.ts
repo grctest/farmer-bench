@@ -14,6 +14,7 @@ import {
   EMERGENCY_MICRO_LOAN_PREFIX,
   emergencyMicroLoanInterestCents,
   isCreditProduct,
+  pledgedCollateralHeadroomCents,
 } from './credit.ts';
 import { applyEffects } from './effects.ts';
 import {
@@ -34,9 +35,12 @@ export function borrowOperatingLine(
   if (amountCents <= 0) {
     throw new RangeError('borrow amount must be positive');
   }
+  const headroomCents = pledgedCollateralHeadroomCents(
+    state.programsState?.funds,
+  );
   if (
     state.finance.debtCents + amountCents >
-    state.finance.operatingLineCents
+    state.finance.operatingLineCents + headroomCents
   ) {
     throw new RangeError('borrow amount exceeds the operating line');
   }

@@ -1,0 +1,41 @@
+# The advice-rumour-price-signal farmer — agentic readiness audit
+
+This folder audits whether an AI agent playing **one narrow information-led sales strategy** — read published advice and seeded rumours, weigh their advertised accuracy, bias and lag, and time a sale — can run a full 365-day season through FarmBench's public tool surface. The persona does not run agronomy or livestock; turning noisy price information into a better sale is the whole edge. Every documented mechanic was treated as suspect until a live caller and a real cash, receivable, NAV or buyer-standing effect was found.
+
+## Scope and method
+
+- Grounded first in the non-test `lat.md` docs, especially [[lat.md/information-programs#Advice and rumours]], [[lat.md/events-markets#Markets and prices]], [[lat.md/community-welfare#Counterparty reputation]], [[lat.md/marketing-channels#Marketing plans]], [[lat.md/tool-catalog#Info, compliance, and systems]], [[lat.md/tool-domains#Schema fallbacks]], [[lat.md/tools#Observations]], [[lat.md/validity-evidence#Baselines]], [[lat.md/validity#Calibration and performance]], [[lat.md/enterprise-economics#Chains and sale paths]], plus the root `README.md`.
+- Traced every section-4 symbol to its real definition and all production/test callers: `PUBLISHED_ADVICE_SOURCES`, `adviceObservation`, `RUMOUR_RELIABILITY`, `seededBriefingRumours`, `infoAdviceToolEntries`, `infoValueToolEntries`, `buildObservation`, and the `input-schema-fallbacks` surface; followed the dispatcher registry, `get_advice` / `get_observation` handlers, `sell_spot` price construction, `sellSpotLot` settlement, market stepping, and the committed fixed-seed baseline.
+- **Probe limitation:** a fixed-seed (`--seed 1`) dispatcher probe could not run. The single attempted `bun -e` inline probe failed at process launch with `timeout: failed to run command './node_modules/.bin/bun': Input/output error`; the shared mount intermittently returns `EIO` on source reads and writes. No live model provider was invoked. All findings below are therefore source-verified (file/symbol/line plus live-caller chain) or read from committed artifacts (`docs/reference/scripted-year-baseline.json`); runtime unreproducibility is recorded as F-13.
+
+## Verdict
+
+**Not agent-ready.** The single most important finding is that the entire advice/rumour layer is **observation-only**: `get_advice` returns a seeded noisy observation and charges a fee, and `get_observation` emits reliability-banded rumours, but no tool stores the signal in farm state or feeds it into a sale, reservation price, or timing rule. `sell_spot` builds its price exclusively from the engine quote and the lot's settled value (`src/farmbench/tools/registry/markets.ts:201-210,437-473`), so published accuracy, bias and lag cannot change cash, receivables, NAV or buyer standing. The mechanics that do exist are real and well wired; the information edge they promise is cosmetic.
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Source catalogue and information-network reads are reachable; no signal-to-sale readiness view. |
+| 2. Source table | [stage-2-source-table.md](stage-2-source-table.md) | `PUBLISHED_ADVICE_SOURCES` carries real accuracy/bias/lag/cost, but the values are uncalibrated. |
+| 3. Advice observation | [stage-3-advice-observation.md](stage-3-advice-observation.md) | Seeded noisy read works and hides truth; published lag only backdates and widens noise, never delays. |
+| 4. Rumour reliability | [stage-4-rumour-reliability.md](stage-4-rumour-reliability.md) | Bands reach the agent through `get_observation`, but rumours are `stateChange:false` and tool-local only. |
+| 5. Tool exposure | [stage-5-tool-exposure.md](stage-5-tool-exposure.md) | Both info tool groups are registered; VOI tool is descriptive-only and no enabling sale opportunity exists. |
+| 6. Signal-to-sale | [stage-6-signal-to-sale.md](stage-6-signal-to-sale.md) | **No live path from an advice signal or rumour to sale price, timing, or reservation.** |
+| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Engine quote and settled lot value are enforced; fallback schema still advertises the rejected `priceCents`. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Cash/inventory settlement is real; reference year loses ~$49k–$56k and no advice-led scenario exists. |
+| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | F-01…F-13, severity-ranked, with exact file/symbol fixes and fix order. |
+
+## Cross-cutting facts
+
+- The phase clock is 4 phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`); `get_advice` and `get_observation` are `phase:'*'` (`src/farmbench/tools/registry/info-advice.ts:44`, `src/farmbench/tools/registry/observe.ts:253`). [[lat.md/simulation#Phase clock]]
+- `src/farmbench/engine/info-network.ts:4-7` states in the module header that nothing in the module changes engine state; rumours and advice are observations with a source tag and a published reliability band. [[lat.md/information-programs#Advice and rumours]]
+- `PUBLISHED_ADVICE_SOURCES` (`info-network.ts:48-129`) publishes accuracy, bias, cost, lag and conflict for eight sources; its own comment (`:44-45`) calls the accuracy/bias "provisional and unverified". No `info`/`advice`/`rumour` domain exists in `CALIBRATION_BANDS` (`src/farmbench/validity/calibration.ts:227-240,309-732`). [[lat.md/validity#Calibration and performance]]
+- `adviceObservation` applies accuracy and bias at `info-network.ts:302-305` and returns a hidden `truth` field at `:311`; the only production caller `get_advice` strips it at `src/farmbench/tools/registry/info-advice.ts:185-186` before returning `data.observation` at `:250`. [[lat.md/information-programs#Advice and rumours]]
+- `RUMOUR_RELIABILITY.price` is 0.45 (`info-network.ts:161-169`); `seededBriefingRumours` (`:249-263`) draws on the `advice` RNG stream and reaches the agent only via `get_observation` (`src/farmbench/tools/registry/observe.ts:14,266-270`). `rumourItem` sets `stateChange:false` (`:193,225`).
+- Both info tool groups are in the canonical registry: `infoAdviceToolEntries` and `infoValueToolEntries` are imported at `src/farmbench/tools/registry.ts:43,45` and spread at `:118,120` into `TOOL_REGISTRY` (`:359`). [[lat.md/tool-catalog#Info, compliance, and systems]]
+- `get_value_of_information` is labelled "descriptive only" (`src/farmbench/tools/registry/info-value.ts:72`) and returns sensors, subscriptions, scouting, trials and forecast calibration (`:93-112`); it never returns a sale action. [[lat.md/tool-domains#Schema fallbacks]]
+- Sale pricing is engine-controlled: `sell_spot` rejects a caller `priceCents` (`src/farmbench/tools/registry/markets.ts:185-194`), derives a quote from `counterpartySalePriceCents` (`:201-210`) and a settled lot value via `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:102-188`), then posts real cash/inventory/reputation through `sellSpotLot` (`src/farmbench/engine/markets.ts:376-445`; `src/farmbench/tools/registry/markets.ts:518-543`). [[lat.md/enterprise-economics#Chains and sale paths]] [[lat.md/community-welfare#Counterparty reputation]]
+- The nightly market path is live (`src/farmbench/engine/market-system.ts#createMarketSystem` calls `stepMarketPrices` at `:135`), so timing a sale can change realized price in principle — but no tool consumes an advice signal to choose that timing. [[lat.md/events-markets#Markets and prices]]
+- `visibleProfitOpportunities` (`src/farmbench/engine/profit-opportunities.ts:18-305,526`) advertises `contract_sale`, `negotiation` and `market_rhythm` but no advice-driven sale; `buildObservation` slices only four opportunities (`src/farmbench/engine/observe.ts:1215-1222`). [[lat.md/tools#Observations]]
+- The committed artifact `docs/reference/scripted-year-baseline.json` records seed-1/2/3 `profitCents` of −5,634,594 / −5,100,325 / −4,928,778 with `profitable:false`; its scripted driver only calls `sell_spot` (`src/farmbench/runner/scripted.ts:590`) and no advice or rumour tool. [[lat.md/validity-evidence#Baselines]]

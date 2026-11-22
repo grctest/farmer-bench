@@ -1,0 +1,31 @@
+# Stage 2 — Placement
+
+Placement is the one part of the bloom strategy that is fully wired: `manage_bees place` mutates colony placement, writes a field-link seam, and the catalog's `near_bloom_placement_factor` reaches the daily honey calculation. What is missing is the decision support around it — the tool does not check that the field is actually in bloom, and the provider-facing schema cannot express the site-kind hazard flag.
+
+## What works
+
+- `manage_bees` is registered in the `apiary` domain for M/A/E (`src/farmbench/tools/livestock/apiary.ts:30-43`) and dispatches `place` to `manageBeesPlace`, `reposition` to `manageBeesReposition`, `split` to `manageBeesSplit` (`src/farmbench/tools/livestock/registry-livestock-bees.ts:28-70`). `establish` charges `hive_value_cents` to the ledger and appends a colony with `placementFactor: 1` (`registry-livestock-bees.ts:92-162`). [[lat.md/tool-plumbing#Tool plumbing#Bees and apiary]]
+- `manageBeesPlace` validates `site` against `['yard', 'near_bloom', 'spray_adjacent']`, reads `near_bloom_placement_factor` from the loaded catalog through the single source of truth `apiaryPlacementFactor` (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:62-75`; `src/farmbench/engine/bees.ts:50-62`), and writes `placement`, `placementFactor` and `placementConfigured: true` into state (`bees-actions.ts:125-135`).
+- Supplying `fieldId` (or a move plan's `forageTarget`) calls `upsertApiarySeam`, storing a bounded colony→field link (`bees-actions.ts:119-143`; `src/farmbench/tools/livestock/registry-apiary-upkeep.ts:71-88`). `parseHiveBriefing` also validates the field id against real fields (`registry-apiary-upkeep.ts:32-67`).
+- The factor is real in the simulation: `createApiarySystem` uses `entry.placementFactor` in `nectarFlow` (`src/farmbench/engine/bees.ts:718-719,745-759`), and `effectiveHives` applies it to pollination (`bees.ts:496-510`). `manageBeesReposition` can change site later with a priced move and health stress (`bees-actions.ts:988-1114`), and splits inherit the parent's placement/factor (`bees-actions.ts:935-952`).
+- `near_bloom_placement_factor: 1.15` is live catalog data (`src/farmbench/catalog/data/apiary/apiary.json:28`) validated by `ApiaryCatalogSchema` (`src/farmbench/catalog/schemas.ts:472`). [[lat.md/catalog-loaders#Catalog loaders#Animals, apiary, genetics]]
+- Paid pollination contracts are gated on a stand plan: `requireStandPlan` returns `STAND_PLAN_REQUIRED` with `enablingTool: 'manage_bees'` and `argument: 'standPlanId'` (`registry-apiary-upkeep.ts:94-125`), and `manageApiaryContracts` offers real day-bounded contracts (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:23-77,121-190`).
+
+## What is broken or missing for an AI agent
+
+- **No bloom validation at placement time.** `manageBeesPlace` checks the site string and colony id only; it never inspects `field.cropStand.cropId` or `stage`. Placing `site: 'near_bloom', fieldId: <bare field>` is accepted with the 1.15 factor, but `bloomBonusForField` returns 0.7 and `forageIndex` returns 0, so the hive produces no honey (stage 5). The docs describe a placement bonus over a `FORAGE_CUT_NECTAR_WINDOW_DAYS` window in [[lat.md/livestock#Livestock and apiary#Apiary]], but the tool offers no way to verify the precondition.
+- **The qualifying crop list is not exposed.** `BLOOM_CROPS` (`src/farmbench/engine/apiary-quality.ts:393-400`) is source-only; `get_field_status` shows a crop id/stage but not "this crop pays a bloom bonus." An agent must read source or docs to know that canola, sunflower, pumpkin, potato, alfalfa and cover_mix qualify.
+- **`siteKind` is absent from the generated provider schema.** `parseHiveBriefing` accepts `siteKind` (`registry-apiary-upkeep.ts:37-38,57-66`) and `assessHiveSiting` prices stock-route/water-point hazards (`src/farmbench/engine/apiary-quality.ts:337-390`), but `fallbackArgKeysFor('manage_bees')` is the stale per-tool key list plus `COMMON_TOOL_ARG_KEYS`, and `siteKind` is in neither (`src/farmbench/tools/input-schema-fallbacks.ts:115-247`; `src/farmbench/tools/registry.ts:234-246`). Native tool callers can send `site` and `fieldId` but cannot express the siting hazard. [[lat.md/tool-domains#Tool domains#Schema fallbacks]]
+- **One-time placement.** `manageBeesPlace` refuses a second call when `placementConfigured === true` (`bees-actions.ts:55-61`); the only way to chase a moving bloom is `reposition`, which always charges `repositionCost` and can emit move-stress notices (`bees-actions.ts:1005-1077`). No tool tells the agent that `reposition` is the enabling action.
+- `geographyForageFactor` (`apiary-quality.ts:288-314`) is exposed only through the advisory `manage_bees forage` action (`bees-actions.ts:1287-1332`) and is not stored on the colony or consumed by the honey path; distance-to-bloom decisions cannot move settlement.
+
+## How to fix
+
+- In `manageBeesPlace` / `manageBeesReposition` (`bees-actions.ts:41,988`), call `bloomBonusForField` with the target field's `cropId`, stand presence and cut stamp; return a `BLOOM_PRECONDITION` rejection or a `bloomNote` in `data` with `enablingTool: 'plant_field'` when the field cannot pay nectar.
+- Add `siteKind`, `standId`, `crystallized` and `site`/`fieldId` aliases to `COMMON_TOOL_ARG_KEYS` or the per-tool table in `src/farmbench/tools/input-schema-fallbacks.ts:115-247` so the provider-facing `manage_bees` schema matches the handler surface.
+- Return the qualifying `BLOOM_CROPS` list and the computed `nectarMultiplier` from a new `get_apiary_quality` tool (stage 1 fix) and from `manage_bees place` result data, so the agent can choose a target without reading source.
+- Document `enablingTool: 'manage_bees', action: 'reposition'` in the placement result and in the `get_field_status` bloom hint so a one-time placement does not become a dead end when a crop finishes flowering.
+
+## Evidence
+
+Source-verified: `apiary.ts:30-43`; `registry-livestock-bees.ts:28-70,92-162`; `bees-actions.ts:41-205,935-952,988-1114,1287-1332`; `registry-apiary-upkeep.ts:32-125`; `bees.ts:50-62,496-510,718-719,745-759`; `apiary-quality.ts:288-314,337-390,393-400`; `apiary.json:28`; `schemas.ts:472`; `input-schema-fallbacks.ts:115-247`; `registry.ts:234-246`. Runtime dispatcher probe unavailable (environment EIO); see folder README.

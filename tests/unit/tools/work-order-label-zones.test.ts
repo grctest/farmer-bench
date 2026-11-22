@@ -6,7 +6,7 @@
  *   zone (Clarkson law; `zoneLabelCheck` warns on the same cuts in-module).
  * - PHI/REI/plant-back/setback refuse per zone (legal mirrors); only the
  *   targeted zones are evaluated.
- * - `standard` and whole-field orders keep the legacy warn-only path.
+ * - `standard` and whole-field orders now refuse the same legal-mirror cuts.
  */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
@@ -171,7 +171,7 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
     ).toHaveLength(state.extendedSystems?.compliance?.violations?.length ?? 0);
   });
 
-  test('standard ruleset keeps the legacy warn-only path on the same breach', async () => {
+  test('standard ruleset blocks the same legal-mirror breach', async () => {
     const run = await createRun({ seed: 'e-setback-standard' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -202,11 +202,15 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
       },
       { catalog, seed: 'e-setback-standard' },
     );
-    // No ruleset gate in standard: the legacy BOOK path creates the order.
-    expect(created.code).toBe('OK');
+    // The legal-mirror BUFFER cut now refuses a standard whole-field spray.
+    expect(created.code).toBe('LABEL_VIOLATION');
+    const blocked = created.data as {
+      blocks: readonly { reason: string }[];
+    };
+    expect(blocked.blocks.map((entry) => entry.reason)).toContain('BUFFER');
   });
 
-  test('whole-field realism_v1 spray keeps the legacy warn-only path', async () => {
+  test('whole-field realism_v1 spray blocks the same breach', async () => {
     const { state, fieldId } = await zonedRealismState('e-setback-whole');
     const nearWater: FarmState = {
       ...state,
@@ -225,7 +229,11 @@ describe('§E spray create: setback blocks per zone in realism_v1', () => {
       },
       { catalog, seed: 'e-setback-whole' },
     );
-    expect(created.code).toBe('OK');
+    expect(created.code).toBe('LABEL_VIOLATION');
+    const blocked = created.data as {
+      blocks: readonly { reason: string }[];
+    };
+    expect(blocked.blocks.map((entry) => entry.reason)).toContain('BUFFER');
   });
 });
 

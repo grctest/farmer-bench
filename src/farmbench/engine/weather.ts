@@ -671,6 +671,7 @@ export function frostHarvestGate(input: {
   readonly cropId: string;
   readonly forecastMinC?: number;
   readonly override?: boolean;
+  readonly protectedBufferC?: number;
 }): FrostHarvestGate {
   if (!FROST_TENDER_CROPS.includes(input.cropId)) {
     return {
@@ -684,7 +685,8 @@ export function frostHarvestGate(input: {
   if (!Number.isFinite(forecast)) {
     throw new RangeError('forecast minimum temperature must be finite');
   }
-  if (forecast > 2) {
+  const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
+  if (effectiveForecast > 2) {
     return {
       gated: false,
       requiresOverride: false,
@@ -692,7 +694,7 @@ export function frostHarvestGate(input: {
       warnings: [],
     };
   }
-  const severe = forecast <= 0;
+  const severe = effectiveForecast <= 0;
   const qualityRisk = severe ? 0.4 : 0.15;
   if (input.override === true) {
     return {

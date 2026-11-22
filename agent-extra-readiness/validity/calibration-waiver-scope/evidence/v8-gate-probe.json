@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "targetWaived": true,
+    "targetWithinBand": false,
+    "V8pass": true,
+    "V8evidence": "88 calibration metrics are inside their published bands (4 waived by explicit accept review)"
+  },
+  "wrongSourceVersion": {
+    "targetWaived": true,
+    "targetWithinBand": false,
+    "V8pass": true,
+    "V8evidence": "88 calibration metrics are inside their published bands (4 waived by explicit accept review)"
+  },
+  "wrongRange": {
+    "targetWaived": false,
+    "targetWithinBand": false,
+    "V8pass": false,
+    "V8evidence": "outside calibration bands: corn-gdd-to-maturity"
+  }
+}

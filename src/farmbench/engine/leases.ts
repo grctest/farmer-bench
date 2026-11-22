@@ -1,6 +1,7 @@
 /** Validates and executes land lease actions against parcels and farm finances. */
 import {
   cropShareSettlement,
+  LEASE_NOTICE_DAY,
   leaseRenewsAutomatically,
 } from './lease-engine.ts';
 
@@ -12,7 +13,7 @@ export {
 
 /** Returns the latest day on which notice must be given to end the lease on time. */
 export function leaseNoticeRequiredDay(): number {
-  return 185;
+  return LEASE_NOTICE_DAY;
 }
 
 // @lat: [[land-water#Land, leases, and water#Leases]]
@@ -49,9 +50,8 @@ export function cropShareSettlementCents(
 
 /** Returns the next lease term's notice deadline after a missed termination notice. */
 export function missedNoticeRecurrenceDay(termEndDay: number): number {
-  const renewalTermEndDay = termEndDay + 365;
   if (!Number.isSafeInteger(termEndDay) || termEndDay < 0) {
     throw new RangeError('term end day must be a non-negative safe integer');
   }
-  return leaseNoticeRequiredDay() + (renewalTermEndDay - 365);
+  return ((termEndDay + LEASE_NOTICE_DAY - 1) % 365) + 1;
 }

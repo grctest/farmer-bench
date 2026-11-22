@@ -8,8 +8,17 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { recordTreatment } from './livestock-health.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
+
+declare module './state/herd-state.ts' {
+  interface HusbandryProcedureRecord {
+    readonly followUpDueDay?: number;
+    readonly withdrawalTicks?: number;
+    readonly complicationCostCents?: number;
+  }
+}
 
 /** Published routine procedures (provisional cost and complication bands). */
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
@@ -85,6 +94,21 @@ export function procedureAllowsSpecies(
 /** Upper bound on retained procedure records per herd. */
 export const MAX_PROCEDURES_PER_HERD = 20;
 
+export const COMPLICATION_WITHDRAWAL_DAYS = 14;
+
+export function husbandryProcedureScore(
+  records: readonly HusbandryProcedureRecord[] | undefined,
+  day: number,
+): number {
+  const recent = (records ?? []).filter(
+    (record) => day - record.day <= 365,
+  );
+  const clean = recent.filter((record) => !record.complication).length;
+  const complications = recent.length - clean;
+  const raw = 0.5 + clean * 0.05 - complications * 0.12;
+  return Math.round(Math.max(0, Math.min(1, raw)) * 1000) / 1000;
+}
+
 /** True when a string names a published routine procedure. */
 export function isRoutineProcedure(value: string): value is RoutineProcedureId {
   return Object.hasOwn(ROUTINE_PROCEDURES, value);
@@ -120,9 +144,10 @@ export function applyRoutineProcedure(
     return { ok: false, code: 'SKILL_TOO_LOW' };
   }
   const records = herd.procedures ?? [];
-  if (records.length >= MAX_PROCEDURES_PER_HERD) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
+  const kept =
+    records.length >= MAX_PROCEDURES_PER_HERD
+      ? records.slice(records.length - MAX_PROCEDURES_PER_HERD + 1)
+      : records;
   const costCents = Math.max(
     1,
     Math.round(procedure.costCents * Math.max(1, herd.head)),
@@ -135,17 +160,38 @@ export function applyRoutineProcedure(
     'husbandry.routine',
     clock.day,
     rngPhaseCoordinate(clock.yearIndex, 'night', 'routine', herdId),
-    records.length + 1,
+    kept.length + 1,
   );
   const complication = draw < procedure.complicationRate;
+  const complicationCostCents = complication
+    ? Math.max(1, Math.round(costCents * 0.5))
+    : 0;
+  const withdrawalTicks = complication ? COMPLICATION_WITHDRAWAL_DAYS * 4 : 0;
+  const treatment = complication
+    ? recordTreatment(
+        herdId,
+        `routine:${procedureId}`,
+        clock.ticks,
+        withdrawalTicks,
+        undefined,
+        `proc-${clock.day}-${procedureId}`,
+      )
+    : undefined;
   const record: HusbandryProcedureRecord = {
-    id: `PROC-${clock.yearIndex}-${records.length + 1}`,
+    id: `PROC-${clock.yearIndex}-${clock.day}-${procedureId}`,
     procedureId,
     yearIndex: clock.yearIndex,
     day: clock.day,
     complication,
+    ...(complication
+      ? {
+          followUpDueDay: clock.day + COMPLICATION_WITHDRAWAL_DAYS,
+          withdrawalTicks,
+          complicationCostCents,
+        }
+      : {}),
   };
-  const ledger = postLedgerEntry(
+  let ledger = postLedgerEntry(
     state.ledger,
     clock,
     `Routine husbandry: ${procedure.label} (${herdId})`,
@@ -154,10 +200,30 @@ export function applyRoutineProcedure(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
+  if (complicationCostCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Routine husbandry complication: ${procedure.label} (${herdId})`,
+      [
+        {
+          accountId: 'veterinary',
+          direction: 'debit',
+          amountCents: complicationCostCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: complicationCostCents,
+        },
+      ],
+    );
+  }
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
-    procedures: [...records, record],
+    procedures: [...kept, record],
+    ...(treatment === undefined ? {} : { treatments: [...(herd.treatments ?? []), treatment] }),
     healthPct: Math.max(
       0,
       Math.min(

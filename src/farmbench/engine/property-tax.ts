@@ -1,10 +1,12 @@
 /** Estimates parcel property taxes from assessed values and the simulation calendar. */
+import { agAssessmentCentsPerAcre } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
 
-/** Shared provisional land property tax cents per acre year constant used across property tax calculations. */
-export const PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR = 3_750;
+/** Land property tax cents per acre year, derived from the calibrated assessment band. */
+export const PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR =
+  agAssessmentCentsPerAcre();
 
 /** Structured property tax activity exchanged between property tax callers. */
 export interface PropertyTaxActivity {

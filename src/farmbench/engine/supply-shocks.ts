@@ -381,8 +381,9 @@ export function revalidateSupplyShockExposure(input: {
   const scheduled: ScheduledItemState[] = [];
 
   for (const order of next.scheduled) {
+    const isFuelDelivery = order.kind === 'fuel_delivery';
     if (
-      order.kind !== 'input_delivery' ||
+      (order.kind !== 'input_delivery' && !isFuelDelivery) ||
       order.productId === undefined ||
       order.quantity === undefined ||
       order.quantity <= 0
@@ -390,7 +391,9 @@ export function revalidateSupplyShockExposure(input: {
       scheduled.push(order);
       continue;
     }
-    const category = productCategoryById.get(order.productId);
+    const category =
+      productCategoryById.get(order.productId) ??
+      (isFuelDelivery || order.productId === 'diesel' ? 'fuel' : undefined);
     if (
       category === undefined ||
       !startedCategories.has(category as SupplyShockRecordState['category'])
@@ -449,8 +452,12 @@ export function revalidateSupplyShockExposure(input: {
         day: input.clock.day,
         yearIndex: input.clock.yearIndex,
         phase: next.clock.phase,
-        code: 'SUPPLY_SHOCK_ORDER_RATIONED',
-        message: `Input order ${order.id} revalidated to ${quantity} ${order.unit ?? 'units'} after ${shockCategory} rationing`,
+        code: isFuelDelivery
+          ? 'FUEL_RATIONED'
+          : 'SUPPLY_SHOCK_ORDER_RATIONED',
+        message: isFuelDelivery
+          ? `Fuel delivery ${order.id} rationed to ${quantity} ${order.unit ?? 'L'} after ${shockCategory} rationing`
+          : `Input order ${order.id} revalidated to ${quantity} ${order.unit ?? 'units'} after ${shockCategory} rationing`,
       });
     }
     if (quantity > 0) {

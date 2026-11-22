@@ -265,7 +265,19 @@ describe('lender covenant check and rollover', () => {
 describe('tax underpayment penalty at Night', () => {
   test('posts the penalty for a filed return with an estimated shortfall', async () => {
     const run = await createRun({ seed: 'underpayment-tool' });
-    const filed = invokeFinance(run.state, 'file_tax_return', {
+    const withIncome = {
+      ...run.state,
+      ledger: postLedgerEntry(
+        run.state.ledger,
+        run.state.clock,
+        'crop sale',
+        [
+          { accountId: 'crop_sales', direction: 'credit', amountCents: 1_000_000 },
+          { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
+        ],
+      ),
+    };
+    const filed = invokeFinance(withIncome, 'file_tax_return', {
       incomeCents: 1_000_000,
       deductionsCents: 0,
       assetCostCents: 120_000,
@@ -275,8 +287,9 @@ describe('tax underpayment penalty at Night', () => {
     });
     expect(filed.code).toBe('OK');
     const data = filed.data as Record<string, unknown>;
-    expect(data['depreciationCents']).toBe(12_000);
-    expect(data['expensingCents']).toBe(30_000);
+    expect(data['depreciationCents']).toBe(0);
+    expect(data['expensingCents']).toBe(0);
+    expect(data['violations']).toContain('BASIS_NOT_RECORDED');
     const taxesBefore = accountBalanceCents(filed.state.ledger, 'taxes');
     const next = nightTick(filed.state, 320);
     expect(accountBalanceCents(next.ledger, 'taxes')).toBeGreaterThan(

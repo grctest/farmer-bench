@@ -39,7 +39,12 @@ const PRODUCT_RESIDUE_SPECIES: Readonly<Record<string, readonly string[]>> = {
 // @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Whether the product is subject to a sale-side residue test. */
 export function residueTestRequired(productId: string): boolean {
-  return RESIDUE_TESTED_PRODUCTS.has(productId);
+  return RESIDUE_TESTED_PRODUCTS.has(productId) || productId.startsWith('processed_');
+}
+
+/** True when a finished good's source herd could carry a treatment residue. */
+function processedProductResiduePossible(productId: string): boolean {
+  return productId.startsWith('processed_');
 }
 
 /** Whether any treatment withdrawal is still running for a herd. */
@@ -60,9 +65,10 @@ export function matchingWithdrawalActive(
   currentTick: number,
 ): boolean {
   const species = PRODUCT_RESIDUE_SPECIES[productId] ?? [];
+  const anySpecies = processedProductResiduePossible(productId);
   return livestock.some(
     (herd) =>
-      species.includes(herd.speciesId) &&
+      (anySpecies || species.includes(herd.speciesId)) &&
       herdWithdrawalActive(herd, currentTick),
   );
 }
@@ -165,14 +171,48 @@ export function residueTestOutcome(input: {
   };
 }
 
-/** Lots need a stable ID and product identity to be traceable to the farm. */
+/**
+ * Lots need a stable ID, product identity and a resolvable origin chain to be
+ * traceable. An origin is any recorded seed lot, harvest report or explicit
+ * origin reference; a bare id/productId pair is no longer sufficient.
+ */
 export function traceabilityComplete(lot: InventoryLotState): boolean {
-  return (
+  const stableIdentity =
     typeof lot.id === 'string' &&
     lot.id.length > 0 &&
     typeof lot.productId === 'string' &&
-    lot.productId.length > 0
-  );
+    lot.productId.length > 0;
+  if (!stableIdentity) return false;
+  const origin = (lot as { origin?: unknown }).origin;
+  const hasOrigin =
+    (typeof lot.seedLotId === 'string' && lot.seedLotId.length > 0) ||
+    lot.seedLot !== undefined ||
+    lot.harvestReport !== undefined ||
+    (typeof origin === 'string' && origin.length > 0) ||
+    (origin !== null &&
+      typeof origin === 'object' &&
+      Object.values(origin as Record<string, unknown>).some(
+        (value) => typeof value === 'string' && value.length > 0,
+      ));
+  return hasOrigin;
+}
+
+/** Reason a finished-good sale is blocked by food-safety state. */
+export type FinishedGoodSaleBlock =
+  | 'WITHDRAWAL_ACTIVE'
+  | 'TRACEABILITY_INCOMPLETE'
+  | null;
+
+/** Gates a finished-good lot on source withdrawal and traceability. */
+export function finishedGoodSaleBlock(input: {
+  readonly productId: string;
+  readonly withdrawalActive: boolean;
+  readonly traceable: boolean;
+}): FinishedGoodSaleBlock {
+  if (!processedProductResiduePossible(input.productId)) return null;
+  if (input.withdrawalActive) return 'WITHDRAWAL_ACTIVE';
+  if (!input.traceable) return 'TRACEABILITY_INCOMPLETE';
+  return null;
 }
 
 /** Human-readable traceability reference for a sale receipt. */

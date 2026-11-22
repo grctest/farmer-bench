@@ -34,6 +34,7 @@ import {
   findNonCropPolicy,
   nonCropClaimCountKey,
   nonCropPremiumCents,
+  nonCropRateForAsset,
   nonCropReEnrolledDay,
   policyActive,
   renewalPremiumCents,
@@ -607,10 +608,13 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const sumInsuredCents = Math.round(
           numberArg(input, 'sumInsuredCents', 0),
         );
+        const derivedRate = nonCropRateForAsset(state, policyId);
+        const ignoredArgs =
+          input['rate'] !== undefined ? ['rate'] : [];
         const record = {
           policyId,
           sumInsuredCents,
-          rate: numberArg(input, 'rate', 0.05),
+          rate: derivedRate,
           renewalDay: Math.round(numberArg(input, 'renewalDay', 365)),
           deductibleCents: Math.round(numberArg(input, 'deductibleCents', 0)),
           carriedCents: Math.min(
@@ -649,7 +653,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { ...record },
+          data: { ...record, ignoredArgs },
         };
       },
     },

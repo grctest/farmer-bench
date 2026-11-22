@@ -218,6 +218,7 @@ export function verifyTask(
       ? {
           ...entry,
           status: 'verified' as const,
+          reviewSource: 'manager' as const,
           reviewState: (outcome === 'ok' ? 'reviewed_ok' : 'reviewed_bad') as
             | 'reviewed_ok'
             | 'reviewed_bad',
@@ -268,7 +269,9 @@ export function advanceDelegationNight(
         | 'failed'
         | 'verified'
         | 'done',
-      ...(autoVerified ? { reviewState: 'reviewed_ok' as const } : {}),
+      ...(autoVerified
+        ? { reviewState: 'reviewed_ok' as const, reviewSource: 'auto' as const }
+        : {}),
     };
   });
   return changed ? { ...seeded, taskAssignments: advanced } : seeded;

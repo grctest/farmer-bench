@@ -21,6 +21,7 @@ import {
   dayOrdinal,
   equipmentLeadTimeDays,
   factoryOptionsAdjustments,
+  fuelDeliveryCostCents,
   machineDelivered,
   machineFuelBurnL,
   machineGrounded,
@@ -29,7 +30,11 @@ import {
   resolveFactoryOptions,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
-import { getCounterpartyReputation } from '../../engine/reputation.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  getCounterpartyReputation,
+} from '../../engine/reputation.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -1302,16 +1307,21 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           pausedYearIndex: null,
         };
         return {
-          state: {
-            ...next,
-            finance: {
-              ...next.finance,
-              cashCents: accountBalanceCents(chargedLedger, 'cash'),
+          state: adjustReputation(
+            {
+              ...next,
+              finance: {
+                ...next.finance,
+                cashCents: accountBalanceCents(chargedLedger, 'cash'),
+              },
+              ledger: chargedLedger,
+              machinery: { ...next.machinery, machines },
+              workOrders: [...next.workOrders, contractorOrder],
             },
-            ledger: chargedLedger,
-            machinery: { ...next.machinery, machines },
-            workOrders: [...next.workOrders, contractorOrder],
-          },
+            COUNTERPARTY.contractor,
+            2,
+            'contractor job honoured',
+          ),
           code: 'OK',
           data: {
             service,
@@ -1382,17 +1392,22 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         return {
-          state: {
-            ...state,
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - penaltyCents,
+          state: adjustReputation(
+            {
+              ...state,
+              finance: {
+                ...state.finance,
+                cashCents: state.finance.cashCents - penaltyCents,
+              },
+              ledger,
+              scheduled: state.scheduled.filter(
+                (_, scheduledIndex) => scheduledIndex !== index,
+              ),
             },
-            ledger,
-            scheduled: state.scheduled.filter(
-              (_, scheduledIndex) => scheduledIndex !== index,
-            ),
-          },
+            COUNTERPARTY.contractor,
+            -3,
+            'contractor booking cancelled',
+          ),
           code: 'OK',
           data: {
             bookingId,
@@ -1402,6 +1417,85 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             penaltyCents,
             cancellationPct: CONTRACTOR_CANCELLATION_PCT,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 72.9,
+    tool: {
+      name: 'refuel_generator',
+      domain: 'machinery',
+      action: 'refuel_generator',
+      phase: 'M/A/E',
+      description:
+        'Refuel an installed automatic-transfer generator from the yard diesel supply; posts the delivered fuel cost and raises the backup reserve without repurchasing the asset.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          litres: { type: 'number' },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const litres = numberArg(input, 'litres', 0);
+        if (!Number.isSafeInteger(litres) || litres <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'litres', litres },
+          };
+        }
+        const power = state.extendedSystems?.power;
+        if (power === undefined || power.generatorKw <= 0) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { reason: 'no installed automatic-transfer generator' },
+          };
+        }
+        const costCents = fuelDeliveryCostCents(litres);
+        if (!Number.isSafeInteger(costCents) || costCents > state.finance.cashCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: costCents, cashCents: state.finance.cashCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Generator refuel ${litres}L`,
+          [
+            {
+              accountId: 'fuel_expense',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: costCents,
+            },
+          ],
+        );
+        const generatorFuelL = power.generatorFuelL + litres;
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            extendedSystems: {
+              ...state.extendedSystems,
+              power: { ...power, generatorFuelL },
+            },
+          },
+          code: 'OK',
+          data: { litres, costCents, generatorFuelL },
         };
       },
     },

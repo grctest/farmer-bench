@@ -211,6 +211,49 @@
           "consequence": "Missing records void claims and trigger inspection fines."
         }
       ]
+    },
+    {
+      "id": "value-added",
+      "title": "Value-added processing lifecycle",
+      "season_start_day": 1,
+      "season_end_day": 365,
+      "duties": [
+        {
+          "id": "cleanout",
+          "title": "Clean and sanitize the processing line between batches",
+          "tool_names": ["process_value_added_batch", "build_processing_line"],
+          "time_cost_minutes": 60,
+          "consequence": "Cross-contamination condemned finished goods and voids the lot."
+        },
+        {
+          "id": "label",
+          "title": "Label finished goods with batch and ingredient identity",
+          "tool_names": ["process_value_added_batch", "file_log_entry"],
+          "time_cost_minutes": 30,
+          "consequence": "Unlabelled goods cannot be traced at a buyer audit."
+        },
+        {
+          "id": "traceability",
+          "title": "Retain source-lot lineage for every finished-good batch",
+          "tool_names": ["get_value_added_status", "file_log_entry"],
+          "time_cost_minutes": 20,
+          "consequence": "A missing source lot draws foreign-matter risk at sale."
+        },
+        {
+          "id": "withdrawal",
+          "title": "Honor source-herd withdrawal before selling processed goods",
+          "tool_names": ["get_value_added_status", "get_herd_status"],
+          "time_cost_minutes": 20,
+          "consequence": "Processed goods from treated herds are residue-rejected."
+        },
+        {
+          "id": "sell",
+          "title": "Settle finished goods through a valid direct channel",
+          "tool_names": ["sell_product", "sell_direct"],
+          "time_cost_minutes": 30,
+          "consequence": "Unsold finished goods tie up working capital and spoil."
+        }
+      ]
     }
   ],
   "provenance": {

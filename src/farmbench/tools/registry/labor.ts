@@ -18,6 +18,7 @@ import {
   hireMarketCandidate,
   hireMarketPoolSize,
   hireSurgeMultiplier,
+  isPeakHirePhase,
   hiringCostCents,
   NIGHT_EMERGENCY_HOURS,
   NIGHT_EMERGENCY_KINDS,
@@ -33,6 +34,7 @@ import {
   bonusEffect,
   isTaskKind,
   nextAuditId,
+  onboardingPhaseForDay,
   nextTaskId,
   noShowProbFor,
   planChore,
@@ -104,7 +106,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const seasonPhase =
           stringArg(input, 'seasonPhase') ||
           stringArg(input, 'season_phase') ||
-          'normal';
+          onboardingPhaseForDay(state.clock.day);
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -505,7 +507,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const seasonPhase =
           stringArg(input, 'seasonPhase') ||
           stringArg(input, 'season_phase') ||
-          'normal';
+          onboardingPhaseForDay(state.clock.day);
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -528,6 +530,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             seasonPhase,
+            isPeak: isPeakHirePhase(seasonPhase),
             weekIndex,
             poolSize,
             candidates,

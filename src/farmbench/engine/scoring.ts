@@ -15,6 +15,7 @@ import {
   perennialStandValueCents,
 } from './crop-valuation.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
+import { LAND_ENTERPRISES } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
@@ -155,6 +156,20 @@ function waterRightCapitalCents(state: FarmState): number {
   );
 }
 
+function landEnterpriseReceivableCents(state: FarmState): number {
+  return (state.extendedSystems?.landEnterprises?.enrollments ?? []).reduce(
+    (total, enrollment) => {
+      if (enrollment.expiresYearIndex < state.clock.yearIndex) return total;
+      const profile = LAND_ENTERPRISES[enrollment.kind];
+      const annual =
+        enrollment.annualPaymentCents ??
+        (profile === undefined ? 0 : profile.annualPaymentCentsPerAcre * enrollment.acres);
+      return total + Math.max(0, Math.round(annual));
+    },
+    0,
+  );
+}
+
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
 function collectRawSums(
   state: FarmState,
@@ -187,7 +202,9 @@ function collectRawSums(
   );
   const crops = pricers.cropValues(state);
   const land = landMarketValueCents(state);
-  const receivables = pricers.accountBalance(state, 'receivables');
+  const receivables =
+    pricers.accountBalance(state, 'receivables') +
+    landEnterpriseReceivableCents(state);
   const prepaidExpenses = pricers.accountBalance(state, 'prepaid_expenses');
   const coopEquity = pricers.coopEquity(state);
   const automation = automationCapitalCents(state);

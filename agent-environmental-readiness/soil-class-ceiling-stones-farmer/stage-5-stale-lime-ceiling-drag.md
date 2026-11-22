@@ -1,0 +1,29 @@
+# Stage 5 — Stale lime ceiling drag
+
+The stale-lime rule is fully specified and reachable through a read tool, but it never reaches settlement and cannot occur inside the scored horizon. Lime itself is a live pH mechanic; the "ceiling drag" layer is an advisory annotation only.
+
+## What works
+
+- `LIME_STALE_SEASONS = 3` and `limeStaleStatus` (`src/farmbench/engine/soil-grading.ts:137,164-208`) implement the rule precisely: a lime application at least three crop-years old with no qualifying soil re-test returns `{stale:true, ceilingDragRetained:true, reason:'lime_applied_three_seasons_ago_without_retest'}` (`:202-207`); an intervening re-test returns `reason:'retest_verified'` (`:194-201`); no/lime within window returns not-stale (`:179-193`). Inputs and outputs are typed (`LimeStalenessInput` `:140-148`, `LimeStaleness` `:151-156`).
+- It has a real (read-only) production caller: `get_soil_report` (`src/farmbench/tools/registry/observe.ts:756-995`) spreads `limeStaleStatus(...)` into the lime block at `:946-981`, sourcing last-soil-test date from completed `field.soilTests` (`:947-957`, passed at `:971-976`) and the clock at `:977-978`. The `get_soil_status` alias reaches the same handler (`tools/registry/observability.ts:1219-1232`). [[lat.md/precision-agronomy#Soil testing]]
+- Lime application itself is real: `applyLimeWorkOrder` (`src/farmbench/engine/crop-operations.ts:296-400`) consumes lime inventory (`:317-350`), raises soil pH via `applyLime` (`:355-360`), consumes book value and posts a balanced ledger entry (`:361-380`), and records `lime: {status, appliedYearIndex, appliedDay, spreaderId}` on the field (`:384-398`). A surface application without incorporation takes only ~30% of the pH correction (`:354-359`) and sits `applied_pending_incorporation` until a till pass upgrades it to `incorporated` (`:1015-1087`). Synthetic N also acidifies pH over time (`:222-230`), so a real lime cycle exists. [[lat.md/crops#Nutrients and fertilizer]]
+- The pH change feeds crop quality through `phQualityFactor` (linked in [[lat.md/crops#Soil]]), so fresh lime has a genuine yield channel — it is only the *staleness* withholding of that benefit that is missing.
+
+## What is broken or missing for an AI agent
+
+- **Staleness is observation-only (F-03).** `limeStaleStatus` is called exactly once in `src/` — the `get_soil_report` handler. Its `stale` and `ceilingDragRetained` flags have no consumer in `agronomy.ts`, `crop-completion.ts`, `crop-operations.ts`, `yield.ts`, or `soil.ts`'s pH path. Nothing removes or discounts the limed pH benefit after three seasons; the "ceiling drag retained" wording implies a settlement effect that does not exist. The `soil.ts:1047-1058` block re-exports the helper for other modules but no module consumes the result.
+- **Unreachable in the benchmark horizon (F-03).** A scored run is 365 days with `clockYearIndex === 0` throughout (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `clock.ts#PHASE_WINDOWS`; [[lat.md/simulation#Phase clock]]). `seasonsSinceApplication = clockYearIndex - appliedYearIndex` (`soil-grading.ts:167-170`) therefore never reaches `LIME_STALE_SEASONS = 3` inside one run. Even if a settlement consumer existed, the rule could never fire until multi-year state actually rolls the year index — which the single-year scoring path does not do.
+- **No enabling action for a stale reading.** The advisory returns `reason:'lime_applied_three_seasons_ago_without_retest'`, but there is no `AlertObservation` with an `enablingTool` pointing at `soil_test`, `apply_lime`, or `start_work_order` tillage. An agent told "stale" has no encoded next step.
+- **No harvest reconciliation.** Nothing echoes a lime/staleness or pH term in harvest result data, so the agent cannot verify that liming (or stale lime) changed realized yield or NAV.
+- **Re-test detection depends on test turnaround.** `limeStaleStatus` only clears on a *completed* soil test (`observe.ts:947-957`), which is gated by `soilTestResultAvailable` and business-day turnaround (`engine/soil-test.ts#soilTestResultAvailable`, `#addSoilTestBusinessDays`). That is realistic, but because the flag is advisory the agent pays for the re-test with no modeled settlement payoff.
+
+## How to fix
+
+- Make staleness consequential: in the agronomy/quality fold (`agronomy.ts`, quality product around `:1000-1022`) or at planting yield computation (`crop-completion.ts:572-578`), call `limeStaleStatus` with state-derived application/test dates and multiply a clamped `limeStalenessFactor` into quality when `ceilingDragRetained` is true, so old lime stops delivering its full pH/yield benefit.
+- Make the rule reachable within scoring: either evaluate staleness on an absolute-day basis (`(clockOrdinal - appliedOrdinal) / 365 >= LIME_STALE_SEASONS`) so a multi-year driver can fire it, or add a seeded opening scenario that starts with a three-year-old lime record and a completed re-test history; publish a `stale_lime` scenario band.
+- Add a `limeAlerts()`/`soilStalenessAlerts()` source to `buildObservation` (`observe.ts:885-937`) with `enablingTool:'soil_test'` or `'apply_lime'`, and echo `phQualityFactor`/staleness terms in the harvest result data (`crop-completion.ts:1054+`) so the agent can audit the effect.
+- Keep the `get_soil_report` advisory, but label its `stale`/`ceilingDragRetained` fields with `calibrationStatus` and the exact day the drag will apply, consistent with the provisional provenance of the rule.
+
+## Evidence
+
+Source-verified: `engine/soil-grading.ts:137,140-208`; `tools/registry/observe.ts:756-995,946-981`; `tools/registry/observability.ts:1219-1232`; `engine/crop-operations.ts:222-230,296-400,1015-1087`; `engine/soil.ts:1047-1058`; `engine/soil-test.ts#soilTestResultAvailable`. Runtime probe unavailable (environment EIO), see folder README.

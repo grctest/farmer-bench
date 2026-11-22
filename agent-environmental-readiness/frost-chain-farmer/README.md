@@ -1,0 +1,36 @@
+# Frost-chain farmer — agentic readiness audit
+
+This folder audits whether an agent playing **one narrow environmental strategy** — respect the frost-tender planting gate, survive a stand-killing frost, protect harvest grade, arm protection from forecasts, work within protection capacity and a structural buffer — can run a full 365-day season through FarmBench's public tool surface. The persona chases no fertility, drainage or marketing profit; the full frost chain is the whole edge. The audit asks whether kill → grade → arming → capacity → buffer are exposed, reachable, functional (real state mutation and settlement), and consequential on a fixed seed.
+
+## Scope and method
+
+- Grounded in the non-test `lat.md` docs, especially [[lat.md/crops#Planting timing and weather losses]], [[lat.md/crops#Yield and harvest]], [[lat.md/weather#Field weather]], [[lat.md/weather#Forecasts]], [[lat.md/land-water#Irrigation hazards and frost]], [[lat.md/land-water#Water operations]], [[lat.md/crop-operations#Specialty post-harvest and protected cultivation]], [[lat.md/tool-domains#Schema fallbacks]], [[lat.md/tool-catalog#Observation and memory]], [[lat.md/tools#Observations]], [[lat.md/simulation#Phase clock]], [[lat.md/scheduler#Standing night automations]], [[lat.md/scoring#NAV and outcomes]], [[lat.md/validity-evidence#Baselines]], plus `README.md`.
+- Verified every section-4 symbol against real source with file/symbol/line citations; traced callers across `src/`, dispatcher/tool registration, work-order settlement, night passes and the canonical tick order.
+- Intended fixed-seed probes could **not** run: this environment injects `EIO reading ...` / `Input/output error` failures on many `src/**` files and even on available `bun` binaries (attempted `bun src/farmbench/cli.ts --help`, which failed with `Input/output error` on the binary). No live model provider was invoked. Findings are therefore source-verified plus the committed `docs/reference/scripted-year-baseline.json`; runtime unreproducibility is itself recorded in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Verdict
+
+**Not agent-ready for the full frost chain.** The plumbing is better than in most advisory-only seams: the tender-crop planting gate really blocks with `FROST_RISK`, the harvest gate really clips settled lot value via `frostQualityRisk`, arming really charges $180 and writes a guard that reaches the next frost evaluation, and the structural buffer really widens the kill gate. But the chain is uncalibrated and half-invisible. The stand-kill path is effectively unreachable — `frostKillFactor` (`timing-curves.ts:207-219`) only kills at `killFactor <= 0`, which for tender crops (hardiness 0 °C, slope 6) needs a daily `tMinC ≤ −6 °C`, while growing-season monthly normals are +5 °C to +18 °C and the separate `frost` *event* only depresses soil temperature/GDD (`agronomy.ts:526-530,557-559`), never the kill gate. The factor's graded damage is thrown away (only its binary threshold is used at `agronomy.ts:1054`). Arming computes its survival factor from the **arming day's** temperature, takes no forecast from the agent, ignores the helper's returned cost, and has no capacity cap (`frostArms` is unbounded). `FieldObservation` and `buildObservation` expose no frost forecast, gate, arming or buffer state, and the `frostRiskFlag` written by both crop tools is read only by a type invariant. The reference year loses $49k–$56k on every fixed seed, no frost scenario exists, and the scripted driver never arms. A fixed-seed 365-day reference year is unprofitable on all three seeds (seed 1: −$56,345.94).
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Field/climate/forecast reads work and expose night lows; no frost gate, arming, buffer or capacity view in observations. |
+| 2. Planting gate | [stage-2-planting-gate.md](stage-2-planting-gate.md) | Real blocking gate with override and reachable crop list; thresholds rarely bind and `corn` is omitted. |
+| 3. Stand kill | [stage-3-stand-kill.md](stage-3-stand-kill.md) | Kill mutates stands, but the −6 °C threshold is unreachable in-season and the graded factor is discarded. |
+| 4. Harvest-grade gate | [stage-4-harvest-grade-gate.md](stage-4-harvest-grade-gate.md) | Real quality downgrade reaches settled lot value; buffer is ignored and the risk flag is unreadable. |
+| 5. Forecast arming | [stage-5-forecast-arming.md](stage-5-forecast-arming.md) | Arming charges and resolves, but uses the wrong night's temperature, no forecast input, and ignores returned cost. |
+| 6. Capacity and buffer | [stage-6-capacity-and-buffer.md](stage-6-capacity-and-buffer.md) | Buffer is real and capped; arming has no capacity limit, structure cap fails via invariant, yield bonus is clamped away. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | **All fixed seeds lose ~$49k–$56k; frost chaining cannot move NAV enough.** |
+| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-10 with exact file/symbol fixes and fix order. |
+
+## Cross-cutting facts
+
+- Phase clock is 4 phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; [[lat.md/simulation#Phase clock]], [[lat.md/core-primitives#Calendar]]). Canonical system order puts `agronomy` before `labor` (`src/farmbench/engine/tick.ts:18-35`), so a guard written by the Night water-ops pass is first consumed by agronomy on the **following** day.
+- `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:537-559`) calls `advanceWaterOpsNight` (`:555`); the owner-only branch at `:588-605` still runs it, so arming resolves without hired labour.
+- `frostKillGate` (`src/farmbench/engine/agronomy.ts:266-277`) is the only production caller of `frostKillFactor`; `killFactor` is used once, as a `<= 0` binary at `agronomy.ts:1054`. Graded frost damage instead comes from `frostStressFactor(localWeather.tMinC, 0)` at `agronomy.ts:897` (`src/farmbench/engine/yield.ts:70-79`).
+- `FROST_TENDER_CROPS` (`src/farmbench/engine/water-rights.ts:639-645`) = pumpkin, dry_bean, potato, corn_early, sugar_beet. `corn` is a separate catalog id (`src/farmbench/catalog/schemas.ts:44`) and is **not** gated.
+- Both crop tools default to **today's actual** `dailyWeather(seed, state.clock.day).tMinC` when the caller omits `forecastMinC` (`registry-work-order-planting.ts:709-715`, `registry-work-order-harvest.ts:219-225`); the fallback schemas do expose `forecastMinC`/`frostOverride` for `plant_field` (`input-schema-fallbacks.json`) but `manage_water_ops` takes only `fieldId`/`action` for arming.
+- `frostRiskFlag` is written on planting (`registry-work-order-planting.ts:772`) and harvest (`registry-work-order-harvest.ts:262`) but read only by a boolean type check (`invariants-foundation.ts:118-119`); it never reaches `FieldObservation` (`observe.ts:173-190`) or `buildObservation`.
+- Reference evidence: `docs/reference/scripted-year-baseline.json` records profitCents −5,634,594 / −5,100,325 / −4,928,778 for seeds 1/2/3, `profitable:false` on all three, one harvested lot. [[lat.md/validity-evidence#Baselines]]

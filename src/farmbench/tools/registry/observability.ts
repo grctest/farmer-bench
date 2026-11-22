@@ -161,6 +161,21 @@ const getFieldStatus: OrderedToolDefinition = {
           trafficable: field.trafficable,
           soilWaterMm: Math.round(field.soil.waterMm * 10) / 10,
           soilTempC: Math.round(field.soil.temperatureC * 10) / 10,
+          soil: {
+            texture: field.soil.texture,
+            organicMatterPct: Math.round(field.soil.organicMatterPct * 100) / 100,
+            nitrogenKgHa: Math.round(field.soil.nitrogenKgHa * 10) / 10,
+            phosphorusKgHa: Math.round(field.soil.phosphorusKgHa * 10) / 10,
+            potassiumKgHa: Math.round(field.soil.potassiumKgHa * 10) / 10,
+            ph: Math.round(field.soil.ph * 10) / 10,
+          },
+          soilClass: field.soilClass,
+          drainage: field.drainage === undefined ? null : { ...field.drainage },
+          weedSeedbank: field.weedSeedbank ?? null,
+          herbicideCarryover: field.herbicideCarryover ?? null,
+          sprayApplications: field.sprayApplications ?? 0,
+          rei: field.rei === undefined ? null : { ...field.rei },
+          tillageSystem: field.tillageSystem ?? null,
           gddAccrued: Math.round(field.gddAccrued),
           crop: field.cropStand
             ? { id: field.cropStand.cropId, stage: field.cropStand.stage }

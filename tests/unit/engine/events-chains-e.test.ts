@@ -17,6 +17,7 @@ import {
   chainSeasonStage,
   dutiesWithoutTools,
   LIFECYCLE_CHAINS,
+  PENDING_CATALOG_CHAINS,
   lifecycleChainNotices,
   walkChain,
 } from '../../../src/farmbench/engine/lifecycle-chains.ts';
@@ -239,10 +240,13 @@ describe('event summary and water tool paths', () => {
 describe('/ chains data, walking and season orchestration', () => {
   test('chains.json matches the engine chain definitions', async () => {
     const data = await loadChainsCatalog();
+    const engineChains = LIFECYCLE_CHAINS;
+    expect(engineChains.map((chain) => chain.id)).toContain('value-added');
+    expect(PENDING_CATALOG_CHAINS).toEqual([]);
     expect(data.chains.map((chain) => chain.id).sort()).toEqual(
-      LIFECYCLE_CHAINS.map((chain) => chain.id).sort(),
+      engineChains.map((chain) => chain.id).sort(),
     );
-    for (const chain of LIFECYCLE_CHAINS) {
+    for (const chain of engineChains) {
       const row = data.chains.find((candidate) => candidate.id === chain.id);
       expect(row?.duties.length).toBe(chain.duties.length);
       expect(row?.season_start_day).toBe(chain.seasonStartDay);
@@ -282,7 +286,7 @@ describe('/ chains data, walking and season orchestration', () => {
 
 // @lat: [[unit-engine#Engine unit tests#event ledger effects]]
 describe('event ledger effects', () => {
-  test('theft posts a loss and fire repairs debit cash', () => {
+  test('theft is left to the deterrence-aware night pass while fire repairs debit cash', () => {
     const initial = buildStartingState(catalog);
     const catalogWithEvents: EventsCatalog = {
       schema_version: 1 as const,
@@ -326,7 +330,7 @@ describe('event ledger effects', () => {
     expect(
       next.ledger.accounts.find((account) => account.accountId === 'losses')
         ?.debitsCents ?? 0,
-    ).toBeGreaterThan(0);
+    ).toBe(0);
     expect(
       next.ledger.accounts.find((account) => account.accountId === 'repairs')
         ?.debitsCents ?? 0,

@@ -71,6 +71,50 @@ export function tillagePolicyFor(field: FieldState): TillagePolicy {
     : (TILLAGE_POLICIES[field.tillageSystem] ?? TILLAGE_POLICIES.conventional);
 }
 
+/** Field operations each tillage system refuses. */
+export const TILLAGE_FORBIDDEN_OPERATIONS: Readonly<
+  Record<TillageSystem, readonly string[]>
+> = {
+  conventional: [],
+  reduced: [],
+  strip_till: ['plow'],
+  no_till: ['till', 'plow'],
+  ridge: ['plow'],
+};
+
+/** Reason a field operation conflicts with its published tillage policy. */
+export function tillageConflictReason(
+  field: FieldState,
+  operation: string,
+): string | undefined {
+  const system = field.tillageSystem ?? 'conventional';
+  if (!TILLAGE_FORBIDDEN_OPERATIONS[system]?.includes(operation)) {
+    return undefined;
+  }
+  return `${system.toUpperCase()}_FORBIDS_${operation.toUpperCase()}`;
+}
+
+/** Refuses a field operation that breaks the field's tillage policy. */
+export function assertTillageSystem(
+  field: FieldState,
+  operation: string,
+): void {
+  const reason = tillageConflictReason(field, operation);
+  if (reason !== undefined) {
+    throw new TypeError(`${reason} on ${field.id}`);
+  }
+}
+
+/** Fuel multiplier a field's policy applies to machine work. */
+export function tillageFuelMultiplier(field: FieldState): number {
+  return tillagePolicyFor(field).fuelMultiplier;
+}
+
+/** True when surface-residue systems stratify soil phosphorus. */
+export function tillageStratifiesPhosphorus(field: FieldState): boolean {
+  return tillagePolicyFor(field).residueRetention >= 0.75;
+}
+
 /** Baseline residue loss per tick at conventional retention (0.5). */
 export const TILLAGE_RESIDUE_DECAY_PER_TICK = 0.01;
 

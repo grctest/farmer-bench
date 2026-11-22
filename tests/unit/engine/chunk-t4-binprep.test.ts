@@ -25,6 +25,7 @@ import {
   BIN_PREP_COST_CENTS,
   BIN_PREP_MULTIPLIER_UNPREPPED,
   BIN_PREP_OWNER_HOURS,
+  binSpoilageLossBu,
   binPrepSpoilageMultiplier,
   grainQualityDecayBu,
   BIN_PREP_MULTIPLIER_BAITED as LOGISTICS_BAITED,
@@ -380,10 +381,10 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     expect(kept('L-P')).toBeLessThan(10_000);
     expect(kept('L-U')).toBeLessThan(10_000);
     expect(kept('L-P')).toBeGreaterThan(kept('L-U'));
-    // Prepped lots keep the legacy flat rate; unprepped lots with prep
-    // issues take the differentiated quality-decay path.
+    // Prepped bins use the shared bin-spoilage loss helper with the baited
+    // prep multiplier; unprepped bins take the differentiated decay path.
     expect(kept('L-P')).toBe(
-      applyStorageShrink(10_000, 0.001 * LOGISTICS_BAITED),
+      10_000 - binSpoilageLossBu(10_000, 1, 0.001, LOGISTICS_BAITED),
     );
     expect(kept('L-U')).toBe(10_000 - grainQualityDecayBu(10_000, 1, 0.001, 1));
     expect(() => assertStateInvariants(after)).not.toThrow();
@@ -421,18 +422,21 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     const kept = (id: string) =>
       after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
     expect(kept('L-P2')).toBe(
-      applyStorageShrink(2_500, 0.001 * LOGISTICS_BAITED),
+      2_500 - binSpoilageLossBu(2_500, 1, 0.001, LOGISTICS_BAITED),
     );
     expect(kept('L-U2')).toBe(2_500 - grainQualityDecayBu(2_500, 1, 0.001, 1));
     expect(kept('L-P2')).toBeGreaterThan(kept('L-U2'));
     expect(() => assertStateInvariants(after)).not.toThrow();
   });
 
-  test('standard Night: identical bins shrink identically (no drift)', () => {
+  test('standard Night: bin prep still differentiates equivalent bins', () => {
     const after = nightTick(nightPairState('standard'));
     const kept = (id: string) =>
       after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
-    expect(kept('L-P')).toBe(kept('L-U'));
+    expect(kept('L-P')).toBeGreaterThan(kept('L-U'));
+    expect(kept('L-P')).toBe(
+      10_000 - binSpoilageLossBu(10_000, 1, 0.001, LOGISTICS_BAITED),
+    );
     expect(
       after.notices.filter((notice) => notice.code === 'SILO_HEATING'),
     ).toHaveLength(0);

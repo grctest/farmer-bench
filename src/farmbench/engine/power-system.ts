@@ -25,14 +25,26 @@ declare module './state/types.ts' {
 /** Upper bound on a single reported outage. */
 export const MAX_OUTAGE_DAYS = 30;
 
+export function generatorUsable(state: FarmState): boolean {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return false;
+  if (!power.autoTransfer || power.generatorKw <= 0 || power.generatorFuelL <= 0) {
+    return false;
+  }
+  const assets = state.extendedSystems?.automationAssets?.assets;
+  if (assets === undefined) return true;
+  return assets.some(
+    (asset) =>
+      asset.kind === 'generator_auto_transfer' && asset.conditionPct > 0,
+  );
+}
+
 /** True when power reaches automated equipment. */
 export function powerAvailable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return true;
   if (power.gridUp) return true;
-  return (
-    power.autoTransfer && power.generatorKw > 0 && power.generatorFuelL > 0
-  );
+  return generatorUsable(state);
 }
 
 /** Marks the grid down for a bounded number of nights. */
@@ -74,8 +86,7 @@ export function advancePowerNight(state: FarmState): FarmState {
     return state;
   }
   const remaining = Math.max(0, power.outageDaysRemaining - 1);
-  const carrying =
-    !power.gridUp && power.autoTransfer && power.generatorFuelL > 0;
+  const carrying = !power.gridUp && generatorUsable(state);
   const next: PowerState = {
     ...power,
     outageDaysRemaining: remaining,

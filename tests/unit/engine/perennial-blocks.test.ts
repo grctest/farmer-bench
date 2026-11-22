@@ -275,9 +275,9 @@ describe('orchard and perennial husbandry', () => {
     expect(sold.ok).toBe(true);
     if (!sold.ok) throw new TypeError('sale failed');
     expect(sold.state.finance.cashCents).toBeGreaterThan(cashBefore);
-    expect(sold.state.inventory.find((lot) => lot.id === lotId)?.quantity).toBe(
-      0,
-    );
+    expect(
+      sold.state.inventory.some((lot) => lot.id === lotId),
+    ).toBe(false);
     expect(() => assertStateInvariants(sold.state)).not.toThrow();
 
     const run = await createRun({ seed: 'orchard-fruit-sale' });

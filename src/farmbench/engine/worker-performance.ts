@@ -11,6 +11,12 @@ import type {
 import type { FarmState } from './state/types.ts';
 import { TASK_KIND_SPECS, upsertWorkerSeam } from './task-assignments.ts';
 
+declare module './state/foundation-seams.ts' {
+  interface TaskAssignmentState {
+    readonly reviewSource?: 'manager' | 'auto';
+  }
+}
+
 // @lat: [[machinery-labor#Worker performance and coaching]]
 /** Neutral starting score for a hand with no reviewed work. */
 export const DEFAULT_PERFORMANCE_SCORE = 0.85;
@@ -55,10 +61,11 @@ export function delegationQuality(state: FarmState): number {
   if (tasks.length === 0) return DEFAULT_DELEGATION_QUALITY;
   let points = 0;
   for (const task of tasks) {
-    if (task.reviewState === 'reviewed_ok') points += 1;
-    else if (task.reviewState === 'reviewed_bad') points += 0.1;
-    else if (task.status === 'verified') points += 0.6;
-    else if (task.status === 'done') points += 0.6;
+    if (task.reviewState === 'reviewed_ok') {
+      points += task.reviewSource === 'auto' ? 0.6 : 1;
+    } else if (task.reviewState === 'reviewed_bad') points += 0.1;
+    else if (task.status === 'failed' || task.status === 'refused') points += 0.3;
+    else if (task.status === 'verified' || task.status === 'done') points += 0.6;
   }
   return Math.round((points / tasks.length) * 100) / 100;
 }

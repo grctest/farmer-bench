@@ -1,0 +1,27 @@
+# Stage 5 — Wildfire events
+
+Events are the natural carrier for a wildfire/smoke episode. This stage asks whether `createEventSystem` fires smoke or wildfire events and exposes a signal an apiary can read. It does not: the events catalog contains no smoke or wildfire event, and `createEventSystem` has no apiary effect for any event it does fire.
+
+## What works
+
+- `createEventSystem(catalog)` (`src/farmbench/engine/events.ts:258-462`) is a live tick system: it iterates `catalog.events` (`:270`), rolls each definition on the seeded `events` stream with a per-tick probability derived from `annual_probability` (`:275-297`), and appends real `EventState` records with `startTick`/`expiresAtTick`, severity and `affectedSystems` (`:301-317`). `isEventActive` (`:204-215`), `stageForTick` (`:515-537`), `isEventRevealed` (`:543-551`) and `scoreEventResponse` (`:566-584`) provide a coherent event lifecycle API. [[lat.md/events-markets#Markets and risks#Events]]
+- Events settle real consequences where coded: `fire` posts a repairs ledger entry and debits cash (`:321-345`), `breakdown` sets the target machine's condition to 0 (`:355-359,385-391`), fire damages a deterministic structure (`:360-372,392-400`), and all triggered events produce notices (`:401-419`). A nightly grid outage is also posted (`:431-459`).
+- The catalog schema explicitly recognises `apiary` as a valid affected system: `KNOWN_EVENT_SYSTEMS` in `src/farmbench/catalog/events.ts` includes `'apiary'`, and `parseEventsCatalog` validates unique IDs, probabilities and system references. Three catalog entries actually declare it: `heat_wave` (0.15/year), `cold_snap` (0.16) and `forage_failure` (0.09) in `src/farmbench/catalog/data/events/events.json`. [[lat.md/catalog-loaders#Catalog loaders#Economics and events]]
+
+## What is broken or missing for an AI agent
+
+- **No smoke or wildfire event exists.** The 27 entries in `catalog/data/events/events.json` contain no `smoke`, `wildfire`, `fire_weather` or `air_quality` event. The only fire event is `fire` / "Structure fire" (`trigger: accident`, 0.03/year, 1 tick, `affected_systems: ['structures','finance']`) — an accidental building fire, not a wildfire or smoke episode. The legacy `EVENT_CATALOG` in `events.ts:217-230` has only drought/frost/breakdown/price_spike.
+- **`createEventSystem` applies no apiary effect at all.** Its effect chain handles `fire` ledger/structures, machinery breakdown and grid outage (`:321-459`); there is no branch that touches `state.apiary`, colony health, honey, pollination or `forageIndex`. The `apiary`-tagged events (`heat_wave`, `cold_snap`, `forage_failure`) therefore only append an `EventState` and a notice — they are declarative labels with no state mutation. The apiary system does not consult `isEventActive` either (`bees.ts` has no events import).
+- **No signal reaches the apiary observation.** `buildObservation` publishes events under `activity.events` and `yesterday.events` from `state.events` (`observe.ts`), but there is no `apiary`-scoped event view and no smoke alert sourced from events; the only smoke alert is the work-window one (`work-windows.ts:141-173`), which is off by default (stage 2).
+- **Two unbridged exogenous channels.** Smoke days come from the isolated `weather.ops` stream (`work-windows.ts:50-58`), while events roll on the `events` stream (`events.ts:286-297`) and ordinary bee weather comes from `dailyWeather` via `weatherForRunDay` (`bees.ts:25`). No code joins them, so even a future wildfire event could not presently drive bee flight or honey grade.
+
+## How to fix
+
+1. Add a `wildfire_smoke` (or `smoke_episode`) definition to `src/farmbench/catalog/data/events/events.json` with `trigger: weather`, a bounded annual probability/duration, and `affected_systems: ['apiary','weather','agronomy']`; extend `createEventSystem` to open a smoke window when it fires (write/extend `extendedSystems.workWindow.today`) so the event and the work-window seam share one source of truth.
+2. Add an explicit apiary effect branch in `createEventSystem` (or a dedicated apiary tick consumer of `isEventActive`) that degrades colony health, sets smoke-taint exposure and reduces effective hives for the event duration; make the three existing `apiary`-tagged events do the same via a shared handler rather than notice-only records.
+3. Source the bee forage/honey inputs from the event-driven smoke state (stages 3–4) rather than a parallel RNG draw, and expose active apiary events in `ApiaryObservation` with an `enablingTool` such as `manage_bees`/`manage_work_windows`.
+4. Add seeded tests that a triggered `wildfire_smoke` event changes `forageIndex`, honey taint and pollination factor, and that `get_events` plus `get_apiary_quality` both show the same episode.
+
+## Evidence
+
+Source-verified: `src/farmbench/engine/events.ts:204-215,217-230,258-462,515-584`; `src/farmbench/catalog/events.ts` (`KNOWN_EVENT_SYSTEMS`, `parseEventsCatalog`); `src/farmbench/catalog/data/events/events.json` (27 definitions, `fire`, `heat_wave`, `cold_snap`, `forage_failure`); `src/farmbench/engine/bees.ts:25` (no events import); `src/farmbench/engine/work-windows.ts:50-58`; `src/farmbench/engine/observe.ts` (event views, no apiary smoke view). [[lat.md/events-markets#Markets and risks#Events]], [[lat.md/weather#Work windows]], [[lat.md/livestock#Apiary]] Runtime probe unavailable (environment EIO); see folder README.

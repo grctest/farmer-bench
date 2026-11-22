@@ -490,6 +490,16 @@ export function createLivestockSystem(
           const after = livestock[index];
           if (after === undefined || after.head >= before.head) return;
           const lost = before.head - after.head;
+          const cause =
+            before.disease?.quarantined === true
+              ? 'disease'
+              : (before.feedReserveKg ?? 0) <= 0
+                ? 'feed shortage'
+                : (before.waterReserveL ?? 0) <= 0
+                  ? 'water shortage'
+                  : (before.healthPct ?? 100) < 60
+                    ? 'poor health'
+                    : 'age and background loss';
           notices.push({
             id: uniqueNoticeId(
               `NOTICE-HERD-ATTRITION-${before.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -499,7 +509,7 @@ export function createLivestockSystem(
             yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'HERD_ATTRITION',
-            message: `${before.id} lost ${lost} head overnight`,
+            message: `${before.id} lost ${lost} head overnight (${cause})`,
           });
         });
       }

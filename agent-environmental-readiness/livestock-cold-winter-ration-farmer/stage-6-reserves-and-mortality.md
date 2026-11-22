@@ -1,0 +1,30 @@
+# Stage 6 — Reserves and mortality
+
+This stage asks whether cover days are visible and whether cold-driven demand raises actually consume reserves and settle losses. **Partly.** Cover days are a real, state-derived read; shortfall mortality is real but settled through inline math in `updateLivestock`, not through the documented `dailyMortality` helper, which is dead. Cold-specific mortality is minimal and wind-free.
+
+## What works
+
+- `reserveCoverageDays(reserve, dailyNeed)` returns `reserve / dailyNeed` (or `Infinity` at zero need) with finite-input guards (`src/farmbench/engine/livestock-reserves.ts:265-278`). It feeds `reserveQualityReport`, which returns `feedDaysRemaining`/`waterDaysRemaining` (rounded, `999` for infinite) plus `feedQuality`, `frozenWaterFraction`, `usableFeedKg`/`usableWaterL` and alerts (`livestock-reserves.ts:289-342`). [[lat.md/nutrient-herd-detail#Reserves and mortality]]
+- Two live reads expose it: `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:180-189`) and `manage_livestock action=reserves` (`src/farmbench/tools/livestock/registry-livestock-depth.ts:151-176`), both using seed-day `tMinC` and the real `heated` flag. An agent can see whether a herd is under one day of feed or has frozen water.
+- Reserves are genuinely consumed and settled. `updateLivestock` (`src/farmbench/engine/livestock.ts:158-283`) computes `feedConsumedKg = min(feedReserveKg, feedNeeded)` and `waterConsumedL = min(waterReserveL, waterNeeded)`, derives sufficiency from *usable* reserves (quality × frozen-water share, `:205-223`), decrements both reserves and their value (`:224-226,238-246`), and reduces `head` by starvation/thirst mortality (`:228-237`). Body condition and health drift down on shortfall through the live `conditionDrift` call (`:250-260`, helper `livestock-reserves.ts:130-182`).
+- Winter top-up is a real reserve mutation: `topUpWinterReserve` pulls hay/silage kg and value from inventory into `feedReserveKg`/`feedReserveValueCents` before consumption (`src/farmbench/engine/livestock-nutrition.ts:744-767`; called at `livestock-tick.ts:630-639`). Frozen-water suppression of usable water is also live (`livestock-tick.ts:711-713`). So a cold-driven demand raise *does* drain reserves faster and *can* produce real head loss — the loop's survival core is functional.
+- Deterministic per-head allocation exists for realism detail: `allocateSequentialShares` and `rollupCohortsHungerThirst` distribute usable feed/water by id order and roll cohort shortfall flags (`livestock-reserves.ts:449-477,541-629`). [[lat.md/nutrient-herd-detail#Cohort and animal limits]]
+
+## What is broken or missing for an AI agent
+
+- **F-03 — `dailyMortality` is dead.** The documented helper (`src/farmbench/engine/livestock-reserves.ts:188-263`, including its `thermal` term at `:223-226` and `rate` accumulation at `:206-252`) has exactly one caller: `mortalityCheck` (`src/farmbench/engine/livestock.ts:141-150`), which `src/farmbench/engine/livestock-tick.ts:2-5` explicitly labels a superseded stub with no callers. Its `causes` array (`feed`, `water`, `thermal`, `condition`, etc.) is never returned to the agent, so the audit trail the docs imply does not exist at runtime.
+- **F-03 — `reserveCoverageDaysForHerd` has no callers** (`livestock-reserves.ts:280-286`); the live tick never projects cover-forward, so there is no "you will run out in N days at this ration" signal. The agent sees today's cover but no forward projection tied to the cold uplift.
+- **Inline mortality differs from the documented model.** The live shortfall rate is `(1-feedSufficiency)*0.02 + (1-waterSufficiency)*0.035` added to `update.mortalityRate` (`livestock.ts:228-233`) — it matches `dailyMortality`'s coefficients but omits its condition/health/disease/age/cold terms. The tick supplies its own `conditionMortality`, `diseaseMortality`, `grazingMortality`, `deficiency`, `neonatal` and `hazard` terms (`livestock-tick.ts:721-819`), so survival is real but the published helper is not the source of truth.
+- **Cold mortality is nearly inert.** The only temperature-driven death term is `thermalMortality` at `tMinC <= -20` (`livestock-ration.ts:801-803`), added as `thermalMortality / 4` on Night ticks (`livestock-tick.ts:805`). There is no wind term (stage 5), and `dailyMortality`'s richer `thermal > 0.5` branch is unreachable. A cold winter that merely empties the bunk will kill animals through *feed shortfall*, not through a cold-specific settlement.
+- **Cover alerts are not pushed.** `'feed under one day'` / `'water frozen'` stay inside `reserveQualityReport.alerts` on explicit reads (`livestock-reserves.ts:323-331`); `buildObservation` does not surface them (stage 1).
+
+## How to fix
+
+1. Make `updateLivestock` call `dailyMortality` with state-derived sufficiency/condition/thermal inputs (or delete the helper and re-point the docs at the inline math); return its `causes` array on the herd/notices so the agent can see *why* animals died.
+2. Call `reserveCoverageDaysForHerd` in the Night tick with the cold-uplifted `feedNeedPerHead` and post a `FEED_COVER_LOW` notice/alert when cover < 2 days, with `requires: 'manage_livestock action=feed'`.
+3. Feed the wind-chill index from stage 5 into the thermal mortality term so cold-driven mortality is consequential above the extreme −20 °C tail; add a seeded counterfactual asserting higher head loss in a cold+uplift+underfed arm than a warm, fed control.
+4. Add `causes`/`mortalityRate`/`projectedCoverDays` to `HerdObservation` (`observe.ts:193-210`) and to `manage_livestock action=reserves` so the agent can audit settlement without reading source.
+
+## Evidence
+
+Source-verified caller traces: `livestock-reserves.ts:130-182,188-263,265-286,289-342,449-477,541-629`; `livestock.ts:18-19,141-150,158-283`; `livestock-tick.ts:2-5,630-639,711-713,721-819`; `livestock-nutrition.ts:744-767`; `livestock-ration.ts:801-803`; `tools/registry/foundation.ts:180-189`; `tools/livestock/registry-livestock-depth.ts:151-176`; `observe.ts:193-210`. Runtime probe unavailable (environment EIO), see folder README.

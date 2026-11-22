@@ -1,0 +1,30 @@
+# Stage 2 — Infiltration of a rain event
+
+The persona's core claim is that rain enters at texture-limited capacity and excess runs off. **This is false in the shipped engine.** The soil water step mutates real state and reports an infiltration/runoff flux, but the infiltration limit is a flat 50 mm cap unrelated to texture, the texture-derived capacity and conductivity helpers have no production callers, and the way rain is divided across phases means the cap is never reached on any fixed seed.
+
+## What works
+
+- Seeded daily weather produces a real `precipMm` from monthly normals and a wet-day intensity draw (`src/farmbench/engine/weather.ts#dailyWeather:103-148`, normals `:72-89`, intensity `:121-126`); wet-climate regimes scale precipitation (`weather.ts:624-628`). [[lat.md/weather#Daily weather]] [[lat.md/weather#Climate regimes]]
+- `updateSoilWithFlux` (`soil.ts:345-430`) genuinely mutates soil water: it computes `infiltrated`, `runoff`, `drainage`, `evapotranspiration`, temperature drift and nutrient losses, and returns a `SoilWaterFlux` record (`:371-377`). Drainage retention can be changed by controlled drainage (`drainageRetentionFactor`, `:352-358`). [[lat.md/crops#Soil]] [[lat.md/land-water#Farm utilities]]
+- Agronomy applies that soil step every phase with local weather, so a rainy day does change `field.soil.waterMm` and can block fieldwork afterward (`agronomy.ts:694-702,789-802,859`). [[lat.md/simulation#Tick ordering]]
+- Texture-derived conductivity and infiltration capacity functions exist and are internally consistent: `hydraulicConductivityMmPerHour` spans 3 mm/h (clay) to 120 mm/h (sand) scaled by organic matter, and `infiltrationCapacityMm` returns 2× that (`soil.ts:260-285`).
+
+## What is broken or missing for an AI agent
+
+- **F-01 — the texture-limited infiltration helpers are dead code.** A caller trace across `src/` finds `infiltrationCapacityMm` only at its definition (`soil.ts:280`) and alias (`:335`), and `hydraulicConductivityMmPerHour` only at its definition (`:261`), its internal use by `infiltrationCapacityMm` (`:284`) and its alias (`:333`). No engine, tool, or simulation system imports them. The live water step instead uses `const infiltrated = Math.min(update.precipMm, 50)` and `runoff = precipMm − infiltrated` (`soil.ts:350-351`) — one constant for all six textures. Sand and clay infiltrate identically. [[lat.md/crops#Soil]] describes the helpers as if they drive physics; they do not.
+- **F-02 — the live cap can never bind.** Agronomy passes `precipMm: localWeather.precipMm / 4` per phase (`agronomy.ts:694-696`; same division for runoff nutrients at `:708`). `dailyWeather`'s wet-day multiplier is at most `4/1.28 ≈ 3.125` (`weather.ts:92,123-126`), so a typical wet day is ~8 mm in April, ~11 mm in May, ~12 mm in June and the wet regime's ×1.45 tops out near 17 mm/day; per phase that is at most ~4 mm. Against a 50 mm per-step cap, `runoff` is effectively always 0 on every fixed seed, in every texture. Even if F-01 were wired naively, a *per-phase* mm rate for sand (≈240 mm/h) would still never saturate; the infiltration model needs a duration/time-step basis, not just a per-call depth.
+- **Drainage is not texture-aware either.** The drainage term is `max(0, water + infiltrated − fieldCapacity) × (1 − retention)` (`soil.ts:356-358`); `drainageRateMmPerHour` is dead (`:288-297`), and `effectiveDrainageCoefficientMmPerDay` in `tile-drainage.ts:117` is keyed to a tile design coefficient, not `soil.texture`. The calibrated Gamma wet-day generator is not part of the live rain path (`weather.ts:103-148`); see the crusting audit's parallel finding in [[lat.md/weather#Daily weather]].
+- **Waterlogging is a no-op in this stage.** `physicalQuality` multiplies `waterloggingStressFactor(Math.max(0, Math.min(1, soil.saturation)))` (`agronomy.ts:975-982`), but `saturation` is a per-texture constant of 0.415–0.51 (`soil.ts:89-132,198`) that is never recomputed, and `waterloggingStressFactor` returns 1 for all inputs ≤0.85 (`yield.ts:82-92`). Heavy rain cannot saturate a field in the model's own stress channel. [[lat.md/land-water#Drainage]]
+- **No event-level observability.** There is no per-field rain accumulator, no infiltration/runoff readout, and no alert distinguishing "texture-limited infiltration" from "field capacity reached." `buildObservation` has no precipitation view (`engine/observe.ts:930-960` alert assembly). [[lat.md/tools#Observations]]
+
+## How to fix
+
+1. Give `SoilUpdate` a duration (e.g. `hours`) and replace the flat 50 mm cap in `updateSoilWithFlux` (`soil.ts:350-358`) with `infiltrated = min(precipMm, infiltrationCapacityMm(texture, organicMatterPct) * hours)`, so `runoffMm` is texture-driven and actually occurs.
+2. Pass the real phase/sub-day precipitation **without** the artificial `/4` where the water balance intends a daily step (or pass an explicit `hours` matching the phase); keep the nutrient-runoff divisor separate if it is intentionally a daily average.
+3. Make drainage use `drainageRateMmPerHour(texture)` (or `effectiveDrainageCoefficientMmPerDay` seeded from texture), and compute dynamic water-filled pore space (`waterMm / (saturation * 1000)`) so the waterlogging/drown gates in `agronomy.ts:975-982,1058` can actually fire.
+4. Feed the returned `waterFlux` into a bounded per-field rain/infiltration record and surface `infiltrationMm`, `runoffMm` and `rainMmLast24h` through `FieldObservation` (`engine/observe.ts:173-190`) with an enabling alert before the water is lost.
+5. Add a fixed-seed integration test asserting that a sand field infiltrates more and runs off less than a clay field for the same storm, and that at least one storm in the planting window produces nonzero runoff on the coarse-textured field.
+
+## Evidence
+
+Source-verified caller traces across `src/`: `soil.ts:145-161,260-297,345-430`; `agronomy.ts:694-702,975-982,1058`; `weather.ts:72-92,103-148,624-628`; `yield.ts:82-92`; `tile-drainage.ts:117`; `engine/observe.ts:173-190,930-960`. Runtime seeded probe unavailable (environment EIO), see folder README.

@@ -1,0 +1,537 @@
+[
+  {
+    "name": "sell_direct",
+    "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
+    "domain": "markets",
+    "action": "sell_direct",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "sell_directInput",
+      "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "adult": {},
+        "amountCents": {
+          "type": "number"
+        },
+        "animalId": {
+          "type": "string"
+        },
+        "animalIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "application_id": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {},
+        "bidSpreadFraction": {},
+        "binId": {
+          "type": "string"
+        },
+        "bin_id": {
+          "type": "string"
+        },
+        "bred": {},
+        "bufferM": {},
+        "buffer_m": {},
+        "bunkCmPerHead": {},
+        "bunk_cm_per_head": {},
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "certificateId": {
+          "type": "string"
+        },
+        "certificate_id": {
+          "type": "string"
+        },
+        "channel": {},
+        "claimId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "cohortId": {
+          "type": "string"
+        },
+        "collateralId": {
+          "type": "string"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_id": {
+          "type": "string"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "colonyId": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "commissionBps": {},
+        "completed": {},
+        "components": {},
+        "contractId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number"
+        },
+        "counterpartyId": {
+          "type": "string"
+        },
+        "counterparty_id": {
+          "type": "string"
+        },
+        "coverageLevel": {},
+        "crewSize": {},
+        "crop": {},
+        "cropId": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {},
+        "daysLate": {},
+        "debtCents": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deniedCents": {
+          "type": "number"
+        },
+        "description": {},
+        "dest": {},
+        "distanceKm": {
+          "type": "number"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "documents": {},
+        "doseMlPerHead": {},
+        "dose_ml_per_head": {},
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {},
+        "durationDays": {
+          "type": "number"
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "election": {},
+        "endDay": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "evidenceComplete": {},
+        "feeCentsPerUnit": {},
+        "fieldId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed": {},
+        "filedDocuments": {},
+        "flowLpm": {},
+        "focus": {},
+        "force": {},
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "grainKg": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "head": {},
+        "headCount": {
+          "type": "number"
+        },
+        "head_count": {
+          "type": "number"
+        },
+        "heatedWater": {},
+        "herdId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "implementId": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "indemnityRate": {
+          "type": "number"
+        },
+        "indemnity_rate": {
+          "type": "number"
+        },
+        "index": {},
+        "inputProductId": {
+          "type": "string"
+        },
+        "inspect": {},
+        "inspectorSignoff": {},
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "kind": {},
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {},
+        "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lossDay": {
+          "type": "number"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machineId": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "mapRef": {},
+        "map_ref": {},
+        "maxRatio": {},
+        "mineralLotId": {
+          "type": "string"
+        },
+        "mode": {},
+        "moisturePct": {
+          "type": "number"
+        },
+        "moldRisk": {},
+        "nightMove": {},
+        "notes": {},
+        "offerId": {
+          "type": "string"
+        },
+        "openBreaches": {},
+        "operatorId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "pathogen": {},
+        "phase": {},
+        "policyId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premisesId": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "premiumChannel": {},
+        "priceCents": {
+          "type": "number"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "product": {},
+        "productId": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "number"
+        },
+        "quantity": {},
+        "quantityBu": {
+          "type": "number"
+        },
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {},
+        "quantity_kg": {
+          "type": "number"
+        },
+        "rate": {
+          "type": "number"
+        },
+        "rateCardId": {
+          "type": "string"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "rate_card_id": {
+          "type": "string"
+        },
+        "rationId": {
+          "type": "string"
+        },
+        "ration_id": {
+          "type": "string"
+        },
+        "readBack": {},
+        "read_back": {},
+        "reason": {},
+        "receivablesCents": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {},
+        "route": {},
+        "salePriceCentsPerKg": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "severity": {},
+        "shares": {},
+        "shrinkPct": {
+          "type": "number"
+        },
+        "site": {},
+        "siteId": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "species": {},
+        "speciesId": {
+          "type": "string"
+        },
+        "spotCheck": {},
+        "standPlanId": {
+          "type": "string"
+        },
+        "standstillDays": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "stopRule": {},
+        "stop_rule": {},
+        "supplierId": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tankTempC": {},
+        "toDay": {
+          "type": "number"
+        },
+        "toPremisesId": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "to_premises_id": {
+          "type": "string"
+        },
+        "trainingSystem": {},
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "troughSpaces": {},
+        "unit": {},
+        "unitStructure": {},
+        "units": {
+          "type": "number"
+        },
+        "unreported": {},
+        "vetScriptId": {
+          "type": "string"
+        },
+        "waterCheckPassed": {},
+        "wearCents": {
+          "type": "number"
+        },
+        "weatherRecord": {},
+        "whatIf": {},
+        "windowDays": {
+          "type": "number"
+        },
+        "withdrawalTicks": {},
+        "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yardageCentsPerHead": {},
+        "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {},
+        "zoneId": {
+          "type": "string"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "sell_directOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

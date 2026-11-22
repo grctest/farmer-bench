@@ -106,6 +106,7 @@ export type WorkOrderEffectData =
       readonly implementWeightKg?: number;
       readonly tyrePressureKpa?: number;
       readonly trafficLaneId?: string;
+      readonly seedQuality?: number;
     }
   | {
       readonly kind: 'fertilize_soil';
@@ -153,6 +154,7 @@ export type WorkOrderEffectData =
       readonly stopRule?: SprayStopRule;
       readonly rateCardId?: string;
       readonly readBack?: SprayReadBack;
+      readonly sprayerMachineId?: string;
     }
   | {
       readonly kind: 'irrigate_field';

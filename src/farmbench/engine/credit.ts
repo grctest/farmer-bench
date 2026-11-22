@@ -262,7 +262,10 @@ export function creditDecision(
     approved: true,
     product: requestedProduct,
     amountCents,
-    lagDays: rating === 'A' ? 3 : 7,
+    lagDays:
+      rating === 'A'
+        ? 3
+        : creditProcessingLagDays(product as CreditProduct, rating),
   };
 }
 
@@ -575,11 +578,12 @@ export function supplierHoldOnRecord(
   applications: readonly string[],
   supplierId?: string,
 ): boolean {
-  return applications.some(
-    (entry) =>
-      entry === SUPPLIER_HOLD_PREFIX ||
-      (supplierId !== undefined &&
-        entry === `${SUPPLIER_HOLD_PREFIX}:${supplierId}`),
+  return applications.some((entry) =>
+    supplierId === undefined
+      ? entry === SUPPLIER_HOLD_PREFIX ||
+        entry.startsWith(`${SUPPLIER_HOLD_PREFIX}:`)
+      : entry === SUPPLIER_HOLD_PREFIX ||
+        entry === `${SUPPLIER_HOLD_PREFIX}:${supplierId}`,
   );
 }
 

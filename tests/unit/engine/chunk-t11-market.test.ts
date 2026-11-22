@@ -182,6 +182,7 @@ describe('T11 hire_worker: caps, bands and comp flag preserved', () => {
       hourlyWageCents: 2000,
       shiftHours: 8,
       reliabilityScore: 0.85,
+      seasonPhase: 'normal',
     });
     expect(hired.code).toBe('OK');
     expect((hired.data as { hiringCostCents: number }).hiringCostCents).toBe(

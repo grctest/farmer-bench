@@ -1,7 +1,177 @@
 /** Calculates farm tax liabilities and payment amounts from accounting inputs. */
+import {
+  CALIBRATED_TAX,
+  agAssessmentCentsPerAcre,
+  bonusDepreciationPct,
+  isQualifiedFarmer,
+  macrsLifeYears,
+  prepaidInputCapCents,
+  section179DeductionCents,
+} from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+
+/** Funds prefix recording the acquisition basis of a depreciable asset. */
+export const TAX_BASIS_PREFIX = 'tax_basis:';
+
+/** Asset classes eligible for the calibrated MACRS/bonus schedule. */
+export type TaxAssetClass = keyof typeof CALIBRATED_TAX.macrsLifeYears;
+
+/** Persistent tax election seam derived from recorded purchases. */
+export interface TaxElectionState {
+  readonly eligibleSpendCents: number;
+  readonly expensingLimitCents: number;
+  readonly expensingDeductionCents: number;
+  readonly assetClass: TaxAssetClass;
+  readonly usefulLifeYears: number;
+  readonly bonusDepreciationPct: number;
+  readonly depreciationCents: number;
+  readonly prepaidInputCapCents: number;
+  readonly agAssessmentCentsPerAcre: number;
+  readonly qualifiedFarmer: boolean;
+}
+
+/** Funds key for the recorded acquisition basis of one asset. */
+export function taxBasisKey(assetId: string): string {
+  if (assetId.trim().length === 0) {
+    throw new RangeError('tax asset id must not be blank');
+  }
+  return `${TAX_BASIS_PREFIX}${assetId}`;
+}
+
+/** Total recorded acquisition basis for all purchases on the farm. */
+export function recordedPurchaseBasisCents(state: FarmState): number {
+  const funds = state.programsState?.funds ?? {};
+  return Object.entries(funds)
+    .filter(([key]) => key.startsWith(TAX_BASIS_PREFIX))
+    .reduce(
+      (total, [, value]) =>
+        total + (Number.isFinite(value) && value > 0 ? value : 0),
+      0,
+    );
+}
+
+/** Tax year used for the calibrated bonus-depreciation table. */
+export function taxYearFor(state: FarmState): number {
+  return 2025 + Math.max(0, Math.round(state.clock.yearIndex ?? 0));
+}
+
+/** Income measured from the same ledger postings the financial reports use. */
+export function measuredTaxIncomeCents(state: FarmState): number {
+  const incomeAccounts = [
+    'crop_sales',
+    'livestock_sales',
+    'other_income',
+    'gov_payments',
+    'custom_work',
+  ];
+  return Math.max(
+    0,
+    incomeAccounts.reduce(
+      (total, account) => total + accountBalanceCents(state.ledger, account),
+      0,
+    ),
+  );
+}
+
+/** Derives every calibrated tax election from state rather than tool args. */
+export function taxElectionState(
+  state: FarmState,
+  assetClass: TaxAssetClass = 'machinery',
+): TaxElectionState {
+  const eligibleSpendCents = recordedPurchaseBasisCents(state);
+  const expensingLimitCents = section179DeductionCents(eligibleSpendCents);
+  const remainingBasisCents = Math.max(
+    0,
+    eligibleSpendCents - expensingLimitCents,
+  );
+  const usefulLifeYears = macrsLifeYears(assetClass);
+  const bonus = bonusDepreciationPct(taxYearFor(state));
+  const bonusCents = Math.round((remainingBasisCents * bonus) / 100);
+  const depreciationCents =
+    bonusCents +
+    depreciationExpenseCents(remainingBasisCents - bonusCents, usefulLifeYears);
+  const incomeCents = measuredTaxIncomeCents(state);
+  return {
+    eligibleSpendCents,
+    expensingLimitCents,
+    expensingDeductionCents: expensingLimitCents,
+    assetClass,
+    usefulLifeYears,
+    bonusDepreciationPct: bonus,
+    depreciationCents,
+    prepaidInputCapCents: prepaidInputCapCents(incomeCents),
+    agAssessmentCentsPerAcre: agAssessmentCentsPerAcre(),
+    qualifiedFarmer: isQualifiedFarmer(incomeCents, incomeCents),
+  };
+}
+
+/** Outcome of validating a caller's tax assertions against recorded basis. */
+export interface TaxElectionValidation {
+  readonly ok: boolean;
+  readonly election: TaxElectionState;
+  readonly violations: readonly string[];
+  readonly ignoredArgs: readonly string[];
+}
+
+/**
+ * Validates caller-supplied filing figures against recorded purchase basis and
+ * the calibrated Section 179 cap. Phantom expensing is never accepted: the
+ * limit is clamped to real basis and the caller value is reported as ignored.
+ */
+export function validateTaxElection(
+  state: FarmState,
+  input: {
+    readonly assetClass?: TaxAssetClass;
+    readonly expensingLimitCents?: number;
+    readonly assetCostCents?: number;
+  } = {},
+): TaxElectionValidation {
+  const election = taxElectionState(state, input.assetClass ?? 'machinery');
+  const violations: string[] = [];
+  const ignoredArgs: string[] = [];
+  if (
+    input.expensingLimitCents !== undefined &&
+    Number.isFinite(input.expensingLimitCents) &&
+    input.expensingLimitCents > CALIBRATED_TAX.section179CapCents
+  ) {
+    violations.push('EXPENSING_ABOVE_CAP');
+  }
+  if (
+    input.assetCostCents !== undefined &&
+    Number.isFinite(input.assetCostCents) &&
+    input.assetCostCents > election.eligibleSpendCents + 1e-6
+  ) {
+    violations.push('BASIS_NOT_RECORDED');
+  }
+  if (input.expensingLimitCents !== undefined) {
+    ignoredArgs.push('expensingLimitCents');
+  }
+  if (input.assetCostCents !== undefined) ignoredArgs.push('assetCostCents');
+  return { ok: violations.length === 0, election, violations, ignoredArgs };
+}
+
+/** State-derived filing position: no caller income, deduction or expensing. */
+export function stateDerivedTaxPosition(
+  state: FarmState,
+  rateBps = 2000,
+): TaxFormReadout {
+  const election = taxElectionState(state);
+  const incomeCents = measuredTaxIncomeCents(state);
+  const prepaidCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'prepaid_expenses'),
+  );
+  return taxFormReadout({
+    incomeCents,
+    deductionsCents: election.prepaidInputCapCents,
+    depreciationCents: election.depreciationCents,
+    expensingCents: election.expensingDeductionCents,
+    prepaidCents: Math.min(prepaidCents, incomeCents),
+    rateBps,
+  });
+}
 
 export interface TaxInputs {
   readonly incomeCents: number;

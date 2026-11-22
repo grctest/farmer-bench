@@ -5,6 +5,7 @@ import type {
   WorkOrderEffectData,
   WorkOrderState,
 } from './scheduler/work-orders.ts';
+import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Provisional elevator handling fee (cents/bu) for hauled grain. */
@@ -66,7 +67,7 @@ export function applyHaulWorkOrder(
         quantity: effectData.bushels,
         unit: lot.unit,
         valueCents: takeValue,
-        storageStructureId: 'elevator',
+        storageStructureId: ELEVATOR_RECEIVING_STRUCTURE_ID,
         ...(lot.moisturePct === undefined
           ? {}
           : { moisturePct: lot.moisturePct }),

@@ -18,6 +18,7 @@ import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import { arrivalStandstill } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
+  AUCTION_BID_SPREAD_FRACTION,
   auctionBidsFromPrice,
   auctionFeeSchedule,
   auctionSale,
@@ -46,6 +47,9 @@ declare module '../../engine/state/types.ts' {
     readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
   }
 }
+
+const AUCTION_SHRINK_PCT = 2.5;
+const AUCTION_RESERVE_FRACTION = 0.85;
 
 /** Key for persisted processor slot usage on a calendar day. */
 function processorUsageKey(state: FarmState): string {
@@ -167,6 +171,7 @@ export function manageLivestockDepth(
       heatedWater: input['heatedWater'] === true,
       dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
       dailyWaterL: animal?.daily_water_l_per_head ?? 0,
+      head: herd.head,
     });
     return { state, code: 'OK', data: { herdId, tMinC, ...report } };
   }
@@ -301,32 +306,37 @@ export function manageLivestockDepth(
       ),
       premiumChannel: input['premiumChannel'] === true,
     });
+    const auctionEconomicsArgs = [
+      'bidSpreadFraction',
+      'reserveCentsPerHead',
+      'commissionBps',
+      'yardageCentsPerHead',
+      'shrinkPct',
+    ].filter((key) => input[key] !== undefined);
+    const callerSpread = numberArg(
+      input,
+      'bidSpreadFraction',
+      AUCTION_BID_SPREAD_FRACTION,
+    );
+    const spreadFraction = Math.min(
+      AUCTION_BID_SPREAD_FRACTION,
+      Math.max(0, callerSpread),
+    );
+    const reserveCentsPerHead = Math.round(
+      baseCentsPerHead * AUCTION_RESERVE_FRACTION,
+    );
     const result = auctionSale({
       head: headCount,
       bids: auctionBidsFromPrice({
         head: headCount,
         priceCentsPerHead: baseCentsPerHead,
         seedDraws: draws,
-        ...(input['bidSpreadFraction'] === undefined
-          ? {}
-          : { spreadFraction: numberArg(input, 'bidSpreadFraction', 0.16) }),
+        spreadFraction,
       }),
-      reserveCentsPerHead: numberArg(
-        input,
-        'reserveCentsPerHead',
-        Math.round(baseCentsPerHead * 0.85),
-      ),
-      commissionBps: numberArg(
-        input,
-        'commissionBps',
-        feeSchedule.commissionBps,
-      ),
-      yardageCentsPerHead: numberArg(
-        input,
-        'yardageCentsPerHead',
-        feeSchedule.yardageCentsPerHead,
-      ),
-      shrinkPct: numberArg(input, 'shrinkPct', 2.5),
+      reserveCentsPerHead,
+      commissionBps: feeSchedule.commissionBps,
+      yardageCentsPerHead: feeSchedule.yardageCentsPerHead,
+      shrinkPct: AUCTION_SHRINK_PCT,
       transportPayoutMultiplier: transport.payoutMultiplier,
     });
     if (!result.sold) {
@@ -389,7 +399,14 @@ export function manageLivestockDepth(
         ...result,
         transportScore: transport.transportScore,
         feeSchedule,
-        yardageCents: feeSchedule.yardageCentsPerHead * headCount,
+        appliedFees: {
+          commissionCents: result.commissionCents,
+          shrinkCents: result.shrinkCents,
+          yardageCents: feeSchedule.yardageCentsPerHead * headCount,
+        },
+        ...(auctionEconomicsArgs.length === 0
+          ? {}
+          : { ignoredArgs: auctionEconomicsArgs }),
       },
     };
   }

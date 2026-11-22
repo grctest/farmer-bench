@@ -54,7 +54,7 @@ import {
   soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { estimatedTaxDue, taxableIncome } from '../../engine/tax.ts';
+import { stateDerivedTaxPosition } from '../../engine/tax.ts';
 import { rankVarieties } from '../../engine/varieties.ts';
 import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
@@ -1399,26 +1399,12 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Return tax status.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const income = numberArg(input, 'incomeCents', 0);
-        const deductions = numberArg(input, 'deductionsCents', 0);
-        const taxable = taxableIncome({
-          incomeCents: income,
-          deductionsCents: deductions,
-          estimatedPaymentsCents: 0,
-        });
-        const due = estimatedTaxDue(
-          {
-            incomeCents: income,
-            deductionsCents: deductions,
-            estimatedPaymentsCents: 0,
-          },
-          numberArg(input, 'rateBps', 2000),
-        );
-        return {
-          state,
-          code: 'OK',
-          data: { taxableIncomeCents: taxable, estimatedTaxDueCents: due },
-        };
+        const rateBps = numberArg(input, 'rateBps', 2000);
+        const readout =
+          rateBps === 2000
+            ? stateDerivedTaxPosition(state)
+            : stateDerivedTaxPosition(state, rateBps);
+        return { state, code: 'OK', data: readout };
       },
     },
   },

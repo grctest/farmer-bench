@@ -1,9 +1,12 @@
 /** Selects, schedules, and tracks weather and other catalogued farm events. */
 import type { EventsCatalog } from '../catalog/schemas.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { eventLossCents } from './events-breadth.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { advanceLandEnterpriseNight } from './land-enterprises.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
+import { reportGridOutage } from './power-system.ts';
 import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type { EventState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
@@ -15,6 +18,12 @@ export interface GameEvent {
   readonly severity: 'low' | 'medium' | 'high';
   readonly affectedSystems: readonly string[];
 }
+
+/** Annual chance of an exogenous grid outage on a seeded crop-year night. */
+export const GRID_OUTAGE_ANNUAL_PROBABILITY = 0.25;
+
+/** Bounded length of an exogenous grid outage in crop-year days. */
+export const GRID_OUTAGE_DAYS = 3;
 
 // @lat: [[events-markets#Markets and risks#Events]]
 /** Checks whether an event is currently active under its schedule and conditions. */
@@ -73,7 +82,7 @@ export function rollEvents(
 
 /** Resolves catalogued event hazards at each completed phase tick. */
 export function createEventSystem(catalog: EventsCatalog): TickSystem {
-  return {
+  const system: TickSystem = {
     name: 'events',
     run: (state, context) => {
       const seed =
@@ -90,20 +99,29 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           definition.annual_probability * shockFrequencyMultiplier,
         );
         const tickProbability = 1 - (1 - annualProbability) ** (1 / 1460);
-        if (
-          uniform(
-            seed,
-            'events',
-            clock.day,
-            rngPhaseCoordinate(
-              clock.yearIndex,
-              clock.phase,
-              'event',
-              definition.id,
-            ),
-            0,
-          ) >= tickProbability
-        ) {
+        const isTheft = definition.id === 'theft';
+        const theftDay =
+          1 +
+          Math.floor(
+            uniform(seed, 'events', clock.yearIndex, 'theft-day', 0) * 365,
+          );
+        const triggeredNow = isTheft
+          ? annualProbability > 0 &&
+            clock.phase === 'night' &&
+            clock.day === theftDay
+          : uniform(
+              seed,
+              'events',
+              clock.day,
+              rngPhaseCoordinate(
+                clock.yearIndex,
+                clock.phase,
+                'event',
+                definition.id,
+              ),
+              0,
+            ) < tickProbability;
+        if (!triggeredNow) {
           continue;
         }
         const event: EventState = {
@@ -127,25 +145,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       let ledger = state.ledger;
       let eventExpenseCents = 0;
       for (const event of triggered) {
-        if (event.eventId === 'theft') {
-          const loss = eventLossCents({
-            eventId: event.eventId,
-            severity: event.severity,
-            exposureCents: 80_000,
-          });
-          if (loss > 0) {
-            ledger = postLedgerEntry(
-              ledger,
-              clock,
-              `Event loss: ${event.name}`,
-              [
-                { accountId: 'losses', direction: 'debit', amountCents: loss },
-                { accountId: 'cash', direction: 'credit', amountCents: loss },
-              ],
-            );
-            eventExpenseCents += loss;
-          }
-        } else if (event.eventId === 'fire') {
+        if (event.eventId === 'fire') {
           const cost = eventLossCents({
             eventId: event.eventId,
             severity: event.severity,
@@ -242,6 +242,45 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             code: notice.code,
             message: notice.message,
           })),
+        ],
+      };
+    },
+  };
+  return {
+    name: 'events',
+    run: (state, context) => {
+      let next = system.run(state, context);
+      const clock = context.completedClock;
+      if (clock.phase !== 'night') return next;
+      next = advanceLandEnterpriseNight(next, clock);
+      const seed = typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const outageDay =
+        1 +
+        Math.floor(
+          uniform(seed, 'events', clock.yearIndex, 'grid-outage-day', 0) * 365,
+        );
+      const rolls =
+        uniform(seed, 'events', clock.yearIndex, 'grid-outage-roll', 0) <
+        GRID_OUTAGE_ANNUAL_PROBABILITY;
+      if (clock.day !== outageDay || !rolls) return next;
+      const reported = reportGridOutage(next, GRID_OUTAGE_DAYS);
+      if (!reported.ok) return next;
+      return {
+        ...reported.state,
+        notices: [
+          ...reported.state.notices,
+          {
+            id: uniqueNoticeId(
+              `GRID_OUTAGE-${clock.yearIndex}-${clock.day}`,
+              reported.state.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'GRID_OUTAGE_REPORTED',
+            message:
+              'Grid outage reported: buy_automation with a generator_auto_transfer asset and refuel_generator to keep irrigation running',
+          },
         ],
       };
     },

@@ -38,6 +38,12 @@ export interface DailyMortalityInput {
   readonly overcrowding?: number;
   readonly diseaseSeverity?: number;
   readonly ageClass?: 'young' | 'adult' | 'old';
+  /** Share of newborns that received colostrum (1 = fully covered). */
+  readonly neonatalCover?: number;
+  /** Share of the herd that is newborn and inside the colostrum window. */
+  readonly newbornShare?: number;
+  /** 0..1 severity of unresolved mineral deficiencies. */
+  readonly deficiencySeverity?: number;
 }
 
 /** Structured daily mortality result exchanged between livestock reserves callers. */
@@ -126,8 +132,9 @@ export function conditionDrift(input: {
   readonly feedSufficiency: number;
   readonly waterSufficiency: number;
   readonly healthPct: number;
-  readonly thermalStress?: number;
+  readonly   thermalStress?: number;
   readonly diseaseSeverity?: number;
+  readonly deficiencySeverity?: number;
 }): ConditionDriftResult {
   const condition = assertCondition(input.conditionScore);
   const feed = clamp01(input.feedSufficiency);
@@ -135,8 +142,13 @@ export function conditionDrift(input: {
   const health = clamp01(input.healthPct / 100);
   const thermal = Math.max(0, input.thermalStress ?? 0);
   const disease = clamp01(input.diseaseSeverity ?? 0);
+  const deficiency = clamp01(input.deficiencySeverity ?? 0);
   const reasons: string[] = [];
   let delta = 0.02;
+  if (deficiency > 0) {
+    delta -= deficiency * 0.05;
+    reasons.push('mineral deficiency');
+  }
   if (feed < 1) {
     delta -= (1 - feed) * 0.25;
     reasons.push('feed shortfall');
@@ -187,6 +199,9 @@ export function dailyMortality(
   const crowding = Math.max(0, input.overcrowding ?? 0);
   const disease = clamp01(input.diseaseSeverity ?? 0);
   const age = input.ageClass ?? 'adult';
+  const neonatalCover = clamp01(input.neonatalCover ?? 1);
+  const newbornShare = clamp01(input.newbornShare ?? 0);
+  const deficiency = clamp01(input.deficiencySeverity ?? 0);
   const causes: string[] = [];
   let rate = 0.0002;
   if (feed < 1) {
@@ -224,6 +239,17 @@ export function dailyMortality(
     rate += 0.001;
     causes.push('aged stock');
   }
+  if (newbornShare > 0) {
+    const uncovered = (1 - neonatalCover) * newbornShare;
+    if (uncovered > 0) {
+      rate += uncovered * 0.02;
+      causes.push('colostrum missed');
+    }
+  }
+  if (deficiency > 0) {
+    rate += deficiency * 0.006;
+    causes.push('mineral deficiency');
+  }
   const bounded = Math.min(1, rate);
   const headLost =
     bounded >= 0.5
@@ -251,6 +277,14 @@ export function reserveCoverageDays(
   return reserve / dailyNeed;
 }
 
+export function reserveCoverageDaysForHerd(
+  reserve: number,
+  dailyNeedPerHead: number,
+  head: number,
+): number {
+  return reserveCoverageDays(reserve, dailyNeedPerHead * Math.max(0, head));
+}
+
 /** Builds the agent-facing reserve quality/coverage report for one herd. */
 export function reserveQualityReport(input: {
   readonly feedReserveKg: number;
@@ -260,6 +294,7 @@ export function reserveQualityReport(input: {
   readonly heatedWater?: boolean;
   readonly dailyFeedKg: number;
   readonly dailyWaterL: number;
+  readonly head?: number;
 }): {
   readonly feedQuality: number;
   readonly waterQuality: number;
@@ -282,13 +317,16 @@ export function reserveQualityReport(input: {
   const waterQuality = 1 - frozenWaterFraction * 0.9;
   const usableFeedKg = usableReserve(input.feedReserveKg, feedQuality);
   const usableWaterL = usableReserve(input.waterReserveL, waterQuality);
+  const head = input.head === undefined ? 1 : Math.max(0, input.head);
+  const feedNeed = input.dailyFeedKg * head;
+  const waterNeed = input.dailyWaterL * head;
   const alerts: string[] = [];
   if (feedQuality < 0.8) alerts.push('low feed quality');
   if (frozenWaterFraction > 0) alerts.push('water frozen');
-  if (reserveCoverageDays(usableFeedKg, input.dailyFeedKg) < 1) {
+  if (reserveCoverageDays(usableFeedKg, feedNeed) < 1) {
     alerts.push('feed under one day');
   }
-  if (reserveCoverageDays(usableWaterL, input.dailyWaterL) < 1) {
+  if (reserveCoverageDays(usableWaterL, waterNeed) < 1) {
     alerts.push('water under one day');
   }
   return {
@@ -297,12 +335,8 @@ export function reserveQualityReport(input: {
     frozenWaterFraction,
     usableFeedKg: Math.round(usableFeedKg * 100) / 100,
     usableWaterL: Math.round(usableWaterL * 100) / 100,
-    feedDaysRemaining: roundDays(
-      reserveCoverageDays(usableFeedKg, input.dailyFeedKg),
-    ),
-    waterDaysRemaining: roundDays(
-      reserveCoverageDays(usableWaterL, input.dailyWaterL),
-    ),
+    feedDaysRemaining: roundDays(reserveCoverageDays(usableFeedKg, feedNeed)),
+    waterDaysRemaining: roundDays(reserveCoverageDays(usableWaterL, waterNeed)),
     alerts,
   };
 }

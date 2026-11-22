@@ -1,6 +1,10 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
+  deliveryMissKey,
+  deliveryMissPenaltyCents,
+} from '../../engine/market-system.ts';
+import {
   binMixingDockageCents,
   buildSettlementTicket,
   crackedGrainDockageCents,
@@ -34,6 +38,10 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
+import {
+  getReputationScore,
+  recordSaleReputation,
+} from '../../engine/reputation.ts';
 import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
 import {
   asRecord,
@@ -171,6 +179,18 @@ export function bookedDeliveryBu(
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
 }
 
+/** Allocates a scheduled id that never collides after bookings are consumed. */
+function nextDeliveryId(state: Parameters<typeof createOperationWorkOrder>[0]): string {
+  const used = new Set(state.scheduled.map((item) => item.id));
+  let sequence = state.scheduled.length + 1;
+  let id = `DELIVERY-${sequence}`;
+  while (used.has(id)) {
+    sequence += 1;
+    id = `DELIVERY-${sequence}`;
+  }
+  return id;
+}
+
 /** Books a delivery window and a haul work order without settling the sale. */
 export function scheduleHaulBooking(
   state: Parameters<typeof createOperationWorkOrder>[0],
@@ -211,7 +231,7 @@ export function scheduleHaulBooking(
     };
   }
   const booking = {
-    id: `DELIVERY-${state.scheduled.length + 1}`,
+    id: nextDeliveryId(state),
     dueDay,
     dueYearIndex,
     kind: 'delivery',
@@ -423,6 +443,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               ? result.data
               : {}),
             dest,
+            workOrderId: orderId,
+            enablingTool: 'activate_work_order',
             truckCapacityBu: truckCapacityBu(),
             truckLoads,
             distanceKm,
@@ -505,7 +527,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const item = {
-          id: `DELIVERY-${state.scheduled.length + 1}`,
+          id: nextDeliveryId(state),
           dueDay,
           dueYearIndex,
           kind: 'delivery',
@@ -567,13 +589,39 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = lot.productId;
         const market = state.market ?? createMarketState();
         const marketCrop = cropId === 'corn_early' ? 'corn' : cropId;
+        const requestedDest = stringArgAny(input, 'dest', 'destination');
+        const dest =
+          requestedDest.length > 0
+            ? requestedDest
+            : (lot.storageStructureId ?? 'elevator');
+        const ranked = rankHaulDestinations(
+          state,
+          context,
+          cropId,
+          lot.quantity,
+          typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
+        );
+        const buyerOffer = ranked.find((offer) => offer.buyerId === dest);
+        const buyerPremiumCentsPerBu =
+          buyerOffer === undefined
+            ? 0
+            : Math.round(
+                (buyerOffer.premiumCents + buyerOffer.basisCents) /
+                  Math.max(1, lot.quantity),
+              );
         // Lot settlement marks to the engine market price (see the tool
         // description). A caller quote would let the agent set its own elevator
         // revenue, so it is accepted for compatibility but never used here.
         // The no-lot legacy calculator above keeps the caller price because it
         // posts no ledger entry.
         const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
-        const marketPriceCents = marketPrice(market, marketCrop) ?? 0;
+        const marketPriceCents =
+          (marketPrice(market, marketCrop) ?? 0) + buyerPremiumCentsPerBu;
+        const buyerScore = getReputationScore(state, dest);
+        const deliveryMissCents = deliveryMissPenaltyCents(
+          state.programsState?.funds,
+          dest,
+        );
         if (!(marketPriceCents > 0)) {
           return {
             state,
@@ -703,6 +751,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ? 'sample'
             : ((lot.grade as string | null | undefined) ?? undefined),
           marketPriceCentsPerUnit: marketPriceCents,
+          counterpartyScore: buyerScore,
+          deliveryMissPenaltyCents: deliveryMissCents,
         });
         let price = settledPricing.priceCentsPerUnit;
         const crackedPct =
@@ -834,6 +884,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
+        const reputedState = recordSaleReputation(sale.state, dest, finalRevenue);
         const queueCostCents = queueIdleCostCents(queueWaitHours);
         if (queueCostCents > 0) {
           ledger = postLedgerEntry(
@@ -872,15 +923,24 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         });
         return {
           state: {
-            ...sale.state,
+            ...reputedState,
             ledger,
-            finance: { ...sale.state.finance, cashCents },
+            programsState: {
+              applications: reputedState.programsState?.applications ?? [],
+              funds: {
+                ...(reputedState.programsState?.funds ?? {}),
+                ...(deliveryMissCents > 0
+                  ? { [deliveryMissKey(dest)]: 0 }
+                  : {}),
+              },
+            },
+            finance: { ...reputedState.finance, cashCents },
             ...(reveal?.revealed === true
               ? {
                   notices: [
-                    ...sale.state.notices,
-                    {
-                      id: `NOTICE-INSPECTION-${lot.id}`,
+                  ...reputedState.notices,
+                  {
+                    id: `NOTICE-INSPECTION-${lot.id}`,
                       day: state.clock.day,
                       yearIndex: state.clock.yearIndex,
                       phase: state.clock.phase,
@@ -895,6 +955,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             lotId,
             quantity,
+            dest,
+            buyerReputationScore: buyerScore,
+            rankedBuyerPremiumCentsPerBu: buyerPremiumCentsPerBu,
+            deliveryMissPenaltyCents: deliveryMissCents,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
             ignoredArgs: callerPrice > 0 ? ['priceCentsPerBu'] : [],

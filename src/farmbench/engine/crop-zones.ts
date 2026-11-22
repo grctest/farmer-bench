@@ -996,9 +996,9 @@ export interface DescribedManagementZone {
 }
 
 /**
- * Read-side seam for `get_management_zones`. Reports realism `zones` when
- * present and otherwise the legacy `managementZones` written by a precision
- * soil test, so standard runs no longer report zero zones.
+ * Read-side seam for `get_management_zones`. Unions realism `zones` and the
+ * precision-written `managementZones` (deduplicated by id), so a field with
+ * either or both seams reports every zone.
  */
 export function describeManagementZoneSeam(
   state: FarmState,
@@ -1017,31 +1017,44 @@ export function describeManagementZoneSeam(
       ? state.fields
       : state.fields.filter((field) => field.id === fieldId)
   ).map((field) => {
-    const realism = field.zones ?? [];
-    const useRealism = realism.length > 0;
-    const source: 'zones' | 'managementZones' = useRealism
-      ? 'zones'
-      : 'managementZones';
-    const zones = useRealism
-      ? realism.map((zone) => ({
-          id: zone.id,
-          acres: zone.acres,
-          source: 'zones' as const,
-          yieldPotentialPct: zone.yieldPotentialPct ?? 100,
-          soilClass: zone.soilClass ?? field.soilClass ?? null,
-          cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
-        }))
-      : (field.managementZones ?? []).map((zone) => ({
-          id: zone.id,
-          acres: zone.acres,
-          source: 'managementZones' as const,
-          yieldPotentialPct: zone.yieldPotentialPct ?? 100,
-          soilClass: zone.soilClass ?? field.soilClass ?? null,
-          cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
-        }));
+    const seen = new Set<string>();
+    const zones: {
+      id: string;
+      acres: number;
+      source: 'zones' | 'managementZones';
+      yieldPotentialPct: number;
+      soilClass: string | null;
+      cropId: string | null;
+    }[] = [];
+    for (const zone of field.zones ?? []) {
+      if (seen.has(zone.id)) continue;
+      seen.add(zone.id);
+      zones.push({
+        id: zone.id,
+        acres: zone.acres,
+        source: 'zones',
+        yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+        soilClass: zone.soilClass ?? field.soilClass ?? null,
+        cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
+      });
+    }
+    for (const zone of field.managementZones ?? []) {
+      if (seen.has(zone.id)) continue;
+      seen.add(zone.id);
+      zones.push({
+        id: zone.id,
+        acres: zone.acres,
+        source: 'managementZones',
+        yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+        soilClass: zone.soilClass ?? field.soilClass ?? null,
+        cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
+      });
+    }
     const prescriptions = (field.prescriptions ?? []).map((prescription) => ({
       ...prescription,
     }));
+    const source: 'zones' | 'managementZones' =
+      zones.some((zone) => zone.source === 'zones') ? 'zones' : 'managementZones';
     return {
       fieldId: field.id,
       fieldAcres: field.acres,

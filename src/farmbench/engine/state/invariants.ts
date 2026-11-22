@@ -63,6 +63,7 @@ import {
   assertShopState,
   assertSprayerHygieneState,
   assertStandingDutiesState,
+  assertTillageState,
   assertValueAddedState,
   assertWaterOpsState,
 } from './invariants-extra.ts';
@@ -111,6 +112,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertSecurityState(state);
   assertValueAddedState(state);
   assertOperationsLogState(state);
+  assertTillageState(state);
   assertLivestock(state);
   assertPoultryState(state);
   assertPredationState(state);
@@ -363,6 +365,8 @@ function assertBinPrepRecord(structure: FarmState['structures'][number]): void {
   }
 }
 
+export const ELEVATOR_RECEIVING_STRUCTURE_ID = 'elevator';
+
 /** Ensures stored lots are assigned to compatible available structures. */
 function assertStorageAssignments(state: FarmState): void {
   for (const structure of state.structures) {
@@ -401,6 +405,7 @@ function assertStorageAssignments(state: FarmState): void {
     if (structureId.trim().length === 0) {
       throw new TypeError(`inventory lot ${lot.id} has an invalid storage ID`);
     }
+    if (structureId === ELEVATOR_RECEIVING_STRUCTURE_ID) continue;
     const structure = structures.get(structureId);
     if (structure === undefined) {
       throw new TypeError(
@@ -847,6 +852,7 @@ function assertUnique(values: string[], label: string): void {
 
 /** Rejects quantities that must not fall below zero. */
 function assertNonNegative(state: FarmState): void {
+  const fractionalLabels = new Set<string>();
   const values = [
     ...state.land.parcels.flatMap((parcel) => [
       {
@@ -937,17 +943,27 @@ function assertNonNegative(state: FarmState): void {
       label: `scheduled.${item.id}.dueDay`,
       value: item.dueDay,
     })),
-    ...state.workOrders.flatMap((order) => [
-      { label: `workOrders.${order.id}.createdTick`, value: order.createdTick },
-      { label: `workOrders.${order.id}.acres`, value: order.acres },
-    ]),
+    ...state.workOrders.flatMap((order) => {
+      const acresLabel = `workOrders.${order.id}.acres`;
+      fractionalLabels.add(acresLabel);
+      return [
+        {
+          label: `workOrders.${order.id}.createdTick`,
+          value: order.createdTick,
+        },
+        { label: acresLabel, value: order.acres },
+      ];
+    }),
     ...state.fields.map((field) => ({
       label: `fields.${field.id}.acres`,
       value: field.acres,
     })),
   ];
   const invalidValues = values.filter(
-    ({ value }) => !Number.isSafeInteger(value) || value < 0,
+    ({ label, value }) =>
+      fractionalLabels.has(label)
+        ? !Number.isFinite(value) || value < 0
+        : !Number.isSafeInteger(value) || value < 0,
   );
   if (!Number.isSafeInteger(state.finance.cashCents)) {
     throw new TypeError('finance.cashCents must be a safe integer');

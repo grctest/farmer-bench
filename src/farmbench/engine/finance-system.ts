@@ -52,6 +52,7 @@ import {
 } from './finance/transfers-night.ts';
 import { advanceManureStorageNight } from './manure-storage.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
+import { settleStripTrialsNight } from './strip-trials.ts';
 import type { TickSystem } from './tick.ts';
 
 export const ANCILLARY_DOMINANCE_NOTICE_CODE = 'ANCILLARY_DOMINANCE';
@@ -119,6 +120,7 @@ export function createFinanceSystem(
       next = advanceConsultationNight(next, ctx.clock, ctx.seed);
       next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
       next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
+      next = settleStripTrialsNight(next, ctx.seed);
       return next;
     },
   };

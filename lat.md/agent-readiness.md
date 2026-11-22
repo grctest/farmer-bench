@@ -34,6 +34,38 @@ The pass covered forage work-order settlement, settled-value direct sales, state
 
 Only items requiring external economic data or product decisions remain open: profitability floors and fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in [[agent-readiness-v2/README.md]] rather than implemented with arbitrary constants.
 
+## V3 scenario sweep (current implemented state)
+
+The 91 scenario prompts in `prompts/` were run into [[agent-readiness-v3]]: re-analyses of the original 26 personas plus 65 new narrow strategy lenses. Each audit re-derives intent-versus-code from the current tree and seed-1 dispatcher probes rather than copying v1/v2.
+
+The sweep confirms that the earlier remediation passes made most enterprise loops settle real cash, but it also surfaced fresh probe-confirmed defects: a negative `bornYearIndex` crash when buying adult livestock, fractional-kg inventory lots that break the safe-integer invariant, duplicate notice collisions at settlement, a farm-plan amendment invariant crash, caller-controlled auction fees that mint cash, and `bin_entry` state corruption on an unknown lot. Many narrow strategies still have advisory-only signature mechanics that are stored but never read by production or settlement.
+
+Profitability remains the shared external-data gap: no published fixed-seed year clears a profitability floor, and perennial bearing age, fish pricing and fixed-cost/yield calibration still require product or data decisions. These limits are recorded in [[agent-readiness-v3/README.md]] rather than papered over with arbitrary constants.
+
+## Environmental-effect prompts
+
+The 55 prompts in `prompts/environmental-prompts/` audit natural phenomena — rain, sun, heat, frost, hail, wind, drought, soil, and their effects on livestock, bees, energy and equipment — rather than production enterprises.
+
+Each prompt mirrors the six-section production-prompt structure and targets one implemented or documented environmental seam, including advisory-only helpers whose lack of live callers is itself the finding. The set is indexed in [[prompts/environmental-prompts/README.md]] and is deliberately not yet run, so no `agent-readiness/environmental-*` audit folders exist.
+
+## Sales and valuation prompts
+
+The 58 prompts in `sales-prompts/` audit price formation, quality-to-price mapping, sale channels, contracts, and the sale of animals, equipment, energy and ecosystem credits across a full season.
+
+Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in [[sales-prompts/README.md]] and is not yet run; results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3 sweeps.
+
+## Extra audit prompt families
+
+Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 102 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
+
+They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in [[extra-prompts/README.md]] and is not yet run; results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales and [[testing-readiness]] audits.
+
+## V3 findings remediation (current implemented state)
+
+The v3 audits' locally implementable findings were implemented across the engine and tools. Critical crashes and mints were fixed: adult livestock purchases no longer write an invalid birth year, fraction-kg lots are quantized, `record_farm_plan amend:true` satisfies the plan invariant, non-crop auction fees are engine-derived, `bin_entry` validates lots, duplicate notice ids are deduplicated, winterisation completes without a machine, and spray residues survive work-order settlement.
+
+Reachability and settlement wiring covered per-zone VRI, ET/Ky water yield, frost buffers and survival factors, protected-crop energy and transplants, FSA/tax/lender state-derived reads, `close_program_documents`, calibrated tax elections, contract/lease rent formulas, crew specialty and payroll lateness, security deterrence, and the value-added lifecycle chain. Profitability floors, fixed-cost/yield calibration and fish price data remain external-data work and are documented rather than invented.
+
 ## Certified and ecosystem-services farmer
 
 The certification/credit loop is reachable and settles real cash, but its headline organic premium and FSA income are constrained by horizon and spot-check rules.

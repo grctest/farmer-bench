@@ -13,6 +13,7 @@ export const EQUIPMENT_OPERATIONS = [
   'weed',
   'terminate_cover',
   'irrigate_run',
+  'winterise_irrigation',
   'harvest',
   'unload_grain',
   'roll',

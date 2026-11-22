@@ -437,13 +437,17 @@ export function advanceStoredCropQuality(
     const keep = (1 - targetLoss) / (1 - previousLoss);
     changed = true;
     const rootLot = isRootWeightLot(lot.productId, lot.unit);
+    const grade =
+      lot.grade === null || lot.grade === undefined
+        ? null
+        : rootLot
+          ? regradedRootGrade(lot.grade, targetLoss)
+          : grainGradeAfterStorageDays(lot.grade, elapsed);
     return {
       ...lot,
       quantity: Math.round(lot.quantity * keep),
       valueCents: Math.round(lot.valueCents * keep),
-      ...(rootLot && lot.grade !== null && lot.grade !== undefined
-        ? { grade: regradedRootGrade(lot.grade, targetLoss) }
-        : {}),
+      ...(grade === null ? {} : { grade }),
       storageQuality: { ...quality, storageLossPct: targetLoss },
     };
   });
@@ -799,5 +803,26 @@ export function grainGradeAfterDrying(
   assertFinite(moisturePct, 'grain moisture');
   if (moisturePct <= 15) return 'US No. 2';
   if (moisturePct <= 18) return 'US No. 3';
+  return grade;
+}
+
+export function grainGradeAfterStorageDays(
+  grade: string | null | undefined,
+  daysInStorage: number,
+): string | null {
+  if (grade === null || grade === undefined) return null;
+  if (!Number.isFinite(daysInStorage) || daysInStorage < 0) {
+    throw new RangeError('storage days must be finite and non-negative');
+  }
+  if (grade === 'US No. 1') {
+    if (daysInStorage >= 240) return 'sample';
+    if (daysInStorage >= 120) return 'US No. 3';
+    if (daysInStorage >= 60) return 'US No. 2';
+  } else if (grade === 'US No. 2') {
+    if (daysInStorage >= 240) return 'sample';
+    if (daysInStorage >= 120) return 'US No. 3';
+  } else if (grade === 'US No. 3' && daysInStorage >= 180) {
+    return 'sample';
+  }
   return grade;
 }

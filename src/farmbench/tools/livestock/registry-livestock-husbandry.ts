@@ -24,7 +24,10 @@ import {
   cohortStatus,
   recordTreatment,
 } from '../../engine/livestock-health.ts';
-import { assessTreatmentPrecision } from '../../engine/livestock-husbandry.ts';
+import {
+  assessTreatmentPrecision,
+  TREATMENT_PRODUCT_RULES,
+} from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   COLOSTRUM_LITRES_PER_CALF,
@@ -655,6 +658,15 @@ function assistBirthLivestock(
       ? {}
       : { damWeightKg: herd.avgWeightKg }),
   });
+  const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
+  const operator =
+    operatorId.length === 0
+      ? undefined
+      : state.labour?.workers.find((worker) => worker.id === operatorId);
+  const operatorSkill = Math.max(
+    0,
+    Math.min(1, numberArg(input, 'skill', operator?.skill ?? 1)),
+  );
   const FEE_CENTS =
     method === 'section'
       ? ASSIST_FEES_CENTS.section
@@ -688,7 +700,7 @@ function assistBirthLivestock(
       ),
       1,
     );
-    if (draw < risk.jackLossProbability) {
+    if (draw < risk.jackLossProbability * (2 - operatorSkill)) {
       calfLost = true;
       damHealthPenalty = 8;
     } else if (draw < risk.assistedProbability) {
@@ -721,6 +733,7 @@ function assistBirthLivestock(
         : {}),
     },
     state.clock,
+    COLOSTRUM_LITRES_PER_CALF,
   );
   livestock[index] = calfLost
     ? appendHerdMovement(birthed, {
@@ -756,6 +769,7 @@ function assistBirthLivestock(
       calfLost,
       method,
       feeCents: FEE_CENTS,
+      operatorSkill,
       dystociaSeverity: risk.severity,
       dystociaNote: risk.note,
     },
@@ -939,8 +953,35 @@ function treatLivestock(
   if (product.length === 0) {
     return { state, code: 'VALIDATION_ERROR', data: { product } };
   }
-  const withdrawalTicks =
-    requestedWithdrawal >= 0 ? requestedWithdrawal : precision.withdrawalTicks;
+  const labelProduct = product === '' ? 'antibiotic' : product;
+  const labelRule = TREATMENT_PRODUCT_RULES.find(
+    (candidate) => candidate.productId === labelProduct,
+  );
+  const labelWithdrawalTicks =
+    labelRule === undefined
+      ? 0
+      : precision.doseAssessment === 'over_dose'
+        ? Math.ceil(labelRule.defaultWithdrawalTicks * 1.5)
+        : labelRule.defaultWithdrawalTicks;
+  if (
+    requestedWithdrawal >= 0 &&
+    requestedWithdrawal < labelWithdrawalTicks
+  ) {
+    return {
+      state,
+      code: 'WITHDRAWAL_TOO_SHORT',
+      data: {
+        herdId,
+        product: labelProduct,
+        requestedWithdrawal,
+        minimumWithdrawalTicks: labelWithdrawalTicks,
+      },
+    };
+  }
+  const withdrawalTicks = Math.max(
+    requestedWithdrawal,
+    precision.withdrawalTicks,
+  );
   if (!Number.isSafeInteger(withdrawalTicks) || withdrawalTicks < 0) {
     return { state, code: 'VALIDATION_ERROR', data: { withdrawalTicks } };
   }

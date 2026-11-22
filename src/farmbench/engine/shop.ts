@@ -7,7 +7,10 @@ import type { SimClock } from './clock.ts';
 import { addInfoDays } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
+  fullConditionValueCents,
+  isPeakRepairSeason,
   machineHoursUntilService,
+  readyTickAfterDays,
   repairDowntimeDays,
   repairMachine,
   repairQuoteCents,
@@ -49,6 +52,8 @@ export interface RepairJobRecord {
   readonly readyDay: number;
   readonly quoteCents: number;
   readonly labourHours: number;
+  readonly conditionGain: number;
+  readonly kind: 'repair' | 'service';
   readonly partId?: ShopPartId | undefined;
   readonly complete: boolean;
 }
@@ -222,6 +227,8 @@ export function openRepairJob(
   machineId: string,
   partId: ShopPartId,
   clock: SimClock,
+  kind: 'repair' | 'service' = 'repair',
+  express = false,
 ): ShopResult {
   const machine = state.machinery.machines.find(
     (item) => item.machineId === machineId,
@@ -241,14 +248,24 @@ export function openRepairJob(
   if (onHandParts(state, partId) < 1) {
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
+  const appliedGain = Math.min(20, Math.max(0, 100 - machine.condition));
+  const partsInStock = onHandParts(state, partId) > 0;
+  const peakSeason = isPeakRepairSeason(clock.day);
   const days = repairDowntimeDays({
-    conditionGain: 20,
-    express: false,
-    partsInStock: true,
-    peakSeason: false,
+    conditionGain: Math.max(1, appliedGain),
+    express,
+    partsInStock,
+    peakSeason,
     vendor: 'yard',
   });
-  const quoteCents = repairQuoteCents(machine.resaleValueCents, 20, false);
+  const quoteCents =
+    appliedGain > 0
+      ? repairQuoteCents(
+          fullConditionValueCents(machine),
+          appliedGain,
+          express,
+        )
+      : 0;
   if (state.finance.cashCents < quoteCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -259,6 +276,10 @@ export function openRepairJob(
     { yearIndex: clock.yearIndex, day: clock.day },
     Math.max(0, days),
   );
+  const jobKind =
+    kind === 'service' || machineHoursUntilService(machine) <= 0
+      ? 'service'
+      : 'repair';
   const record: RepairJobRecord = {
     id: `JOB-${clock.yearIndex}-${clock.day}-${shop.jobs.length}`,
     machineId,
@@ -268,16 +289,35 @@ export function openRepairJob(
     readyDay: ready.day,
     quoteCents,
     labourHours,
+    conditionGain: appliedGain,
+    kind: jobKind,
     partId,
     complete: false,
   };
+  const readyTick = readyTickAfterDays(clock.ticks, days);
+  const machines = state.machinery.machines.map((candidate) =>
+    candidate.machineId === machineId
+      ? {
+          ...candidate,
+          outOfService: true,
+          readyTick,
+          repairTimeDays: days,
+          partsStatus: partsInStock ? 'in_stock' : 'ordered',
+          workshopJobId: record.id,
+        }
+      : candidate,
+  );
+  const paid = pay(state, clock, quoteCents, `Repair job: ${machineId}`);
   return {
     ok: true,
-    state: withShop(pay(state, clock, quoteCents, `Repair job: ${machineId}`), {
-      ...shop,
-      parts: lines,
-      jobs: [...shop.jobs, record],
-    }),
+    state: {
+      ...withShop(paid, {
+        ...shop,
+        parts: lines,
+        jobs: [...shop.jobs, record],
+      }),
+      machinery: { ...paid.machinery, machines },
+    },
     data: { id: record.id, costCents: quoteCents },
   };
 }
@@ -299,11 +339,21 @@ export function completeRepairJob(
   }
   const jobs = [...shop.jobs];
   jobs[index] = { ...job, complete: true };
-  const machines = state.machinery.machines.map((machine) =>
-    machine.machineId === job.machineId
-      ? repairMachine(machine, 20, job.quoteCents).machine
-      : machine,
-  );
+  const machines = state.machinery.machines.map((machine) => {
+    if (machine.machineId !== job.machineId) return machine;
+    const repaired = repairMachine(machine, job.conditionGain ?? 20, 0).machine;
+    return {
+      ...repaired,
+      outOfService: false,
+      readyTick: 0,
+      ...(job.kind === 'service'
+        ? {
+            lastServiceEngineHours: machine.engineHours ?? 0,
+            maintenanceScheduled: false,
+          }
+        : {}),
+    };
+  });
   return {
     ok: true,
     state: {
@@ -347,6 +397,19 @@ export function shopAlerts(state: FarmState): readonly {
         message: `Repair job ${job.id} is ready`,
         severity: 'low',
       });
+    }
+    if (job.complete && job.kind !== 'service') {
+      const machine = state.machinery.machines.find(
+        (candidate) => candidate.machineId === job.machineId,
+      );
+      if (machine !== undefined && machineHoursUntilService(machine) <= 0) {
+        alerts.push({
+          id: `shop:service-due:${job.machineId}`,
+          kind: 'event',
+          message: `${job.machineId} is due for service — use schedule_maintenance`,
+          severity: 'low',
+        });
+      }
     }
   }
   return alerts;

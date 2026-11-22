@@ -1,7 +1,15 @@
 /** Water-right acquisition, well testing and status tools. */
+import {
+  selectWaterSource,
+  waterSourceDroughtAvailability,
+  waterSourceReliableFlowLpm,
+} from '../../catalog/water.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acquireWaterRight,
+  DEFAULT_WELL_FLOW_LPM,
+  droughtSeverityForState,
+  irrigationWindowAdvice,
   type WaterSourceLike,
 } from '../../engine/water-rights.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -40,17 +48,45 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return water rights, well capacity, annual use and recent irrigation energy.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          water: state.water ?? {
-            rights: [],
-            wells: [],
-            irrigationEvents: [],
+      invoke: (state, _args, context) => {
+        const requiredMl =
+          (state.water?.rights ?? []).reduce(
+            (sum, right) => sum + right.annualLimitMl,
+            0,
+          ) || 25;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            water: state.water ?? {
+              rights: [],
+              wells: [],
+              irrigationEvents: [],
+            },
+            ...(context?.catalog === undefined
+              ? {}
+              : {
+                  recommendedSourceId:
+                    selectWaterSource({
+                      catalog: context.catalog.water,
+                      requiredMl,
+                      droughtSeverity: droughtSeverityForState(state),
+                    })?.id ?? null,
+                }),
+            fields: state.fields.map((field) => ({
+              fieldId: field.id,
+              ...(field.cropStand === undefined
+                ? {}
+                : {
+                    windowAdvice: irrigationWindowAdvice(
+                      field.cropStand.cropId,
+                      field.cropStand.stage,
+                    ),
+                  }),
+            })),
           },
-        },
-      }),
+        };
+      },
     },
   },
   {
@@ -100,6 +136,33 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const severity = droughtSeverityForState(state);
+        const reliableFlowLpm = waterSourceReliableFlowLpm(
+          source,
+          source.reliability_pct / 100,
+        );
+        const capacityLpm = Math.round(
+          reliableFlowLpm * waterSourceDroughtAvailability(source, severity),
+        );
+        const priorCapacityLpm =
+          (state.water?.wells ?? []).find(
+            (well) => well.id === `WELL-${fieldId}`,
+          )?.capacityLpm ?? DEFAULT_WELL_FLOW_LPM;
+        const capacityRegression = capacityLpm < priorCapacityLpm;
+        if (capacityRegression && input['allowCapacityRegression'] === false) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              sourceId,
+              reason: 'well capacity would regress; buy a higher-flow source or omit allowCapacityRegression:false',
+              priorCapacityLpm,
+              capacityLpm,
+              enablingArg: 'allowCapacityRegression',
+            },
+          };
+        }
         const acquired = acquireWaterRight(
           state.water,
           field,
@@ -107,6 +170,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           state.clock.yearIndex,
           years,
           state.clock.day,
+          capacityLpm,
         );
         const ledger = postLedgerEntry(
           state.ledger,
@@ -136,6 +200,15 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             annualLimitMl: acquired.right.annualLimitMl,
             capacityLpm: acquired.well.capacityLpm,
+            reliableFlowLpm,
+            droughtSeverity: severity,
+            ...(capacityRegression && input['allowCapacityRegression'] !== true
+              ? {
+                  warnings: [
+                    `capacity_regression:${priorCapacityLpm}->${capacityLpm} LPM; pass allowCapacityRegression to accept`,
+                  ],
+                }
+              : {}),
           },
         };
       },

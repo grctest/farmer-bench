@@ -129,7 +129,21 @@ describe('government product ledgers', () => {
     const recorded = invokeFinance(denied.state, 'record_credit_denial', {
       product: 'operating_line',
     });
-    const approved = invokeFinance(recorded.state, 'request_credit', {
+    const rated: FarmState = {
+      ...recorded.state,
+      programsState: {
+        applications: [
+          ...(recorded.state.programsState?.applications ?? []),
+          'credit_rating:C',
+        ],
+        funds: recorded.state.programsState?.funds ?? {},
+      },
+    };
+    const packaged = invokeFinance(rated, 'file_lender_package', {
+      documents: ['cash_flow_projection', 'crop_plan'],
+    });
+    expect(packaged.code).toBe('OK');
+    const approved = invokeFinance(packaged.state, 'request_credit', {
       product: 'government_direct',
       amountCents: 100_000,
       rating: 'C',
@@ -142,7 +156,17 @@ describe('government product ledgers', () => {
 
   test('denied commercial requests go on record as the unlock denial', async () => {
     const run = await createRun({ seed: 'credit-denial-record' });
-    const denied = invokeFinance(run.state, 'request_credit', {
+    const rated: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          'credit_rating:C',
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const denied = invokeFinance(rated, 'request_credit', {
       product: 'equipment_term',
       amountCents: 50_000,
       rating: 'C',
@@ -155,10 +179,20 @@ describe('government product ledgers', () => {
 
   test('D rating is a hard decline everywhere', async () => {
     const run = await createRun({ seed: 'credit-rating-d' });
-    const denied = invokeFinance(run.state, 'request_credit', {
+    const rated: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          'credit_rating:D',
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const denied = invokeFinance(rated, 'request_credit', {
       product: 'supplier_credit',
       amountCents: 10_000,
-      rating: 'D',
+      rating: 'A',
     });
     expect(denied.code).toBe('CREDIT_DENIED');
     expect((denied.data as Record<string, unknown>)['reason']).toBe(
@@ -295,6 +329,7 @@ describe('standing band, guarantees, returned payments and holds', () => {
     );
     if (entry === undefined) throw new Error('missing get_lender_status');
     const result = entry.tool.invoke(run.state, {
+      whatIf: true,
       receivablesCents: 100_000,
       inventoryCents: 100_000,
       haircutPct: 0.2,
@@ -396,7 +431,7 @@ describe('tax depth', () => {
     expect(refund.refundCents).toBe(30_000);
   });
 
-  test('get_tax_forms returns the form, schedule and year-end state', async () => {
+  test('get_tax_forms derives the form from state and reports ignored caller figures', async () => {
     const run = await createRun({ seed: 'tax-forms' });
     const result = invokeFinance(run.state, 'get_tax_forms', {
       incomeCents: 1_000_000,
@@ -409,14 +444,21 @@ describe('tax depth', () => {
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
     const form = data['form'] as Record<string, number>;
-    expect(form['taxableIncomeCents']).toBe(858_000);
+    expect(form['incomeCents']).toBe(0);
+    expect(form['taxableIncomeCents']).toBe(0);
+    const validation = data['validation'] as {
+      ok: boolean;
+      violations: readonly string[];
+      ignoredArgs: readonly string[];
+    };
+    expect(validation.ok).toBe(false);
+    expect(validation.violations).toContain('BASIS_NOT_RECORDED');
+    expect(validation.ignoredArgs).toContain('assetCostCents');
+    expect(validation.ignoredArgs).toContain('expensingLimitCents');
     expect(
       (data['depreciationSchedule'] as number[]).reduce((a, b) => a + b, 0),
-    ).toBe(120_000);
+    ).toBe(0);
     expect(data['prepaidCents']).toBe(0);
-    expect(
-      (data['quarterly'] as { elapsedQuarters: number }).elapsedQuarters,
-    ).toBeGreaterThanOrEqual(0);
     expect(data['yearEndComplete']).toBe(false);
   });
 

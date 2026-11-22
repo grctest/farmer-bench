@@ -127,11 +127,14 @@ export function releaseBeneficials(
   };
 }
 
-/** Field-wide damage multiplier from active beneficial releases (1 when none). */
+/** Damage multiplier from active beneficial releases (1 when none).
+ * When `pestId` is supplied, only releases targeting that pest count. */
 export function beneficialFieldFactor(
   field: FieldState,
   clock: SimClock,
+  pestId?: string,
 ): number {
+  if (pestId !== undefined) return beneficialSuppression(field, pestId, clock);
   const active = field.beneficials ?? [];
   let strongest = 0;
   for (const release of active) {

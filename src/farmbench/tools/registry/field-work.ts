@@ -7,6 +7,7 @@ import {
 } from '../../engine/agronomy.ts';
 import {
   BENEFICIAL_PROFILES,
+  beneficialFieldFactor,
   beneficialSuppression,
   isBeneficialId,
   releaseBeneficials,
@@ -47,6 +48,7 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
+  installTile,
   type TileSystem,
   tileInstallationCostCents,
   validateTileSystem,
@@ -490,6 +492,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           stand.cropId,
           Math.max(0, daysPlanted),
         );
+        const profile = pestProfileForCrop(stand.cropId, components);
         const quality = fieldPestQuality(
           seed,
           state.clock.day,
@@ -501,6 +504,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           outbreak,
           false,
           Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
+          field.weedSeedbank ?? 0,
+          beneficialFieldFactor(
+            field,
+            state.clock,
+            profile === undefined ? undefined : profile.id,
+          ),
         );
         const expectedLoss = Math.round((1 - quality) * 100);
         const weather = fieldWeather(
@@ -514,7 +523,6 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           state.clock.day,
         );
-        const profile = pestProfileForCrop(stand.cropId, components);
         const epidemiology =
           profile === undefined
             ? undefined
@@ -976,15 +984,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? {
                     ...candidate,
-                    drainage: {
-                      acres: field.acres,
-                      tileInstalled: true,
-                      tile: { ...system },
-                      wetSpotFraction,
-                      waterwayFraction,
-                      tileCondition,
-                      waterwayCondition,
-                    },
+                    drainage: installTile(
+                      {
+                        acres: field.acres,
+                        tileInstalled: false,
+                        tile: null,
+                        wetSpotFraction,
+                        waterwayFraction,
+                        tileCondition,
+                        waterwayCondition,
+                      },
+                      system,
+                    ),
                   }
                 : candidate,
             ),

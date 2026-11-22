@@ -7,11 +7,14 @@ import {
 } from '../../engine/apiary-quality.ts';
 import { careStatus } from '../../engine/care.ts';
 import { chainAuditReport } from '../../engine/chain-audit.ts';
+import { herdWorkFor } from '../../engine/herd-work.ts';
+import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
 import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
 import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
+import { bcsTrend } from '../../engine/livestock-depth.ts';
 import {
   ANIMAL_PAGE_LIMIT,
   dairyPerCow,
@@ -20,6 +23,8 @@ import {
   herdMeans,
   paginate,
 } from '../../engine/livestock-cohorts.ts';
+import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import { assessBunkSpace } from '../../engine/livestock-ration.ts';
 import {
   defaultPremisesId,
   movementPage,
@@ -33,9 +38,11 @@ import { standstillStatus } from '../../engine/livestock-reportable.ts';
 import {
   conditionScoreFromHealth,
   feedQualityFromValue,
+  reserveQualityReport,
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import {
   isSeasonManifestBundle,
@@ -65,7 +72,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'livestock',
     action: 'get_status',
     description:
-      'Return herd condition, feed/water quality, frozen waterers, premises, colostrum, mineral and standstill status. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
+      'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
   },
   {
     order: 131,
@@ -145,15 +152,63 @@ function herdStatus(
   detail = 'herd',
   cursor = 0,
   limit: number = ANIMAL_PAGE_LIMIT,
+  context?: Parameters<typeof manageLivestock>[2],
 ) {
   const resolvedDetail =
     detail === 'cohort' || detail === 'individual' ? detail : 'herd';
+  const occupancy = housingOccupancy(state.housings ?? [], state.livestock);
+  const work = herdWorkFor(state);
   return state.livestock
     .filter((herd) => herdId.length === 0 || herd.id === herdId)
     .map((herd) => {
-      const feedReserveKg = herd.feedReserveKg ?? 0;
-      const feedReserveValueCents = herd.feedReserveValueCents ?? 0;
-      const base = {
+        const feedReserveKg = herd.feedReserveKg ?? 0;
+        const feedReserveValueCents = herd.feedReserveValueCents ?? 0;
+        const waterReserveL = herd.waterReserveL ?? 0;
+        const animal = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        );
+        const tMinC = (() => {
+          try {
+            return dailyWeather(
+              context?.seed ?? state.configId,
+              state.clock.day,
+            ).tMinC;
+          } catch {
+            return 10;
+          }
+        })();
+        const reserves = reserveQualityReport({
+          feedReserveKg,
+          feedReserveValueCents,
+          waterReserveL,
+          tMinC,
+          heatedWater: herd.waterQuality?.heated === true,
+          dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
+          dailyWaterL: animal?.daily_water_l_per_head ?? 0,
+          head: herd.head,
+        });
+        const housingStruct = state.housings?.find(
+          (item) => item.id === herd.housingId,
+        );
+        const housingGuideRow = getHousingGuide().rows.find(
+          (row) => row.kind === housingStruct?.kind,
+        );
+        const bunk = assessBunkSpace(
+          herd.speciesId,
+          herd.head,
+          herd.feedLot?.bunkCmPerHead ?? 0,
+        );
+        const drench = {
+          resistance: work.drenchResistance[herd.id] ?? 0,
+          lastProduct: work.lastDrenchProduct?.[herd.id] ?? null,
+        };
+        const colostrum = colostrumStatus(herd, state.clock);
+        const saleEligibility = checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          state.clock.ticks,
+        );
+        const base = {
         herdId: herd.id,
         speciesId: herd.speciesId,
         head: herd.head,
@@ -168,17 +223,82 @@ function herdStatus(
         },
         waterQuality: herd.waterQuality ?? {
           qualityScore: 1,
-          frozenFraction: waterFreezeFraction(10),
+          frozenFraction: waterFreezeFraction(tMinC),
         },
         premisesId: defaultPremisesId(herd),
         movements: herd.movements?.length ?? 0,
         certifications: (herd.movements ?? [])
           .map((movement) => movement.certificateId)
           .filter((id): id is string => id !== undefined),
-        colostrum: colostrumStatus(herd, state.clock),
+        colostrum,
         minerals: mineralStatus(herd, state.clock),
         standstill: standstillStatus(herd),
+        withdrawal: {
+          active: !saleEligibility.allowed,
+          ticksRemaining: saleEligibility.withdrawalTicksRemaining,
+          blockingTreatmentId: saleEligibility.blockingTreatmentId,
+          treatments: (herd.treatments ?? []).map((treatment) => ({
+            id: treatment.id,
+            product: treatment.product,
+            withdrawalTicks: treatment.withdrawalTicks,
+          })),
+        },
         care: careStatus(herd, state.clock),
+        waterReserveL,
+        reserves,
+        bcsTrend: bcsTrend(herd.conditionScoreHistory ?? []),
+        housing: {
+          mode: herd.housing ?? 'confined',
+          housingId: herd.housingId ?? null,
+          kind: housingStruct?.kind ?? null,
+          occupancyHead:
+            herd.housingId === undefined
+              ? null
+              : (occupancy.get(herd.housingId) ?? 0),
+          capacityHead: housingStruct?.capacityHead ?? null,
+          welfareHousingPoints: housingGuideRow?.welfareHousingPoints ?? null,
+          gradeLabel: housingGuideRow?.gradeLabel ?? null,
+          bunkCode: bunk.code,
+          bunkAdequate: bunk.adequate,
+          bunkIntakeDiscount: bunk.intakeDiscount,
+        },
+        drench,
+        alerts: [
+          ...(!saleEligibility.allowed
+            ? [
+                {
+                  code: 'WITHDRAWAL_ACTIVE',
+                  message: `withdrawal active: ${saleEligibility.withdrawalTicksRemaining} ticks remaining`,
+                  enablingTool: 'get_observation',
+                },
+              ]
+            : []),
+          ...(colostrum.windowOpen &&
+          colostrum.reserveL > 0 &&
+          colostrum.newborns > colostrum.calvesFed
+            ? [
+                {
+                  code: 'COLOSTRUM_WINDOW_OPEN',
+                  message: `${colostrum.newborns - colostrum.calvesFed} newborns un-fed with ${colostrum.reserveL} L reserve`,
+                  enablingTool: 'give_colostrum',
+                },
+              ]
+            : []),
+          ...reserves.alerts.map((message) => ({
+            code: 'RESERVE_ALERT',
+            message,
+            enablingTool: 'manage_livestock',
+          })),
+          ...(drench.resistance >= 0.4
+            ? [
+                {
+                  code: 'DRENCH_RESISTANCE',
+                  message: `drench resistance ${drench.resistance.toFixed(2)}`,
+                  enablingTool: 'manage_herd_work',
+                },
+              ]
+            : []),
+        ],
         feedReserveKg,
         lactationDay: herd.lactationDay ?? null,
         breeding:
@@ -419,7 +539,9 @@ function invokeE2(
     return {
       state,
       code: 'OK',
-      data: { herds: herdStatus(state, herdId, detail, cursor, limit) },
+      data: {
+        herds: herdStatus(state, herdId, detail, cursor, limit, context),
+      },
     };
   }
   if (name === 'get_livestock_movements') {

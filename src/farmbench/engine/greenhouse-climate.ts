@@ -8,6 +8,7 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { PROTECTED_STRUCTURES } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
@@ -21,6 +22,8 @@ export const CLIMATE_ENERGY_CENTS = {
 /** Humidity above this raises under-cover disease pressure. */
 export const MOLD_HUMIDITY_THRESHOLD = 78;
 export const MAX_STICKY_COUNT = 40;
+export const GREENHOUSE_SCOUT_COST_CENTS = 1_000;
+export const DEGREE_HOUR_PRESSURE_SCALE = 600;
 
 /** Result of a greenhouse action. */
 export type GreenhouseResult =
@@ -118,15 +121,39 @@ export function greenhouseDiseaseFactor(climate: {
 }
 
 /** Night pass: integrate outside weather, charge energy, drift humidity. */
+function chargeGreenhouseEnergy(
+  state: FarmState,
+  clock: SimClock,
+  description: string,
+  energyCents: number,
+): FarmState {
+  if (!Number.isFinite(energyCents) || energyCents <= 0) return state;
+  if (state.finance.cashCents < energyCents) return state;
+  const ledger = postLedgerEntry(state.ledger, clock, description, [
+    { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
+    { accountId: 'cash', direction: 'credit', amountCents: energyCents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
 export function advanceGreenhouseNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
 ): FarmState {
   let next = state;
+  const climateFieldIds = new Set<string>();
   for (const field of state.fields) {
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
+    climateFieldIds.add(field.id);
     const weather = dailyWeather(seed, clock.day);
     const outside = (weather.tMinC + weather.tMaxC) / 2;
     const inside =
@@ -139,31 +166,26 @@ export function advanceGreenhouseNight(
       40,
       Math.min(98, climate.humidityPct + (climate.mode === 'vent' ? -6 : 5)),
     );
-    const energy = CLIMATE_ENERGY_CENTS[climate.mode];
-    if (state.finance.cashCents >= energy && energy > 0) {
-      const ledger = postLedgerEntry(
-        next.ledger,
-        clock,
-        `Greenhouse energy: ${field.id}`,
-        [
-          { accountId: 'utilities', direction: 'debit', amountCents: energy },
-          { accountId: 'cash', direction: 'credit', amountCents: energy },
-        ],
-      );
-      next = {
-        ...next,
-        ledger,
-        finance: {
-          ...next.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-      };
-    }
+    next = chargeGreenhouseEnergy(
+      next,
+      clock,
+      `Greenhouse energy: ${field.id}`,
+      CLIMATE_ENERGY_CENTS[climate.mode],
+    );
     next = withClimate(next, field.id, {
       ...climate,
       humidityPct: humidity,
       degreeHours: climate.degreeHours + Math.max(0, inside - 10),
     });
+  }
+  for (const structure of state.extendedSystems?.protectedStructures ?? []) {
+    if (climateFieldIds.has(structure.fieldId)) continue;
+    next = chargeGreenhouseEnergy(
+      next,
+      clock,
+      `Protected-structure energy: ${structure.id}`,
+      PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0,
+    );
   }
   return next;
 }
@@ -185,16 +207,30 @@ export function scoutGreenhouse(
     return { ok: false, state, code: 'PREREQUISITE' };
   }
   const noise = uniform(seed, 'imagery', clock.day, `sticky:${fieldId}`, 0);
-  const count = Math.floor(noise * MAX_STICKY_COUNT);
+  const pressure = Math.max(
+    0,
+    Math.min(1, climate.degreeHours / DEGREE_HOUR_PRESSURE_SCALE),
+  );
+  const count = Math.min(
+    MAX_STICKY_COUNT,
+    Math.floor(noise * MAX_STICKY_COUNT * (0.5 + pressure)),
+  );
+  const next = chargeGreenhouseEnergy(
+    state,
+    clock,
+    `Greenhouse scouting: ${fieldId}`,
+    GREENHOUSE_SCOUT_COST_CENTS,
+  );
+  const charged = next.finance.cashCents < state.finance.cashCents;
   return {
     ok: true,
-    state: withClimate(state, fieldId, {
+    state: withClimate(next, fieldId, {
       ...climate,
       stickyCount: count,
       lastScoutYearIndex: clock.yearIndex,
       lastScoutDay: clock.day,
     }),
-    data: { id: fieldId, costCents: 0 },
+    data: { id: fieldId, costCents: charged ? GREENHOUSE_SCOUT_COST_CENTS : 0 },
   };
 }
 

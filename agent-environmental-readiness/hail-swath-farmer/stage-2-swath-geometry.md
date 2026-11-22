@@ -1,0 +1,28 @@
+# Stage 2 — Swath geometry
+
+Does a hail day produce a directional swath whose path depends on wind rather than hitting every field equally? **Partially.** The *live* whole-field geometry in `weather.ts#hailSwathIntensity` is genuinely wind-oriented and per-field, but it is a hidden internal of the damage path; the *documented* per-cell geometry in `weather-field.ts` is explicitly unwired and never consumes wind for the hail band.
+
+## What works
+
+- `hailSwathIntensity` (`src/farmbench/engine/weather.ts:740-778`) builds a banded footprint: a seeded perpendicular offset (±3,000 m) and along-track offset (±10,000 m) from `uniform(seed,'weather',day,'hail-swath',0..1)`, a wind-direction rotation (`direction = windDirectionDeg * π/180`, `alongX/alongY` at `:756-758`), and a per-field centroid from `fieldLocationFromId` (`:755`, definition `:720-732`). Fields are projected into the band frame (`:765-769`); only those with `perpendicular <= width/2` get a non-zero return (`:770-772`). With the default 600 m width, distinct fields can be in or out of the band. [[lat.md/weather#Field weather]]
+- The wind direction fed to it is the day's real seeded value, passed from the agronomy tick as `windDirectionDeg: localWeather.windDirectionDeg` (`agronomy.ts:1013`), where `localWeather = fieldWeather(...)` (`agronomy.ts:551-556`). So swath orientation does rotate with wind.
+- A second, *per-cell* geometry exists in `weather-field.ts`: `SwathGeometry` (`:48-57`), `hailSwathForDay` (`:65-89`), and `cellDelta` (`:97-134`) with a linear falloff from the swath centre (`:117-120`) and constants `HAIL_SWATH_HALFWIDTH_*` / `HAIL_SWATH_PEAK_*` (`:25-31`). It is deterministic on the `weather` stream keyed by `(seed, weather, day, grid/<field>/chunk/<chunk>, cellSalt)` (`:4-9`), so sharding cannot change a cell's weather.
+
+## What is broken or missing for an AI agent
+
+- **F-05 — the documented per-cell swath stack is dead code.** `weather-field.ts` opens with `@intentional-unwired: POST hardening — deterministic cell deltas/swaths are reserved for the realism_v1 grid tick and not yet consumed by any tick or tool` (`:11-14`). Caller traces: no production caller of `hailSwathForDay`, `cellDelta`, or `cellWeatherInputs`; the only imports are `tests/unit/engine/grid-tick-wiring.test.ts:60,462,756`. Yet [[lat.md/weather#Field weather]] states they "apply spatial effects" — the docs overstate shipped behavior.
+- **Two divergent swath implementations.** `weather.ts#hailSwathIntensity` (live, whole-field, wind-aware) and `weather-field.ts#hailSwathForDay` (dead, per-cell, wind-*blind*) compute different footprints from the same constants. `hailSwathForDay(seed, fieldId, day, hailProbability)` has no `windDirectionDeg` parameter at all (`:65-70`); its only wind use is in `cellDelta` for *spray drift* (`windU >= 0 ? columnFraction : 1 - columnFraction`, `:128`), not the hail band. A future wiring would silently change which cells are hit.
+- **No event-to-geometry binding.** The live geometry is keyed only by `(seed, day)`, not by a hail *event id*. `isEventActive(state.events,'hail',ticks)` (`events.ts:30-41`) is a farm-wide binary flag; it carries no swath footprint, no severity, no field list. A hail day is therefore "the whole farm is under hail" at the event layer, with swath variation only in the damage multiply that follows.
+- **F-09 — calibrated extremes never fire.** `severe_hail` in `CALIBRATED_EXTREMES` (`calibrated-weather.ts:232,272-276`, "hail over 1.5 in at swath scale") and `extremeEnabled` (`:320`) have no callers; `compoundDisasterSchedule` / `activeCompoundDisasters` (`weather.ts:1067,1100`) likewise have none. There is no multi-hazard or extreme-hail campaign in the running season despite the docs describing them ([[lat.md/weather#Climate regimes]]).
+- **Dead branch inside the live helper.** `hailSwathIntensity` checks `if (perpendicular > width / 2) return 0;` and immediately `if (perpendicular > width) return 0;` (`weather.ts:770-771`); the second is unreachable. The redundant check signals an unfinished geometry contract rather than a calibrated threshold.
+
+## How to fix
+
+1. Decide one authoritative swath model. Either wire `hailSwathForDay`/`cellDelta` into the realism grid tick and pass the day's `windDirectionDeg` into `hailSwathForDay`, or delete the `@intentional-unwired` module and correct [[lat.md/weather#Field weather]] so it stops claiming spatial effects are applied.
+2. Bind geometry to the fired event: carry `swathCentreM`, `swathWidthM`, `windDirectionDeg`, and `affectedFieldIds` on the `EventState` created in `createEventSystem` (`events.ts:127-142`), and have the agronomy tick read that instead of re-deriving a farm-wide band from `(seed, day)`.
+3. Remove the unreachable `perpendicular > width` branch (`weather.ts:771`) and publish the resulting per-field footprint through `buildObservation` so geometry is auditable before harvest.
+4. Wire `extremeEnabled`/`CALIBRATED_EXTREMES` (or remove `severe_hail`) so the calibrated "over 1.5 in" band reaches a real event path; add a seeded test that a hail event produces a wind-aligned band with at least one field inside and one outside.
+
+## Evidence
+
+Source-verified caller traces; `weather.ts:720-732,740-778,1067,1100`; `weather-field.ts:4-14,25-31,48-57,65-89,97-134,141-156`; `agronomy.ts:551-556,1013`; `events.ts:30-41,127-142`; `calibrated-weather.ts:232,272-276,320`; `tests/unit/engine/grid-tick-wiring.test.ts:60,462,756`; [[lat.md/weather#Field weather]], [[lat.md/spatial-realism]], [[lat.md/events-markets#Events]]. Runtime seeded geometry probe unavailable (environment EIO), see folder README.

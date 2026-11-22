@@ -10,6 +10,7 @@
 import { careStatus } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import { HOUSING_GUIDE_MATRIX } from './housing.ts';
 import { HERD_HOUSING_CAPS } from './livestock.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
@@ -94,8 +95,16 @@ export function herdWelfare(
   else spaceScore = 0;
   if (density > 0.85) issues.push('overstocked');
 
-  const ranging = (herd.housing ?? 'confined') === 'range';
-  const housingScore = ranging ? 20 : 12;
+  const housingKind = state.housings?.find(
+    (housing) => housing.id === herd.housingId,
+  )?.kind;
+  const housingScore =
+    housingKind === undefined
+      ? (herd.housing ?? 'confined') === 'range'
+        ? 20
+        : 12
+      : HOUSING_GUIDE_MATRIX[housingKind].welfareHousingPoints;
+  const ranging = housingScore >= 20;
   if (!ranging) issues.push('confined');
 
   const healthScore = Math.round(clamp(herd.healthPct ?? 100) * 0.2);

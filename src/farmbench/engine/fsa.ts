@@ -1,4 +1,145 @@
 /** Calculates eligibility and payments for farm support programs and benefits. */
+import {
+  FSA_CALIBRATED_REFERENCE_CENTS,
+  fsaNetPaymentCents,
+} from './calibrated-finance.ts';
+import { createMarketState, marketCrop, marketPrice } from './markets.ts';
+import {
+  acreageSpotCheck,
+  arcPaymentCents,
+  FSA_ENROLMENT_DEADLINE_DAY,
+  FSA_PLC_REFERENCE_CENTS,
+  FSA_SPOT_CHECK_CODE,
+  filedAcreageFor,
+  fsaPlantedAcresForCrop,
+  plcPaymentCents,
+} from './programs.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Structured request for the state-derived FSA payment readout. */
+export interface FsaPaymentReadoutInput {
+  readonly crop: string;
+  readonly spotCheck?: boolean;
+}
+
+/** State-derived FSA payment, sharing settlement's evidence and price tables. */
+export interface FsaPaymentReadout {
+  readonly crop: string;
+  readonly election: 'ARC' | 'PLC' | null;
+  readonly enrolled: boolean;
+  readonly baseAcres: number;
+  readonly plantedAcres: number;
+  readonly plantedSource: 'standing' | 'field_history' | 'base_acres';
+  readonly filedAcres: number | null;
+  readonly referenceCentsPerUnit: number;
+  readonly spotCentsPerUnit: number;
+  readonly benchmarkCentsPerAcre: number;
+  readonly grossPaymentCents: number;
+  readonly sequestrationCents: number;
+  readonly paymentCents: number;
+  readonly verification: ReturnType<typeof acreageSpotCheck> | null;
+  readonly code: 'OK' | 'ACREAGE_REPORT_MISSING' | typeof FSA_SPOT_CHECK_CODE;
+}
+
+/**
+ * Computes the FSA ARC/PLC readout from farm state with the same evidence,
+ * calibrated reference prices and netting used by the Day-215 settlement pass.
+ * A spot check is strictly opt-in; filed/planted/variance stay as a summary.
+ */
+export function fsaPaymentReadout(
+  state: FarmState,
+  input: FsaPaymentReadoutInput,
+): FsaPaymentReadout {
+  const crop = marketCrop(input.crop);
+  const applications = state.programsState?.applications ?? [];
+  const electionEntry = applications.find(
+    (entry) =>
+      entry === `arc_plc:ARC:${crop}` || entry === `arc_plc:PLC:${crop}`,
+  );
+  const election =
+    electionEntry === undefined
+      ? null
+      : (electionEntry.split(':')[1] as 'ARC' | 'PLC');
+  const enrolled =
+    election !== null && state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
+  const baseAcres = state.programs.baseAcres[crop] ?? 0;
+  const aphYield = state.programs.aph[crop] ?? 0;
+  const referenceCents =
+    FSA_CALIBRATED_REFERENCE_CENTS[
+      crop as keyof typeof FSA_CALIBRATED_REFERENCE_CENTS
+    ] ??
+    FSA_PLC_REFERENCE_CENTS[crop] ??
+    0;
+  const spot = marketPrice(state.market ?? createMarketState(), crop) ?? 0;
+  const filed = filedAcreageFor(applications, state.clock.yearIndex, crop);
+  const evidence = fsaPlantedAcresForCrop(
+    state,
+    crop,
+    state.clock.yearIndex,
+  );
+  const benchmark =
+    state.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
+  let verification: ReturnType<typeof acreageSpotCheck> | null = null;
+  if (filed !== null) {
+    verification = acreageSpotCheck({
+      filedAcres: filed.filedAcres,
+      plantedAcres: evidence.acres,
+      tolerancePct: 5,
+    });
+  }
+  const summary: FsaPaymentReadout = {
+    crop,
+    election,
+    enrolled,
+    baseAcres,
+    plantedAcres: evidence.acres,
+    plantedSource: evidence.source,
+    filedAcres: filed?.filedAcres ?? null,
+    referenceCentsPerUnit: referenceCents,
+    spotCentsPerUnit: spot,
+    benchmarkCentsPerAcre: benchmark,
+    grossPaymentCents: 0,
+    sequestrationCents: 0,
+    paymentCents: 0,
+    verification,
+    code: 'OK',
+  };
+  if (input.spotCheck === true && filed === null) {
+    return { ...summary, code: 'ACREAGE_REPORT_MISSING' };
+  }
+  if (
+    input.spotCheck === true &&
+    verification !== null &&
+    !verification.passed
+  ) {
+    return { ...summary, code: FSA_SPOT_CHECK_CODE };
+  }
+  if (!enrolled || !(baseAcres > 0) || !(referenceCents > 0)) {
+    return summary;
+  }
+  let gross = 0;
+  if (election === 'PLC') {
+    gross = plcPaymentCents({
+      baseAcres,
+      paymentYieldBuPerAcre: aphYield,
+      referencePriceCentsPerBu: referenceCents,
+      effectivePriceCentsPerBu: spot,
+    });
+  } else if (election === 'ARC' && benchmark > 0) {
+    gross = arcPaymentCents({
+      baseAcres,
+      benchmarkRevenueCentsPerAcre: benchmark,
+      actualRevenueCentsPerAcre: spot * aphYield,
+    });
+  }
+  const paymentCents = fsaNetPaymentCents(gross);
+  return {
+    ...summary,
+    grossPaymentCents: gross,
+    sequestrationCents: gross - paymentCents,
+    paymentCents,
+  };
+}
 
 /** Returns true when total debt exceeds a threshold fraction of total assets. */
 export function isInsolvent(

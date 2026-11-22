@@ -1,4 +1,7 @@
 /** Crop work-order completion, harvest settlement and establishment factors (split from crop-operations.ts). */
+import varietyCatalogData from '../catalog/data/varieties/varieties.json' with {
+  type: 'json',
+};
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
@@ -225,6 +228,61 @@ export function resolvedSeedGerminationPct(
   return Math.max(0, Math.min(100, Math.round(debited)));
 }
 
+interface CatalogVarietyRow {
+  readonly id: string;
+  readonly crop_id: string;
+  readonly maturity_offset_days: number;
+  readonly yield_potential_pct: number;
+  readonly disease_resistance_pct: number;
+}
+
+export interface ResolvedVarietyTraits {
+  readonly coldTolerance: number;
+  readonly droughtTolerance: number;
+  readonly diseaseResistance: number;
+  readonly yieldPotentialFactor: number;
+}
+
+export function resolveVarietyTraits(
+  varietyId: string | undefined,
+  cropId: string,
+): ResolvedVarietyTraits | undefined {
+  if (varietyId === undefined) return undefined;
+  const row = (
+    varietyCatalogData.varieties as readonly CatalogVarietyRow[]
+  ).find(
+    (candidate) => candidate.id === varietyId && candidate.crop_id === cropId,
+  );
+  const engineTraits = varietiesForCrop(cropId);
+  if (row === undefined) {
+    const engine = engineTraits.find((candidate) => candidate.id === varietyId);
+    return engine === undefined
+      ? undefined
+      : {
+          coldTolerance: engine.coldTolerance,
+          droughtTolerance: engine.droughtTolerance,
+          diseaseResistance: engine.diseaseResistance,
+          yieldPotentialFactor: engine.yieldPotentialFactor,
+        };
+  }
+  const cold = engineTraits.map((candidate) => candidate.coldTolerance);
+  const drought = [...engineTraits]
+    .map((candidate) => candidate.droughtTolerance)
+    .sort((left, right) => left - right);
+  return {
+    coldTolerance:
+      row.maturity_offset_days <= 0
+        ? Math.max(0.5, ...cold)
+        : Math.min(0.5, ...cold),
+    droughtTolerance: drought[Math.floor(drought.length / 2)] ?? 0.5,
+    diseaseResistance: Math.max(
+      0,
+      Math.min(1, row.disease_resistance_pct / 100),
+    ),
+    yieldPotentialFactor: Math.max(0, row.yield_potential_pct / 100),
+  };
+}
+
 /**
  * planter setup factor. A plate/meter naming a different crop
  * (e.g. a soybean plate while planting corn) singulates badly; missing setup
@@ -447,12 +505,7 @@ function applyPlantCompletion(
     ) === 'void_uninsured'
       ? FINAL_PLANTING_VOID_FACTOR
       : 1;
-  const varietyRecord =
-    effectData.varietyId === undefined
-      ? undefined
-      : varietiesForCrop(crop.id).find(
-          (candidate) => candidate.id === effectData.varietyId,
-        );
+  const varietyRecord = resolveVarietyTraits(effectData.varietyId, crop.id);
   // seed-lot identity. A named lot prices germination, vigor,
   // purity, storage and age into seedQuality; ungraded bulk stays neutral.
   const seedLot =
@@ -468,10 +521,21 @@ function applyPlantCompletion(
           timing.slope.minSoilTempC - (varietyRecord?.coldTolerance ?? 0) * 4,
           1,
         );
-  const seedQuality = Math.max(
-    0,
-    Math.min(1, Math.round(germinationBase * seedLotFactor * 10_000) / 10_000),
-  );
+  const orderSeedQuality = (
+    effectData as Extract<WorkOrderEffectData, { kind: 'plant_crop' }> & {
+      readonly seedQuality?: number;
+    }
+  ).seedQuality;
+  const seedQuality =
+    orderSeedQuality !== undefined && Number.isFinite(orderSeedQuality)
+      ? Math.max(0, Math.min(1, orderSeedQuality))
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            Math.round(germinationBase * seedLotFactor * 10_000) / 10_000,
+          ),
+        );
   // planter setup + executed down-force. Wrong plates cost
   // emergence through the priced setup factor; down-force rides the
   // seedbed factor (poor soil-fit + wrong setting loses the stand there).

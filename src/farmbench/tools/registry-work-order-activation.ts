@@ -53,6 +53,7 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from './registry-types.ts';
+import { checkStandardSprayBlocks } from './work-order-label-checks.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Activates an operation's queued work order when its prerequisites are satisfied. */
@@ -378,6 +379,46 @@ export function activateOperationWorkOrder(
   const targetField = state.fields.find(
     (candidate) => candidate.id === order.fieldId,
   );
+  if (
+    order.operation === 'spray' &&
+    targetField !== undefined &&
+    order.effectData?.kind === 'spray_field'
+  ) {
+    const sprayInput = asRecord(args);
+    const legal = {
+      ...(typeof sprayInput['harvestDay'] === 'number'
+        ? { harvestDay: sprayInput['harvestDay'] }
+        : {}),
+      ...(typeof sprayInput['hoursSinceApplication'] === 'number'
+        ? { hoursSinceApplication: sprayInput['hoursSinceApplication'] }
+        : {}),
+      ...(typeof sprayInput['plantBackElapsedDays'] === 'number'
+        ? { plantBackElapsedDays: sprayInput['plantBackElapsedDays'] }
+        : {}),
+      ...(typeof sprayInput['distanceToSensitiveM'] === 'number'
+        ? { distanceToSensitiveM: sprayInput['distanceToSensitiveM'] }
+        : {}),
+    };
+    const standardBlocks = checkStandardSprayBlocks({
+      state,
+      field: targetField,
+      productId: order.effectData.productId,
+      rateLPerAcre: order.effectData.rateLPerAcre,
+      seed: typeof input['seed'] === 'string' ? input['seed'] : 'farmbench',
+      operatorId,
+      legal,
+    });
+    if (standardBlocks.blocks.length > 0) {
+      return {
+        state,
+        code: 'LABEL_VIOLATION',
+        data: {
+          id,
+          blocks: standardBlocks.blocks.map((block) => ({ ...block })),
+        },
+      };
+    }
+  }
   let gatedState = state;
   let reiOverrideBy: string | undefined;
   if (

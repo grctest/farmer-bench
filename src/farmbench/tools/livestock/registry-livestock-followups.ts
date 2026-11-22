@@ -1,4 +1,5 @@
 /** Husbandry follow-up actions for herd state, movement, orders, minerals and colostrum. */
+import { uniqueNoticeId } from '../../core/ids.ts';
 import { recordChainAudit } from '../../engine/chain-audit.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -28,6 +29,7 @@ import {
   orphanBudget,
 } from '../../engine/livestock-ration.ts';
 import {
+  DEPOPULATION_INDEMNITY_RATE,
   depopulationPlan,
   orderStandstill,
   REPORTABLE_PATHOGENS,
@@ -305,6 +307,7 @@ function reportDiseaseFollowup(
 ): ToolInvocationResult {
   const herdId = herd.id;
   const pathogen = stringArgAny(input, 'pathogen', 'disease');
+  const fromLiveOutbreak = herd.disease?.pathogen === pathogen;
   const order = orderStandstill(herd, {
     pathogen,
     standstillDays: numberArg(input, 'standstillDays', 30),
@@ -332,7 +335,10 @@ function reportDiseaseFollowup(
         notices: [
           ...state.notices,
           {
-            id: `NOTICE-STANDSTILL-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+            id: uniqueNoticeId(
+              `NOTICE-STANDSTILL-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+              state.notices,
+            ),
             day: state.clock.day,
             yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,
@@ -357,6 +363,9 @@ function reportDiseaseFollowup(
       standstillDays: order.standstillDays,
       movementBlocked: order.movementBlocked,
       reason: order.reason,
+      ...(fromLiveOutbreak
+        ? { source: 'live_outbreak', severity: herd.disease?.severity }
+        : {}),
     },
   };
 }
@@ -387,9 +396,6 @@ function depopulateFollowup(
   const plan = depopulationPlan(herd, {
     headCount: numberArg(input, 'head', numberArg(input, 'headCount', 0)),
     reason: stringArg(input, 'reason'),
-    ...(input['indemnityRate'] === undefined
-      ? {}
-      : { indemnityRate: numberArg(input, 'indemnityRate', 0.5) }),
   });
   if (!plan.allowed) {
     return {
@@ -445,7 +451,10 @@ function depopulateFollowup(
       notices: [
         ...state.notices,
         {
-          id: `NOTICE-DEPOP-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+          id: uniqueNoticeId(
+            `NOTICE-DEPOP-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+            state.notices,
+          ),
           day: state.clock.day,
           yearIndex: state.clock.yearIndex,
           phase: state.clock.phase,
@@ -461,7 +470,11 @@ function depopulateFollowup(
       headCount: plan.headCount,
       remainingHead,
       valueRemovedCents: plan.valueRemovedCents,
+      indemnityRate: DEPOPULATION_INDEMNITY_RATE,
       indemnityCents: plan.indemnityCents,
+      ...(input['indemnityRate'] === undefined
+        ? {}
+        : { ignoredArgs: ['indemnityRate'] }),
       reason: plan.reason,
     },
   };

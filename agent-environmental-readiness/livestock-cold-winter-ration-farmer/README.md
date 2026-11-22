@@ -1,0 +1,35 @@
+# Livestock cold-winter-ration farmer — agentic readiness audit
+
+This folder audits whether an agent playing **one narrow environmental strategy** — read cold snaps and wind-chill, raise rations with species cold uplifts, allocate bedding, move stock into winter housing, and keep feed/water cover above mortality thresholds — can run a full 365-day season through FarmBench's public tool surface. The persona never breeds, runs health campaigns, or markets; winter rationing and shelter are the whole edge. Profitability and broader livestock enterprises are only considered where a winter decision changes them.
+
+## Scope and method
+
+- Grounded in the non-test `lat.md` docs (especially [[lat.md/livestock-systems#Nutrition and growth]], [[lat.md/community-welfare#Housing and pasture]], [[lat.md/nutrient-herd-detail#Reserves and mortality]], [[lat.md/weather]], [[lat.md/tool-domains]], [[lat.md/tool-catalog]], [[lat.md/tool-plumbing]], [[lat.md/livestock]], [[lat.md/simulation]], [[lat.md/scoring]], [[lat.md/agent-readiness]]) plus the root `README.md`.
+- Verified every section-4 symbol against real source with file/symbol/line citations; traced callers, dispatcher tool entries, registry schemas, the Night livestock tick, work-order paths, and the simulation system set. Caller counts are from `src/` only (test-only callers are called out explicitly).
+- Intended fixed-seed (`--seed 1`) probe could **not** run: the audit environment injects `EIO reading ...` / `FileSystem.stat` / `Input/output error` failures on many `src/**` paths and on the `bun` binary (`timeout: failed to run command './node_modules/.bin/bun': Input/output error`). No live model provider was invoked. Findings are therefore source-verified plus committed-artifact evidence (`docs/reference/scripted-year-baseline.json`), with the runtime limitation recorded in [findings-and-fixes.md](findings-and-fixes.md). This mirrors the completed pilot at `agent-environmental-readiness/heavy-rain-crusting-farmer/`.
+
+## Verdict
+
+**Not agent-ready end-to-end — the winter tech tree is half-live.** The *load-bearing demand path works*: `winterRationForHousing` raises hay/silage kilograms by `RUMINANT_COLD_UPLIFT` (12%) / `MONOGASTRIC_COLD_UPLIFT` (20%) below 0 °C, the nightly tick debits real hay/silage inventory into the herd feed reserve, freezes unheated water, and under-feeding settles real head loss. The *signature winter signals do not*: `coldStressIndex`/`stressIsDangerous` (the wind-chill danger helpers) have no production callers and are dimensionally wrong; `WINTER_BEDDING_MULTIPLIER`'s 1.5× bedding peak is computed but never consumed (the live tick hardcodes 0.5 kg/head/day for poultry only); moving stock into a barn via `move_herd` does not change the ration's heating assumption or cold-wet exposure; and `buildObservation` carries no cold/wind-chill/cover alert. The documented mortality helper `dailyMortality` is dead. A fixed-seed 365-day reference year loses money on all three seeds (seed 1: −$56,345.94) and no winter-preparedness driver exists, so there is no evidence the strategy pays.
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Forecast (incl. wind) and herd feed/water cover reads work; no cold or wind-chill alert in observation. |
+| 2. Cold uplift | [stage-2-cold-uplift.md](stage-2-cold-uplift.md) | 12%/20% uplifts really raise demand and consume reserves; danger helper lives only in dead code. |
+| 3. Winter ration and housing | [stage-3-winter-ration-and-housing.md](stage-3-winter-ration-and-housing.md) | Hay/silage switch works; `housingId`, `housing` and `shelterKind` are three disconnected seams; silage-quality input never supplied. |
+| 4. Bedding | [stage-4-bedding.md](stage-4-bedding.md) | **1.5× winter bedding peak is unobserved dead data**; live bedding is 0.5 kg/head/day for layers/broilers only. |
+| 5. Wind-chill danger | [stage-5-wind-chill-danger.md](stage-5-wind-chill-danger.md) | **Wind-chill helpers unwired and miscalibrated**; live cold stress uses temperature thresholds only, wind ignored. |
+| 6. Reserves and mortality | [stage-6-reserves-and-mortality.md](stage-6-reserves-and-mortality.md) | Cover days visible on explicit reads; `dailyMortality` dead, shortfall loss settles inline, thermal loss only ≤ −20 °C. |
+| 7. Profit | [stage-7-profit.md](stage-7-profit.md) | **All fixed seeds lose ~$49k–$56k; no winter scenario/driver; scripted year ignores winter prep.** |
+| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-10 with exact file/symbol fixes and recommended fix order. |
+
+## Cross-cutting facts
+
+- Phase clock is 4 phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; [[lat.md/simulation#Phase clock]], [[lat.md/core-primitives#Calendar]]). Night is non-interactive; winter settlement happens in the Night tick, not through an agent tool.
+- The live livestock per-tick system is `createLivestockSystem` (`src/farmbench/engine/livestock.ts:297`); the per-herd body is split into `advanceHerdForTick` in `src/farmbench/engine/livestock-tick.ts`. That file's header (`livestock-tick.ts:2-5`) explicitly marks `updateLivestockExtended` / `mortalityCheck` as superseded stubs — which is why helpers they alone call are dead.
+- Three separate "housing" seams exist and do not compose: `herd.housing` (`'confined' | 'range'`, chosen at `buy_livestock`), `herd.housingId` (a facility written by `move_herd`), and `herd.shelterKind` (`'open' | 'windbreak' | 'shelter' | 'barn'`, written by `manage_livestock action=shelter`). The winter ration reads `herd.housing` (`livestock-tick.ts:330,617`); thermal shelter relief and cold-wet risk read `herd.shelterKind` (`livestock-ration.ts:747`, `livestock-husbandry.ts:292-312`); capacity reads `housingId` (`src/farmbench/engine/housing.ts#checkHousingCapacity`). [[lat.md/community-welfare#Housing and pasture]]
+- `DailyWeather` carries `windMs` and `windDirectionDeg` (`src/farmbench/engine/weather.ts:24-41`) and forecasts publish `windMs` confidence bands (`weather.ts:55-68`, `src/farmbench/tools/registry/observe.ts:482`), but **no live livestock settlement reads wind**. [[lat.md/weather#Daily weather]]
+- Most provider-facing tool schemas are generated fallbacks (`src/farmbench/tools/registry.ts#fallbackInputSchema:234-247`). `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:115-237`) merges `species`/`head`/`herd_id`/`unit`/`kind` into every schema, but `shelterKind` and `tMinC` are **not** in that set; the shelter action is accepted through the `kind` alias only. [[lat.md/tool-domains#Schema fallbacks]]
+- Reference evidence: `docs/reference/scripted-year-baseline.json:14-45` records `profitCents` −5,634,594 / −5,100,325 / −4,928,778 for seeds 1/2/3, `profitable:false` on all three, one harvested lot. `README.md:3-7` and [[lat.md/validity-evidence#Baselines]] state the shipped economics do not clear a profitability floor.

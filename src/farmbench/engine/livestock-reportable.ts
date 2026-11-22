@@ -8,6 +8,7 @@ export {
   milkDiscardHours,
 } from './calibrated-livestock.ts';
 
+import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
@@ -21,10 +22,20 @@ export const REPORTABLE_PATHOGENS = [
   'bse',
   'high_path_ai',
   'asf',
+  'prrs',
 ] as const;
 
 /** Named reportable pathogen variant used across livestock reportable. */
 export type ReportablePathogen = (typeof REPORTABLE_PATHOGENS)[number];
+
+export const NATURAL_NOTIFIABLE_PATHOGENS = [
+  'respiratory',
+  'enteric',
+  'mastitis',
+  'lameness',
+] as const;
+
+export const SWINE_REPORTABLE_PATHOGENS = ['asf', 'prrs'] as const;
 
 /** Shared reportable standstill days constant used across livestock reportable calculations. */
 export const REPORTABLE_STANDSTILL_DAYS = 30;
@@ -36,6 +47,19 @@ export function isReportablePathogen(
   value: string,
 ): value is ReportablePathogen {
   return (REPORTABLE_PATHOGENS as readonly string[]).includes(value);
+}
+
+export function isNotifiablePathogen(value: string): boolean {
+  return (
+    isReportablePathogen(value) ||
+    (NATURAL_NOTIFIABLE_PATHOGENS as readonly string[]).includes(value)
+  );
+}
+
+function standstillDaysFor(pathogen: string): number {
+  return (SWINE_REPORTABLE_PATHOGENS as readonly string[]).includes(pathogen)
+    ? CALIBRATED_DISEASE_RESPONSE.asfSwine.traceBackLockDays
+    : REPORTABLE_STANDSTILL_DAYS;
 }
 
 /** Structured standstill order input exchanged between livestock reportable callers. */
@@ -59,7 +83,7 @@ export function orderStandstill(
   herd: HerdState,
   input: StandstillOrderInput,
 ): StandstillOrderResult {
-  if (!isReportablePathogen(input.pathogen)) {
+  if (!isNotifiablePathogen(input.pathogen)) {
     return {
       herd,
       reportable: false,
@@ -70,7 +94,7 @@ export function orderStandstill(
   }
   const standstillDays = Math.max(
     1,
-    Math.floor(input.standstillDays ?? REPORTABLE_STANDSTILL_DAYS),
+    Math.floor(input.standstillDays ?? standstillDaysFor(input.pathogen)),
   );
   const severity = Math.max(0.1, Math.min(1, input.severity ?? 0.6));
   const disease: HerdDiseaseState = {
@@ -113,7 +137,7 @@ export function standstillStatus(herd: HerdState): StandstillStatus {
     active: true,
     pathogen: disease.pathogen,
     daysRemaining: disease.daysRemaining,
-    reportable: isReportablePathogen(disease.pathogen),
+    reportable: isNotifiablePathogen(disease.pathogen),
     movementBlocked: true,
   };
 }
@@ -122,7 +146,6 @@ export function standstillStatus(herd: HerdState): StandstillStatus {
 export interface DepopulationInput {
   readonly headCount: number;
   readonly reason: string;
-  readonly indemnityRate?: number;
 }
 
 /** Structured depopulation plan exchanged between livestock reportable callers. */
@@ -170,13 +193,12 @@ export function depopulationPlan(
   const valueRemovedCents = Math.round(
     (herd.valueCents * headCount) / Math.max(1, herd.head),
   );
-  const rate = Math.max(0, Math.min(1, input.indemnityRate ?? 0.5));
   return {
     allowed: headCount > 0,
     headCount,
     remainingHead: Math.max(0, herd.head - headCount),
     valueRemovedCents,
-    indemnityCents: Math.round(valueRemovedCents * rate),
+    indemnityCents: Math.round(valueRemovedCents * DEPOPULATION_INDEMNITY_RATE),
     reason:
       headCount > 0 ? 'depopulation order accepted' : 'herd has no head left',
   };

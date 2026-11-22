@@ -48,15 +48,32 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const seams = state.workerSeams ?? [];
-        const coveredHands = (state.labour?.workers ?? []).filter(
-          (worker) =>
-            worker.employed &&
-            (seams.find((seam) => seam.workerId === worker.id)
-              ?.workersCompCovered ??
-              true),
+        const employed = (state.labour?.workers ?? []).filter(
+          (worker) => worker.employed,
+        );
+        const isCovered = (workerId: string): boolean =>
+          seams.find((seam) => seam.workerId === workerId)?.workersCompCovered ??
+          true;
+        const coveredHands = employed.filter((worker) =>
+          isCovered(worker.id),
         ).length;
+        const coveredPayCents = employed
+          .filter((worker) => isCovered(worker.id))
+          .reduce((total, worker) => total + worker.payAccruedCents, 0);
+        const totalPayCents = employed.reduce(
+          (total, worker) => total + worker.payAccruedCents,
+          0,
+        );
+        const coveredShare =
+          totalPayCents > 0
+            ? Math.min(1, coveredPayCents / totalPayCents)
+            : employed.some((worker) => isCovered(worker.id))
+              ? 1
+              : 0;
         const premiumCents =
-          coveredHands > 0 ? workersCompPremiumCents(amountCents) : 0;
+          coveredShare > 0
+            ? workersCompPremiumCents(Math.round(amountCents * coveredShare))
+            : 0;
         const totalCents = amountCents + premiumCents;
         if (totalCents > state.finance.cashCents) {
           return {

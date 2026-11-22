@@ -19,6 +19,7 @@ import {
   crackedGrainDockPct,
   dayOrdinal,
   defaultFuelCapacityL,
+  fullConditionValueCents,
   isFreezingSeason,
   machineAvailableOrdinal,
   machineFuelBurnL,
@@ -29,6 +30,7 @@ import {
   readyTickAfterDays,
   recordMachineDistanceKm,
   repairMachine,
+  repairQuoteCents,
   rollBreakdown,
 } from './machinery.ts';
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
@@ -875,7 +877,24 @@ function runScheduledMaintenance(state: FarmState): FarmState {
     );
     if (machine === undefined) continue;
 
-    const costCents = machineMaintenanceCostCents(machine);
+    const appliedGain = Math.max(0, 100 - machine.condition);
+    const partsCents =
+      appliedGain > 0
+        ? repairQuoteCents(
+            fullConditionValueCents(machine),
+            appliedGain,
+            false,
+          )
+        : 0;
+    const fixedFeeCents = machineMaintenanceCostCents({
+      ...machine,
+      purchaseCostCents: 0,
+      resaleValueCents: 0,
+    });
+    const costCents = Math.max(
+      partsCents + fixedFeeCents,
+      machineMaintenanceCostCents(machine),
+    );
     if (costCents > next.finance.cashCents) {
       next = {
         ...next,

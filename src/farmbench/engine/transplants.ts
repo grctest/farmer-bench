@@ -16,6 +16,7 @@ export const TRANSPLANT_CROPS = {
     cropId: 'pumpkin',
     label: 'Pumpkin',
     daysToReady: 28,
+    windowDays: 14,
     costPerCellCents: 12,
     establishmentBonusPct: 0.02,
   },
@@ -23,6 +24,7 @@ export const TRANSPLANT_CROPS = {
     cropId: 'dry_bean',
     label: 'Dry bean',
     daysToReady: 21,
+    windowDays: 10,
     costPerCellCents: 8,
     establishmentBonusPct: 0.015,
   },
@@ -30,6 +32,7 @@ export const TRANSPLANT_CROPS = {
     cropId: 'potato',
     label: 'Potato',
     daysToReady: 35,
+    windowDays: 21,
     costPerCellCents: 15,
     establishmentBonusPct: 0.025,
   },
@@ -37,6 +40,7 @@ export const TRANSPLANT_CROPS = {
     cropId: 'sugar_beet',
     label: 'Sugar beet',
     daysToReady: 28,
+    windowDays: 14,
     costPerCellCents: 10,
     establishmentBonusPct: 0.02,
   },
@@ -53,6 +57,8 @@ export interface TransplantBatchState {
   readonly cells: number;
   readonly readyYearIndex: number;
   readonly readyDay: number;
+  readonly readyThroughYearIndex: number;
+  readonly readyThroughDay: number;
 }
 
 /** Transplant collection on extended state. */
@@ -130,6 +136,9 @@ export function raiseTransplants(
     absoluteDay(clock.yearIndex, clock.day) + profile.daysToReady;
   const readyYearIndex = Math.floor((readyAbsolute - 1) / 365);
   const readyDay = readyAbsolute - readyYearIndex * 365;
+  const throughAbsolute = readyAbsolute + profile.windowDays;
+  const readyThroughYearIndex = Math.floor((throughAbsolute - 1) / 365);
+  const readyThroughDay = throughAbsolute - readyThroughYearIndex * 365;
   const batch: TransplantBatchState = {
     id: `TRANS-${clock.yearIndex}-${batches(state).length + 1}`,
     fieldId,
@@ -137,6 +146,8 @@ export function raiseTransplants(
     cells,
     readyYearIndex,
     readyDay,
+    readyThroughYearIndex,
+    readyThroughDay,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -177,11 +188,12 @@ export function useTransplantBatch(
     (entry) => entry.id === batchId && entry.fieldId === fieldId,
   );
   if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (
-    absoluteDay(clock.yearIndex, clock.day) <
-    absoluteDay(batch.readyYearIndex, batch.readyDay)
-  ) {
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  if (now < absoluteDay(batch.readyYearIndex, batch.readyDay)) {
     return { ok: false, code: 'TRANSPLANT_NOT_READY' };
+  }
+  if (now > absoluteDay(batch.readyThroughYearIndex, batch.readyThroughDay)) {
+    return { ok: false, code: 'TRANSPLANT_EXPIRED' };
   }
   const index = state.fields.findIndex((field) => field.id === fieldId);
   const field = state.fields[index];
@@ -213,4 +225,34 @@ export function useTransplantBatch(
       },
     },
   };
+}
+
+/** Alerts for transplant batches that are near or past their planting window. */
+export function transplantAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+}[] {
+  const now = absoluteDay(state.clock.yearIndex, state.clock.day);
+  return batches(state)
+    .filter(
+      (batch) =>
+        now >= absoluteDay(batch.readyYearIndex, batch.readyDay) - 3,
+    )
+    .map((batch) => {
+      const through = absoluteDay(
+        batch.readyThroughYearIndex,
+        batch.readyThroughDay,
+      );
+      const expired = now > through;
+      return {
+        id: `transplant:${batch.id}`,
+        kind: 'event' as const,
+        message: expired
+          ? `Transplant batch ${batch.id} (${batch.cropId}) is past its planting window`
+          : `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s)`,
+        severity: (expired ? 'high' : 'low') as 'high' | 'low',
+      };
+    });
 }

@@ -1,0 +1,27 @@
+# Stage 8 — Settlement and evidence
+
+The final question is whether a fixed-seed 365-day year shows the re-quote landing in cash, receivables, NAV or buyer standing, or whether the shock is cosmetic. Real settlement machinery exists and sale proceeds do reach cash and standing, but there is **no evidence of a shock reaching any of those sinks**: in `standard` no shock system runs, even in `realism_v1` the fuel path ignores it, no output-commodity shock re-quotes a sale, and every committed fixed-seed reference year is unprofitable. The persona's edge is cosmetic in the scored configuration.
+
+## What works
+
+- Sales settle through real postings: `sellSpotLot` moves cash/receivables and books `crop_sales` (`src/farmbench/engine/markets.ts:445-484`), and buyer standing is updated by `recordSaleReputation` (`src/farmbench/engine/reputation.ts:154-160`); [[lat.md/finance#Ledger]], [[lat.md/scoring#NAV and outcomes]].
+- NAV is dual-basis and invariant-checked (`src/farmbench/engine/scoring.ts#scoreFarmRun`, `computeNav`, `forcedLiquidationNav`; [[lat.md/scoring#NAV and outcomes]]), and the clock advances exactly 1460 ticks per year (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; [[lat.md/simulation#Phase clock]]).
+- The reference artifact is reproducible evidence: `docs/reference/scripted-year-baseline.json` pins opening/terminal NAVs, profit cents and harvested-lot counts for seeds 1/2/3, and `scripts/check-reference-year.ts` recomputes them against a fresh dispatcher run ([[lat.md/validity-evidence#Baselines]]).
+
+## What is broken or missing for an AI agent
+
+- **F-01/F-09 — the shock never reaches a sink in a scored year.** `catalogSystemOptions` returns `{}` unless `rulesetId === 'realism_v1'` (`src/farmbench/engine/systems.ts#catalogSystemOptions:68-77`; `agent-readiness-v3/input-bulk-buyer-farmer/stage-5-shocks.md:13`); seed-1 probe: `state.supplyShocks === undefined` at day 365, `get_supply_shocks` empty all year, every order `priceMultiplier:1, priceShockApplied:false, rationingPct:100, substituteUsed:false` (`agent-readiness-v3/seed-supply-refuge-farmer/stage-4-shocks.md:21`). There is no re-quote to settle.
+- **F-02/F-03 — even when enabled, the re-quote misses sale cash.** The only production multiplier callers are `input-market.ts:605` and the read-only `get_supply_shocks` tool (`agent-readiness-v3/fuel-logistics-farmer/stage-6-shock-cover.md:15`), and the fuel tools use hardcoded prices (`:15`); `counterpartySalePriceCents` has no shock factor (`agent-readiness-v3/price-forecast-marketer-farmer/stage-5-timing.md:20`). No output-commodity shock exists to re-price a harvested lot.
+- **Full-year NAV is insensitive to shock-timing decisions.** The committed three-policy comparison ended at the identical `navCents = 21,178,013` for bulk-early, late-buy and no-buy because input purchases book at cost, shocks are off, and there is no carrying cost (`agent-readiness-v3/input-bulk-buyer-farmer/findings-and-fixes.md:7-11` F-13). The persona's timing edge cannot move the score.
+- **No profitability floor and no shock counterfactual.** `docs/reference/scripted-year-baseline.json`: seed 1 profitCents −5,634,594; seed 2 −5,100,325; seed 3 −4,928,778; `profitable:false` on all three. [[lat.md/validity-evidence#Baselines]] notes fixed costs/yields still need external calibration and `scripts/check-reference-year.ts` does not enforce a floor. No `supply_shock_response` driver or shocked-vs-control NAV counterfactual exists (the only shock tests are unit tests, `lat.md/tests/unit-engine.md:765-769,2571-2575`).
+
+## How to fix
+
+1. Land Stage 2 fix 1 (explicit shock exposure in the running ruleset) plus Stage 4/5 fixes 1–2 so a fuel/fertilizer re-quote actually changes cash on the live path.
+2. Land Stage 4 fix 2 (bounded output-commodity shock factor in the sale quote) if "shock-adjusted sale value" is the intended product; otherwise re-scope the docs and this audit to input-cost context only.
+3. Add a seeded counterfactual: same lot, same day, shocked vs control → assert different cash, receivable and NAV, and that buyer standing is unaffected unless a delivery term is missed (`[[lat.md/validity#Exploits, metamorphic, and counterfactual]]`).
+4. Publish a `supply_shock_response` lifecycle driver/scenario with a seed-1 score band; rebalance fixed draw/rent/capital or yields and enforce a published profitability floor in `scripts/check-reference-year.ts` and the V-gates (`agent-readiness-v3/input-bulk-buyer-farmer/findings-and-fixes.md:11`).
+
+## Evidence
+
+Committed artifacts: `docs/reference/scripted-year-baseline.json` (seeds 1/2/3 profitCents −5,634,594 / −5,100,325 / −4,928,778, all `profitable:false`); `agent-readiness-v3/seed-supply-refuge-farmer/stage-4-shocks.md:21`; `agent-readiness-v3/input-bulk-buyer-farmer/findings-and-fixes.md:7-11`; `agent-readiness-v3/input-bulk-buyer-farmer/stage-5-shocks.md:13`; `agent-readiness-v3/fuel-logistics-farmer/stage-6-shock-cover.md:15`; `agent-readiness-v3/price-forecast-marketer-farmer/stage-5-timing.md:20`; `lat.md/validity-evidence.md:11`; `lat.md/tests/unit-engine.md:765-769,2571-2575`. Source symbols: `markets.ts#sellSpotLot:445-484`; `reputation.ts#recordSaleReputation:154-160`; `scoring.ts#scoreFarmRun`; `systems.ts#catalogSystemOptions:68-77`. Runtime seeded probe unavailable (environment EIO), see folder README.

@@ -1,6 +1,7 @@
 /** Advanced-systems tool entries: negotiation, options, ecosystem markets and supply shocks. */
 import { errorMessage } from '../../core/errors.ts';
 
+import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
   competitorArenaSummary,
   publicCompetitorRows,
@@ -15,7 +16,6 @@ import {
   ecosystemNavCents,
   verifyEcosystemCredits,
 } from '../../engine/ecosystem-markets.ts';
-import { describeFieldZones } from '../../engine/field-zones.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   contractCancelOutcome,
@@ -1505,7 +1505,7 @@ const managementZonesTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report realism field zones: per-zone acres/share, roll-up yield factor, scalars and prescriptions. Zones page at 25 via cursor/limit.',
+      'Report field zones from both the realism and precision-management seams: per-zone acres/share, yield potential and prescriptions. Zones page at 25 via cursor/limit.',
     invoke: (state: FarmState, args) => {
       const input = asRecord(args);
       const rawField = input['fieldId'] ?? input['field_id'];
@@ -1562,32 +1562,25 @@ const managementZonesTool: OrderedToolDefinition = {
           data: { limit, max: 25, reason: 'zones page at 25' },
         };
       }
-      const described = describeFieldZones(state, fieldId);
-      const flat = described.fields.flatMap((describedField) => {
-        const field = state.fields.find(
-          (candidateField) => candidateField.id === describedField.fieldId,
-        );
-        const prescriptions = (
-          (field?.prescriptions ?? []) as readonly {
-            readonly id: string;
-            readonly zoneId: string;
-            readonly productId: string;
-            readonly ratePerAcre: number;
-            readonly status: string;
-          }[]
-        ).map((prescription) => ({ ...prescription }));
-        return describedField.zones.map((zone) => ({
+      const described = describeManagementZoneSeam(state, fieldId);
+      const flat = described.fields.flatMap((describedField) =>
+        describedField.zones.map((zone) => ({
           fieldId: describedField.fieldId,
           zoneId: zone.id,
           acres: zone.acres,
-          sharePct: zone.sharePct,
+          sharePct:
+            describedField.fieldAcres > 0
+              ? Math.round((zone.acres / describedField.fieldAcres) * 1000) / 10
+              : 0,
           yieldPotentialPct: zone.yieldPotentialPct ?? 100,
-          soilClass: zone.soilClass ?? field?.soilClass ?? null,
-          prescriptions: prescriptions.filter(
-            (prescription) => prescription.zoneId === zone.id,
-          ),
-        }));
-      });
+          soilClass: zone.soilClass,
+          cropId: zone.cropId,
+          source: zone.source,
+          prescriptions: zone.prescriptions.map((prescription) => ({
+            ...prescription,
+          })),
+        })),
+      );
       const rows = flat.slice(cursor, cursor + limit);
       return {
         state,

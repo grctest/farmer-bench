@@ -7,6 +7,7 @@ import {
   checkStockWater,
   installTroughHeater,
   servicePivot,
+  setDrainageBlocked,
   setDrainageOutlet,
   waterOpsAlerts,
   waterOpsFor,
@@ -28,7 +29,7 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_water',
       phase: 'M/A/E',
       description:
-        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot, set a drainage outlet, or read water-operations status.',
+        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -48,7 +49,11 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { id: result.data.id },
                 }
-              : { state: result.state, code: result.code, data: { fieldId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { fieldId, ...result.data },
+                };
           }
           case 'trough': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -59,14 +64,22 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { id: result.data.id },
                 }
-              : { state: result.state, code: result.code, data: { herdId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { herdId, ...result.data },
+                };
           }
           case 'heater': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
             const result = installTroughHeater(state, herdId, state.clock);
             return result.ok
               ? { state: result.state, code: 'OK' as const, data: { herdId } }
-              : { state: result.state, code: result.code, data: { herdId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { herdId, ...result.data },
+                };
           }
           case 'pivot': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -77,7 +90,11 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { id: result.data.id },
                 }
-              : { state: result.state, code: result.code, data: { fieldId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { fieldId, ...result.data },
+                };
           }
           case 'outlet': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -96,7 +113,25 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { fieldId, mode },
                 }
-              : { state: result.state, code: result.code, data: { fieldId } };
+              : {
+                  state: result.state,
+                  code: result.code,
+                  data: { fieldId, ...result.data },
+                };
+          }
+          case 'block':
+          case 'unblock': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const result = setDrainageBlocked(
+              state,
+              fieldId,
+              action === 'block',
+            );
+            return {
+              state: result.state,
+              code: result.ok ? ('OK' as const) : result.code,
+              data: { fieldId, ...result.data },
+            };
           }
           case 'status': {
             const ops = waterOpsFor(state);

@@ -49,9 +49,10 @@ import {
   sprayDamageForDeposit,
 } from './spatial-nutrients-spray-health.ts';
 import {
-  contaminationFactor,
+  pollinatorNoticeActive,
   recordContamination,
   recordSprayResidue,
+  sprayEfficacyMultiplier,
 } from './sprayer-hygiene.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -461,7 +462,10 @@ function applySprayWorkOrderCore(
     (field) => field.id === order.fieldId,
   );
   if (fieldIndex < 0) return state;
-  const quantityL = effectData.rateLPerAcre * order.acres;
+  const quantityL = Math.max(
+    0,
+    Math.round(effectData.rateLPerAcre * order.acres),
+  );
   let remaining = quantityL;
   let valueTaken = 0;
   const inventory: InventoryLotState[] = [];
@@ -595,8 +599,23 @@ function applySprayWorkOrderCore(
         message: error instanceof Error ? error.message : String(error),
       });
     }
+    const stockEfficacy = sprayEfficacyMultiplier(
+      state,
+      effectData.productId,
+      order.fieldId,
+      completedClock,
+    );
+    const pollinatorCovered = pollinatorNoticeActive(
+      state,
+      order.fieldId,
+      completedClock,
+    );
+    const bloomWithoutNotice =
+      state.apiary.length > 0 &&
+      field.cropStand?.stage === 'flowering' &&
+      !pollinatorCovered;
     const efficacyFactor = sprayCoverageEfficacy({
-      baseEfficacy: 1 - contaminationFactor(state, order.fieldId),
+      baseEfficacy: stockEfficacy * (bloomWithoutNotice ? 0.9 : 1),
       setupFactor,
       driftFactor,
       scoutingFactor,
@@ -782,8 +801,12 @@ export function applySprayWorkOrder(
           seed ?? 'farmbench',
         )
       : settled;
-  const machineId = order.machineId;
-  if (machineId === null) return contaminated;
+  const bookedMachineId = (effectData as { sprayerMachineId?: string })
+    .sprayerMachineId;
+  const machineId = bookedMachineId ?? order.machineId;
+  if (machineId === null || machineId === undefined || machineId.length === 0) {
+    return contaminated;
+  }
   return recordSprayResidue(
     contaminated,
     machineId,

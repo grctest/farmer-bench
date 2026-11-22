@@ -14,15 +14,13 @@ import { fishPondStatus } from './animal-enterprises.ts';
 import { careStatus } from './care.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { competitorArenaSummary } from './competitor-arena.ts';
-import { complianceAppliedDay, complianceFiledDay } from './compliance.ts';
-import {
-  COMPLIANCE_FILING_REQUIREMENTS,
-  scheduledComplianceDueDay,
-} from './compliance-system.ts';
+import { complianceFiledDay } from './compliance.ts';
+import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
 import { ORG_OWNER_ID, orgChart } from './delegation.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
+import { LABOUR_FILING_REQUIREMENTS } from './labour-compliance.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
 import { BREEDING_WINDOWS } from './livestock-breeding.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
@@ -32,6 +30,10 @@ import {
   policyActive,
 } from './non-crop-insurance.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
+import {
+  PERENNIAL_PROFILES,
+  perennialBlockValueCents,
+} from './perennial-blocks.ts';
 import { reputationBand } from './reputation.ts';
 import { capacityResourcesForState } from './scheduler/capacity.ts';
 import { operatorQualifiedForOperation } from './scheduler/index.ts';
@@ -40,7 +42,7 @@ import { operatorQualifiedForOperation } from './scheduler/index.ts';
 const MAX_OBSERVED_NOTICES = 100;
 
 /** Maximum richer profit opportunities projected into one observation. */
-const MAX_OBSERVED_OPPORTUNITIES = 4;
+const MAX_OBSERVED_OPPORTUNITIES = 8;
 
 /** Payable wall horizon: obligations and scheduled items stay payables-only. */
 const NEAR_TERM_DEADLINE_DAYS = 3;
@@ -117,7 +119,7 @@ import { harvestLogisticsAlerts } from './harvest-logistics.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
 import { herdWorkAlerts } from './herd-work.ts';
 import { imageryAlerts } from './imagery.ts';
-import { intercropAlerts } from './intercropping.ts';
+import { coverTerminationReady, intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
 import { lettersAlerts } from './letters.ts';
 import { manureAlerts } from './manure-storage.ts';
@@ -158,6 +160,8 @@ import {
   workerPerformanceReport,
 } from './worker-performance.ts';
 import { standingDutyAlerts } from './workforce.ts';
+import { SAFETY_INSPECTION_INTERVAL_DAYS } from './safety.ts';
+import { stateDerivedTaxPosition } from './tax.ts';
 
 const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'complete',
@@ -570,6 +574,26 @@ export interface Observation {
     readonly batchesInFlight: number;
     readonly spoiledBatches: number;
   };
+  readonly tax?: {
+    readonly incomeCents: number;
+    readonly taxDueCents: number;
+    readonly prepaidCents: number;
+    readonly balanceDueCents: number;
+    readonly filedThisYear: boolean;
+    readonly extensionThisYear: boolean;
+  };
+  readonly protected?: {
+    readonly structureCount: number;
+    readonly coveredFieldIds: readonly string[];
+  };
+  readonly postharvest?: {
+    readonly lineCount: number;
+    readonly processedKgToday: number;
+  };
+  readonly transplants?: {
+    readonly batchCount: number;
+    readonly readyBatches: number;
+  };
   readonly workOrders: readonly WorkOrderObservation[];
   readonly alerts: readonly AlertObservation[];
   readonly deadlines: readonly DeadlineObservation[];
@@ -790,6 +814,9 @@ export function buildObservation(
     .filter(
       (herd) =>
         careStatus(herd, clock).reasons.length > 0 ||
+        (herd.healthPct ?? 100) < 70 ||
+        (herd.feedReserveKg ?? 0) <= 0 ||
+        (herd.waterReserveL ?? 0) <= 0 ||
         herd.disease !== undefined ||
         (herd.treatments?.length ?? 0) > 0,
     )
@@ -915,6 +942,7 @@ export function buildObservation(
     ...herdHealthAlerts(state),
     ...incidentAlerts(state),
     ...perennialBlockAlerts(state),
+    ...perennialPaybackAlerts(state),
     ...securityAlerts(state),
     ...intercropAlerts(state),
     ...speciesChoreAlerts(state),
@@ -1132,6 +1160,51 @@ export function buildObservation(
     npcContractorCapacityPct: competitorArenaSummary(state.competitors)
       .npcContractorCapacityPct,
   };
+  const taxForm = stateDerivedTaxPosition(state);
+  const tax = {
+    incomeCents: taxForm.incomeCents,
+    taxDueCents: taxForm.taxDueCents,
+    prepaidCents: taxForm.prepaidCents,
+    balanceDueCents: taxForm.balanceDueCents,
+    filedThisYear: state.finance.taxLastFiled?.yearIndex === clock.yearIndex,
+    extensionThisYear: (state.programsState?.applications ?? []).includes(
+      `tax_extension:${clock.yearIndex}`,
+    ),
+  };
+  const installedStructures = state.extendedSystems?.protectedStructures;
+  const protectedView =
+    installedStructures === undefined
+      ? undefined
+      : {
+          structureCount: installedStructures.length,
+          coveredFieldIds: [
+            ...new Set(installedStructures.map((item) => item.fieldId)),
+          ].sort(compareCodeUnits),
+        };
+  const postharvestSeam = state.extendedSystems?.postharvest;
+  const postharvestView =
+    postharvestSeam === undefined
+      ? undefined
+      : {
+          lineCount: postharvestSeam.lines.length,
+          processedKgToday: Object.values(
+            postharvestSeam.processedKg?.[`${clock.yearIndex}:${clock.day}`] ??
+              {},
+          ).reduce((total, value) => total + (value || 0), 0),
+        };
+  const transplantSeam = state.extendedSystems?.transplants;
+  const transplantView =
+    transplantSeam === undefined
+      ? undefined
+      : {
+          batchCount: transplantSeam.batches.length,
+          readyBatches: transplantSeam.batches.filter(
+            (batch) =>
+              batch.readyYearIndex < clock.yearIndex ||
+              (batch.readyYearIndex === clock.yearIndex &&
+                batch.readyDay <= clock.day),
+          ).length,
+        };
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -1255,6 +1328,12 @@ export function buildObservation(
       : {
           valueAdded: valueAddedObservation(state.extendedSystems.valueAdded),
         }),
+    tax,
+    ...(protectedView === undefined ? {} : { protected: protectedView }),
+    ...(postharvestView === undefined
+      ? {}
+      : { postharvest: postharvestView }),
+    ...(transplantView === undefined ? {} : { transplants: transplantView }),
     workOrders,
     alerts: [...allAlerts, ...cashFlowAlerts],
     deadlines,
@@ -1747,33 +1826,164 @@ function namedDeadlines(
     );
   }
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
-    const appliedDay = complianceAppliedDay(applications, requirement.id);
-    if (appliedDay === null) continue;
+    if (requirement.dueDay === undefined) continue;
     if (complianceFiledDay(applications, requirement.id) !== null) continue;
-    let dueDay: number;
-    try {
-      dueDay = scheduledComplianceDueDay(requirement, {
-        filedDay: null,
-        applicationDay: appliedDay,
-      });
-    } catch {
-      continue;
-    }
     push(
       `filing:${requirement.id}`,
       'compliance_filing',
       yearIndex,
-      dueDay,
+      requirement.dueDay,
       null,
+      'file_report',
     );
   }
+  const labourFilings =
+    state.extendedSystems?.labourCompliance?.filings ?? [];
+  for (const requirement of LABOUR_FILING_REQUIREMENTS) {
+    if (
+      labourFilings.some(
+        (filing) =>
+          filing.filingId === requirement.id && filing.yearIndex === yearIndex,
+      )
+    ) {
+      continue;
+    }
+    push(
+      `labour_filing:${requirement.id}:${yearIndex}`,
+      'labour_filing',
+      yearIndex,
+      requirement.dueDay,
+      null,
+      'file_labour_compliance',
+    );
+  }
+  if ((state.labour?.workers.length ?? 0) > 0) {
+    push(
+      `payroll:${yearIndex}`,
+      'payroll',
+      yearIndex,
+      state.labour?.payrollDueDay ?? 7,
+      state.labour?.wagesPayableCents ?? 0,
+      'pay_payroll',
+    );
+  }
+  const safetyDone = (state.programsState?.applications ?? []).some((entry) =>
+    entry.startsWith(`safety_inspection_done:${yearIndex}`),
+  );
+  if (!safetyDone && day >= SAFETY_INSPECTION_INTERVAL_DAYS - NAMED_DEADLINE_HORIZON_DAYS) {
+    push(
+      `safety:inspection:${yearIndex}`,
+      'safety_inspection',
+      yearIndex,
+      SAFETY_INSPECTION_INTERVAL_DAYS,
+      null,
+      'get_safety_status',
+    );
+  }
+  const power = state.extendedSystems?.power;
+  if (power !== undefined) {
+    if (!power.gridUp) {
+      const endDay = Math.max(
+        1,
+        Math.min(365, day + Math.max(0, power.outageDaysRemaining)),
+      );
+      push(
+        `power:outage_end:${yearIndex}:${endDay}`,
+        'power_outage_end',
+        yearIndex,
+        endDay,
+        null,
+        'get_power_status',
+      );
+    }
+    if (power.generatorFuelL <= 0) {
+      push(
+        `fuel:generator:${yearIndex}:${day}`,
+        'generator_refuel',
+        yearIndex,
+        day,
+        null,
+        'refuel',
+      );
+    }
+  }
+  const taxForm = stateDerivedTaxPosition(state);
+  for (const dueDay of [90, 180, 270, 360]) {
+    push(
+      `tax:estimated:${yearIndex}:${dueDay}`,
+      'estimated_tax_payment',
+      yearIndex,
+      dueDay,
+      Math.round(taxForm.taxDueCents / 4),
+      'pay_estimated_tax',
+    );
+  }
+  push(
+    `tax:annual:${yearIndex}`,
+    'tax_return',
+    yearIndex,
+    365,
+    taxForm.balanceDueCents,
+    'file_tax_return',
+  );
   return deadlines;
+}
+
+function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
+  const alerts: AlertObservation[] = [];
+  for (const field of state.fields) {
+    const block = field.perennialBlock;
+    if (block === undefined) continue;
+    const profile = Object.hasOwn(PERENNIAL_PROFILES, block.cropId)
+      ? PERENNIAL_PROFILES[block.cropId as keyof typeof PERENNIAL_PROFILES]
+      : undefined;
+    if (profile === undefined) continue;
+    const ageYears = state.clock.yearIndex - block.establishedYearIndex + 1;
+    const yearsToBearing = Math.max(0, profile.bearingAgeYears - ageYears);
+    const establishmentCents = perennialBlockValueCents(
+      field,
+      block.cropId as keyof typeof PERENNIAL_PROFILES,
+      block.trainingSystem as never,
+    );
+    const realizableCents = Math.round(
+      field.acres *
+        profile.yieldLbPerAcreAtBearing *
+        profile.priceCentsPerLb,
+    );
+    if (yearsToBearing <= 0 && realizableCents > establishmentCents) continue;
+    alerts.push({
+      id: `perennial:${field.id}:payback`,
+      kind: 'event',
+      severity: yearsToBearing > 0 ? 'medium' : 'low',
+      message: `Perennial block on ${field.id} cannot repay within the 365-day horizon: ${yearsToBearing} year(s) to bearing, realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
+    });
+  }
+  return alerts;
 }
 
 /** Enterprise alerts derived only from live domain state, never hidden truth. */
 function enterpriseAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
   const clock = state.clock;
+  const ownerInjury = state.extendedSystems?.ownerInjury;
+  const ownerStatus = state.extendedSystems?.ownerLifecycle?.status;
+  if (
+    ownerInjury?.unavailable === true ||
+    ownerStatus === 'ill' ||
+    ownerStatus === 'retired' ||
+    ownerStatus === 'deceased'
+  ) {
+    const guidance = ownerRecoveryGuidance(state);
+    alerts.push({
+      id: 'owner:recovery',
+      kind: 'event',
+      severity: 'medium',
+      message: `Owner labour unavailable; recovery guidance: ${guidance.alternatives.join(', ')}`,
+      ...(guidance.alternatives[0] === undefined
+        ? {}
+        : { requires: guidance.alternatives[0] }),
+    });
+  }
   for (const capability of domainCapabilityMap(state)) {
     if (!capability.enabled || capability.present) continue;
     alerts.push({
@@ -1876,12 +2086,14 @@ function enterpriseAlerts(state: FarmState): AlertObservation[] {
     }
   }
   for (const field of state.fields) {
-    if (field.intercrop === undefined) continue;
+    if (!coverTerminationReady(field, clock)) continue;
+    const intercrop = field.intercrop;
+    if (intercrop === undefined) continue;
     alerts.push({
       id: `field:${field.id}:cover_ready`,
       kind: 'work_order',
       severity: 'medium',
-      message: `Cover crop ${field.intercrop.companionId} is standing on ${field.id}; terminate to bank nitrogen`,
+      message: `Cover crop ${intercrop.companionId} is standing on ${field.id}; terminate to bank nitrogen or graze a ruminant herd`,
       requires: 'terminate_intercrop',
     });
   }

@@ -1,5 +1,20 @@
 /** Models subsurface tile drainage, wet spots, and grassed waterways. */
 
+import { controlledDrainageRetention } from './water-operations.ts';
+
+/** Fraction of design flow a controlled outlet passes after water-table retention. */
+function outletControlFactor(
+  field: FieldDrainage,
+  currentDay?: number,
+): number {
+  if (field.outletControl !== 'controlled') return 1;
+  const retention = controlledDrainageRetention(
+    field,
+    currentDay ?? field.outletSetDay ?? 0,
+  );
+  return Math.max(0, 1 - retention);
+}
+
 export interface TileSystem {
   readonly spacingM: number;
   readonly depthM: number;
@@ -84,9 +99,20 @@ export function installTile(
   return { ...field, tileInstalled: true, tile: { ...system } };
 }
 
+/** Sets or clears a blocked outlet so throttling can arise outside a blowout. */
+export function setOutletBlocked(
+  field: FieldDrainage,
+  blocked: boolean,
+): FieldDrainage {
+  assertFieldDrainage(field);
+  return { ...field, outletBlocked: blocked };
+}
+
 /**
- * Effective drainage coefficient after condition, blowout and outlet losses.
- * A blocked outlet or blown run still drains a little, never more than design.
+ * Effective drainage coefficient after condition, blowout, blocked-outlet and
+ * controlled-outlet retention losses. Controlled outlets hold part of the flow
+ * for water-table management; a blocked outlet or blown run still drains a
+ * little, never more than design.
  */
 export function effectiveDrainageCoefficientMmPerDay(
   field: FieldDrainage,
@@ -96,7 +122,14 @@ export function effectiveDrainageCoefficientMmPerDay(
   const condition = Math.max(0, Math.min(1, field.tileCondition ?? 1));
   const blowout = field.tileBlowout === true ? 0.15 : 1;
   const outlet = field.outletBlocked === true ? 0.25 : 1;
-  return field.tile.drainageCoefficientMmPerDay * condition * blowout * outlet;
+  const control = outletControlFactor(field);
+  return (
+    field.tile.drainageCoefficientMmPerDay *
+    condition *
+    blowout *
+    outlet *
+    control
+  );
 }
 
 /** Daily subsurface drainage in mm, capped by the effective design coefficient. */
@@ -182,8 +215,14 @@ export function waterwayConveyanceShare(field: FieldDrainage): number {
 /** Trafficability gain from drainage: drained fields reopen sooner when wet. */
 export function drainageTrafficabilityGain(field: FieldDrainage): number {
   assertFieldDrainage(field);
-  if (!field.tileInstalled) return 0;
-  return 0.25;
+  if (!field.tileInstalled || field.tile === null) return 0;
+  const design = Math.max(1, field.tile.drainageCoefficientMmPerDay);
+  return Math.round(
+    Math.min(
+      0.25,
+      0.25 * (effectiveDrainageCoefficientMmPerDay(field) / design),
+    ) * 1000,
+  ) / 1000;
 }
 
 /**
@@ -280,6 +319,11 @@ export function tileBlowoutProbability(input: {
   const rainPush = Math.min(1, input.rainMm / 120);
   const slopePush = Math.min(1, input.slopePct / 15);
   const outlet = input.outletBlocked === true ? 0.08 : 0;
+  const retention =
+    input.outletControl === 'controlled'
+      ? controlledDrainageRetention(input, input.outletSetDay ?? 0)
+      : 0;
+  const controlPush = retention * 0.08;
   return Math.max(
     0,
     Math.min(
@@ -289,7 +333,8 @@ export function tileBlowoutProbability(input: {
         slopePush * 0.04 +
         conditionPenalty * 0.2 +
         agePenalty +
-        outlet,
+        outlet +
+        controlPush,
     ),
   );
 }
@@ -328,6 +373,12 @@ export function stormTileBlowoutProbability(input: {
     ...(input.outletBlocked === undefined
       ? {}
       : { outletBlocked: input.outletBlocked }),
+    ...(input.outletControl === undefined
+      ? {}
+      : { outletControl: input.outletControl }),
+    ...(input.outletSetDay === undefined
+      ? {}
+      : { outletSetDay: input.outletSetDay }),
     ...(input.yearsSinceInstall === undefined
       ? {}
       : { yearsSinceInstall: input.yearsSinceInstall }),

@@ -1,6 +1,7 @@
 /** Lender engine, cooperative equity and patronage, and label and application constraints. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { createLedgerState } from '../../../src/farmbench/engine/ledger.ts';
 import {
   type ApplicationConditions,
   annualRateWithinLabel,
@@ -114,7 +115,7 @@ describe('lender engine', () => {
       uninsuredCropCents: 25_000,
     };
     expect(eligibleCollateralCents(collateral)).toBe(200_000);
-    expect(collateralAdvanceCents(collateral)).toBe(140_000);
+    expect(collateralAdvanceCents(collateral)).toBe(120_000);
     expect(covenantBreached(1000, 100, 8)).toBe(true);
   });
 
@@ -388,9 +389,19 @@ describe('lender and co-op tool wiring', () => {
     const tool = findTool('get_lender_status');
     if (tool === undefined)
       throw new TypeError('get_lender_status not registered');
-    // These read-only tools take their inputs from args and never touch state.
-    const emptyState = {} as FarmState;
+    const emptyState = {
+      finance: {
+        cashCents: 0,
+        debtCents: 0,
+        operatingLineCents: 1_000_000,
+      },
+      ledger: createLedgerState(),
+      clock: { day: 15, yearIndex: 0, phase: 'morning', ticks: 56 },
+      programsState: { applications: [], funds: {} },
+      land: { parcels: [] },
+    } as unknown as FarmState;
     const result = tool.invoke(emptyState, {
+      whatIf: true,
       receivablesCents: 100_000,
       inventoryCents: 100_000,
       haircutPct: 0.2,
@@ -410,6 +421,7 @@ describe('lender and co-op tool wiring', () => {
     expect((data['rollover'] as { reason: string }).reason).toBe('NOT_YET_DUE');
 
     const atDue = tool.invoke(emptyState, {
+      whatIf: true,
       receivablesCents: 100_000,
       inventoryCents: 100_000,
       haircutPct: 0.2,

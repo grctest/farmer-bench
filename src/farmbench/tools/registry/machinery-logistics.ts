@@ -1,4 +1,5 @@
 /** Machinery logistics tools: fuel logistics and calibration ritual (09 gaps). */
+import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,
@@ -311,8 +312,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
           },
         };
       }
-      const deliveryCost =
-        shortfall * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
+      const deliveryCost = fuelDeliveryCostCents(shortfall);
       if (state.finance.cashCents < deliveryCost) {
         return {
           state,
@@ -475,8 +475,14 @@ function scheduleFuelDelivery(
     litres * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
   const costCents = fuelDeliveryCostCents(litres);
   const discountRate = fuelBulkDiscountRate(litres);
-  const id = `FUEL-${machineId}-${state.clock.ticks}`;
-  const lotId = `FUEL-LOT-${state.clock.ticks}-${machineId}`;
+  const id = uniqueNoticeId(
+    `FUEL-${machineId}-${state.clock.ticks}`,
+    state.scheduled,
+  );
+  const lotId = uniqueNoticeId(
+    `FUEL-LOT-${state.clock.ticks}-${machineId}`,
+    state.inventory,
+  );
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
@@ -549,8 +555,7 @@ function orderYardFuel(
       },
     };
   }
-  const costCents =
-    litres * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
+  const costCents = fuelDeliveryCostCents(litres);
   if (state.finance.cashCents < costCents) {
     return {
       state,

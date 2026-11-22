@@ -1,0 +1,30 @@
+# Stage 1 — Orientation
+
+The agent needs to see the wildflower bloom calendar, crop bloom stage and the current nectar window before deciding where to put hives. The read surface is partially healthy: crop stage, soil and colony condition are visible, and `inBloom` is computed from the calibrated calendar. There is no apiary-quality tool, no field-level bloom/nectar/cut status, and the `inBloom` flag is not the flag that drives honey.
+
+## What works
+
+- `get_field_status` is registered (`src/farmbench/tools/registry/observability.ts:92-100`) and returns `fieldId`, `acres`, `trafficable`, `soilWaterMm`, `soilTempC`, `gddAccrued` and `crop: { id, stage }` for each field (`observability.ts:158-207`; crop stage at `:180-181`). A standing canola field reports `id: 'canola', stage: 'flowering'`, which is enough for an agent that already knows the qualifying list. [[lat.md/tool-catalog#Tool catalog#Observation and memory]]
+- `get_observation` / `buildObservation` publishes a compact `apiary` slice with `colonyId`, `healthPct`, `population`, `honeyKg`, `miteLevel`, `queenStatus`, `feedEtaTicks`, `withdrawalActive`, `buyerStanding`, `placement` and `inBloom` (`src/farmbench/engine/observe.ts:212-224,749-763,1249`), and `apiaryAlerts` is merged into the alert list (`observe.ts:959`; `src/farmbench/engine/bees.ts:513-563`). [[lat.md/tools#Agent tools#Observations]]
+- `inBloom` is genuinely computed from the calibrated `APIARY_BLOOM_CALENDAR`: `apiaryBloomActive(clock.day)` (`observe.ts:762`) walks the four month/day windows in `src/farmbench/engine/calibrated-livestock.ts:251-280` via `bees.ts:391-400`, and a low-severity `apiary:bloom` alert fires when the day is outside them (`bees.ts:525-563`).
+- `manage_bees action:inspect` returns every colony plus a `condition` subview (`healthPct`, `population`, `honeyKg`, `miteLevel`, `waterL`, `feedEtaTicks`) and the stored `placement`/`placementFactor`/`buyerStanding` fields (`src/farmbench/tools/livestock/registry-livestock-bees.ts:35-56`). Market and weather reads (`get_market_prices`, `get_weather_forecast`) are registered in `src/farmbench/tools/registry/observe.ts:412,743`.
+- Opportunity hints are live: `visibleProfitOpportunities` includes a `manage_bees` lever (`src/farmbench/engine/profit-opportunities.ts:141`) surfaced through `get_profit_levers` and `buildObservation`. [[lat.md/tools#Agent tools#Observations]]
+
+## What is broken or missing for an AI agent
+
+- **`get_apiary_quality` does not exist.** A full-tree search finds the name only in `src/farmbench/tools/input-schema-fallbacks.json` (a stale per-tool key entry); there is no registry entry and no handler. The only apiary tool is `manage_bees` (`src/farmbench/tools/livestock/apiary.ts:30-43`) plus the read-only `get_bee_treatment_guard` (`src/farmbench/tools/livestock/bees.ts:7-23`). An agent following the stage-1 script gets a generated-schema tool that will never resolve.
+- **No field-level bloom or nectar view.** `get_field_status` returns stage and soil, but no `nectarWindow`, `bloomEligible`, `lastForageCut`, `cutBlackoutUntil` or `inAnthesis`. `ApiaryObservation` has only a single farm-wide `inBloom` boolean, not a per-field one, and no day-level window bounds.
+- **`inBloom` is the wrong signal for honey.** It comes from the calibrated wildflower calendar (`bees.ts:391-400`), but `createApiarySystem` computes `inNectarSeason` from catalog days 60–240 (`bees.ts:626-627`) and computes the honey multiplier from the hive's field seam (`bees.ts:720-746`). A hive briefed to a non-bloom field can show `inBloom: true` while producing zero honey (see stage 5).
+- **Calendar days are approximate.** `apiaryBloomActive` maps month/day with `(month - 1) * 30 + day` (`bees.ts:395-397`), so all months are treated as 30 days; the visible window drifts from real day-of-year by up to ~3 days by October. The docs describe the windows as month/day bounds in [[lat.md/livestock#Livestock and apiary#Apiary]], and the calendar is flagged plan-supplied without external retrieval (`src/farmbench/catalog/provisional.ts:782-789`).
+- No alert exists for a cut/bare field, a mown blooming field, or a placement that will produce zero nectar; `apiaryAlerts` covers only the generic outside-window case, dead/low-health colonies, mites, queenlessness, feed ETA and withdrawal (`bees.ts:513-591`). [[lat.md/crops#Crops and soil#Soil]]
+
+## How to fix
+
+- Register a real `get_apiary_quality` read tool (or rename the stale fallback entry) that returns: the four calibrated windows with day numbers, the live `nectar_season_start_day`/`end_day`, `daily_nectar_flow_kg`, `near_bloom_placement_factor`, each colony's `placement`/`placementFactor`/`fieldId`, and the qualifying `BLOOM_CROPS` list. Cite `[[src/farmbench/engine/apiary-quality.ts#bloomBonusForField]]` and `[[src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR]]` in its description.
+- Add `bloomEligible`, `inAnthesis`, `nectarMultiplier`, `cutBlackoutUntilDay` and `lastForageCutDay` to the `get_field_status` row in `src/farmbench/tools/registry/observability.ts:158-207`, derived from `bloomBonusForField` and `field.lastForageCut*`.
+- Populate a per-field bloom/nectar map in `ApiaryObservation` (`observe.ts:212-224,749-763`) and make `inBloom` agree with the honey path (stage 3 fix), so orientation and settlement cannot disagree.
+- Replace the 30-day-month arithmetic in `apiaryBloomActive` (`bees.ts:395-397`) with `runDayFromCalendarDate` from `src/farmbench/core/calendar.ts` so window days match the rest of the clock ([[lat.md/core-primitives#Core primitives#Calendar]]).
+
+## Evidence
+
+Source-verified: `observability.ts:92-100,158-207`; `observe.ts:111,212-224,749-763,959,1249`; `bees.ts:391-400,513-591,626-627,720-746`; `apiary.ts:30-43`; `bees.ts:7-23` (tools); `input-schema-fallbacks.json` (`get_apiary_quality` key entry only); `calibrated-livestock.ts:251-280`; `provisional.ts:782-789`. Runtime dispatcher probe unavailable (environment EIO); see folder README.

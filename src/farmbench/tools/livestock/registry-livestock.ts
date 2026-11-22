@@ -817,7 +817,7 @@ function collectLivestock(
   const lotQuantity =
     rawInput === undefined
       ? stockUnits
-      : Math.round((stockUnits / LB_PER_KG) * 100) / 100;
+      : Math.max(1, Math.round(stockUnits / LB_PER_KG));
   const lotProductId = rawInput ?? productId;
   const lotUnit = rawInput === undefined ? inventoryUnit : 'kg';
   return {
@@ -831,6 +831,7 @@ function collectLivestock(
           quantity: lotQuantity,
           unit: lotUnit,
           valueCents,
+          origin: { herdId, day: state.clock.day, yearIndex: state.clock.yearIndex },
         },
       ],
       ledger,

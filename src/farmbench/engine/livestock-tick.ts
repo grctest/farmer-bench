@@ -8,6 +8,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   type CalibratedSpeciesId,
   calibratedPeakYieldKg,
+  dairyDryOffDue,
   SPECIES_LIFECYCLE_BASELINES,
 } from './calibrated-livestock.ts';
 import { careStatus } from './care.ts';
@@ -15,10 +16,10 @@ import type { SimClock } from './clock.ts';
 import {
   dailyMilkKg,
   dairyTankTick,
+  deriveMilkComponents,
   mastitisSccUplift,
   missedMilkingFactor,
   rebreedingStatus,
-  shouldDryOff,
   tankDumpNotice,
 } from './dairy-operations.ts';
 import {
@@ -66,6 +67,8 @@ import { appendHerdMovement } from './livestock-movements.ts';
 import {
   applyMineralTick,
   COLOSTRUM_LITRES_PER_CALF,
+  colostrumMortalityInputs,
+  deficiencySeverity,
   recordHerdBirth,
   topUpWinterReserve,
 } from './livestock-nutrition.ts';
@@ -444,9 +447,9 @@ export function advanceHerdForTick(
     // NOTE (follow-up): the dry-off feed/milk trade-off advisory
     // (dryOffEconomics) is already wired into the dry_off tool; the tick
     // keeps the hard 305-day cutoff above.
-    const dryCow = herd.speciesId === 'dairy_cow' && shouldDryOff(lactationDay);
+    const dryCow = herd.speciesId === 'dairy_cow' && dairyDryOffDue(lactationDay);
     const newlyDry =
-      night && dryCow && !shouldDryOff(priorLactationDay) && !calved;
+      night && dryCow && !dairyDryOffDue(priorLactationDay) && !calved;
     if (newlyDry) {
       notices.push({
         id: `NOTICE-DRYOFF-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -661,6 +664,8 @@ export function advanceHerdForTick(
       (lot) =>
         lot.id === (herd.feedLot?.feedLotId ?? herd.feedQuality?.sourceId),
     );
+    let hazardHealthPenalty = 0;
+    let hazardMortality = 0;
     if (
       hazardLot !== undefined &&
       hazardLot.unit === 'kg' &&
@@ -670,8 +675,25 @@ export function advanceHerdForTick(
         hazardLot.productId,
         Math.max(0, feedNeedPerHead),
       );
-      if (probe.hazardous) {
-        feedQuality *= feedHazardHealthFactor(probe.risk === 'high' ? 4 : 2, 1);
+      const wetHolding =
+        hazardLot.wetHoldingLimitHours !== undefined &&
+        hazardLot.wetHoldingHours !== undefined &&
+        hazardLot.wetHoldingHours > hazardLot.wetHoldingLimitHours;
+      const damp = (hazardLot.moisturePct ?? 0) > 18;
+      const spoilage =
+        (hazardLot.storageQuality?.storageLossPct ?? 0) > 0.1;
+      const copperMismatch =
+        herd.speciesId === 'sheep' && hazardLot.productId === 'mineral-mix';
+      const lotHazard =
+        probe.hazardous || wetHolding || damp || spoilage || copperMismatch;
+      if (lotHazard) {
+        const factor = feedHazardHealthFactor(
+          probe.risk === 'high' || copperMismatch ? 4 : 2,
+          1,
+        );
+        feedQuality *= factor;
+        hazardHealthPenalty = (1 - factor) * 2;
+        hazardMortality = (1 - factor) * 0.02;
         // Lot trigger: the downgrade above is never silent — the first
         // night on a hazardous active lot raises a named notice.
         const hazardId = `NOTICE-FEEDHAZARD-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
@@ -698,6 +720,14 @@ export function advanceHerdForTick(
           );
     const conditionMortality =
       conditionScore < 3 ? (3 - conditionScore) * 0.004 : 0;
+    const deficiency = night
+      ? deficiencySeverity(herd.minerals?.deficiencyFlags)
+      : 0;
+    const neonatal = night
+      ? colostrumMortalityInputs(herd, context.completedClock)
+      : { neonatalCover: 1, newbornShare: 0 };
+    const neonatalMortality =
+      neonatal.newbornShare * (1 - neonatal.neonatalCover) * 0.02;
     // Feed-sufficiency term for the dairy yield: less feed never raises
     // milk. The factor is exactly 1 whenever pasture plus the usable
     // reserve covers the tick need, so fully-fed baselines are unchanged;
@@ -755,7 +785,10 @@ export function advanceHerdForTick(
         feedReserveValueCents:
           (herd.feedReserveValueCents ?? 0) + winterTopUpCents,
         waterReserveL: herd.waterReserveL ?? 0,
-        healthPct: herd.healthPct ?? 100,
+        healthPct: Math.max(
+          0,
+          (herd.healthPct ?? 100) - deficiency * 1.5 - hazardHealthPenalty,
+        ),
         productUnits: herd.productUnits ?? 0,
         manureKg: herd.manureKg ?? 0,
         conditionScore,
@@ -774,6 +807,9 @@ export function advanceHerdForTick(
           (night ? conditionMortality / 4 : 0) +
           (night ? grazingMortality / 4 : 0) +
           (night ? (overstock * 0.005) / 365 : 0) +
+          (night ? deficiency * 0.006 : 0) +
+          (night ? neonatalMortality : 0) +
+          (night ? hazardMortality : 0) +
           (night
             ? cohortDailyMortalityRate(
                 herd.speciesId,
@@ -792,7 +828,7 @@ export function advanceHerdForTick(
         productUnitsPerHead:
           herd.speciesId === 'dairy_cow' && tankDumpShareValue >= 1
             ? 0
-            : herd.speciesId === 'dairy_cow' && shouldDryOff(lactationDay)
+            : herd.speciesId === 'dairy_cow' && dairyDryOffDue(lactationDay)
               ? 0
               : herd.speciesId === 'dairy_cow'
                 ? (dailyMilkKg(
@@ -952,6 +988,11 @@ export function advanceHerdForTick(
     });
     const bcsHistorySpread =
       bcsHistory === undefined ? {} : { conditionScoreHistory: bcsHistory };
+    const milkComponents = deriveMilkComponents({
+      daysInMilk: lactationDay,
+      scc: Math.round(scc),
+      mastitisCases: mastitis,
+    });
     const finalHerd = {
       ...herd,
       ...thermallyStressed,
@@ -967,6 +1008,8 @@ export function advanceHerdForTick(
             mastitis,
             missedMilkings: missed,
             tankTempC,
+            milkFatPct: milkComponents.fatPct,
+            milkProteinPct: milkComponents.proteinPct,
             ...(night && tankDumpShareValue >= 1 ? { productUnits: 0 } : {}),
           }
         : {}),
@@ -994,7 +1037,9 @@ export function advanceHerdForTick(
     const withBirth = recordHerdBirth(
       withDeaths,
       context.completedClock,
-      Math.max(1, birthGain) * COLOSTRUM_LITRES_PER_CALF,
+      dystocia?.calfLost === true
+        ? 0
+        : Math.max(1, birthGain) * COLOSTRUM_LITRES_PER_CALF,
     );
     const calvedBase =
       dystocia?.calfLost === true

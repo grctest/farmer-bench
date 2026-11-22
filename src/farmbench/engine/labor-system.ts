@@ -2,6 +2,7 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
+import { resignationRisk } from './crew-morale.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { advanceDelegationNight } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
@@ -62,6 +63,7 @@ import {
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
+import { rollWorkerReliabilityNight } from './task-assignments.ts';
 import { advanceWorkWindowNight } from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 
@@ -539,6 +541,7 @@ function runNightDomainPasses(
 ): FarmState {
   let next = advanceOwnerIllnessNight(state, clock, seed);
   next = advanceDelegationNight(next, seed);
+  next = rollWorkerReliabilityNight(next);
   next = advanceWorkerPerformanceNight(next);
   next = advanceIncidentsNight(next, clock);
   next = advanceReproductionNight(next, clock, seed);
@@ -594,9 +597,7 @@ export function createLaborSystem(): TickSystem {
         if (isNight) {
           alone = runNightDomainPasses(alone, clock, seed);
         } else {
-          alone = advanceLabourComplianceNight(
-            advanceDelegationNight(alone, seed),
-          );
+          alone = advanceDelegationNight(alone, seed);
         }
         if (isNight && alone.extendedSystems?.household !== undefined) {
           alone = applyHouseholdNight(alone, clock);
@@ -648,10 +649,14 @@ export function createLaborSystem(): TickSystem {
           overtimeMultiplier: 1.5,
         });
         const stress = workerStress(updated);
-        const satisfaction = jobSatisfaction(updated, {
-          fatigue: updated.fatigue,
-          stress,
-        });
+        const satisfaction = jobSatisfaction(
+          updated,
+          {
+            fatigue: updated.fatigue,
+            stress,
+          },
+          state.labour?.payrollOverdueDays ?? 0,
+        );
         const wagePressure =
           (updated.hourlyWageCents < PROVISIONAL_WAGE_FLOOR_CENTS ? -20 : 0) +
           (updated.housing === 'none' ? -10 : 0);
@@ -727,7 +732,14 @@ export function createLaborSystem(): TickSystem {
             rngPhaseCoordinate(clock.yearIndex, 'night', 'quit', worker.id),
             0,
           );
-          if (draw < QUIT_PROBABILITY) {
+          const quitProbability = Math.max(
+            QUIT_PROBABILITY,
+            resignationRisk(
+              updated.fatigue,
+              (state.labour?.payrollOverdueDays ?? 0) > 0,
+            ),
+          );
+          if (draw < quitProbability) {
             employed = false;
             resignedDay = clock.day;
             resignedYearIndex = clock.yearIndex;
@@ -767,10 +779,14 @@ export function createLaborSystem(): TickSystem {
           ? 1
           : Math.round(
               (activeWorkers.reduce((total, worker) => {
-                const score = jobSatisfaction(worker, {
-                  fatigue: worker.fatigue,
-                  stress: workerStress(worker),
-                });
+                const score = jobSatisfaction(
+                  worker,
+                  {
+                    fatigue: worker.fatigue,
+                    stress: workerStress(worker),
+                  },
+                  state.labour?.payrollOverdueDays ?? 0,
+                );
                 return total + score;
               }, 0) /
                 activeWorkers.length) *

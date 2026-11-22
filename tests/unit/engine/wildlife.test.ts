@@ -100,12 +100,69 @@ describe('vertebrate pest protection', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
     if (field === undefined) throw new TypeError('no field');
-    const values = wildlifeObservation(field, state.clock, SEED);
-    const truth = wildlifePressure(SEED, state.clock, field);
+    const hostField = {
+      ...field,
+      cropStand: { cropId: 'corn', plantingYear: 0, plantingDay: 1 },
+    } as typeof field;
+    const values = wildlifeObservation(hostField, state.clock, SEED);
+    const truth = wildlifePressure(SEED, state.clock, hostField);
     expect(
       Object.values(values).every((value) => value >= 0 && value <= 1),
     ).toBe(true);
     expect(values).not.toEqual(truth);
+  });
+
+  test('fallow fields stay zero and a zero noise multiplier cannot reveal truth', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const fallow = wildlifeObservation(field, state.clock, SEED, 0);
+    expect(Object.values(fallow).every((value) => value === 0)).toBe(true);
+    const hostField = {
+      ...field,
+      cropStand: { cropId: 'corn', plantingYear: 0, plantingDay: 1 },
+    } as typeof field;
+    const clamped = wildlifeObservation(hostField, state.clock, SEED, 0);
+    const truth = wildlifePressure(SEED, state.clock, hostField);
+    expect(clamped).not.toEqual(truth);
+    expect(clamped).not.toEqual(wildlifeObservation(hostField, state.clock, SEED, 1));
+  });
+
+  test('expired controls and stale observations are recycled rather than blocking the cap', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const expiredClock: SimClock = { ...state.clock, yearIndex: 2 };
+    const withExpired = {
+      ...state,
+      fields: [
+        {
+          ...field,
+          wildlife: {
+            controls: Array.from({ length: 4 }, (_, index) => ({
+              id: `WC-old-${index}`,
+              controlId: 'repellent' as const,
+              installedYearIndex: 0,
+              installedDay: 1,
+            })),
+            observations: Array.from({ length: 12 }, (_, index) => ({
+              id: `WS-old-${index}`,
+              yearIndex: 0,
+              day: 1,
+              values: { deer: 0.9 },
+            })),
+          },
+        },
+      ],
+    };
+    expect(
+      installWildlifeControl(withExpired, field.id, 'deer_fence', expiredClock)
+        .ok,
+    ).toBe(true);
+    expect(
+      recordWildlifeObservation(withExpired, field.id, { deer: 0.5 }, expiredClock)
+        .ok,
+    ).toBe(true);
   });
 
   test('an installed control lowers damage on a vulnerable field', () => {

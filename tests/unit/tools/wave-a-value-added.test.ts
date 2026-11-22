@@ -111,7 +111,7 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
     expect(rawLot.productId).toBe('milk');
     expect(rawLot.unit).toBe('kg');
     expect(rawLot.quantity).toBeGreaterThan(0);
-    expect(rawLot.quantity).toBeCloseTo(220 / LB_PER_KG, 2);
+    expect(rawLot.quantity).toBe(Math.round(220 / LB_PER_KG));
     expect(rawLot.quantity).toBeLessThanOrEqual(120);
     const storedRaw = session.run.state.inventory.find(
       (lot) => lot.id === rawLot.lotId,

@@ -53,7 +53,7 @@ describe('reconsidered land enterprises', () => {
     expect(
       enrolled.state.notices.some((n) => n.code === 'Easement Stewardship'),
     ).toBe(true);
-    expect(landEnterpriseAlerts(enrolled.state)).toHaveLength(1);
+    expect(landEnterpriseAlerts(enrolled.state)).toHaveLength(2);
     expect(
       buildObservation(enrolled.state).alerts.some((a) =>
         a.id.startsWith('land:'),

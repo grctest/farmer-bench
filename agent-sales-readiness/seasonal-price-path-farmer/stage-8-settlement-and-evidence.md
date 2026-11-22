@@ -1,0 +1,28 @@
+# Stage 8 — Settlement and evidence
+
+The final question is whether a fixed-seed 365-day year shows pulse-timed value actually landing in cash, receivables, NAV or buyer standing, or whether the mechanic is cosmetic. Settlement is real: `sellSpotLot` posts balanced ledger entries to `cash`/`receivables`, `crop_sales` and `storage`, updates inventory, and the market system later collects receivables and adjusts counterparty standing. But the committed fixed-seed evidence shows a sell-immediately driver, one harvested lot, and a loss on all three seeds; there is no pulse-timing driver or counterfactual proving the narrow tech tree pays.
+
+## What works
+
+- `sellSpotLot` mutates real state: it finds the specific lot, reduces quantity and `valueCents`, and posts a balanced entry debiting `cash` or `receivables` and crediting `crop_sales` (plus `storage` for drying fees) through `postLedgerEntry` (`src/farmbench/engine/markets.ts#sellSpotLot:376-502`, postings `:445-484`). `sellSpot` delegates to it (`markets.ts:337-373`).
+- Cash is reconciled to the ledger in the tool layer after the sale and after friction/queue charges (`src/farmbench/tools/registry/markets.ts:539-609`), and unit tests assert cash, inventory and `crop_sales` balances plus `assertLedgerBalanced` (`tests/unit/engine/markets-finance.test.ts:87-109`). [[lat.md/finance#Finance and capital#Ledger]]
+- Deferred-pay forward contracts settle into `receivables` via `sellSpotLot(..., 'receivables')`; the nightly market system collects processing receivables into cash (`src/farmbench/engine/marketing-contracts.ts:788-809`; `src/farmbench/engine/market-system.ts#settleDueProcessing:642-702`). Buyer standing is mutated on sale (`reputation.ts#recordSaleReputation:154`, called at `tools/registry/markets.ts:539-543`) and on delivery misses (`market-system.ts#applyDeliveryWindowMisses:568-635`). [[lat.md/marketing-channels#Marketing channels#Forward contracts and collections]]
+- NAV is computed from the same state and posted balances (`src/farmbench/engine/observe.ts:1243-1245` via `terminalNavCents`; `src/farmbench/engine/scoring.ts`), and a full 365-day scripted year completes and records opening/terminal NAV (`docs/reference/scripted-year-baseline.json`). [[lat.md/validity-evidence#Validity evidence#Baselines]]
+
+## What is broken or missing for an AI agent
+
+- **F-07 — no pulse-timing evidence exists.** The only committed fixed-seed artifact uses `scripted_farm_year`, whose sale rule is "sell the first available harvested lot" (`src/farmbench/runner/scripted.ts#findSaleLot:554-561`, `sell_spot` invoke `:586-603`); it never calls `get_market_prices` (no price read in `scripted.ts`). `docs/reference/scripted-year-baseline.json` records `harvestedCropLots: 1`, `profitable: false` and profitCents −5,634,594 / −5,100,325 / −4,928,778 for seeds 1/2/3. There is no driver, scenario or artifact for a seasonal-price-path strategy, so the persona's edge cannot be scored. [[lat.md/validity#Validity#Publication gates]]
+- **F-01/F-03 — even a perfect timing agent has little to capture.** The pre-harvest pulse precedes harvest and cross-season carry loses ~21–25% to nightly shrink ([stage 3](stage-3-seasonal-factor.md)); a premium-grade lot settles at its catalog-derived book value whenever that exceeds the graded quote ([stage 6](stage-6-timing-decision.md)). The seasonal factor's ±4%/−10% is inside the 1.2%/day crop noise, so observable close differences are weak.
+- **F-09 — runtime unreproducibility blocks confirmation.** The fixed-seed probe fails at CLI load with `EIO reading .../src/farmbench/cli.ts`; all available bun binaries exhibit the fault on `src/**`. No result is fabricated.
+- **Buyer standing is real but weakly linked to the seasonal price path.** `recordSaleReputation` responds to revenue size (`tools/registry/markets.ts:539-543`), so a higher realized close marginally lifts standing through `reputationPriceMultiplier` (`reputation.ts:61-63`), but there is no test asserting that a pulse-timed sale changes standing versus a fixed-day sale.
+
+## How to fix
+
+- Add a `seasonal_price_path` lifecycle driver/scenario that reads `get_market_prices` each evening, holds or sells based on the seasonal factor and lot book value, and publishes its seed-1 NAV band in `docs/reference/` with a `reference:year`-style check.
+- Add a fixed-seed counterfactual asserting a pulse-timed run beats `scripted_farm_year` on net cash/NAV, and that the extra cash is traceable to `crop_sales`/`cash` ledger entries (not merely a different random draw).
+- After F-01/F-03 land, rebalance fixed costs/household draw or raise pulse amplitude so a profitable fixed seed can exist, then enforce a published profitability floor in `scripts/check-reference-year.ts` and the V-gates (`src/farmbench/validity/gates.ts#evaluateValidityGates`). [[lat.md/validity#Validity#Calibration and performance]]
+- Add a regression test that a higher engine quote raises `sell_spot` revenue, `cashCents` and buyer score for the same lot, isolating the price path from yield effects.
+
+## Evidence
+
+`src/farmbench/engine/markets.ts#sellSpotLot:376-502`; `src/farmbench/tools/registry/markets.ts:539-609`; `tests/unit/engine/markets-finance.test.ts:87-109`; `src/farmbench/engine/marketing-contracts.ts:788-809`; `src/farmbench/engine/market-system.ts#settleDueProcessing:642-702,#applyDeliveryWindowMisses:568-635`; `src/farmbench/engine/reputation.ts#recordSaleReputation:154,#reputationPriceMultiplier:61-63`; `src/farmbench/runner/scripted.ts#findSaleLot:554-561,586-603`; `docs/reference/scripted-year-baseline.json:14-45`; `src/farmbench/engine/observe.ts:1243-1245`. Runtime seeded probe unavailable (environment EIO), see folder README.

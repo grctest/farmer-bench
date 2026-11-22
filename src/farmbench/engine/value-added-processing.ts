@@ -394,7 +394,14 @@ export function processValueAddedBatch(
   if (state.finance.cashCents < totalCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const outputKg = Math.round(batchKg * profile.yieldRatio * 100) / 100;
+  const consumedUnits = Number.isSafeInteger(source.quantity)
+    ? Math.min(
+        source.quantity,
+        Math.max(1, Math.round((source.quantity * batchKg) / sourceQuantityKg)),
+      )
+    : source.quantity;
+  const consumedKg = rawLotQuantityKg(source.unit, consumedUnits);
+  const outputKg = Math.max(1, Math.round(consumedKg * profile.yieldRatio));
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   // Value the finished lot at its published sale price rather than at the raw
   // per-kg value: the raw-per-kg rule destroyed value on high-yield-loss lines
@@ -402,7 +409,7 @@ export function processValueAddedBatch(
   // booked at what a conforming batch realises, so processing can pay for
   // its own labour and energy.
   const outputValueCents = Math.round(profile.salePriceCentsPerKg * outputKg);
-  const consumedUnits = (source.quantity * batchKg) / sourceQuantityKg;
+  const processedKgThisBatch = Math.round(consumedKg);
   const inventory = consumeInventoryQuantity(
     state.inventory,
     lotId,
@@ -419,7 +426,7 @@ export function processValueAddedBatch(
     producedDay: clock.day,
     shelfLifeDays: profile.shelfLifeDays,
     spoiled: false,
-    processedKg: Math.round(batchKg * 100) / 100,
+    processedKg: processedKgThisBatch,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -474,7 +481,10 @@ export function processValueAddedBatch(
             ...(valueAdded?.processedDayKey === dayKey
               ? valueAdded.processedTodayKgByLine
               : {}),
-            [lineId]: Math.round((processedKg + batchKg) * 100) / 100,
+            [lineId]: Math.min(
+              profile.capacityKgPerDay,
+              processedKg + processedKgThisBatch,
+            ),
           },
         },
       },
@@ -482,7 +492,7 @@ export function processValueAddedBatch(
     data: {
       id: batch.id,
       costCents: totalCostCents,
-      processedKg: Math.round(batchKg * 100) / 100,
+      processedKg: processedKgThisBatch,
       sourceLotId: source.id,
     },
   };

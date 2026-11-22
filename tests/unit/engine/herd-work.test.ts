@@ -74,7 +74,7 @@ describe('herd-work days', () => {
     }
   });
 
-  test('drench resistance accumulates with blanket dosing', async () => {
+  test('FEC-targeted rotated drench holds resistance; blanket dosing builds it', async () => {
     const state = await base();
     const herdId = state.livestock[0]?.id ?? '';
     const booked = scheduleHerdWorkDay(
@@ -96,9 +96,10 @@ describe('herd-work days', () => {
     );
     expect(drenched.ok).toBe(true);
     if (drenched.ok) {
+      expect(drenched.data['rotated']).toBe(true);
       expect(
         herdWorkFor(drenched.state).drenchResistance[herdId] ?? 0,
-      ).toBeGreaterThan(0);
+      ).toBe(0);
       expect(
         drenched.state.livestock[0]?.treatments?.length ?? 0,
       ).toBeGreaterThan(0);

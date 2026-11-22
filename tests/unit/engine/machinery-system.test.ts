@@ -6,7 +6,11 @@ import {
   accountBalanceCents,
   assertLedgerBalanced,
 } from '../../../src/farmbench/engine/ledger.ts';
-import { machineMaintenanceCostCents } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  fullConditionValueCents,
+  machineMaintenanceCostCents,
+  repairQuoteCents,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -255,7 +259,22 @@ describe('machinery system operating hours', () => {
       lastServiceEngineHours: 20,
       maintenanceScheduled: true,
     };
-    const costCents = machineMaintenanceCostCents(scheduledMachine);
+    const appliedGain = Math.max(0, 100 - scheduledMachine.condition);
+    const costCents = Math.max(
+      (appliedGain > 0
+        ? repairQuoteCents(
+            fullConditionValueCents(scheduledMachine),
+            appliedGain,
+            false,
+          )
+        : 0) +
+        machineMaintenanceCostCents({
+          ...scheduledMachine,
+          purchaseCostCents: 0,
+          resaleValueCents: 0,
+        }),
+      machineMaintenanceCostCents(scheduledMachine),
+    );
     const nightState = {
       ...state,
       clock: { ...state.clock, phase: 'night' as const },

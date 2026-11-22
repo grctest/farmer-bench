@@ -29,8 +29,6 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
-import { herdQuarantined } from '../../engine/livestock-disease.ts';
-import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
   processorDeliverySlots,
@@ -1395,44 +1393,37 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount },
           };
         }
-        if (herdQuarantined(herd)) {
-          return {
-            state,
-            code: 'QUARANTINE_BLOCK',
-            data: {
-              species,
-              herdId: herd.id,
-              pathogen: herd.disease?.pathogen,
-            },
-          };
-        }
-        const eligibility = checkLivestockSaleAllowed(
-          herd.id,
-          herd.treatments ?? [],
-          state.clock.ticks,
-        );
-        if (!eligibility.allowed) {
-          return {
-            state,
-            code: 'WITHDRAWAL_BLOCKED',
-            data: {
-              species,
-              herdId: herd.id,
-              withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
-              blockingTreatmentId: eligibility.blockingTreatmentId,
-            },
-          };
-        }
         const gate = saleGateForHerd(
           herd,
           herd.treatments ?? [],
           state.clock.ticks,
+          undefined,
+          {
+            ...(herd.movements === undefined
+              ? {}
+              : { movements: herd.movements }),
+            clockOrdinal: state.clock.yearIndex * 365 + state.clock.day,
+          },
         );
         if (!gate.allowed) {
           return {
             state,
             code: gate.code,
-            data: { species, herdId: herd.id, ...gate },
+            data: {
+              species,
+              herdId: herd.id,
+              ...gate,
+              ...(gate.code === 'STANDSTILL_BLOCK'
+                ? {
+                    daysRemaining: Math.ceil(
+                      gate.withdrawalTicksRemaining / 4,
+                    ),
+                  }
+                : {}),
+              ...(gate.code === 'QUARANTINE_BLOCK'
+                ? { pathogen: herd.disease?.pathogen }
+                : {}),
+            },
           };
         }
         const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;

@@ -35,6 +35,7 @@ import {
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
+import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
 import {
@@ -934,7 +935,15 @@ export function postWorkOrderCosts(
   wearHoursValue: number,
   postingClock: SimClock = state.clock,
 ): FarmState {
-  const fuelCents = Math.max(1, Math.round(fuelLitresValue * 100));
+  const fuelMultiplier = supplyShockPriceMultiplier(
+    state.supplyShocks?.records,
+    'fuel',
+    'diesel',
+  );
+  const fuelCents = Math.max(
+    1,
+    Math.round(fuelLitresValue * 100 * fuelMultiplier),
+  );
   const wearCents = Math.max(0, Math.round(wearHoursValue * 100));
   const total = fuelCents + wearCents;
   const entries: {

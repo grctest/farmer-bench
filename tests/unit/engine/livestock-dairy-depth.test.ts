@@ -449,7 +449,7 @@ describe('— livestock and dairy depth', () => {
     expect(full).toBeGreaterThan(0);
   });
 
-  test('tick dry-off stays at day 305 with a pre-calving notice', async () => {
+  test('tick dry-off uses the calibrated 245-day threshold with a notice', async () => {
     const { buildStartingState } = await import(
       '../../../src/farmbench/engine/scenario.ts'
     );
@@ -474,14 +474,14 @@ describe('— livestock and dairy depth', () => {
         seed: 'stream-c-dryoff',
       }) as FarmState;
     }
-    const milking = tickAt(303);
+    const milking = tickAt(243);
     expect(
       milking.livestock.find((herd) => herd.id === 'H-D01')?.productUnits ?? 0,
     ).toBeGreaterThan(0);
     expect(milking.notices.some((notice) => notice.code === 'DRY_OFF')).toBe(
       false,
     );
-    const dry = tickAt(304);
+    const dry = tickAt(244);
     expect(
       dry.livestock.find((herd) => herd.id === 'H-D01')?.productUnits ?? 0,
     ).toBe(0);

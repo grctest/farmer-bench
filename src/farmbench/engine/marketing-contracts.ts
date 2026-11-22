@@ -5,7 +5,12 @@ export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
 
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
-import { htaRollFeeCentsPerBu } from './calibrated-finance.ts';
+import {
+  htaRollFeeCentsPerBu,
+  htaShortfallCancellationFeeCentsPerBu,
+  minimumPricePremiumCentsPerBu,
+  minimumPriceServiceFeeCentsPerBu,
+} from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -333,7 +338,9 @@ export function signForwardContract(
     const feeCents = Math.max(
       1,
       Math.round(
-        (input.quantity * priceCentsPerUnit * MIN_PRICE_FEE_BPS) / 10_000,
+        input.quantity *
+          (minimumPricePremiumCentsPerBu() +
+            minimumPriceServiceFeeCentsPerBu()),
       ),
     );
     if (next.finance.cashCents < feeCents) {
@@ -892,6 +899,20 @@ export function settleDueForwardContracts(
         contract.buyer,
         defaultOutcome.netLossCents,
       );
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-FORWARD-SHORTFALL-${contract.id}`,
+            day: postingClock.day,
+            yearIndex: postingClock.yearIndex,
+            phase: postingClock.phase,
+            code: 'CONTRACT_DEFAULT',
+            message: `Forward contract ${contract.id} short by ${shortfallQuantity} bu; penalty ${penaltyCents}c, buyer ${contract.buyer} blacklisted`,
+          },
+        ],
+      };
     }
     if (revenueCents > 0 && shortfallQuantity === 0) {
       next = recordSaleReputation(next, contract.buyer, revenueCents);
@@ -1013,7 +1034,9 @@ export function contractCancelOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const feeCents = input.cancelFeeCents ?? 0;
+  const feeCents =
+    input.cancelFeeCents ??
+    Math.round(htaShortfallCancellationFeeCentsPerBu() * input.quantity);
   if (!Number.isSafeInteger(feeCents) || feeCents < 0) {
     throw new RangeError('cancel fee must be non-negative whole cents');
   }

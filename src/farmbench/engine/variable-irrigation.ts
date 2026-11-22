@@ -18,11 +18,18 @@ export interface VriZoneSettlement {
   readonly appliedMm: number;
   readonly effectiveMm: number;
   readonly acres: number;
+  readonly soilWaterMm?: number;
 }
 
 declare module './state/field-state.ts' {
   interface FieldState {
     readonly vriSettlement?: readonly VriZoneSettlement[];
+  }
+}
+
+declare module './state/realism-contracts.ts' {
+  interface ZoneState {
+    readonly soilWaterMm?: number;
   }
 }
 

@@ -31,7 +31,10 @@ import {
   postLedgerEntry,
 } from '../../engine/ledger.ts';
 import type { BreedingSpecies } from '../../engine/livestock-breeding.ts';
-import { appendGeneticsRecord } from '../../engine/livestock-cohorts.ts';
+import {
+  appendGeneticsRecord,
+  purchaseBirthDate,
+} from '../../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
@@ -986,10 +989,10 @@ export function buyLivestock(
     ];
   }
   let genetics = state.genetics;
-  const bornOrdinal =
-    state.clock.yearIndex * 365 + state.clock.day - (ageDays ?? 0);
-  const bornYearIndex = Math.floor(bornOrdinal / 365);
-  const bornDay = bornOrdinal - bornYearIndex * 365;
+  const { bornYearIndex, bornDay } = purchaseBirthDate(
+    state.clock,
+    ageDays ?? 0,
+  );
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
       id: `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-${headIndex + 1}`,

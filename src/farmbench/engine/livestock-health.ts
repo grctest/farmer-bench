@@ -35,6 +35,7 @@ export function recordTreatment(
   startedTick: number,
   withdrawalTicks: number,
   animalIds?: readonly string[],
+  idSuffix?: string,
 ): TreatmentRecord {
   if (groupId.length === 0 || product.length === 0) {
     throw new RangeError('treatment group and product must be non-empty');
@@ -49,7 +50,7 @@ export function recordTreatment(
     throw new RangeError('treatment animalIds exceeds the 100/head cap');
   }
   return {
-    id: `TRT-${groupId}-${startedTick}`,
+    id: `TRT-${groupId}-${startedTick}${idSuffix === undefined ? '' : `-${idSuffix}`}`,
     groupId,
     product,
     startedTick,

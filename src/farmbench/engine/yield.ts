@@ -126,6 +126,52 @@ export const WATER_STRESS_KY = {
 
 export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
 
+/** Maps a catalog crop id onto the calibrated Ky crop group. */
+export function waterStressCropIdFor(
+  cropId: string | undefined,
+): WaterStressCropId | undefined {
+  if (cropId === undefined) return undefined;
+  if (cropId === 'corn' || cropId === 'corn_early') return 'corn';
+  if (cropId === 'soybean') return 'soybean';
+  if (cropId === 'potato') return 'potato';
+  if (cropId === 'sugar_beet') return 'sugar_beet';
+  if (cropId === 'alfalfa') return 'alfalfa';
+  if (
+    cropId === 'winter_wheat' ||
+    cropId === 'spring_wheat' ||
+    cropId === 'barley' ||
+    cropId === 'oats' ||
+    cropId === 'rye'
+  ) {
+    return 'small_grain';
+  }
+  return undefined;
+}
+
+/** Maps a stand stage onto the calibrated Ky stage for a crop group. */
+export function waterStressStageFor(
+  cropId: WaterStressCropId | undefined,
+  stage: string | undefined,
+): string | undefined {
+  if (cropId === undefined || stage === undefined) return undefined;
+  if (cropId === 'corn') {
+    if (stage === 'vegetative') return 'V6_V12';
+    if (stage === 'flowering') return 'VT_R1';
+    if (stage === 'grain_fill') return 'R2_R5';
+  }
+  if (cropId === 'soybean') {
+    if (stage === 'flowering') return 'R1_R2';
+    if (stage === 'grain_fill') return 'R3_R5';
+  }
+  if (cropId === 'small_grain' && stage === 'flowering') {
+    return 'boot_anthesis';
+  }
+  if (cropId === 'potato' && stage === 'flowering') {
+    return 'tuber_initiation_bulking';
+  }
+  return undefined;
+}
+
 /** Ky for a crop/stage, falling back to the crop's overall value. */
 export function kyForCropStage(
   cropId: WaterStressCropId,

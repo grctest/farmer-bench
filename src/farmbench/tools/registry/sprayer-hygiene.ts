@@ -2,6 +2,7 @@
 // @lat: [[compliance-trade#Sprayer hygiene and changeover]]
 import {
   cleanSprayer,
+  contaminationFactor,
   disposeRinsate,
   hygieneFor,
   inventoryPesticide,
@@ -49,7 +50,16 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { machineId },
                 }
-              : { state, code: result.code, data: { machineId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    machineId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_sprayer register' }
+                      : {}),
+                  },
+                };
           }
           case 'clean': {
             const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -60,7 +70,16 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { machineId, costCents: result.data.costCents },
                 }
-              : { state, code: result.code, data: { machineId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    machineId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_sprayer register' }
+                      : {}),
+                  },
+                };
           }
           case 'rinsate': {
             const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -82,7 +101,16 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                     costCents: result.data.costCents,
                   },
                 }
-              : { state, code: result.code, data: { machineId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    machineId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_sprayer register' }
+                      : {}),
+                  },
+                };
           }
           case 'notify': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -104,7 +132,17 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { id: result.data.id, fieldId, apiaryId },
                 }
-              : { state, code: result.code, data: { fieldId, apiaryId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    apiaryId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_sprayer register' }
+                      : {}),
+                  },
+                };
           }
           case 'inventory': {
             const productId = stringArgAny(input, 'productId', 'product_id');
@@ -123,7 +161,16 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: { productId, quantityL },
                 }
-              : { state, code: result.code, data: { productId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    productId,
+                    ...(result.code === 'NOT_FOUND'
+                      ? { enablingTool: 'manage_sprayer register' }
+                      : {}),
+                  },
+                };
           }
           case 'status': {
             const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -144,6 +191,14 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                 })),
                 rinsateRecords: hygiene?.rinsate.length ?? 0,
                 pollinatorNotices: hygiene?.notices.length ?? 0,
+                contaminationByField: Object.fromEntries(
+                  Object.keys(hygiene?.contaminationByField ?? {}).map(
+                    (fieldId) => [
+                      fieldId,
+                      contaminationFactor(state, fieldId),
+                    ],
+                  ),
+                ),
                 storage: (hygiene?.storage ?? []).map((item) => ({
                   productId: item.productId,
                   expiryDay: item.expiryDay,

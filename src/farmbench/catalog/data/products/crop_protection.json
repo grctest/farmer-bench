@@ -9,7 +9,7 @@
       "base_price": { "amount_cents": 1850, "unit": "L" },
       "price_index": "chemical",
       "supplier_id": "chemical_dealer",
-      "notes": "Provisional; label rate 1.5 L/ac. Requires sprayer_applicator cert and 12h REI.",
+      "notes": "Provisional; recommended rate 1.5 L/ac, engine label maximum 2.5 L/ac. Requires sprayer_applicator cert and 12h REI.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {

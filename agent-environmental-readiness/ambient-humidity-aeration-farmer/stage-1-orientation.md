@@ -1,0 +1,30 @@
+# Stage 1 — Orientation
+
+The agent opens a run needing three readings before it can aerate: grain moisture, ambient temperature/humidity, and current aeration/storage state. Two of the three are reachable through public tools; the third is largely absent, and the aeration action's control arguments are missing from the advertised tool schema, so a schema-conformant agent cannot express the weather-aware plan.
+
+## What works
+
+- `get_inventory` is a live read-only tool (`src/farmbench/tools/registry/observe.ts#observeToolEntries:330-357`) that returns raw `state.inventory` lots through `optionalPage`, so each lot's `moisturePct`, `grade`, `wetHoldingHours`, `quantity` and `valueCents` are visible. This is the only place the agent can see grain moisture. [[lat.md/tool-catalog#Observation and memory]]
+- `get_weather_forecast` is registered (`src/farmbench/tools/registry/observe.ts:409-489`) and returns up to seven days of `forecastWeatherWithConfidence` points. The forecast shape carries `relativeHumidityPct` as a `ForecastInterval` (`src/farmbench/engine/weather.ts:66`, built at `:310-311`), so the agent can read a humidity outlook and choose an aeration window. [[lat.md/weather#Forecasts]]
+- `get_field_status` / `get_fields` expose field soil water, soil temperature, trafficability and GDD (`FieldObservation` at `src/farmbench/engine/observe.ts:173-190`; tools in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries:94`). [[lat.md/crops#Soil]]
+- `manage_storage` is registered and phase-available `M/A/E` (`src/farmbench/tools/registry/storage.ts#storageToolEntries:231-241`), so `estimate`, `dry_batch`, `aerate`, `prep_bin`, `enter_bin` and `move` are callable in every interactive phase; [[lat.md/simulation#Phase clock]] describes the four-phase day.
+
+## What is broken or missing for an AI agent
+
+- **`FieldObservation` has no grain-moisture or aeration fields.** The shape (`observe.ts:173-190`) contains soil water/temp/trafficability/GDD/stage/tillage/compaction/nitrate/residue/amendment/intercrop only — no `moisturePct`, `equilibriumMoisturePct`, `relativeHumidityPct`, `fanHours` or bin-aeration state. The consolidated `buildObservation` view therefore cannot tell the agent that its stored grain is wet or that a drying window is open. [[lat.md/tools#Observations]]
+- **`buildObservation` has no moisture/drying alert source.** The ~30 alert sources assembled at `observe.ts:936-969` include forage, greenhouse, water-ops, shop, market-rhythm, harvest-logistics and many others, but none for grain moisture, mycotoxin risk, aeration opportunity or wet-holding deadlines. The agent is never proactively told "aerate tonight", even though the persona's whole edge depends on it.
+- **The aeration controls are absent from the advertised tool schema.** `manage_storage` uses the generated fallback: `src/farmbench/tools/input-schema-fallbacks.json` lists keys such as `lotId`, `targetMoisturePct`, `rateCentsPerBu`, `availableHours`, `moisturePct`, `temperatureC`, but **not** `airTemperatureC`, `relativeHumidityPct`, `airflowHours`, `exchangeRatePerHour`, `capacityBuPerHour` or `fuelLitresPerBu`. `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:115-237`) does not add them either. The generated `inputSchema` is closed (`additionalProperties: false`, `src/farmbench/tools/registry.ts#fallbackInputSchema:233-247`), so a provider that honours the published schema cannot pass ambient humidity into the aeration action. [[lat.md/tool-domains#Schema fallbacks]]
+- **Dispatcher validation is inconsistent with that closed schema.** Generated tools get `validationInputSchema: validationSchemaFor(domain)` (`registry.ts:388`), whose non-`closed` form has no `additionalProperties: false` (`registry.ts:213-230`). So the engine would accept the hidden arguments if an out-of-band caller sent them — the schema, not the engine, is the blocker. No `enablingTool` hint is returned to guide the agent to the working invocation.
+- **The forecast's humidity confidence band is dropped when sensors narrow the outlook.** The sensor-narrowing branch of `get_weather_forecast` rebuilds `confidence` with only tMinC/tMaxC/precipMm/et0Mm/solarMj/windMs (`observe.ts:476-483`), omitting `relativeHumidityPct`; an agent with a weather sensor loses the RH uncertainty interval even though the point forecast keeps it.
+- The tool's own description undersells the mutation surface: `manage_storage` is described as "Estimate grain drying and storage" (`storage.ts:239-240`) even though its handlers mutate lots and post ledger entries.
+
+## How to fix
+
+- Add `lotMoisturePct`, `equilibriumMoisturePct`, `ambientRelativeHumidityPct`, `airTemperatureC`, `aerationRecommended`, `wetHoldingHours` and `dryingWindowOpen` to `FieldObservation` (`observe.ts:173-190`) and populate them in the builder from the new weather→lot seam (stage 3 fix).
+- Add `dryingAlerts()`/`aerationAlerts()` sources to `buildObservation` (`observe.ts:936-969`) with `enablingTool: 'manage_storage'` and the exact `action:'aerate', lotId, airTemperatureC, relativeHumidityPct, airflowHours` arguments.
+- Add the four aeration keys plus `capacityBuPerHour`/`fuelLitresPerBu` to `TOOL_ARG_KEYS_BY_NAME['manage_storage']` in `src/farmbench/tools/input-schema-fallbacks.json` (and regenerate), or give `manage_storage` a hand-written `inputSchema` declaring them. Align `validationSchemaFor('storage')` with the closed schema so advertised and enforced arguments agree.
+- Correct the `manage_storage` description to state that `dry_batch` and `aerate` mutate lots and charge cash, and include `relativeHumidityPct` in the sensor-narrowed forecast confidence object at `observe.ts:476-483`.
+
+## Evidence
+
+Source-verified: `observe.ts:173-190,330-357,409-489,476-483,936-969`; `observability.ts:94,830`; `weather.ts:66,310-311`; `storage.ts:231-241`; `input-schema-fallbacks.json` (`manage_storage`, `get_weather_forecast`); `input-schema-fallbacks.ts:115-237`; `registry.ts:213-247,388`. Runtime dispatcher probe unavailable (environment EIO), see folder README.

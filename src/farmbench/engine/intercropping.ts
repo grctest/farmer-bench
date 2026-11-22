@@ -9,11 +9,35 @@
 
 import { acresToHectares } from '../core/units.ts';
 import type { SimClock } from './clock.ts';
-import { PADDOCK_REST_DAYS_REQUIRED, RESIDUAL_MIN_CM } from './grazing.ts';
+import {
+  checkRotation,
+  grazePaddock,
+  type PaddockState,
+  PADDOCK_REST_DAYS_REQUIRED,
+  RESIDUAL_AFTER_GRAZE_CM,
+  RESIDUAL_MIN_CM,
+  restPaddockGrowth,
+} from './grazing.ts';
+import { auPerHeadForSpecies } from './housing-grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
 import { applyNutrients } from './soil.ts';
 import type { CoverGrazingRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
+import { dailyWeather } from './weather.ts';
+
+declare module './state/field-state.ts' {
+  interface CoverGrazingRecord {
+    readonly residualCm?: number;
+    readonly parasiteLoad?: number;
+    readonly forageCeilingKgHa?: number;
+    readonly overgrazed?: boolean;
+    readonly restDays?: number;
+  }
+  interface FieldState {
+    readonly coverGrazingPaddock?: PaddockState;
+  }
+}
 
 // @lat: [[crops#Intercropping and polyculture]]
 /** Published companion/cover profiles with provisional competition bands. */
@@ -56,6 +80,17 @@ export const FORAGE_KG_PER_HEAD_DAY = 25;
 /** manureKgHa returned per head per grazing day. */
 export const MANURE_KG_PER_HEAD_DAY = 12;
 
+/** Minimum standing cover forage left after a graze, in kg/ha. */
+export const MIN_COVER_FORAGE_KG_HA = RESIDUAL_MIN_CM * 100;
+
+/** Species that can graze standing cover. */
+export const RUMINANT_SPECIES: ReadonlySet<string> = new Set([
+  'beef_cow_calf',
+  'dairy_cow',
+  'feedlot',
+  'sheep',
+]);
+
 /** True when a string names a published companion crop. */
 export function isIntercropId(value: string): value is IntercropId {
   return Object.hasOwn(INTERCROP_PROFILES, value);
@@ -66,7 +101,14 @@ export type IntercropResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly fieldId: string; readonly costCents: number };
+      readonly data: {
+        readonly fieldId: string;
+        readonly costCents: number;
+        readonly forageConsumedKgHa?: number;
+        readonly feedValueCents?: number;
+        readonly overgrazed?: boolean;
+        readonly parasiteLoad?: number | undefined;
+      };
     }
   | { readonly ok: false; readonly code: string };
 
@@ -143,6 +185,46 @@ export function plantIntercrop(
   };
 }
 
+/** Builds the rotational-grazing paddock view of a companion field. */
+function coverPaddockFor(field: FieldState, clock: SimClock): PaddockState {
+  const forageKgHa = field.forageKgHa ?? 0;
+  const profile = INTERCROP_PROFILES[
+    field.intercrop?.companionId as IntercropId
+  ];
+  const ceilingMax =
+    field.coverGrazingPaddock?.forageCeilingMaxKgHa ??
+    Math.max(1, profile?.forageKgHa ?? forageKgHa);
+  let paddock: PaddockState = {
+    id: `COVER-${field.id}`,
+    acres: field.acres,
+    forageKgHa,
+    forageCeilingMaxKgHa: ceilingMax,
+    forageCeilingKgHa:
+      field.coverGrazingPaddock?.forageCeilingKgHa ?? ceilingMax,
+    restDays:
+      field.coverGrazingPaddock?.restDays ?? PADDOCK_REST_DAYS_REQUIRED,
+    residualCm:
+      field.coverGrazingPaddock?.residualCm ?? RESIDUAL_AFTER_GRAZE_CM,
+    parasiteLoad: field.coverGrazingPaddock?.parasiteLoad ?? 0,
+    fenceOk: field.coverGrazingPaddock?.fenceOk ?? true,
+    waterHeated: field.coverGrazingPaddock?.waterHeated ?? false,
+  };
+  const last = field.intercrop?.grazing.at(-1);
+  if (last !== undefined) {
+    const elapsed =
+      (clock.yearIndex - last.yearIndex) * 365 + clock.day - last.day;
+    if (elapsed > 0) {
+      paddock = restPaddockGrowth(paddock, {
+        days: elapsed,
+        cropYearDay: clock.day,
+        rainMm: 0,
+        nitrogenKgHa: 0,
+      }).paddock;
+    }
+  }
+  return paddock;
+}
+
 /** Grazes standing cover forage into a herd's feed reserve. */
 export function grazeCoverCrop(
   state: FarmState,
@@ -150,6 +232,7 @@ export function grazeCoverCrop(
   herdId: string,
   days: number,
   clock: SimClock,
+  seed = 'farmbench',
 ): IntercropResult {
   const fieldIndex = state.fields.findIndex(
     (candidate) => candidate.id === fieldId,
@@ -176,12 +259,23 @@ export function grazeCoverCrop(
   );
   const herd = state.livestock[herdIndex];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  if (!Number.isSafeInteger(herd.head) || herd.head < 1) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  if (!RUMINANT_SPECIES.has(herd.speciesId)) {
+    return { ok: false, code: 'UNSUPPORTED_SPECIES' };
+  }
+  const paddock = coverPaddockFor(field, clock);
+  const rotation = checkRotation(paddock, {
+    tMinC: dailyWeather(seed, clock.day).tMinC,
+  });
+  if (!rotation.ok) return { ok: false, code: rotation.code };
   const available = field.forageKgHa ?? 0;
-  if (available <= RESIDUAL_MIN_CM * 100) {
+  if (available <= MIN_COVER_FORAGE_KG_HA) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const consumedKgHa = Math.min(
-    available - RESIDUAL_MIN_CM * 100,
+    available - MIN_COVER_FORAGE_KG_HA,
     FORAGE_KG_PER_HEAD_DAY * herd.head * days,
   );
   if (consumedKgHa <= 0) return { ok: false, code: 'PRECONDITION_FAILED' };
@@ -192,6 +286,17 @@ export function grazeCoverCrop(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  const areaHa = acresToHectares(field.acres);
+  const auPerHead = auPerHeadForSpecies(herd.speciesId);
+  const graze = grazePaddock(paddock, {
+    head: herd.head,
+    auPerHead,
+    dailyForageKgPerAu:
+      Math.round(
+        (consumedKgHa * areaHa * 100) / (herd.head * auPerHead * days),
+      ) / 100,
+    days,
+  });
   const manureKgHa = MANURE_KG_PER_HEAD_DAY * herd.head * days;
   const record: CoverGrazingRecord = {
     id: `GRAZE-${fieldId}-${clock.yearIndex}-${clock.day}-${intercrop.grazing.length + 1}`,
@@ -200,23 +305,35 @@ export function grazeCoverCrop(
     day: clock.day,
     forageConsumedKgHa: Math.round(consumedKgHa),
     manureKgHa: Math.round(manureKgHa),
+    residualCm: Math.round(graze.paddock.residualCm * 100) / 100,
+    parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
+    forageCeilingKgHa: Math.round(graze.paddock.forageCeilingKgHa * 100) / 100,
+    overgrazed: graze.overgrazed,
+    restDays: 0,
   };
-  const areaHa = acresToHectares(field.acres);
   const fields = [...state.fields];
   fields[fieldIndex] = {
     ...field,
     soil: applyNutrients(field.soil, {
       nitrogenKgHa: Math.round(manureKgHa * 0.02 * 100) / 100,
     }),
-    forageKgHa: Math.round((available - consumedKgHa) * 100) / 100,
+    forageKgHa: Math.round(graze.paddock.forageKgHa * 100) / 100,
+    coverGrazingPaddock: graze.paddock,
     intercrop: { ...intercrop, grazing: [...intercrop.grazing, record] },
   };
+  const addedFeedKg = consumedKgHa * areaHa;
   const livestock = [...state.livestock];
   livestock[herdIndex] = {
     ...herd,
     feedReserveKg:
-      Math.round(((herd.feedReserveKg ?? 0) + consumedKgHa * areaHa) * 100) /
-      100,
+      Math.round(((herd.feedReserveKg ?? 0) + addedFeedKg) * 100) / 100,
+    feedReserveValueCents:
+      Math.round(
+        (herd.feedReserveValueCents ?? 0) +
+          addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      ),
+    manureKg:
+      Math.round(((herd.manureKg ?? 0) + manureKgHa * areaHa) * 100) / 100,
   };
   const paid = pay(
     state,
@@ -228,7 +345,15 @@ export function grazeCoverCrop(
   return {
     ok: true,
     state: { ...paid, fields, livestock },
-    data: { fieldId, costCents },
+    data: {
+      fieldId,
+      costCents,
+      forageConsumedKgHa: record.forageConsumedKgHa,
+      feedValueCents:
+        Math.round(addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG),
+      overgrazed: graze.overgrazed,
+      parasiteLoad: record.parasiteLoad,
+    },
   };
 }
 
@@ -281,6 +406,22 @@ export function terminateIntercrop(
     state: { ...state, fields },
     data: { fieldId, costCents: 0 },
   };
+}
+
+/** True when a standing companion is old enough to terminate. */
+export function coverTerminationReady(
+  field: FieldState,
+  clock: SimClock,
+): boolean {
+  const intercrop = field.intercrop;
+  if (intercrop === undefined || intercrop.terminatedYearIndex !== undefined) {
+    return false;
+  }
+  const age =
+    (clock.yearIndex - intercrop.plantedYearIndex) * 365 +
+    clock.day -
+    intercrop.plantedDay;
+  return age >= INTERCROP_MIN_TERMINATION_AGE_DAYS;
 }
 
 /** Crop-quality multiplier from an active companion crop (1 when none). */

@@ -31,6 +31,7 @@ import {
 } from '../../engine/livestock-disease.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
+  arrivalStandstill,
   disposalClock,
   LATE_DISPOSAL_FINE_CENTS,
   SHEAR_HEAT_RELIEF_MONTHS,
@@ -612,6 +613,28 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
+        const arrival = arrivalStandstill(
+          herd.movements,
+          state.clock.yearIndex * 365 + state.clock.day,
+        );
+        if (arrival.blocked) {
+          return {
+            state,
+            code: arrival.code,
+            data: {
+              herdId,
+              daysRemaining: arrival.daysRemaining,
+              reason: arrival.note,
+            },
+          };
+        }
+        if (herdQuarantined(herd)) {
+          return {
+            state,
+            code: 'QUARANTINE_BLOCK',
+            data: { herdId, pathogen: herd.disease?.pathogen },
+          };
+        }
         {
           const scope = parseAnimalScope(input, herd);
           if (scope.error !== undefined) {
@@ -831,6 +854,21 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         );
         if (!gate.allowed) {
           return { state, code: gate.code, data: { herdId, ...gate } };
+        }
+        const arrival = arrivalStandstill(
+          herd.movements,
+          state.clock.yearIndex * 365 + state.clock.day,
+        );
+        if (arrival.blocked) {
+          return {
+            state,
+            code: arrival.code,
+            data: {
+              herdId,
+              daysRemaining: arrival.daysRemaining,
+              reason: arrival.note,
+            },
+          };
         }
         if (herdQuarantined(herd)) {
           return {

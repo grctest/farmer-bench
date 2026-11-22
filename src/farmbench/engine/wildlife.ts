@@ -191,16 +191,22 @@ export function wildlifeObservation(
   noiseMultiplier = 1,
 ): Readonly<Record<string, number>> {
   const truth = wildlifePressure(seed, clock, field);
+  if (WILDLIFE_IDS.every((id) => (truth[id] ?? 0) === 0)) {
+    return Object.fromEntries(WILDLIFE_IDS.map((id) => [id, 0]));
+  }
   const phase = rngPhaseCoordinate(
     clock.yearIndex,
     'wildlife',
     'scout',
     field.id,
   );
+  const clampedNoise = Number.isFinite(noiseMultiplier)
+    ? Math.min(2, Math.max(0.5, noiseMultiplier))
+    : 1;
   const values: Record<string, number> = {};
   for (const [index, id] of WILDLIFE_IDS.entries()) {
     const raw = uniform(seed, 'wildlife', clock.day, phase, 20 + index);
-    const noise = (raw - 0.5) * 0.5 * Math.max(0, noiseMultiplier);
+    const noise = (raw - 0.5) * 0.5 * clampedNoise;
     values[id] = Math.max(
       0,
       Math.min(1, Math.round(((truth[id] ?? 0) + noise) * 100) / 100),
@@ -347,7 +353,9 @@ export function installWildlifeControl(
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   const profile = WILDLIFE_CONTROLS[controlId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
-  const controls = field.wildlife?.controls ?? [];
+  const controls = (field.wildlife?.controls ?? []).filter(
+    (control) => controlEfficacy(control, clock) > 0,
+  );
   if (controls.length >= MAX_WILDLIFE_CONTROLS_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -417,7 +425,11 @@ export function recordWildlifeObservation(
   if (Object.keys(values).some((key) => !isWildlifeId(key))) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
-  const observations = field.wildlife?.observations ?? [];
+  const observations = (field.wildlife?.observations ?? []).filter(
+    (record) =>
+      (clock.yearIndex - record.yearIndex) * 365 + clock.day - record.day <=
+      WILDLIFE_OBSERVATION_MAX_AGE_DAYS,
+  );
   if (observations.length >= MAX_WILDLIFE_OBSERVATIONS_PER_FIELD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -444,12 +456,14 @@ export function wildlifeAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly requires?: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    requires?: string;
   }[] = [];
   for (const field of state.fields) {
     if (field.wildlife === undefined) continue;
@@ -470,6 +484,16 @@ export function wildlifeAlerts(state: FarmState): readonly {
       message: `Wildlife pressure ${Math.round(pressure * 100)}% on ${field.id}${species === undefined ? '' : ` (${species[0]})`}; use ${enablingTool}`,
       severity: pressure >= 0.55 ? 'high' : 'medium',
     });
+    const complaint = wildlifeCropDamageComplaint(field, state.clock);
+    if (complaint !== null) {
+      alerts.push({
+        id: `wildlife:${field.id}:crop_damage`,
+        kind: 'event',
+        message: `Observed wildlife pressure ${Math.round(complaint.pressure * 100)}% is damaging neighbouring crops; file a crop_damage complaint with file_complaint`,
+        severity: 'high',
+        requires: 'file_complaint',
+      });
+    }
   }
   return alerts;
 }

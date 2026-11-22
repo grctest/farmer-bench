@@ -524,3 +524,36 @@ export function applyStorageShrink(
 ): number {
   return Math.max(0, Math.round(quantity * (1 - shrinkRate)));
 }
+
+/** Grain grade ladder used when Night shrink ages a stored lot. */
+const GRAIN_AGE_LADDER: readonly string[] = [
+  'US No. 1',
+  'US No. 2',
+  'US No. 3',
+  'feed',
+];
+
+/**
+ * Ages a stored grain grade from cumulative storage loss and tonight's shrink.
+ * Only recognized US-number grades move; specialty grades are left untouched so
+ * malting/identity-preserved lots keep their contract designation.
+ */
+export function grainGradeAfterAging(
+  grade: string | null | undefined,
+  cumulativeLossPct: number,
+  nightlyShrinkShare: number,
+): string | null | undefined {
+  if (grade === null || grade === undefined) return grade;
+  const index = GRAIN_AGE_LADDER.indexOf(grade);
+  if (index < 0) return grade;
+  const cumulative = Math.max(
+    0,
+    Number.isFinite(cumulativeLossPct) ? cumulativeLossPct : 0,
+  );
+  const nightly = Math.max(
+    0,
+    Number.isFinite(nightlyShrinkShare) ? nightlyShrinkShare : 0,
+  );
+  const steps = Math.floor(cumulative * 10 + nightly * 1000);
+  return GRAIN_AGE_LADDER[Math.min(GRAIN_AGE_LADDER.length - 1, index + steps)];
+}

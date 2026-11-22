@@ -109,6 +109,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 data: {
                   costCents: result.costCents,
                   premiumCents: result.revenueCents,
+                  lotId: result.lotId,
                 },
               }
             : { state, code: result.code, data: {} };
@@ -301,8 +302,20 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             },
             context,
           );
-          if (fertilized.code !== 'OK' && fertilized.code !== 'QUEUED')
-            return fertilized;
+          if (fertilized.code !== 'OK' && fertilized.code !== 'QUEUED') {
+            const productId = stringArgAny(input, 'productId', 'product_id');
+            return {
+              state,
+              code: 'INSUFFICIENT_INVENTORY',
+              data: {
+                ...asRecord(fertilized.data),
+                fieldId,
+                order_input: productId,
+                codeHint: 'NEEDS_INPUT_DELIVERY',
+                reason: 'fertilizer could not be booked; irrigation was not committed',
+              },
+            };
+          }
           const irrigationId = (irrigated.data as { id?: string }).id;
           const fertilizerId = (fertilized.data as { id?: string }).id;
           return {

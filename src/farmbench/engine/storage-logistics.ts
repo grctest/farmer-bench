@@ -464,3 +464,26 @@ export function binMixingSpoilageShare(spreadPct: number): number {
   if (spreadPct <= BIN_MOISTURE_SPREAD_LIMIT_PCT) return 0;
   return Math.min(0.25, (spreadPct - BIN_MOISTURE_SPREAD_LIMIT_PCT) * 0.04);
 }
+
+export function binSpoilageLossBu(
+  quantity: number,
+  days: number,
+  ratePerDay: number,
+  prepMultiplier: number = 1,
+  mixingShare: number = 0,
+): number {
+  if (!Number.isFinite(mixingShare) || mixingShare < 0 || mixingShare > 0.25) {
+    throw new RangeError('mixing spoilage share must be between 0 and 0.25');
+  }
+  const baseline = grainQualityDecayBu(
+    quantity,
+    days,
+    ratePerDay,
+    prepMultiplier,
+  );
+  const extra = Math.round(quantity * mixingShare * prepMultiplier);
+  if (!Number.isSafeInteger(extra)) {
+    throw new RangeError('mixing spoilage exceeds the safe integer range');
+  }
+  return Math.min(quantity, baseline + extra);
+}

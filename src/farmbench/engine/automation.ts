@@ -1,4 +1,6 @@
 /** Executes standing Night rules against existing engine seams. */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import {
   AUTOMATION_ASSET_PROFILES,
   assetForRule,
@@ -9,7 +11,8 @@ import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
-import { advanceProtectedNight } from './protected-cultivation.ts';
+import { AUTO_CANCEL_PAUSED_DAYS } from './scheduler/carry-over.ts';
+import { cancelWorkOrder } from './scheduler/work-orders.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -62,9 +65,7 @@ export function runNightAutomations(
   readonly executions: readonly AutomationExecution[];
 } {
   let next = advanceSuccessionNight(
-    advanceProtectedNight(
-      advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
-    ),
+    advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
     clock,
   );
   const rules = state.automation?.rules ?? [];
@@ -94,6 +95,58 @@ export function runNightAutomations(
           applied: false,
           reason: 'above_threshold',
         });
+        continue;
+      }
+      const ttlTicks = AUTO_CANCEL_PAUSED_DAYS * PHASES_PER_DAY;
+      const stale = next.workOrders.filter(
+        (order) =>
+          order.fieldId === field.id &&
+          order.operation === 'irrigate_run' &&
+          order.status === 'proposed' &&
+          clock.ticks - order.createdTick >= ttlTicks,
+      );
+      if (stale.length > 0) {
+        const staleIds = new Set(stale.map((order) => order.id));
+        next = {
+          ...next,
+          workOrders: next.workOrders.map((order) =>
+            staleIds.has(order.id)
+              ? cancelWorkOrder(order, 'automation_stale')
+              : order,
+          ),
+        };
+        executions.push({
+          ruleId: rule.id,
+          kind: rule.kind,
+          applied: false,
+          reason: 'automation_stale',
+        });
+      }
+      if (!powerAvailable(next)) {
+        executions.push({
+          ruleId: rule.id,
+          kind: rule.kind,
+          applied: false,
+          reason: 'power_unavailable',
+        });
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `IRRIGATION_POWER_UNAVAILABLE-${rule.id}-${clock.yearIndex}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'IRRIGATION_POWER_UNAVAILABLE',
+              message:
+                'Irrigation automation skipped: power unavailable; install or refuel a generator with buy_automation',
+            },
+          ],
+        };
         continue;
       }
       const pending = next.workOrders.some(

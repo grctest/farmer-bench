@@ -7,11 +7,14 @@ import {
   isTrainingSystem,
   PERENNIAL_PROFILES,
   perennialBlockAlerts,
+  perennialBlockValueCents,
   pruneBlock,
   recordBlockYield,
   removeBlock,
   sellPerennialFruitLot,
   thinFruit,
+  TRAINING_SYSTEM_FACTORS,
+  type TrainingSystem,
 } from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -20,15 +23,6 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
-
-const TRAINING_SYSTEM_FACTORS: Readonly<
-  Record<string, { readonly yieldFactor: number; readonly costFactor: number }>
-> = {
-  open_center: { yieldFactor: 1, costFactor: 1 },
-  vertical_shoot: { yieldFactor: 1.08, costFactor: 1.05 },
-  pergola: { yieldFactor: 1.15, costFactor: 1.18 },
-  spur_pruned: { yieldFactor: 0.96, costFactor: 0.92 },
-};
 
 /** Care-window disclosure attached to care successes and rejections. */
 function careWindowData(
@@ -314,14 +308,14 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                 ? null
                 : Math.max(0, profile.bearingAgeYears - ageYears);
             const trainingFactors =
-              TRAINING_SYSTEM_FACTORS[block.trainingSystem];
+              TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem];
             const salvageValueCents =
               profile === undefined
                 ? null
-                : Math.round(
-                    field.acres *
-                      profile.establishmentCostCentsPerAcre *
-                      (trainingFactors?.costFactor ?? 1),
+                : perennialBlockValueCents(
+                    field,
+                    block.cropId as keyof typeof PERENNIAL_PROFILES,
+                    block.trainingSystem as TrainingSystem,
                   );
             const costVsRealizableValue =
               profile === undefined

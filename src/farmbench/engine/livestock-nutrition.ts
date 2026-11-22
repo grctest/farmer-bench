@@ -12,13 +12,19 @@ import type {
   InventoryLotState,
 } from './state/types.ts';
 
+declare module './state/herd-care-state.ts' {
+  interface HerdColostrumState {
+    readonly newborns?: number;
+  }
+}
+
 // @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** Shared mineral kg per head day constant used across livestock nutrition calculations. */
 export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 /** Shared colostrum litres per calf constant used across livestock nutrition calculations. */
 export const COLOSTRUM_LITRES_PER_CALF = 2;
 /** Shared colostrum window days constant used across livestock nutrition calculations. */
-export const COLOSTRUM_WINDOW_DAYS = 1;
+export const COLOSTRUM_WINDOW_DAYS = 2;
 /** Fallback forage allowance for ration-fed species with no hay/silage ration. */
 const RATION_FED_FORAGE_KG_PER_HEAD_DAY = 0.1;
 /** Representative mid-winter crop year day used for the forage allowance. */
@@ -130,6 +136,13 @@ export function applyMineralTick(input: {
     clearedFlag: dose.clearsFlag,
   };
 }
+export function deficiencySeverity(flags: readonly string[] | undefined): number {
+  const real = (flags ?? []).filter(
+    (flag) => flag.length > 0 && flag !== 'minerals low',
+  );
+  return Math.round(Math.min(1, real.length / 3) * 1000) / 1000;
+}
+
 /** Structured mineral status exchanged between livestock nutrition callers. */
 export interface MineralStatus {
   readonly inventoryKg: number;
@@ -283,6 +296,7 @@ export interface ColostrumStatus {
   readonly reserveL: number;
   readonly calvesFed: number;
   readonly calvesMissed: number;
+  readonly newborns: number;
   readonly ageDays: number | null;
 }
 
@@ -303,7 +317,25 @@ export function colostrumStatus(
     reserveL: colostrum?.reserveL ?? 0,
     calvesFed: colostrum?.calvesFed ?? 0,
     calvesMissed: colostrum?.calvesMissed ?? 0,
+    newborns: Math.max(0, Math.floor(colostrum?.newborns ?? 0)),
     ageDays,
+  };
+}
+
+export function colostrumMortalityInputs(
+  herd: HerdState,
+  clock: { yearIndex: number; day: number },
+): { readonly neonatalCover: number; readonly newbornShare: number } {
+  const status = colostrumStatus(herd, clock);
+  if (!status.windowOpen || status.newborns <= 0) {
+    return { neonatalCover: 1, newbornShare: 0 };
+  }
+  return {
+    neonatalCover: Math.max(
+      0,
+      Math.min(1, status.calvesFed / status.newborns),
+    ),
+    newbornShare: Math.max(0, Math.min(1, status.newborns / Math.max(1, herd.head))),
   };
 }
 
@@ -314,11 +346,16 @@ export function recordHerdBirth(
   reserveL?: number,
 ): HerdState {
   const prior = herd.colostrum ?? {};
+  const litres = Math.max(0, reserveL ?? 0);
   const colostrum: HerdColostrumState = {
     ...prior,
-    reserveL: (prior.reserveL ?? 0) + Math.max(0, reserveL ?? 0),
+    reserveL: (prior.reserveL ?? 0) + litres,
     lastBirthYearIndex: clock.yearIndex,
     lastBirthDay: clock.day,
+    newborns: Math.max(
+      prior.newborns ?? 0,
+      Math.round(litres / COLOSTRUM_LITRES_PER_CALF),
+    ),
   };
   return { ...herd, colostrum };
 }
@@ -351,7 +388,11 @@ export function giveColostrum(
       reason: 'no birth inside the colostrum window',
     };
   }
-  const calves = Math.max(1, Math.floor(input.calves ?? 1));
+  const requestedCalves = Math.max(1, Math.floor(input.calves ?? 1));
+  const calves =
+    status.newborns > 0
+      ? Math.min(requestedCalves, status.newborns)
+      : requestedCalves;
   const litresPerCalf = Math.max(
     0.1,
     input.litresPerCalf ?? COLOSTRUM_LITRES_PER_CALF,
@@ -563,6 +604,8 @@ export function applyCopperPoisoning(
       `${COPPER_DISEASE_ID}:${assessment.severity}:${quantityKg}kg:sheep-mismatch`,
       Math.max(0, Math.floor(currentTick)),
       assessment.withdrawalTicks,
+      undefined,
+      `copper-${quantityKg}kg`,
     );
     return {
       herd: {

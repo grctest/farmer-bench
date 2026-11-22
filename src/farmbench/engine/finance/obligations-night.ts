@@ -180,6 +180,8 @@ export function upcomingObligationItems(
   }
   for (const agreement of state.leases?.agreements ?? []) {
     if (agreement.terminated) continue;
+    const structure = agreement.structure ?? 'fixed';
+    if (structure === 'flex' || structure === 'crop_share') continue;
     for (
       let yearIndex = state.clock.yearIndex;
       yearIndex <= state.clock.yearIndex + 1;

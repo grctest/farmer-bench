@@ -21,6 +21,55 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+function derivedFec(state: FarmState, sessionId: string): {
+  readonly fecEpg: number;
+  readonly daysSinceFec: number;
+} | null {
+  const session = herdWorkFor(state).sessions.find(
+    (entry) => entry.id === sessionId,
+  );
+  if (session === undefined) return null;
+  const herd = state.livestock.find((entry) => entry.id === session.herdId);
+  if (herd === undefined) return null;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const daysFrom = (yearIndex: number, day: number) =>
+    Math.max(0, now - (yearIndex * 365 + day));
+  const parasite = herd.parasiteProgramme;
+  if (
+    parasite !== undefined &&
+    parasite.fecEpg !== undefined &&
+    parasite.lastFecYearIndex !== undefined &&
+    parasite.lastFecDay !== undefined
+  ) {
+    return {
+      fecEpg: parasite.fecEpg,
+      daysSinceFec: daysFrom(parasite.lastFecYearIndex, parasite.lastFecDay),
+    };
+  }
+  const diagnostic = (herd.healthProgramme?.tasks ?? [])
+    .filter(
+      (task) =>
+        task.kind === 'fec' &&
+        task.status === 'complete' &&
+        task.result !== undefined &&
+        task.lastDoneYearIndex !== undefined &&
+        task.lastDoneDay !== undefined,
+    )
+    .sort((left, right) =>
+      (right.lastDoneYearIndex ?? 0) * 365 +
+        (right.lastDoneDay ?? 0) -
+        ((left.lastDoneYearIndex ?? 0) * 365 + (left.lastDoneDay ?? 0)),
+    )[0];
+  if (diagnostic === undefined) return null;
+  return {
+    fecEpg: Math.round((diagnostic.result ?? 0) * 1500),
+    daysSinceFec: daysFrom(
+      diagnostic.lastDoneYearIndex ?? 0,
+      diagnostic.lastDoneDay ?? 0,
+    ),
+  };
+}
+
 /** Single entry point for the opt-in herd-work domain. */
 export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -44,7 +93,8 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
         switch (action) {
           case 'schedule': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
-            const kind = stringArgAny(input, 'kind');
+            const rawKind = stringArgAny(input, 'kind');
+            const kind = rawKind === 'trim' ? 'hoof_trim' : rawKind;
             if (!(kind in HERD_WORK_KINDS)) {
               return { state, code: 'VALIDATION_ERROR', data: { kind } };
             }
@@ -75,7 +125,8 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
                 }
               : { state: result.state, code: result.code, data: { sessionId } };
           }
-          case 'trim': {
+          case 'trim':
+          case 'hoof_trim': {
             const sessionId = stringArgAny(input, 'sessionId', 'session_id');
             const result = runHoofTrimSession(state, sessionId);
             return result.ok
@@ -89,8 +140,13 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
           case 'drench': {
             const sessionId = stringArgAny(input, 'sessionId', 'session_id');
             const product = stringArgAny(input, 'product', 'product_id');
-            const fecEpg = numberArg(input, 'fecEpg', 0);
-            const daysSinceFec = numberArg(input, 'daysSinceFec', 99);
+            const derived = derivedFec(state, sessionId);
+            const fecEpg = numberArg(input, 'fecEpg', derived?.fecEpg ?? 0);
+            const daysSinceFec = numberArg(
+              input,
+              'daysSinceFec',
+              derived?.daysSinceFec ?? 99,
+            );
             const result = runDrenchDecision(
               state,
               sessionId,

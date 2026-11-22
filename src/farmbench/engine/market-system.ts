@@ -23,9 +23,9 @@ import {
 } from './ledger.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
-  applyStorageShrink,
   createMarketState,
   FUTURES_MAINTENANCE_MARGIN_RATE,
+  grainGradeAfterAging,
   marketPrice,
   stepMarketPrices,
 } from './markets.ts';
@@ -36,6 +36,7 @@ import type { FarmState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
   BIN_PREP_MULTIPLIER_UNPREPPED,
+  binSpoilageLossBu,
   binPrepSpoilageMultiplier,
   grainQualityDecayBu,
   siloHeatingLossBu,
@@ -193,8 +194,6 @@ export function createMarketSystem(
         // the silo-heating loss, unprepped realism_v1 lots via calibrated
         // grain-quality decay, and staged lots held outside a bushel bin via
         // open-air exposure loss for the Night they wait.
-        const prepGated =
-          (next.runConfig?.rulesetId ?? 'standard') === 'realism_v1';
         // Provisional warm-grain assumption for the heating predicate: moist
         // grain held past its wet window is treated as warm, since lots carry
         // no temperature probe.
@@ -215,7 +214,7 @@ export function createMarketSystem(
             ? structuresById.get(lot.storageStructureId as string)
             : undefined;
           const prepMultiplier =
-            (prepGated ? binPrepSpoilageMultiplier(structure, clock) : 1) *
+            binPrepSpoilageMultiplier(structure, clock) *
             (stored ? failedStorageSpoilageFactor(state) : 1);
           // Staged outdoors: harvested grain with a recorded moisture that
           // sits unstored through the Night waits out a staging delay and
@@ -227,9 +226,7 @@ export function createMarketSystem(
             structure.capacityUnit !== lot.unit;
           const wetBin = stored && lot.wetHoldingLimitHours !== undefined;
           const poorPrep =
-            stored &&
-            prepGated &&
-            prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED;
+            stored && prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED;
           let quantity: number;
           if (stagedOutdoor) {
             const loss = openAirExposureLossBu(
@@ -273,13 +270,29 @@ export function createMarketSystem(
             );
             quantity = lot.quantity - loss;
           } else {
-            quantity = applyStorageShrink(lot.quantity, 0.001 * prepMultiplier);
+            const loss = binSpoilageLossBu(
+              lot.quantity,
+              1,
+              0.001,
+              prepMultiplier,
+            );
+            quantity = lot.quantity - loss;
           }
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),
           );
           shrinkageCents += lot.valueCents - valueCents;
-          return { ...lot, quantity, valueCents };
+          const agedGrade = grainGradeAfterAging(
+            lot.grade,
+            lot.storageQuality?.storageLossPct ?? 0,
+            (lot.quantity - quantity) / Math.max(1, lot.quantity),
+          );
+          return {
+            ...lot,
+            quantity,
+            valueCents,
+            grade: agedGrade === undefined ? lot.grade : agedGrade,
+          };
         });
         next = {
           ...next,
@@ -529,6 +542,24 @@ export function createMarketSystem(
   };
 }
 
+/** Published per-bushel cash penalty for a missed delivery window. */
+export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
+
+/** Funds key recording unpenalized missed bushels for a buyer. */
+export function deliveryMissKey(buyer: string): string {
+  return `delivery_miss:${buyer}`;
+}
+
+/** Cash penalty still owed to a buyer from missed delivery windows. */
+export function deliveryMissPenaltyCents(
+  funds: Readonly<Record<string, number>> | undefined,
+  buyer: string,
+): number {
+  const bushels = funds?.[deliveryMissKey(buyer)] ?? 0;
+  if (!Number.isFinite(bushels) || bushels <= 0) return 0;
+  return Math.round(bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
+}
+
 /**
  * Closes delivery bookings whose window has passed without a haul. A missed
  * buyer window lowers that buyer's standing; the booking is removed so the
@@ -578,9 +609,19 @@ export function applyDeliveryWindowMisses(
     });
   }
   const missedIds = new Set(missed.map((item) => item.id));
+  const missFunds = { ...(state.programsState?.funds ?? {}) };
+  for (const item of missed) {
+    const buyer = item.productId ?? 'elevator';
+    const key = deliveryMissKey(buyer);
+    missFunds[key] = (missFunds[key] ?? 0) + (item.quantity ?? 0);
+  }
   return {
     ...state,
     scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: missFunds,
+    },
     notices,
     extendedSystems: {
       ...state.extendedSystems,

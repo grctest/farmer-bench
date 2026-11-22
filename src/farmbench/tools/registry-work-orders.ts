@@ -30,7 +30,10 @@ import {
   extractSprayTicketFields,
   sprayTicketEffectFields,
 } from '../engine/spray-ticket-terms.ts';
-import { changeoverReason } from '../engine/sprayer-hygiene.ts';
+import {
+  changeoverReason,
+  pollinatorNoticeActive,
+} from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   appendInstructionAudit,
@@ -38,6 +41,7 @@ import {
   scoreWorkInstruction,
 } from '../engine/task-assignments.ts';
 import {
+  applyWinteriseCompletion,
   hasIrrigationSystem,
   winterisationStatus,
 } from '../engine/water-rights.ts';
@@ -154,7 +158,9 @@ import {
 } from './registry-work-order-zones.ts';
 import {
   applySprayLabelChecks,
+  checkStandardSprayBlocks,
   checkZoneSprayBlocks,
+  type ZoneSprayLegalContext,
 } from './work-order-label-checks.ts';
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
@@ -851,6 +857,28 @@ export function createFertilizerWorkOrder(
   };
 }
 
+function sprayLegalContext(input: Record<string, unknown>): ZoneSprayLegalContext {
+  const harvestDay = input['harvestDay'] ?? input['harvest_day'];
+  const hoursSinceApplication =
+    input['hoursSinceApplication'] ?? input['hours_since_application'];
+  const plantBackElapsedDays =
+    input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
+  const distanceToSensitiveM =
+    input['distanceToSensitiveM'] ?? input['distance_to_sensitive_m'];
+  return {
+    ...(typeof harvestDay === 'number' ? { harvestDay } : {}),
+    ...(typeof hoursSinceApplication === 'number'
+      ? { hoursSinceApplication }
+      : {}),
+    ...(typeof plantBackElapsedDays === 'number'
+      ? { plantBackElapsedDays }
+      : {}),
+    ...(typeof distanceToSensitiveM === 'number'
+      ? { distanceToSensitiveM }
+      : {}),
+  };
+}
+
 /** Creates a crop-protection spray work order backed by delivered inventory. */
 export function createSprayWorkOrder(
   state: FarmState,
@@ -902,7 +930,8 @@ export function createSprayWorkOrder(
     stringArgAny(input, 'machineId', 'machine_id') ||
     stringArgAny(input, 'implementId', 'implement_id');
   const changeover = changeoverReason(state, sprayerMachineId, productId);
-  const uncleanOverride = input['uncleanOverride'] === true;
+  const uncleanOverride =
+    input['uncleanOverride'] === true || input['unclean_override'] === true;
   if (changeover !== undefined && !uncleanOverride) {
     return {
       state,
@@ -1027,43 +1056,25 @@ export function createSprayWorkOrder(
   }
   // Operator certification is enforced at activation (sprayer_applicator);
   // creation only reserves inventory so scouting can precede the hire.
+  const operatorId = stringArgAny(input, 'operatorId', 'operator', 'operator_id');
+  const seed = typeof context?.seed === 'string' ? context.seed : 'farmbench';
+  const legal = sprayLegalContext(input);
   // REALISM (Phase 2 §E): a zone-targeted spray in realism_v1 refuses on
   // legal-mirror cuts per zone (PHI/REI/plant-back/setback). Off-label
-  // rates stay on the BOOK path below (priced per zone at commit); the
-  // `standard` and whole-field paths below are untouched.
+  // rates stay on the BOOK path below (priced per zone at commit).
   if (
     state.runConfig?.rulesetId === 'realism_v1' &&
     sprayZones.zones !== undefined
   ) {
-    const harvestDayRaw = input['harvestDay'] ?? input['harvest_day'];
-    const hoursSinceApplicationRaw =
-      input['hoursSinceApplication'] ?? input['hours_since_application'];
-    const plantBackElapsedRaw =
-      input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
-    const distanceToSensitiveRaw =
-      input['distanceToSensitiveM'] ?? input['distance_to_sensitive_m'];
     const zoneBlocks = checkZoneSprayBlocks({
       state,
       field,
       productId,
       rateLPerAcre: rateValue,
       targetZoneIds: sprayZones.zones.map((zone) => zone.id),
-      seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
-      operatorId: stringArgAny(input, 'operatorId', 'operator', 'operator_id'),
-      legal: {
-        ...(typeof harvestDayRaw !== 'number'
-          ? {}
-          : { harvestDay: harvestDayRaw }),
-        ...(typeof hoursSinceApplicationRaw !== 'number'
-          ? {}
-          : { hoursSinceApplication: hoursSinceApplicationRaw }),
-        ...(typeof plantBackElapsedRaw !== 'number'
-          ? {}
-          : { plantBackElapsedDays: plantBackElapsedRaw }),
-        ...(typeof distanceToSensitiveRaw !== 'number'
-          ? {}
-          : { distanceToSensitiveM: distanceToSensitiveRaw }),
-      },
+      seed,
+      operatorId,
+      legal,
     });
     if (zoneBlocks.blocks.length > 0) {
       return {
@@ -1077,15 +1088,37 @@ export function createSprayWorkOrder(
       };
     }
   }
-  // Label compliance is evaluated here but recorded, never blocking: every
-  // cut logs a violation for the Night inspection lottery.
+  // The same legal-mirror cuts refuse a standard whole-field spray. Legal
+  // context is derived from state/caller once and applied to both paths.
+  const standardBlocks = checkStandardSprayBlocks({
+    state,
+    field,
+    productId,
+    rateLPerAcre: rateValue,
+    seed,
+    operatorId,
+    legal,
+  });
+  if (standardBlocks.blocks.length > 0) {
+    return {
+      state,
+      code: 'LABEL_VIOLATION',
+      data: {
+        productId,
+        fieldId,
+        blocks: standardBlocks.blocks.map((block) => ({ ...block })),
+      },
+    };
+  }
+  // Non-legal label cuts are recorded, never blocking: every cut logs a
+  // violation for the Night inspection lottery.
   const labelChecks = applySprayLabelChecks({
     state,
     field,
     productId,
     rateLPerAcre: rateValue,
-    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
-    operatorId: stringArgAny(input, 'operatorId', 'operator', 'operator_id'),
+    seed,
+    operatorId,
     setup: {
       ...(nozzleId === undefined ? {} : { nozzleId }),
       ...(typeof pressurePsi !== 'number' ? {} : { pressurePsi }),
@@ -1112,8 +1145,11 @@ export function createSprayWorkOrder(
       ...(typeof waterVolumeLPerAc !== 'number' ? {} : { waterVolumeLPerAc }),
       ...(expiredStockOverride ? { expiredStockOverride: true } : {}),
       ...(uncleanOverride ? { uncleanOverride: true } : {}),
+      ...(sprayerMachineId.length === 0
+        ? {}
+        : { sprayerMachineId: sprayerMachineId.slice(0, 64) }),
       ...sprayTicketEffectFields(ticketParsed.ticket),
-    },
+    } as WorkOrderEffectData,
   );
   if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
   const booked = maybeActivateCropWorkOrder(input, context, created, {
@@ -1131,6 +1167,7 @@ export function createSprayWorkOrder(
     data: {
       ...asRecord(booked.data),
       ...(warnings.length > 0 ? { warnings } : {}),
+      pollinatorNoticeActive: pollinatorNoticeActive(state, fieldId, state.clock),
       ...(sprayHetero
         ? {
             notices: [
@@ -1297,17 +1334,56 @@ export function createWinteriseIrrigationWorkOrder(
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
   });
+  const view = {
+    dueDay: status.dueDay,
+    ...(status.overdue
+      ? { warnings: ['winterisation_overdue:complete_before_the_next_freeze'] }
+      : {}),
+  };
+  if (status.winterised) {
+    return {
+      ...created,
+      data: { ...asRecord(created.data), ...view, alreadyWinterised: true },
+    };
+  }
+  const machineId = stringArgAny(input, 'machineId', 'machine_id');
+  const operatorId = stringArgAny(
+    input,
+    'operatorId',
+    'operator',
+    'operator_id',
+  );
+  if (machineId.length > 0 && operatorId.length > 0) {
+    const activated = maybeActivateCropWorkOrder(input, undefined, created, {
+      requireRunnable: false,
+    });
+    return {
+      ...activated,
+      data: { ...asRecord(activated.data), ...view },
+    };
+  }
+  const order = created.state.workOrders.at(-1);
+  if (order === undefined) return created;
+  const completedOrder = {
+    ...order,
+    status: 'complete' as const,
+    progressPct: 100,
+  };
+  const workOrders = [...created.state.workOrders];
+  workOrders[workOrders.length - 1] = completedOrder;
+  const stamped = applyWinteriseCompletion(
+    { ...created.state, workOrders },
+    completedOrder,
+    created.state.clock,
+  );
   return {
-    ...created,
+    state: stamped,
+    code: 'OK',
     data: {
       ...asRecord(created.data),
-      dueDay: status.dueDay,
-      ...(status.winterised ? { alreadyWinterised: true } : {}),
-      ...(status.overdue
-        ? {
-            warnings: ['winterisation_overdue:complete_before_the_next_freeze'],
-          }
-        : {}),
+      ...view,
+      winterised: true,
+      completed: true,
     },
   };
 }

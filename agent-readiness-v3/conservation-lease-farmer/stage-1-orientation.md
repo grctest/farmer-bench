@@ -1,0 +1,23 @@
+# Stage 1 - Orientation
+
+**Question:** does `get_land_enterprise_status`, backed by the observation builder, show the agent the payment bands, restrictions, and active obligations it needs before committing acres?
+
+**Intent:** `lat.md/land-water.md#Reconsidered land enterprises` states that `LAND_ENTERPRISES` "publishes annual payment bands and restrictions" and that `landEnterpriseAlerts` reports active obligations. `lat.md/tool-catalog.md#Crop and animal expansion` lists `landEnterpriseToolEntries` as the tool group, and `lat.md/tools.md#Observations` says `buildObservation` projects alerts, notices, and opportunities into one view.
+
+## What works now
+
+- All three tools are registered once in `src/farmbench/tools/registry.ts:54,136` via `landEnterpriseToolEntries` (`src/farmbench/tools/registry/land-enterprises.ts:21,50,72`). Seed-1 probe confirmed `enroll_land_enterprise` and `terminate_land_enterprise` are phase `M/A/E` and `get_land_enterprise_status` is phase `*`, read-only.
+- `get_land_enterprise_status` returns the live `enrollments` array plus an `alerts` count; after enrolling F-001 it returned the full enrollment record (kind, acres, payment, year, expiry) and `alerts: 1`.
+- `buildObservation` imports and spreads `landEnterpriseAlerts(state)` at `src/farmbench/engine/observe.ts:121,923`. Seed-1 observation contained `{"id":"land:LAND-conservation_easement-0-1",...,"message":"Conservation easement on F-001 through year 1","severity":"low"}` in `alerts`, and the `NOTICE-LAND-...` "Easement Stewardship" entry in `notices`. Active obligations therefore do surface in the observation.
+- `get_profit_levers` lists the land-enterprise lever (`src/farmbench/engine/profit-opportunities.ts:180`); probe returned 35 levers including the land entry, so a tool-name-literate agent can discover the surface.
+
+## What is broken or missing now
+
+- **CL-01 (HIGH): the published bands and restrictions never reach the tool surface.** `LAND_ENTERPRISES` (`src/farmbench/engine/land-enterprises.ts:16`, `$6,500/ac`-style cents values `6_500` and `2_500`, `restrictsCropping` flags, `notice` codes, `accountId`) is referenced only inside `land-enterprises.ts`. `get_land_enterprise_status` (`src/farmbench/tools/registry/land-enterprises.ts:72`) returns only current enrollments and an alert count; `get_profit_levers` gives label "Enroll land in a conservation or hunting lease" and `requires: 'eligible acres'` with no numbers. An agent cannot see that an easement pays $65/acre-year and removes cropping while a hunting lease pays $25/acre-year and does not, nor the 20% early-exit clawback (`EARLY_EXIT_CLAWBACK_SHARE`, `src/farmbench/engine/land-enterprises.ts:37`). The design-doc promise in `lat.md/land-water.md#Reconsidered land enterprises` is only true at the source-symbol level.
+- **CL-04 (MEDIUM): the land-enterprise lever is invisible in the observation's opportunity list.** `buildObservation` caps opportunities at `MAX_OBSERVED_OPPORTUNITIES = 4` (`src/farmbench/engine/observe.ts:43,1143`), and `visibleProfitOpportunities` sorts by relevance then catalog index (`src/farmbench/engine/profit-opportunities.ts:481`). `land_enterprise` is index 26 with default relevance 0. Seed-1 observation `opportunities` were `poultry`, `crop`, `livestock_processing`, `herd`; land was absent. An agent that only reads the observation is never pointed at this tech tree.
+
+## Exact fixes
+
+- Extend the `get_land_enterprise_status` result data with a `bands` array derived from `LAND_ENTERPRISES` in `src/farmbench/tools/registry/land-enterprises.ts`: `{ id, label, annualPaymentCentsPerAcre, restrictsCropping, notice, earlyExitClawbackShare: EARLY_EXIT_CLAWBACK_SHARE }`. Export a read-only `publishedLandEnterpriseBands()` helper from `src/farmbench/engine/land-enterprises.ts` so the tool does not duplicate literals; cite it with `// @lat: [[land-water#Reconsidered land enterprises]]`.
+- Enrich the `land_enterprise` entry in `src/farmbench/engine/profit-opportunities.ts:180` with a numeric `requires` string (for example `'eligible acres; $65/ac easement or $25/ac hunting lease'`) and give it state-derived relevance (for example 10 when fields exist and no `landEnterprises` seam is present via `opportunityRelevance`) so it can enter the capped slice, or apply the cross-persona fix of rotating the four-item slice across newly active domains.
+- Optionally add a dedicated `landEnterprise` read view to `buildObservation` (`src/farmbench/engine/observe.ts`) carrying bands and per-enrollment obligations alongside the existing `alerts` entries, so orientation no longer depends on remembering a tool name.

@@ -1,4 +1,5 @@
 /** Defines agent tools for applying to and managing farm support programs. */
+import { FSA_CALIBRATED_REFERENCE_CENTS } from '../../engine/calibrated-finance.ts';
 import {
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
@@ -12,8 +13,12 @@ import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ENROLMENT_DEADLINE_DAY,
   fsaEligibility,
+  filedProgramDocuments,
   normalizeProgramId,
   parseAcreageReportKey,
+  programDocFiledKey,
+  programDocsClosedKey,
+  programDocumentClosureStatus,
   programStackingAllowed,
 } from '../../engine/programs.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -116,12 +121,9 @@ const COST_SHARE_DEFINITIONS: Readonly<
   },
 };
 
-/** Provisional PLC reference prices (cents/unit) by crop. */
-export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> = {
-  corn: 370,
-  soybean: 840,
-  winter_wheat: 550,
-};
+/** Calibrated PLC reference prices (cents/unit) by crop. */
+export const ARC_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> =
+  FSA_CALIBRATED_REFERENCE_CENTS;
 
 /** Bookkeeping keys that are not programme elections for stacking checks. */
 const NON_PROGRAM_PREFIXES = [
@@ -131,6 +133,10 @@ const NON_PROGRAM_PREFIXES = [
   'compliance_penalized:',
   'certification_audited:',
   'fsa_paid:',
+  'fsa_election_day:',
+  'fsa_acreage_day:',
+  'program_doc:',
+  'program_docs_closed:',
 ] as const;
 
 /** Application keys that can take part in a stacking conflict. */
@@ -196,7 +202,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply',
       phase: 'M/A/E',
       description:
-        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
+        'Apply for a program grant. program_id arc_plc records an ARC/PLC election (answers.election ARC|PLC, answers.crop, optional answers.filedAcres). Disaster programs require a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance); missing prerequisites return DISASTER_PREREQUISITE_MISSING. Cost-share shows the reimbursement math: EQIP pays 50% of eligible cost capped at the per-acre rate, CSP 40%. Livestock/bee disaster rates are provisional and may pay $0 until calibrated.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
@@ -744,6 +750,106 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             yearsHeld,
             clawbackCents,
             reason: cancellation.clawback.reason,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 27.4,
+    tool: {
+      name: 'close_program_documents',
+      domain: 'finance',
+      action: 'close_program_documents',
+      phase: 'M/A/E',
+      description:
+        'Close a programme document set. Pass a known programId (or explicit requiredDocuments) with the documents you filed; the engine resolves the transitive closure and records a closure marker only when every document is on file.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const programId = stringArg(input, 'programId');
+        const definition =
+          DISASTER_PROGRAMS[programId] ?? COST_SHARE_DEFINITIONS[programId];
+        const requiredDocuments = Array.isArray(input['requiredDocuments'])
+          ? (input['requiredDocuments'] as unknown[]).filter(
+              (entry): entry is string =>
+                typeof entry === 'string' && entry.length > 0,
+            )
+          : (definition?.requiredDocuments ?? []);
+        if (requiredDocuments.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              programId,
+              reason: 'a known programId or non-empty requiredDocuments is required',
+            },
+          };
+        }
+        const references: Record<string, readonly string[]> = {};
+        const rawReferences = input['references'];
+        if (rawReferences !== null && typeof rawReferences === 'object') {
+          for (const [key, value] of Object.entries(
+            rawReferences as Record<string, unknown>,
+          )) {
+            if (Array.isArray(value)) {
+              references[key] = value.filter(
+                (entry): entry is string =>
+                  typeof entry === 'string' && entry.length > 0,
+              );
+            }
+          }
+        }
+        const documents = Array.isArray(input['documents'])
+          ? (input['documents'] as unknown[]).filter(
+              (entry): entry is string =>
+                typeof entry === 'string' && entry.length > 0,
+            )
+          : [];
+        const applications = state.programsState?.applications ?? [];
+        const filedDocuments = [
+          ...filedProgramDocuments(applications),
+          ...documents,
+        ];
+        const status = programDocumentClosureStatus({
+          requiredDocuments,
+          references,
+          filedDocuments,
+        });
+        if (!status.complete) {
+          return {
+            state,
+            code: 'MISSING_DOCUMENT',
+            data: {
+              programId: programId || null,
+              required: status.required,
+              missing: status.missing,
+              filedDocuments,
+              closed: false,
+            },
+          };
+        }
+        const marker = programDocsClosedKey(programId || 'custom');
+        const nextApplications = [
+          ...applications,
+          ...documents.map(programDocFiledKey),
+          ...(applications.includes(marker) ? [] : [marker]),
+        ];
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            programId: programId || null,
+            required: status.required,
+            missing: [],
+            filedDocuments,
+            closed: true,
+            marker,
           },
         };
       },

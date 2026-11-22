@@ -1,0 +1,89 @@
+{
+  "asOfDefault": "2026-11-14",
+  "target": {
+    "id": "corn-gdd-to-maturity",
+    "observed": 1425,
+    "disposition": "documented"
+  },
+  "bandHasSourceVersionField": false,
+  "reviewsHaveSourceVersion": true,
+  "probes": [
+    {
+      "label": "baseline real reviews",
+      "reviewFound": "accept",
+      "gateOk": true,
+      "gateStatus": "documented",
+      "blockers": []
+    },
+    {
+      "label": "wrong-range review",
+      "reviewFound": null,
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "corn-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    },
+    {
+      "label": "expired (asOf 2028-01-01) real reviews",
+      "reviewFound": null,
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "corn-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    },
+    {
+      "label": "wrong-sourceVersion review",
+      "reviewFound": "accept",
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    },
+    {
+      "label": "wrong-sourceId review",
+      "reviewFound": "accept",
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    },
+    {
+      "label": "explicit reject decision",
+      "reviewFound": "reject",
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "corn-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    },
+    {
+      "label": "no review at all",
+      "reviewFound": null,
+      "gateOk": false,
+      "gateStatus": "blocked",
+      "blockers": [
+        "soil-denitrification-onset: unreviewed out-of-band deviation",
+        "corn-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-gdd-to-maturity: unreviewed out-of-band deviation",
+        "soybean-planting-loss-late: unreviewed out-of-band deviation"
+      ]
+    }
+  ]
+}
