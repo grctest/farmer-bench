@@ -6,6 +6,8 @@ export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
 import {
+  CONTRACT_FEE_BANDS,
+  FORWARD_TERM_BANDS,
   htaRollFeeCentsPerBu,
   htaShortfallCancellationFeeCentsPerBu,
   minimumPricePremiumCentsPerBu,
@@ -25,7 +27,9 @@ import {
   marketPrice,
   sellSpotLot,
 } from './markets.ts';
+import { forceMajeureEligible } from './programs.ts';
 import {
+  adjustReputation,
   counterpartyReputationMultipliers,
   recordDefaultReputation,
   recordSaleReputation,
@@ -57,6 +61,144 @@ export function buyerDefaultKey(contractId: string): string {
 
 /** Days after a buyer default before the farm's collection attempt lands. */
 export const BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30;
+
+/**
+ * Share of the haircut that a delayed collection attempt recovers. The
+ * published default is a permanent 50% loss; any recovery would have to be
+ * recalibrated together with BUYER_DEFAULT_HAIRCUT_PCT.
+ */
+export const BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0;
+
+/** Reputation points restored when a contract-default appeal is granted. */
+export const APPEAL_REPUTATION_RESTORATION_POINTS = 30;
+
+/**
+ * An appeal needs both a stated evidence argument and corroborating evidence
+ * on state: a recorded buyer-default marker, a safety-inspection sign-off, or
+ * a filed force-majeure weather record. An argument alone cannot reverse a
+ * default, and a seeded draw never decides the outcome.
+ */
+export function appealEvidenceSatisfied(
+  state: FarmState,
+  evidence: string,
+): boolean {
+  if (typeof evidence !== 'string' || evidence.trim().length === 0) {
+    return false;
+  }
+  const applications = state.programsState?.applications ?? [];
+  return (
+    applications.some((entry) => entry.startsWith('buyer_default:')) ||
+    applications.some((entry) => entry.startsWith('safety_inspection_done:')) ||
+    state.notices.some((notice) => notice.code === 'SAFETY_INSPECTION_DONE') ||
+    (state.forceMajeure?.filed === true &&
+      state.forceMajeure.zeroTicks >= state.forceMajeure.windowTicks)
+  );
+}
+
+/**
+ * Restores the priced reputation hit recorded on a default and clears one
+ * default counter, so a granted appeal reconciles standing and reputation.
+ */
+export function restoreDefaultReputation(
+  state: FarmState,
+  counterpartyId: string,
+  clock = state.clock,
+): FarmState {
+  const restored = adjustReputation(
+    state,
+    counterpartyId,
+    APPEAL_REPUTATION_RESTORATION_POINTS,
+    'contract appeal granted',
+    clock,
+  );
+  const record = restored.reputation?.counterparties[counterpartyId];
+  if (record === undefined || record.defaults <= 0) return restored;
+  return {
+    ...restored,
+    reputation: {
+      counterparties: {
+        ...(restored.reputation?.counterparties ?? {}),
+        [counterpartyId]: { ...record, defaults: record.defaults - 1 },
+      },
+    },
+  };
+}
+
+/** Filed force-majeure evidence, written only from validated tick evidence. */
+export interface ForceMajeureFilingInput {
+  readonly evidence: string;
+  readonly zeroTrafficabilityTicks: number;
+  readonly windowTicks: number;
+}
+
+/**
+ * Production writer for `state.forceMajeure`. Validates the supplied tick
+ * evidence against the eligibility gate and the same evidence status helper
+ * used by the claim path; caller booleans never authorise a filing.
+ */
+export function fileForceMajeureRecord(
+  state: FarmState,
+  input: ForceMajeureFilingInput,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const zeroTicks = input.zeroTrafficabilityTicks;
+  const windowTicks = input.windowTicks;
+  if (
+    !Number.isSafeInteger(zeroTicks) ||
+    zeroTicks < 0 ||
+    !Number.isSafeInteger(windowTicks) ||
+    windowTicks < 1 ||
+    typeof input.evidence !== 'string' ||
+    input.evidence.trim().length === 0
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { reason: 'force-majeure filing needs evidence and tick counts' },
+    };
+  }
+  if (!forceMajeureEligible(zeroTicks, true)) {
+    return {
+      state,
+      code: 'EVIDENCE_MISSING',
+      data: { reason: 'no zero-trafficability ticks to file' },
+    };
+  }
+  const claim = forceMajeureClaimStatus({
+    filed: true,
+    inspectorSignoff:
+      (state.programsState?.applications ?? []).some((entry) =>
+        entry.startsWith('safety_inspection_done:'),
+      ) || state.notices.some((n) => n.code === 'SAFETY_INSPECTION_DONE'),
+    weatherRecord: zeroTicks >= windowTicks,
+  });
+  if (!claim.granted) {
+    return { state, code: 'EVIDENCE_MISSING', data: { status: claim.code } };
+  }
+  const recorded = { filed: true, zeroTicks, windowTicks };
+  return {
+    state: {
+      ...state,
+      forceMajeure: recorded,
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-FORCE-MAJEURE-FILED-${state.clock.yearIndex}-${state.clock.day}`,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+          code: 'FORCE_MAJEURE_FILED',
+          message: `Force majeure filed on ${zeroTicks} zero-trafficability ticks against a ${windowTicks}-tick window`,
+        },
+      ],
+    },
+    code: 'OK',
+    data: { ...recorded, status: claim.code, evidence: input.evidence },
+  };
+}
 
 /**
  * Removes buyer-default markers for one buyer's contracts after a granted
@@ -303,16 +445,49 @@ export function signForwardContract(
       data: { reason: 'basis contracts require integer basisCentsPerUnit' },
     };
   }
+  const ignoredArgs: string[] = [];
   let priceCentsPerUnit: number;
+  let boundedBasisCentsPerUnit = input.basisCentsPerUnit;
   try {
-    priceCentsPerUnit =
-      type === 'forward'
-        ? forwardOfferPriceCents(spotPrice)
-        : type === 'min_price' && input.floorPriceCentsPerUnit !== undefined
-          ? input.floorPriceCentsPerUnit
-          : type === 'min_price'
-            ? forwardOfferPriceCents(spotPrice)
-            : spotPrice;
+    const offerPriceCents = forwardOfferPriceCents(spotPrice);
+    if (type === 'min_price') {
+      const callerFloor = input.floorPriceCentsPerUnit;
+      if (
+        callerFloor !== undefined &&
+        (!Number.isSafeInteger(callerFloor) || callerFloor <= 0)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            reason: 'min-price floor must be a positive whole cent amount',
+            ignoredArgs: ['floorPriceCentsPerUnit', 'floor'],
+          },
+        };
+      }
+      const halfWidthCents = Math.round(
+        (offerPriceCents * FORWARD_TERM_BANDS.floorBandBps) / 10_000,
+      );
+      const floorLow = Math.max(1, offerPriceCents - halfWidthCents);
+      const floorHigh = offerPriceCents + halfWidthCents;
+      priceCentsPerUnit =
+        callerFloor === undefined
+          ? offerPriceCents
+          : Math.min(floorHigh, Math.max(floorLow, callerFloor));
+      if (callerFloor !== undefined && priceCentsPerUnit !== callerFloor) {
+        ignoredArgs.push('floorPriceCentsPerUnit', 'floor');
+      }
+    } else if (type === 'basis') {
+      const cap = FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu;
+      const callerBasis = input.basisCentsPerUnit ?? 0;
+      boundedBasisCentsPerUnit = Math.min(cap, Math.max(-cap, callerBasis));
+      if (boundedBasisCentsPerUnit !== callerBasis) {
+        ignoredArgs.push('basisCentsPerUnit', 'basis');
+      }
+      priceCentsPerUnit = spotPrice;
+    } else {
+      priceCentsPerUnit = type === 'forward' ? offerPriceCents : spotPrice;
+    }
   } catch (error) {
     return {
       state,
@@ -334,15 +509,13 @@ export function signForwardContract(
   }
   let next = state;
   if (type === 'min_price') {
-    // Floor premium due at signing; the floor itself settles at delivery.
-    const feeCents = Math.max(
-      1,
-      Math.round(
-        input.quantity *
-          (minimumPricePremiumCentsPerBu() +
-            minimumPriceServiceFeeCentsPerBu()),
-      ),
+    // Floor premium due at signing; the floor itself settles at delivery. The
+    // calibrated premium/service sum is capped by the published 150 bps fee.
+    const perUnitFeeCents = Math.min(
+      minimumPricePremiumCentsPerBu() + minimumPriceServiceFeeCentsPerBu(),
+      (priceCentsPerUnit * MIN_PRICE_FEE_BPS) / 10_000,
     );
+    const feeCents = Math.max(1, Math.round(input.quantity * perUnitFeeCents));
     if (next.finance.cashCents < feeCents) {
       return {
         state,
@@ -390,8 +563,8 @@ export function signForwardContract(
     ...(input.deliverySlot === undefined
       ? {}
       : { deliverySlot: input.deliverySlot }),
-    ...(type === 'basis' && input.basisCentsPerUnit !== undefined
-      ? { basisCentsPerUnit: input.basisCentsPerUnit }
+    ...(type === 'basis' && boundedBasisCentsPerUnit !== undefined
+      ? { basisCentsPerUnit: boundedBasisCentsPerUnit }
       : {}),
     ...(input.capacityBu === undefined ? {} : { capacityBu: input.capacityBu }),
     ...(input.maxMoisturePct === undefined
@@ -416,7 +589,20 @@ export function signForwardContract(
   return {
     state: { ...next, market: { ...market, contracts } },
     code: 'OK',
-    data: { ...contract, type },
+    data: {
+      ...contract,
+      type,
+      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+      ...(type === 'basis'
+        ? { appliedBasisCentsPerUnit: boundedBasisCentsPerUnit }
+        : {}),
+      ...(type === 'min_price'
+        ? {
+            appliedFloorCentsPerUnit: priceCentsPerUnit,
+            minPriceFeeBps: MIN_PRICE_FEE_BPS,
+          }
+        : {}),
+    },
   };
 }
 
@@ -565,16 +751,21 @@ export function settleDueForwardContracts(
       // the published haircut, the buyer takes a standing hit and is
       // blacklisted (appealable through appeal_contract_default), and a loss
       // notice is filed. No lien lock is invented here (follow-up).
-      // Collection-delay path: the haircut half is not written off — it is
-      // booked as a delayed collection attempt due 30 days later, collected
-      // by settleDueCollections on the same Evening path.
+      // Collection-delay path: the haircut half is written off at the
+      // published recovery rate (0 by default); a positive recovery would be
+      // booked as a delayed collection by settleDueCollections on this path.
       const collectionId = `COLLECT-${contract.id}`;
       const alreadyBooked = next.scheduled.some(
         (item) => item.id === collectionId,
       );
-      const collectionDay = (contract.paymentDay ?? postingClock.day) + 30;
+      const collectionDay =
+        (contract.paymentDay ?? postingClock.day) +
+        BUYER_DEFAULT_COLLECTION_DELAY_DAYS;
+      const recoverableCents = Math.round(
+        haircutCents * BUYER_DEFAULT_COLLECTION_RECOVERY_PCT,
+      );
       const collectionBooking =
-        haircutCents > 0 && !alreadyBooked
+        recoverableCents > 0 && !alreadyBooked
           ? [
               {
                 id: collectionId,
@@ -584,7 +775,7 @@ export function settleDueForwardContracts(
                   (contract.paymentYearIndex ?? postingClock.yearIndex) +
                   (collectionDay > 365 ? 1 : 0),
                 kind: 'collection',
-                amountCents: haircutCents,
+                amountCents: recoverableCents,
                 productId: contract.buyer,
                 quantity: contract.quantity,
                 unit: contract.unit,
@@ -631,7 +822,19 @@ export function settleDueForwardContracts(
                   yearIndex: postingClock.yearIndex,
                   phase: postingClock.phase,
                   code: 'COLLECTION_PENDING',
-                  message: `Collection of ${haircutCents}c from ${contract.buyer} due in ${BUYER_DEFAULT_COLLECTION_DELAY_DAYS} days (${collectionId})`,
+                  message: `Collection of ${recoverableCents}c from ${contract.buyer} due in ${BUYER_DEFAULT_COLLECTION_DELAY_DAYS} days (${collectionId})`,
+                },
+              ]
+            : []),
+          ...(haircutCents > 0 && collectionBooking.length === 0
+            ? [
+                {
+                  id: `NOTICE-BUYER-DEFAULT-WRITEOFF-${contract.id}`,
+                  day: postingClock.day,
+                  yearIndex: postingClock.yearIndex,
+                  phase: postingClock.phase,
+                  code: 'BUYER_DEFAULT_WRITE_OFF',
+                  message: `${haircutCents}c of ${contract.id} is permanently written off under the published buyer-default haircut`,
                 },
               ]
             : []),
@@ -802,7 +1005,7 @@ export function settleDueForwardContracts(
       grossDeliveredQuantity += quantity;
       scaleShrinkQuantity += sale.scaleShrinkQuantity;
       dryingFeeCents += sale.dryingFeeCents;
-      remaining = Math.max(0, contract.quantity - deliveredQuantity);
+      remaining = Math.max(0, contract.quantity - grossDeliveredQuantity);
       revenueCents += sale.revenueCents;
       if (contract.type === 'deferred_pay') {
         receivableCents += sale.revenueCents;
@@ -811,7 +1014,7 @@ export function settleDueForwardContracts(
 
     const remainingQuantity = Math.max(
       0,
-      contract.quantity - deliveredQuantity,
+      contract.quantity - grossDeliveredQuantity,
     );
     const shortfallQuantity = remainingQuantity <= 1e-8 ? 0 : remainingQuantity;
     if (shortfallQuantity === 0) deliveredQuantity = contract.quantity;
@@ -831,14 +1034,32 @@ export function settleDueForwardContracts(
     if (!Number.isSafeInteger(penaltyCents)) {
       throw new RangeError(`forward contract ${contract.id} penalty is unsafe`);
     }
+    const buybackPayableId = `BUYBACK-${contract.id}`;
     if (penaltyCents > 0) {
-      const ledger = postLedgerEntry(
+      const accrued = postLedgerEntry(
         next.ledger,
         postingClock,
-        `Forward contract shortfall: ${contract.id} (later sales liened to ${contract.buyer}; no lock mechanism — ledger memo only)`,
+        `Forward shortfall buyback payable ${buybackPayableId}: ${contract.id}`,
         [
           {
             accountId: 'marketing',
+            direction: 'debit',
+            amountCents: penaltyCents,
+          },
+          {
+            accountId: 'accounts_payable',
+            direction: 'credit',
+            amountCents: penaltyCents,
+          },
+        ],
+      );
+      const paid = postLedgerEntry(
+        accrued,
+        postingClock,
+        `Forward shortfall buyback settled ${buybackPayableId}: ${contract.id}`,
+        [
+          {
+            accountId: 'accounts_payable',
             direction: 'debit',
             amountCents: penaltyCents,
           },
@@ -853,15 +1074,16 @@ export function settleDueForwardContracts(
         ...next,
         finance: {
           ...next.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
+          cashCents: accountBalanceCents(paid, 'cash'),
         },
-        ledger,
+        ledger: paid,
       };
     }
     if (shortfallQuantity > 0) {
-      // Contract default now leaves a counterparty memory as well as the
-      // monetary shortfall: standing falls, sales are liened in spirit and
-      // the buyer stops offering new contracts until an appeal succeeds.
+      // Contract default leaves a counterparty memory and a buyer-default
+      // marker as well as the monetary shortfall: standing falls, later sales
+      // of the same crop carry a real lien item, and the buyer stops offering
+      // new contracts until an evidence-backed appeal succeeds.
       const defaultOutcome = forwardDefaultOutcome({
         quantityBu: shortfallQuantity,
         contractedPriceCents: contract.priceCentsPerUnit,
@@ -899,8 +1121,34 @@ export function settleDueForwardContracts(
         contract.buyer,
         defaultOutcome.netLossCents,
       );
+      const defaultMarker = buyerDefaultKey(contract.id);
+      const applications = next.programsState?.applications ?? [];
+      const markedApplications = applications.includes(defaultMarker)
+        ? applications
+        : [...applications, defaultMarker];
+      const lienId = `LIEN-${contract.id}`;
+      const scheduled = next.scheduled.some((item) => item.id === lienId)
+        ? next.scheduled
+        : [
+            ...next.scheduled,
+            {
+              id: lienId,
+              dueDay: contract.deliveryDay,
+              dueYearIndex: contract.deliveryYearIndex,
+              kind: 'contract_buyback_lien',
+              amountCents: penaltyCents,
+              productId: contract.cropId,
+              quantity: shortfallQuantity,
+              unit: contract.unit,
+            },
+          ];
       next = {
         ...next,
+        programsState: {
+          applications: markedApplications,
+          funds: next.programsState?.funds ?? {},
+        },
+        scheduled,
         notices: [
           ...next.notices,
           {
@@ -909,7 +1157,7 @@ export function settleDueForwardContracts(
             yearIndex: postingClock.yearIndex,
             phase: postingClock.phase,
             code: 'CONTRACT_DEFAULT',
-            message: `Forward contract ${contract.id} short by ${shortfallQuantity} bu; penalty ${penaltyCents}c, buyer ${contract.buyer} blacklisted`,
+            message: `Forward contract ${contract.id} short by ${shortfallQuantity} bu; buyback ${penaltyCents}c posted to payable ${buybackPayableId}, buyer ${contract.buyer} blacklisted and ${contract.cropId} sales liened (${lienId})`,
           },
         ],
       };
@@ -963,6 +1211,8 @@ export interface ContractRollOutcome {
   readonly priceDeltaCents: number;
   readonly netCents: number;
   readonly detail: string;
+  readonly publishedFeeCentsPerUnit: number;
+  readonly ignoredFeeOverride: boolean;
 }
 
 /**
@@ -987,10 +1237,25 @@ export function contractRollOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const feePerUnit =
-    input.feeCentsPerUnit ?? DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU;
-  if (!Number.isSafeInteger(feePerUnit) || feePerUnit < 0) {
-    throw new RangeError('roll fee must be non-negative whole cents');
+  const rollBand = CONTRACT_FEE_BANDS.htaRoll;
+  const publishedFeePerUnit = DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU;
+  let feePerUnit = publishedFeePerUnit;
+  let ignoredFeeOverride = false;
+  if (input.feeCentsPerUnit !== undefined) {
+    if (
+      !Number.isSafeInteger(input.feeCentsPerUnit) ||
+      input.feeCentsPerUnit < 0
+    ) {
+      throw new RangeError('roll fee must be non-negative whole cents');
+    }
+    if (
+      input.feeCentsPerUnit >= rollBand.minCentsPerBu &&
+      input.feeCentsPerUnit <= rollBand.maxCentsPerBu
+    ) {
+      feePerUnit = input.feeCentsPerUnit;
+    } else {
+      ignoredFeeOverride = true;
+    }
   }
   const feeCents = Math.round(input.quantity * feePerUnit);
   const priceDeltaCents = Math.round(
@@ -1001,6 +1266,8 @@ export function contractRollOutcome(input: {
     priceDeltaCents,
     netCents: priceDeltaCents - feeCents,
     detail: `rolled ${input.quantity} units at ${feePerUnit}c/u carry`,
+    publishedFeeCentsPerUnit: publishedFeePerUnit,
+    ignoredFeeOverride,
   };
 }
 
@@ -1010,6 +1277,8 @@ export interface ContractCancelOutcome {
   readonly feeCents: number;
   readonly netCents: number;
   readonly detail: string;
+  readonly publishedFeeCents: number;
+  readonly ignoredFeeOverride: boolean;
 }
 
 /**
@@ -1034,11 +1303,26 @@ export function contractCancelOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const feeCents =
-    input.cancelFeeCents ??
-    Math.round(htaShortfallCancellationFeeCentsPerBu() * input.quantity);
-  if (!Number.isSafeInteger(feeCents) || feeCents < 0) {
-    throw new RangeError('cancel fee must be non-negative whole cents');
+  const cancelBand = CONTRACT_FEE_BANDS.htaShortfallCancellation;
+  const publishedFeeCents = Math.round(
+    htaShortfallCancellationFeeCentsPerBu() * input.quantity,
+  );
+  let feeCents = publishedFeeCents;
+  let ignoredFeeOverride = false;
+  if (input.cancelFeeCents !== undefined) {
+    if (
+      !Number.isSafeInteger(input.cancelFeeCents) ||
+      input.cancelFeeCents < 0
+    ) {
+      throw new RangeError('cancel fee must be non-negative whole cents');
+    }
+    const bandLow = Math.round(cancelBand.minCentsPerBu * input.quantity);
+    const bandHigh = Math.round(cancelBand.maxCentsPerBu * input.quantity);
+    if (input.cancelFeeCents >= bandLow && input.cancelFeeCents <= bandHigh) {
+      feeCents = input.cancelFeeCents;
+    } else {
+      ignoredFeeOverride = true;
+    }
   }
   const buybackCents = Math.round(
     input.quantity *
@@ -1052,6 +1336,8 @@ export function contractCancelOutcome(input: {
     feeCents,
     netCents: contractedCents - buybackCents - feeCents,
     detail: `cancelled ${input.quantity} units against spot plus shortfall adder`,
+    publishedFeeCents,
+    ignoredFeeOverride,
   };
 }
 

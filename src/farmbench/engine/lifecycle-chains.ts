@@ -402,6 +402,16 @@ export const VALUE_ADDED_CHAIN: LifecycleChain = {
   ],
 };
 
+/**
+ * Duty recorded by the engine when a value-added batch is produced. It is the
+ * existing published duty whose tool set owns `process_value_added_batch`, so
+ * production writes a chain record without inventing a catalog-only duty.
+ */
+export const VALUE_ADDED_PRODUCTION_DUTY_ID =
+  VALUE_ADDED_CHAIN.duties.find((duty) =>
+    duty.toolNames.includes('process_value_added_batch'),
+  )?.id ?? 'cleanout';
+
 /** All lifecycle chains covered by the duty registry. */
 export const LIFECYCLE_CHAINS: readonly LifecycleChain[] = [
   CROP_SEASON_CHAIN,

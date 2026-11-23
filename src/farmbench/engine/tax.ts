@@ -9,6 +9,7 @@ import {
   section179DeductionCents,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
+import { taxableIncomeIncludingPatronageCents } from './finance/transfers-night.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -66,13 +67,16 @@ export function measuredTaxIncomeCents(state: FarmState): number {
     'gov_payments',
     'custom_work',
   ];
-  return Math.max(
+  const measured = Math.max(
     0,
     incomeAccounts.reduce(
       (total, account) => total + accountBalanceCents(state.ledger, account),
       0,
     ),
   );
+  // Coop patronage is an income account when received; the canonical helper
+  // includes it without double-counting the ordinary sales accounts above.
+  return Math.max(measured, taxableIncomeIncludingPatronageCents(state));
 }
 
 /** Derives every calibrated tax election from state rather than tool args. */
@@ -359,12 +363,14 @@ export function postYearEndTaxExtension(
   if (filed) return state;
   const extensionKey = `${TAX_EXTENSION_PREFIX}${clock.yearIndex}`;
   if (applications.includes(extensionKey)) return state;
-  const measuredCents =
+  const measuredCents = Math.max(
     accountBalanceCents(state.ledger, 'crop_sales') +
-    accountBalanceCents(state.ledger, 'livestock_sales') +
-    accountBalanceCents(state.ledger, 'other_income') +
-    accountBalanceCents(state.ledger, 'gov_payments') +
-    accountBalanceCents(state.ledger, 'custom_work');
+      accountBalanceCents(state.ledger, 'livestock_sales') +
+      accountBalanceCents(state.ledger, 'other_income') +
+      accountBalanceCents(state.ledger, 'gov_payments') +
+      accountBalanceCents(state.ledger, 'custom_work'),
+    taxableIncomeIncludingPatronageCents(state),
+  );
   if (measuredCents < TAX_FILING_THRESHOLD_CENTS) return state;
   return {
     ...withApplications(state, [...applications, extensionKey]),

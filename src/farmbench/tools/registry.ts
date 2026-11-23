@@ -78,6 +78,7 @@ import { soilAmendmentToolEntries } from './registry/soil-amendments.ts';
 import { speciesHusbandryToolEntries } from './registry/species-husbandry.ts';
 import { sprayerHygieneToolEntries } from './registry/sprayer-hygiene.ts';
 import { storageToolEntries } from './registry/storage.ts';
+import { structuresToolEntries } from './registry/structures.ts';
 import { valueAddedToolEntries } from './registry/value-added-processing.ts';
 import { waterToolEntries } from './registry/water.ts';
 import { waterOpsToolEntries } from './registry/water-operations.ts';
@@ -115,6 +116,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...marketRhythmToolEntries,
   ...harvestLogisticsToolEntries,
   ...herdWorkToolEntries,
+  ...structuresToolEntries,
   ...infoAdviceToolEntries,
   ...infoEconomyToolEntries,
   ...infoValueToolEntries,

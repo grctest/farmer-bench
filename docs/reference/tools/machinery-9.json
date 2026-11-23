@@ -1,14 +1,14 @@
 [
   {
-    "name": "schedule_maintenance",
-    "description": "Schedule routine machine service for the upcoming Night tick.",
+    "name": "sell_structure",
+    "description": "Sell a farm structure at its engine resale basis scaled by condition, net of the 3% auction commission and flat transport cost. Caller-supplied prices are ignored and reported in ignoredArgs; the structure is removed and a balanced cash/structures/other_income ledger entry reports any gain or loss.",
     "domain": "machinery",
-    "action": "schedule_maintenance",
-    "phase": "E",
+    "action": "sell_structure",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_maintenanceInput",
-      "description": "Schedule routine machine service for the upcoming Night tick.",
+      "title": "sell_structureInput",
+      "description": "Sell a farm structure at its engine resale basis scaled by condition, net of the 3% auction commission and flat transport cost. Caller-supplied prices are ignored and reported in ignoredArgs; the structure is removed and a balanced cash/structures/other_income ledger entry reports any gain or loss.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -586,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -602,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -833,6 +819,9 @@
         "storageBookedLb": {
           "type": "number"
         },
+        "structureId": {
+          "type": "string"
+        },
         "supersOn": {
           "type": "boolean"
         },
@@ -861,9 +850,6 @@
         },
         "toPremisesId": {
           "type": "string"
-        },
-        "to_day": {
-          "type": "number"
         },
         "to_premises_id": {
           "type": "string"
@@ -955,9 +941,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -969,9 +952,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -986,7 +966,7 @@
       }
     },
     "outputSchema": {
-      "title": "schedule_maintenanceOutput",
+      "title": "sell_structureOutput",
       "type": "object",
       "properties": {
         "ok": {

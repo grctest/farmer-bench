@@ -1,10 +1,11 @@
 {
   "agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.json": 1558,
   "agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.raw.txt": 1560,
-  "docs/reference/tools.json": 2139,
+  "docs/reference/tools.json": 2154,
   "src/farmbench/catalog/source-register.ts": 1509,
+  "src/farmbench/engine/observe-views.ts": 1929,
   "src/farmbench/runner/dispatcher.ts": 1570,
-  "src/farmbench/tools/registry-work-orders.ts": 1545,
+  "src/farmbench/tools/registry-work-orders.ts": 1547,
   "src/farmbench/tools/registry/advanced-systems.ts": 1729,
   "src/farmbench/tools/registry/finance.ts": 2077,
   "src/farmbench/validity/calibration.ts": 1552

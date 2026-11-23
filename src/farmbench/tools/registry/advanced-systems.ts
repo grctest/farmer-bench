@@ -25,6 +25,7 @@ import {
 import {
   contractPricingType,
   createMarketState,
+  IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
   sellSpotLot,
@@ -45,6 +46,7 @@ import {
   optionPremiumTotalCents,
   optionSettlementCashFlowCents,
   settleOptionPosition,
+  structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
 import type {
@@ -117,6 +119,7 @@ const optionsTool: OrderedToolDefinition = {
           market,
           position.underlyingCropId,
         );
+        const isOpen = position.status === 'open';
         return {
           ...position,
           underlyingPriceCents,
@@ -124,12 +127,19 @@ const optionsTool: OrderedToolDefinition = {
             position,
             underlyingPriceCents,
           ),
-          markValueCents: optionMarkValueCents(
-            position,
-            underlyingPriceCents,
-            state.clock.yearIndex,
-            state.clock.day,
-          ),
+          markValueCents: isOpen
+            ? (position.markValueCents ??
+              optionMarkValueCents(
+                position,
+                underlyingPriceCents,
+                state.clock.yearIndex,
+                state.clock.day,
+              ))
+            : 0,
+          markPriceCents: position.markPriceCents ?? underlyingPriceCents,
+          markDay: position.markDay,
+          markSource:
+            position.markDay === undefined ? 'live' : 'persisted_nightly',
         };
       });
       return {
@@ -581,6 +591,25 @@ const openOptionTool: OrderedToolDefinition = {
       const positionId =
         stringArg(input, 'positionId') ||
         `OPT-${state.clock.yearIndex}-${state.clock.day}-${(state.options?.positions ?? []).length + 1}`;
+      const market = state.market ?? createMarketState();
+      const underlyingPriceCents = marketPrice(
+        market,
+        contract.underlying_crop_id,
+      );
+      const expiresYearIndex = numberArg(
+        input,
+        'expiresYearIndex',
+        state.clock.yearIndex,
+      );
+      const expiresDay = numberArg(input, 'expiresDay', contract.expiry_day);
+      const daysRemaining = Math.max(
+        0,
+        (expiresYearIndex - state.clock.yearIndex) * 365 +
+          (expiresDay - state.clock.day),
+      );
+      const ignoredArgs = IGNORED_SALE_PRICE_ARGS.filter(
+        (key) => input[key] !== undefined,
+      );
       let position: OptionsPositionState;
       try {
         position = openOptionPosition({
@@ -591,12 +620,18 @@ const openOptionTool: OrderedToolDefinition = {
           strikeCentsPerUnit,
           openedYearIndex: state.clock.yearIndex,
           openedDay: state.clock.day,
-          expiresYearIndex: numberArg(
-            input,
-            'expiresYearIndex',
-            state.clock.yearIndex,
-          ),
-          expiresDay: numberArg(input, 'expiresDay', contract.expiry_day),
+          expiresYearIndex,
+          expiresDay,
+          underlyingPriceCents,
+          ...(input['floorPriceCentsPerUnit'] === undefined
+            ? {}
+            : {
+                floorPriceCentsPerUnit: numberArg(
+                  input,
+                  'floorPriceCentsPerUnit',
+                  0,
+                ),
+              }),
         });
       } catch (error) {
         return {
@@ -609,6 +644,8 @@ const openOptionTool: OrderedToolDefinition = {
         contract,
         strikeCentsPerUnit,
         quantity,
+        underlyingPriceCents,
+        daysRemaining,
       );
       const marginCents = position.marginCents ?? 0;
       const cashDeltaCents =
@@ -693,7 +730,16 @@ const openOptionTool: OrderedToolDefinition = {
           },
         },
         code: 'OK',
-        data: { position, premiumCents, marginCents },
+        data: {
+          position,
+          premiumCents,
+          marginCents,
+          underlyingPriceCents,
+          premiumCentsPerUnit: position.premiumCentsPerUnit,
+          daysRemaining,
+          priceSource: 'engine_close',
+          ignoredArgs,
+        },
       };
     },
   },
@@ -967,6 +1013,14 @@ const rollForwardContractTool: OrderedToolDefinition = {
           newPriceCentsPerUnit: spotPriceCents,
           deliveryDay,
           deliveryYearIndex,
+          structuredPayoffCents:
+            contractPricingType(contract) === 'min_price'
+              ? structuredMarketingPayoffCents({
+                  quantity: remaining,
+                  floorPriceCentsPerUnit: contract.priceCentsPerUnit,
+                  finalPriceCentsPerUnit: spotPriceCents,
+                })
+              : 0,
         },
       };
     },

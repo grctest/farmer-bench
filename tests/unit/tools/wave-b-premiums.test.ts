@@ -173,6 +173,15 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
     }
     expect(payouts[0]).toBeGreaterThan(payouts[1] as number);
 
+    const inSpecReport = {
+      yieldPotentialPerAcre: 0,
+      biologicalYieldPerAcre: 0,
+      harvestedYieldPerAcre: 0,
+      cumulativeDailyQuality: 0.9,
+      qualityHistory: [],
+      proteinPct: 11,
+      germinationPct: 97,
+    };
     const malting: Lot = {
       id: 'LOT-MALT',
       productId: 'barley',
@@ -180,12 +189,15 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
       unit: 'bu',
       valueCents: 70_000,
       grade: 'malting',
+      moisturePct: 12,
+      harvestReport: inSpecReport,
     };
     const feedBarley: Lot = {
       ...malting,
       id: 'LOT-MALT-FEED',
       grade: 'feed',
       valueCents: 30_000,
+      harvestReport: { ...inSpecReport, proteinPct: 14 },
     };
     const maltingPayouts: number[] = [];
     for (const [seed, lot, specsMet] of [
@@ -208,7 +220,15 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
         payableCents: number;
         maltingPriceCentsPerBu: number;
         feedPriceCentsPerBu: number;
+        maltingSpecsMet: boolean;
+        ignoredArgs: readonly string[];
       };
+      // Spec is engine-derived from the persisted harvest report; the caller
+      // marks above are accepted but reported as ignored.
+      expect(data.maltingSpecsMet).toBe(specsMet);
+      expect(data.ignoredArgs).toEqual(
+        expect.arrayContaining(['proteinPct', 'moisturePct', 'germinationPct']),
+      );
       expect(data.maltingPriceCentsPerBu).toBeGreaterThan(
         data.feedPriceCentsPerBu,
       );

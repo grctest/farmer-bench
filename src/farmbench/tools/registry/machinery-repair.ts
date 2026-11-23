@@ -2,12 +2,15 @@
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
+  dealerRepairQuoteCents,
   fullConditionValueCents,
   isPeakRepairSeason,
   readyTickAfterDays,
   repairDowntimeDays,
   repairMachine,
+  repairNetNavCents,
   repairQuoteCents,
+  repairValueGainCents,
 } from '../../engine/machinery.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -171,8 +174,17 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           peakSeason,
           vendor,
         });
-        const quotedCents = repairQuoteCents(
+        // Published full-basis quote is retained for audit; the cash charge is
+        // the NAV-consistent quote against the machine's current resale basis
+        // so a dealer repair's asset uplift is not silently cancelled by a
+        // charge struck on a larger basis.
+        const publishedQuoteCents = repairQuoteCents(
           fullConditionValueCents(machine),
+          conditionGainApplied,
+          express,
+        );
+        const quotedCents = dealerRepairQuoteCents(
+          machine,
           conditionGainApplied,
           express,
         );
@@ -259,6 +271,17 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...repaired,
             costCents,
+            publishedQuoteCents,
+            valueBasisCents: fullConditionValueCents(machine),
+            valueGainCents: repairValueGainCents(
+              machine,
+              conditionGainApplied,
+            ),
+            netNavCents: repairNetNavCents(
+              machine,
+              conditionGainApplied,
+              costCents,
+            ),
             partsCostCents: partsValueCents,
             downtimeDays,
             express,

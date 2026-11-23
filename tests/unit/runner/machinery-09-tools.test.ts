@@ -296,13 +296,21 @@ describe('09 gaps: auction economics and calibration ritual at the dispatcher', 
       machineId: 'utility_tractor_75',
     });
     expect(sold.code).toBe('OK');
-    // Gross 342,225 (resale 702,000 x cond 65% x 0.75) less 3%
-    // commission less 15,000 transport.
+    // Condition is applied once (1,080,000 full value x 65% = 702,000);
+    // hours/age appraisal plus the retained 0.75 haircut give the 131,625
+    // gross, which nets a 3% commission and 15,000 transport.
     expect(sold.data).toMatchObject({
-      grossCents: 342_225,
-      commissionCents: 10_267,
+      machineId: 'utility_tractor_75',
+      fullConditionValueCents: 1_080_000,
+      conditionAppliedCents: 702_000,
+      ageYears: 3,
+      bookValueCents: 1_080_000,
+      gainCents: 0,
+      lossCents: 967_324,
+      grossCents: 131_625,
+      commissionCents: 3_949,
       transportCents: 15_000,
-      proceedsCents: 316_958,
+      proceedsCents: 112_676,
     });
   });
 

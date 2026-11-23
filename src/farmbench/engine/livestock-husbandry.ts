@@ -30,7 +30,18 @@ import {
 } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
-import { deadStockCompliance, deadStockDeadlineHours } from './waste-system.ts';
+import {
+  deadStockCompliance,
+  deadStockConditionSeverity,
+  deadStockDeadlineHours,
+} from './waste-system.ts';
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    /** Opt-in flag enabling nightly disposal compounding under the standard ruleset. */
+    readonly enableDisposalCompounding?: boolean;
+  }
+}
 import { weatherForRunDay } from './weather.ts';
 
 /** A herd is under active management when any husbandry seam is present. */
@@ -247,7 +258,9 @@ export function herdDiscipline(
       fecEpg: programme.fecEpg ?? null,
       lastDrenchProduct: programme.drenchPlanId ?? null,
       flyWindowId: programme.flyControlWindowId ?? null,
-      currentFlyWindowId: `FLY-${input.yearIndex}-${weather.tMaxC >= 27 ? 'summer' : 'off'}`,
+      currentFlyWindowId: flyWindowId(input.yearIndex, weather.tMaxC),
+      flyControlDay: programme.flyControlDay,
+      currentDay: input.clockOrdinal,
       footbathRotationId: programme.footbathRotationId ?? null,
       lastFootbathOrdinal: footbathOrdinalFor(herd),
       housingCheckOrdinal:
@@ -260,7 +273,7 @@ export function herdDiscipline(
           : null,
       clockOrdinal: input.clockOrdinal,
       wetMonth: weather.precipMm > 3,
-      flySeason: weather.tMaxC >= 27,
+      flySeason: isFlySeason(weather.tMaxC),
       shornSheep: shearReliefActive(herd, input.clockOrdinal),
     });
     healthPenalty += penalties.healthPenaltyPerDay;
@@ -475,6 +488,10 @@ export interface ParasiteProgrammeInput {
   readonly clockOrdinal: number;
   readonly wetMonth: boolean;
   readonly flySeason: boolean;
+  /** Absolute day fly control was applied; absent in string-id-only callers. */
+  readonly flyControlDay?: number | undefined;
+  /** Absolute current day for the 90-day fly-control expiry check. */
+  readonly currentDay?: number | undefined;
   /** Recent shearing (sheep-gated tick relief; ignored for other species). */
   readonly shornSheep?: boolean;
 }
@@ -484,6 +501,19 @@ export const FEC_VALID_DAYS = 60;
 
 /** Fly-control window length (days) per treatment. */
 export const FLY_WINDOW_DAYS = 90;
+
+/** Maximum daily temperature below which fly strike is not in season (C). */
+export const FLY_SEASON_MIN_TEMP_C = 27;
+
+/** True when the day's peak temperature puts fly strike in season. */
+export function isFlySeason(tMaxC: number): boolean {
+  return tMaxC >= FLY_SEASON_MIN_TEMP_C;
+}
+
+/** Single source of the fly-season window id used by tools and the engine. */
+export function flyWindowId(yearIndex: number, tMaxC: number): string {
+  return `FLY-${yearIndex}-${isFlySeason(tMaxC) ? 'summer' : 'off'}`;
+}
 
 /** Footbath rotation interval (days) in wet months. */
 export const FOOTBATH_INTERVAL_DAYS = 21;
@@ -519,7 +549,16 @@ export function programmePenalties(
     healthPenaltyPerDay += 0.15;
     notices.push('no FEC-driven drench plan: barber-pole builds silently');
   }
-  if (input.flySeason && input.flyWindowId !== input.currentFlyWindowId) {
+  const flyControlFresh =
+    input.flyControlDay !== undefined &&
+    input.currentDay !== undefined &&
+    input.currentDay - input.flyControlDay >= 0 &&
+    input.currentDay - input.flyControlDay < FLY_WINDOW_DAYS;
+  if (
+    input.flySeason &&
+    input.flyWindowId !== input.currentFlyWindowId &&
+    !flyControlFresh
+  ) {
     // Sheep-gated shear relief: a shorn fleece cuts strike habitat, so the
     // no-fly-control penalty eases (other species are byte-identical).
     const shorn = input.speciesId === 'sheep' && input.shornSheep === true;
@@ -963,6 +1002,9 @@ export function disposalClock(input: {
   readonly deathOrdinals: readonly number[];
   readonly disposeOrdinals: readonly number[];
   readonly clockOrdinal: number;
+  readonly healthPct?: number;
+  readonly diseaseSeverity?: number;
+  readonly conditionSeverity?: number;
 }): DisposalClock {
   if (input.deathOrdinals.length === 0) {
     return {
@@ -989,7 +1031,15 @@ export function disposalClock(input: {
     };
   }
   const hoursElapsed = (input.clockOrdinal - latestDeath) * 24;
-  if (!deadStockCompliance(0.5, hoursElapsed)) {
+  const severity =
+    input.conditionSeverity ??
+    (input.healthPct === undefined && input.diseaseSeverity === undefined
+      ? 0.5
+      : deadStockConditionSeverity({
+          healthPct: input.healthPct,
+          diseaseSeverity: input.diseaseSeverity,
+        }));
+  if (!deadStockCompliance(severity, hoursElapsed)) {
     return {
       code: 'DISPOSAL_LATE',
       fineCents: LATE_DISPOSAL_FINE_CENTS,
@@ -1035,7 +1085,10 @@ export interface StaleDisposal {
 
 /** Finds undisposed dead stock past the deadline (null when clear). */
 export function staleDisposalClock(
-  herd: Pick<HerdState, 'id' | 'movements' | 'care'>,
+  herd: Pick<
+    HerdState,
+    'id' | 'movements' | 'care' | 'healthPct' | 'disease'
+  >,
   clockOrdinal: number,
 ): StaleDisposal | null {
   const deathOrdinals = (herd.movements ?? [])
@@ -1052,14 +1105,16 @@ export function staleDisposalClock(
     Math.round((clockOrdinal - latestDeath) * 6) / 6,
   );
   const hoursElapsed = (clockOrdinal - latestDeath) * 24;
-  if (deadStockCompliance(0.5, hoursElapsed)) return null;
+  const severity = deadStockConditionSeverity({
+    healthPct: herd.healthPct,
+    diseaseSeverity: herd.disease?.severity,
+  });
+  const deadlineDays = deadStockDeadlineHours(severity) / 24;
+  if (deadStockCompliance(severity, hoursElapsed)) return null;
   return {
     herdId: herd.id,
     daysSinceDeath,
-    daysLate: Math.max(
-      1,
-      Math.floor(daysSinceDeath - DISPOSAL_COMPOUND_DEADLINE_DAYS),
-    ),
+    daysLate: Math.max(1, Math.floor(daysSinceDeath - deadlineDays)),
   };
 }
 
@@ -1101,7 +1156,10 @@ export function advanceDisposalCompounding(
   clock: SimClock,
   seed: string,
 ): FarmState {
-  if ((state.runConfig?.rulesetId ?? 'standard') !== 'realism_v1') {
+  const compoundingEnabled =
+    (state.runConfig?.rulesetId ?? 'standard') === 'realism_v1' ||
+    state.extendedSystems?.enableDisposalCompounding === true;
+  if (!compoundingEnabled) {
     return state;
   }
   const clockOrdinal = clock.yearIndex * 365 + clock.day;

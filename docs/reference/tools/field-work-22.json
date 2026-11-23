@@ -1,14 +1,14 @@
 [
   {
-    "name": "apply_soil_amendment",
-    "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
+    "name": "get_winter_ration",
+    "description": "Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.",
     "domain": "field_work",
-    "action": "apply_soil_amendment",
-    "phase": "M/A/E",
+    "action": "get_winter_ration",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "apply_soil_amendmentInput",
-      "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
+      "title": "get_winter_rationInput",
+      "description": "Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -27,12 +27,6 @@
         },
         "allowCapacityRegression": {},
         "amend": {},
-        "amendmentId": {
-          "type": "string"
-        },
-        "amendment_id": {
-          "type": "string"
-        },
         "amountCents": {
           "type": "number"
         },
@@ -196,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -358,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -461,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -592,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -608,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -717,6 +697,8 @@
         "shrinkPct": {
           "type": "number"
         },
+        "silageQuality": {},
+        "silage_quality": {},
         "site": {},
         "siteId": {
           "type": "string"
@@ -868,9 +850,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -961,9 +940,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -975,9 +951,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -992,7 +965,7 @@
       }
     },
     "outputSchema": {
-      "title": "apply_soil_amendmentOutput",
+      "title": "get_winter_rationOutput",
       "type": "object",
       "properties": {
         "ok": {

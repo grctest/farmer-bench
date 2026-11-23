@@ -83,6 +83,12 @@ export function catalogSystemOptions(
       ...(catalog.climate === undefined
         ? {}
         : { climateCatalog: catalog.climate }),
+      // Standard runs own ecosystem programmes too: finance receives them for
+      // credit settlement, and the Night compliance sweep auto-settles expired
+      // verified records in every ruleset.
+      ...(catalog.ecosystemMarkets === undefined
+        ? {}
+        : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
     };
   }
   return {

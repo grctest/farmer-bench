@@ -13,8 +13,11 @@ import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { workerAvailable } from '../labor.ts';
 import {
   applyMachineWear,
+  type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
+  terrainFuelUplift,
+  weatherWearMultiplier,
 } from '../machinery.ts';
 import {
   activateWorkOrder,
@@ -241,6 +244,13 @@ export function boundTruckSlots(orders: readonly WorkOrderState[]): number {
   ).length;
 }
 
+/** True when an operator opted into working an untrafficable field. */
+function trafficOverrideFor(order: WorkOrderState): boolean {
+  return (
+    order.trafficOverride === true || order.effectData?.trafficOverride === true
+  );
+}
+
 /** Advances active work orders against available field hours and pauses on trafficability. */
 export function runScheduler(
   state: FarmState,
@@ -383,7 +393,7 @@ export function runScheduler(
     const field = fieldById.get(order.fieldId);
     if (
       field === undefined ||
-      !field.trafficable ||
+      (!field.trafficable && !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId)
     ) {
       const pausedOrder = pauseWorkOrder(
@@ -522,7 +532,7 @@ export function runScheduler(
       const field = fieldById.get(order.fieldId);
       if (
         field === undefined ||
-        !field.trafficable ||
+        (!field.trafficable && !trafficOverrideFor(order)) ||
         infrastructureBlocksField(state, order.fieldId)
       ) {
         continue;
@@ -826,7 +836,7 @@ function resumeWeatherPausedOrders(
     );
     if (
       field === undefined ||
-      !field.trafficable ||
+      (!field.trafficable && !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId) ||
       machine === undefined ||
       machine.condition <= 0 ||
@@ -868,7 +878,7 @@ function resumeWeatherPausedOrders(
     );
     if (
       field === undefined ||
-      !field.trafficable ||
+      (!field.trafficable && !trafficOverrideFor(order)) ||
       infrastructureBlocksField(state, order.fieldId) ||
       machine === undefined ||
       machine.condition <= 0 ||
@@ -925,6 +935,30 @@ function availableOperatorIds(state: FarmState, fieldHours: number): string[] {
         .sort(compareCodeUnits) ?? []),
     ]),
   ];
+}
+
+/** Soil/weather context that prices a forced pass through the shared mud helpers. */
+function forcedWorkWeatherContext(
+  state: FarmState,
+  order: WorkOrderState,
+): MachineWeatherContext {
+  const soil = state.fields.find(
+    (candidate) => candidate.id === order.fieldId,
+  )?.soil;
+  const water =
+    soil !== undefined &&
+    Number.isFinite(soil.waterMm) &&
+    Number.isFinite(soil.fieldCapacityMm) &&
+    soil.fieldCapacityMm > 0
+      ? Math.max(0, Math.min(1, soil.waterMm / soil.fieldCapacityMm))
+      : undefined;
+  return {
+    trafficOverride: true,
+    ...(water === undefined ? {} : { waterFraction: water }),
+    ...(soil?.temperatureC === undefined || !Number.isFinite(soil.temperatureC)
+      ? {}
+      : { temperatureC: soil.temperatureC }),
+  };
 }
 
 /** Posts fuel and wear for a completed or progressed work order. */
@@ -1155,8 +1189,16 @@ export function createSchedulerSystem(
           tillField === undefined
             ? 1
             : tillagePolicyFor(tillField).fuelMultiplier;
-        const fuelLitresValue = progressed.hours * 12 * tillageFactor;
-        const wear = progressed.hours * tillageFactor;
+        const weather = trafficOverrideFor(order)
+          ? forcedWorkWeatherContext(next, order)
+          : undefined;
+        const fuelLitresValue =
+          progressed.hours *
+          12 *
+          tillageFactor *
+          (1 + terrainFuelUplift(weather));
+        const wear =
+          progressed.hours * tillageFactor * weatherWearMultiplier(weather);
         next = postWorkOrderCosts(
           next,
           order,

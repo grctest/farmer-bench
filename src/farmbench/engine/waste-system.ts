@@ -140,6 +140,29 @@ export function spillResponseMet(hoursElapsed: number): boolean {
   return hoursElapsed <= SPILL_RESPONSE_HOURS;
 }
 
+/**
+ * Carcass-condition severity (0..1) derived from the herd's health and disease
+ * at death. Healthy stock gets the 24 h end of the window; sick/infected stock
+ * gets the full 72 h. This replaces a hard-coded midpoint severity so the real
+ * hours in the published window are sampled.
+ */
+export function deadStockConditionSeverity(input: {
+  readonly healthPct?: number | undefined;
+  readonly diseaseSeverity?: number | undefined;
+}): number {
+  const disease = Number.isFinite(input.diseaseSeverity)
+    ? Math.max(0, Math.min(1, input.diseaseSeverity as number))
+    : null;
+  if (disease !== null) return disease;
+  const health = Number.isFinite(input.healthPct)
+    ? Math.max(0, Math.min(100, input.healthPct as number))
+    : null;
+  // Healthy stock without a recorded condition keeps the published midpoint;
+  // a recorded health deficit samples the real 24-72 h window.
+  if (health === null || health >= 100) return 0.5;
+  return Math.round(((100 - health) / 100) * 1000) / 1000;
+}
+
 /** Returns the disposal deadline for dead stock, within the 24–72 h window. */
 export function deadStockDeadlineHours(conditionSeverity: number): number {
   if (

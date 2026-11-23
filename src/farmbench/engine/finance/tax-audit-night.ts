@@ -12,6 +12,7 @@ import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import { estimatedTaxDue } from '../tax.ts';
 import type { FinanceNightContext } from './night-context.ts';
+import { taxableIncomeIncludingPatronageCents } from './transfers-night.ts';
 
 // @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Resolves the force-majeure waiver and runs the annual tax audit. */
@@ -43,12 +44,14 @@ export function taxAuditNight(
       filed.yearIndex === clock.yearIndex &&
       next.finance.taxAuditedYear !== clock.yearIndex
     ) {
-      const measuredCents =
+      const measuredCents = Math.max(
         accountBalanceCents(next.ledger, 'crop_sales') +
-        accountBalanceCents(next.ledger, 'livestock_sales') +
-        accountBalanceCents(next.ledger, 'other_income') +
-        accountBalanceCents(next.ledger, 'gov_payments') +
-        accountBalanceCents(next.ledger, 'custom_work');
+          accountBalanceCents(next.ledger, 'livestock_sales') +
+          accountBalanceCents(next.ledger, 'other_income') +
+          accountBalanceCents(next.ledger, 'gov_payments') +
+          accountBalanceCents(next.ledger, 'custom_work'),
+        taxableIncomeIncludingPatronageCents(next),
+      );
       if (measuredCents >= 500_000 && filed.incomeCents < measuredCents * 0.7) {
         const backTax = Math.max(
           0,

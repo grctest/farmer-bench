@@ -697,8 +697,12 @@ export function environmentalReadinessAlerts(
           id: `crop:flowering_heat:${field.id}`,
           kind: 'event',
           severity: 'high',
-          message: `${field.id} has ${stand.floweringHotDays} hot flowering day(s): heat/shatter yield loss applies; irrigate or adjust variety next season`,
-          enablingTool: 'get_soil_report',
+          message: `${field.id} has ${stand.floweringHotDays} hot flowering day(s): heat/shatter yield loss applies; irrigate or adjust variety next season${
+            stand.predictedFloweringDay === undefined
+              ? ''
+              : ` (flowering projected day ${stand.predictedFloweringDay})`
+          }`,
+          enablingTool: 'get_field_status',
         });
       }
       if ((stand.infectionPressure ?? 0) >= 0.5) {
@@ -1041,6 +1045,33 @@ export function noticeEnablingTool(code: string): string | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * Actionable read/act tool for alerts whose text carries no explicit call hint.
+ * Keeps sell-side and valuation notices linked to a discoverable next step.
+ */
+export function salesAlertEnablingTool(
+  alert: AlertObservation,
+): string | undefined {
+  const id = alert.id;
+  if (id.startsWith('perennial:')) return 'get_perennial_status';
+  if (id.startsWith('value_added:')) return 'get_value_added_status';
+  if (id.startsWith('pond:')) {
+    return id.endsWith(':harvest_ready')
+      ? 'harvest_fish_pond'
+      : 'manage_fish_pond';
+  }
+  if (id.startsWith('dairy:')) return 'manage_livestock';
+  if (id.startsWith('calving:') || id.startsWith('herd:')) {
+    return 'get_herd_status';
+  }
+  if (id.startsWith('field:') && id.endsWith(':cover_ready')) {
+    return 'terminate_intercrop';
+  }
+  if (id.startsWith('domain:')) return 'get_action_capacity';
+  if (id.startsWith('crew:')) return 'get_task_queue';
+  return undefined;
 }
 
 /** Alert priority. */

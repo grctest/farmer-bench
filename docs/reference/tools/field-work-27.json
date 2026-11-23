@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_sprayer",
-    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+    "name": "get_wildlife_status",
+    "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. Read-only; returns nulls when the field has never been scouted or protected.",
     "domain": "field_work",
-    "action": "manage_sprayer",
-    "phase": "M/A/E",
+    "action": "get_wildlife_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_sprayerInput",
-      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+      "title": "get_wildlife_statusInput",
+      "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. Read-only; returns nulls when the field has never been scouted or protected.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -40,12 +40,6 @@
           }
         },
         "animal_id": {
-          "type": "string"
-        },
-        "apiaryId": {
-          "type": "string"
-        },
-        "apiary_id": {
           "type": "string"
         },
         "appealDay": {
@@ -456,7 +450,6 @@
         "latitudeDeg": {
           "type": "number"
         },
-        "legal": {},
         "licenceGranted": {},
         "lineId": {
           "type": "string"
@@ -695,9 +688,6 @@
           "type": "number"
         },
         "shares": {},
-        "shelfLifeDays": {
-          "type": "number"
-        },
         "shelterKind": {
           "type": "string"
         },
@@ -973,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_sprayerOutput",
+      "title": "get_wildlife_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

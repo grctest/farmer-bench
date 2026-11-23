@@ -304,6 +304,63 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     tool: 'build_fish_pond',
     requires: 'cash for pond capital',
   },
+  {
+    id: 'sell_spot',
+    label:
+      'Sell a graded lot at the engine spot quote (reputation/grade adjusted)',
+    tool: 'sell_spot',
+    requires: 'a saleable graded lot and an engine quote',
+  },
+  {
+    id: 'sell_structure',
+    label: 'Sell owned land or a fixed asset at the engine basis quote',
+    tool: 'sell_land',
+    requires: 'an owned parcel or structure with a recorded cost basis',
+  },
+  {
+    id: 'sell_power_export',
+    label: 'Settle metered power exports at the engine tariff',
+    tool: 'settle_energy_contracts',
+    requires: 'metered export kWh and a grid connection',
+  },
+  {
+    id: 'sell_ecosystem_credits',
+    label: 'Settle verified ecosystem credits at the program quote',
+    tool: 'settle_ecosystem_credits',
+    requires: 'verified ecosystem credits',
+  },
+  {
+    id: 'sell_forage_byproduct',
+    label: 'Sell forage, seed or a marketable byproduct',
+    tool: 'sell_forage',
+    requires: 'a forage stand, seed lot or marketable byproduct',
+  },
+  {
+    id: 'sell_specialty_ip',
+    label:
+      'Settle a specialty or identity-preserved sale against a signed contract',
+    tool: 'settle_specialty_contract',
+    requires: 'an IP/specialty lot and a signed contract',
+  },
+  {
+    id: 'sell_certified_produce',
+    label: 'Sell certified/welfare produce into a premium channel',
+    tool: 'sell_direct',
+    requires:
+      'a current certification or welfare credential and a saleable lot',
+  },
+  {
+    id: 'sell_direct_channel',
+    label: 'Sell into a direct/CSA channel at the published premium',
+    tool: 'sell_direct',
+    requires: 'a direct channel with capacity and a saleable lot',
+  },
+  {
+    id: 'sell_cull',
+    label: 'Sell a cull or market-ready animal at the engine quote',
+    tool: 'send_to_processing',
+    requires: 'a cull-class or market-ready herd and a processor slot',
+  },
 ];
 
 /** True when a lever's prerequisite domain is active in this farm. */
@@ -403,6 +460,67 @@ function opportunityAvailable(
       return state.market !== undefined;
     case 'pond':
       return state.fields.length > 0 && state.finance.cashCents > 0;
+    case 'sell_spot':
+      return state.inventory.some((lot) => lot.quantity > 0);
+    case 'sell_structure':
+      return (
+        state.land.parcels.some((parcel) => parcel.tenure === 'owned') ||
+        (state.structures ?? []).some(
+          (structure) => structure.resaleValueCents > 0,
+        )
+      );
+    case 'sell_power_export':
+      return (
+        (state.extendedSystems?.power?.exportMeterKwh ?? 0) > 0 ||
+        (state.extendedSystems?.diversified?.energySites.length ?? 0) > 0 ||
+        (state.extendedSystems?.diversified?.digesters.length ?? 0) > 0
+      );
+    case 'sell_ecosystem_credits':
+      return (state.ecosystemMarkets?.records ?? []).some(
+        (record) =>
+          record.status === 'verified' && (record.creditsIssued ?? 0) > 0,
+      );
+    case 'sell_forage_byproduct':
+      return (
+        state.fields.some(
+          (field) =>
+            field.cropStand !== undefined &&
+            isForageCropId(field.cropStand.cropId),
+        ) ||
+        state.inventory.some(
+          (lot) =>
+            lot.seedLotId !== undefined ||
+            lot.productId.startsWith('BYPRODUCT-') ||
+            lot.productId.startsWith('SEED-'),
+        )
+      );
+    case 'sell_specialty_ip':
+      return (
+        (state.extendedSystems?.specialtyContracts?.contracts ?? 0) > 0 ||
+        state.inventory.some(
+          (lot) =>
+            (lot as { programmeId?: string }).programmeId !== undefined ||
+            lot.grade === 'malting' ||
+            lot.id.startsWith('VAL-LOT-'),
+        ) ||
+        (state.programsState?.applications ?? []).some((entry) =>
+          entry.startsWith('specialty_contract:'),
+        )
+      );
+    case 'sell_certified_produce':
+      return (
+        (state.extendedSystems?.certifications?.applications ?? []).some(
+          (application) => application.status === 'certified',
+        ) && state.inventory.length > 0
+      );
+    case 'sell_direct_channel':
+      return (
+        state.inventory.length > 0 &&
+        (state.market !== undefined ||
+          state.extendedSystems?.marketSalePaths !== undefined)
+      );
+    case 'sell_cull':
+      return state.livestock.length > 0;
     default:
       return true;
   }
@@ -520,6 +638,40 @@ function opportunityRelevance(
       return customActive ? 25 : 0;
     case 'specialty_sale':
       return state.inventory.some((lot) => lot.grade === 'malting') ? 20 : 0;
+    case 'direct_sale':
+      return state.extendedSystems?.marketSalePaths?.directSales === undefined
+        ? 5
+        : 27;
+    case 'sell_spot':
+      return state.inventory.some(
+        (lot) => lot.quantity > 0 && lot.grade !== undefined,
+      )
+        ? 28
+        : 18;
+    case 'sell_structure':
+      return state.land.parcels.some((parcel) => parcel.tenure === 'owned')
+        ? 27
+        : 22;
+    case 'sell_power_export':
+      return (state.extendedSystems?.power?.exportMeterKwh ?? 0) > 0 ? 30 : 24;
+    case 'sell_ecosystem_credits':
+      return (state.ecosystemMarkets?.records ?? []).some(
+        (record) => record.status === 'verified',
+      )
+        ? 29
+        : 20;
+    case 'sell_forage_byproduct':
+      return 22;
+    case 'sell_specialty_ip':
+      return 27;
+    case 'sell_certified_produce':
+      return 27;
+    case 'sell_direct_channel':
+      return state.extendedSystems?.marketSalePaths?.directSales === undefined
+        ? 12
+        : 28;
+    case 'sell_cull':
+      return state.livestock.length > 0 ? 23 : 0;
     default:
       return 0;
   }

@@ -1,14 +1,14 @@
 [
   {
-    "name": "schedule_fertigation",
-    "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
+    "name": "establish_perennial_block",
+    "description": "Establish a priced apple, grape, peach or cherry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.",
     "domain": "field_work",
-    "action": "schedule_fertigation",
+    "action": "establish_perennial_block",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_fertigationInput",
-      "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
+      "title": "establish_perennial_blockInput",
+      "description": "Establish a priced apple, grape, peach or cherry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +352,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +455,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +586,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +602,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -617,7 +631,6 @@
         "rateCents": {
           "type": "number"
         },
-        "rateLbPerAcre": {},
         "rate_card_id": {
           "type": "string"
         },
@@ -849,6 +862,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -856,6 +872,7 @@
           "type": "boolean"
         },
         "trainingSystem": {},
+        "training_system": {},
         "transitionDays": {
           "type": "number"
         },
@@ -939,6 +956,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -950,6 +970,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -964,7 +987,7 @@
       }
     },
     "outputSchema": {
-      "title": "schedule_fertigationOutput",
+      "title": "establish_perennial_blockOutput",
       "type": "object",
       "properties": {
         "ok": {

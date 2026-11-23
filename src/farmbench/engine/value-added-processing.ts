@@ -5,8 +5,13 @@
  * and mints a graded finished lot. Both are optional, so runs without them are
  * byte-identical.
  */
+import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import { matchingWithdrawalActive } from './food-safety.ts';
+import {
+  VALUE_ADDED_CHAIN,
+  VALUE_ADDED_PRODUCTION_DUTY_ID,
+} from './lifecycle-chains.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -452,43 +457,52 @@ export function processValueAddedBatch(
   );
   return {
     ok: true,
-    state: {
-      ...state,
-      inventory: [
-        ...inventory,
-        {
-          id: outputLotId,
-          productId: `processed_${line.kind}`,
-          quantity: outputKg,
-          unit: 'kg',
-          valueCents: outputValueCents,
-          grade: profile.grade,
-          processedFromLotId: source.id,
+    state: recordChainAudit(
+      {
+        ...state,
+        inventory: [
+          ...inventory,
+          {
+            id: outputLotId,
+            productId: `processed_${line.kind}`,
+            quantity: outputKg,
+            unit: 'kg',
+            valueCents: outputValueCents,
+            grade: profile.grade,
+            processedFromLotId: source.id,
+          },
+        ],
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
         },
-      ],
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      extendedSystems: {
-        ...state.extendedSystems,
-        valueAdded: {
-          lines: valueAdded?.lines ?? [],
-          batches: [...batches, batch],
-          processedDayKey: dayKey,
-          processedTodayKgByLine: {
-            ...(valueAdded?.processedDayKey === dayKey
-              ? valueAdded.processedTodayKgByLine
-              : {}),
-            [lineId]: Math.min(
-              profile.capacityKgPerDay,
-              processedKg + processedKgThisBatch,
-            ),
+        extendedSystems: {
+          ...state.extendedSystems,
+          valueAdded: {
+            lines: valueAdded?.lines ?? [],
+            batches: [...batches, batch],
+            processedDayKey: dayKey,
+            processedTodayKgByLine: {
+              ...(valueAdded?.processedDayKey === dayKey
+                ? valueAdded.processedTodayKgByLine
+                : {}),
+              [lineId]: Math.min(
+                profile.capacityKgPerDay,
+                processedKg + processedKgThisBatch,
+              ),
+            },
           },
         },
       },
-    },
+      {
+        chainId: VALUE_ADDED_CHAIN.id,
+        dutyId: VALUE_ADDED_PRODUCTION_DUTY_ID,
+        status: 'complete',
+        evidenceTool: 'process_value_added_batch',
+        note: `value-added batch ${batch.id} from ${source.id}`,
+      },
+    ),
     data: {
       id: batch.id,
       costCents: totalCostCents,

@@ -5,8 +5,12 @@ import {
   extractionLabour,
   honeyGrade,
 } from '../../engine/apiary-quality.ts';
+import { deriveSplitReady, deriveWinterRisk } from '../../engine/bees.ts';
 import { careStatus } from '../../engine/care.ts';
-import { chainAuditReport } from '../../engine/chain-audit.ts';
+import {
+  chainAuditReport,
+  recordChainAudit,
+} from '../../engine/chain-audit.ts';
 import {
   competitorArenaSummary,
   publicCompetitorRows,
@@ -14,6 +18,7 @@ import {
 import { droughtForageFactor } from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
+import { allDuties, LIFECYCLE_CHAINS } from '../../engine/lifecycle-chains.ts';
 import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_PAGE_LIMIT,
@@ -142,7 +147,15 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
       'Report shared-elevator capacity bookings contested by the farm and NPCs.',
   },
   {
-    order: 138,
+    order: 138.5,
+    name: 'record_chain_audit',
+    domain: 'chains',
+    action: 'record_chain_audit',
+    description:
+      'Record evidence for a lifecycle-chain duty, validated against the published allDuties() registry. Accepts chainId, dutyId, status (complete/missing/waived), an optional evidenceTool and a note; get_chain_audit reports the resulting row.',
+  },
+  {
+    order: 139,
     name: 'get_season_manifest',
     domain: 'season',
     action: 'get_manifest',
@@ -531,6 +544,11 @@ function apiaryQuality(state: FarmState, colonyId: string) {
         entry.honeyWithdrawalUntilTick !== undefined &&
         entry.honeyWithdrawalUntilTick > state.clock.ticks,
       placement: entry.placement ?? null,
+      splitReady: deriveSplitReady(entry, state.clock.ticks),
+      winterRisk: deriveWinterRisk(entry),
+      enablingTool: deriveSplitReady(entry, state.clock.ticks)
+        ? 'manage_bees action=split'
+        : null,
     };
   });
 }
@@ -690,6 +708,65 @@ function invokeE2(
   }
   if (name === 'get_chain_audit') {
     return { state, code: 'OK', data: chainAuditReport(state) };
+  }
+  if (name === 'record_chain_audit') {
+    const chainId = stringArg(input, 'chainId');
+    const dutyId = stringArg(input, 'dutyId');
+    const duty = allDuties().find((candidate) => candidate.id === dutyId);
+    if (duty === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          field: 'dutyId',
+          dutyId,
+          allowedDutyIds: allDuties().map((candidate) => candidate.id),
+        },
+      };
+    }
+    const chain = LIFECYCLE_CHAINS.find(
+      (candidate) =>
+        candidate.id === chainId &&
+        candidate.duties.some((item) => item.id === dutyId),
+    );
+    if (chain === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          field: 'chainId',
+          chainId,
+          allowedChainIds: LIFECYCLE_CHAINS.filter((candidate) =>
+            candidate.duties.some((item) => item.id === dutyId),
+          ).map((candidate) => candidate.id),
+        },
+      };
+    }
+    const rawStatus = input['status'];
+    const status =
+      rawStatus === 'waived' || rawStatus === 'missing'
+        ? rawStatus
+        : 'complete';
+    const evidenceTool = stringArg(input, 'evidenceTool');
+    const note = stringArg(input, 'note');
+    const recorded = recordChainAudit(state, {
+      chainId,
+      dutyId,
+      status,
+      ...(evidenceTool.length > 0 ? { evidenceTool } : {}),
+      ...(note.length > 0 ? { note } : {}),
+    });
+    return {
+      state: recorded,
+      code: 'OK',
+      data: {
+        chainId,
+        dutyId,
+        title: duty.title,
+        status,
+        record: recorded.chainAudit?.records?.at(-1) ?? null,
+      },
+    };
   }
   if (name === 'get_run_config') {
     return { state, code: 'OK', data: runConfigReport(state) };

@@ -1,14 +1,14 @@
 [
   {
-    "name": "prune_perennial_block",
-    "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
+    "name": "schedule_fertigation",
+    "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
     "domain": "field_work",
-    "action": "prune_perennial_block",
+    "action": "schedule_fertigation",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "prune_perennial_blockInput",
-      "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
+      "title": "schedule_fertigationInput",
+      "description": "Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -586,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -602,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -631,6 +617,7 @@
         "rateCents": {
           "type": "number"
         },
+        "rateLbPerAcre": {},
         "rate_card_id": {
           "type": "string"
         },
@@ -862,9 +849,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -955,9 +939,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -969,9 +950,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -986,7 +964,7 @@
       }
     },
     "outputSchema": {
-      "title": "prune_perennial_blockOutput",
+      "title": "schedule_fertigationOutput",
       "type": "object",
       "properties": {
         "ok": {

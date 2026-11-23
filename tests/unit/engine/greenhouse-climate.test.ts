@@ -12,6 +12,10 @@ import {
   scoutGreenhouse,
   setGreenhouseClimate,
 } from '../../../src/farmbench/engine/greenhouse-climate.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -95,6 +99,55 @@ describe('greenhouse climate and IPM', () => {
     expect(
       greenhouseFor(next, state.state.fields[0]?.id ?? '')?.degreeHours,
     ).toBeGreaterThan(0);
+  });
+
+  test('an aggregated protected-energy posting suppresses the per-structure charge', async () => {
+    const state = await base();
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const withStructure: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        protectedStructures: [
+          {
+            id: 'PROTECTED-GUARD',
+            fieldId: field.id,
+            kind: 'greenhouse',
+            installedYearIndex: 0,
+            installedDay: 1,
+          },
+        ],
+      },
+    };
+    const unguarded = advanceGreenhouseNight(withStructure, state.clock, SEED);
+    expect(unguarded.finance.cashCents).toBeLessThan(
+      withStructure.finance.cashCents,
+    );
+    const ledger = postLedgerEntry(
+      withStructure.ledger,
+      state.clock,
+      'Protected-structure energy',
+      [
+        { accountId: 'utilities', direction: 'debit', amountCents: 100 },
+        { accountId: 'cash', direction: 'credit', amountCents: 100 },
+      ],
+    );
+    const posted: FarmState = {
+      ...withStructure,
+      ledger,
+      finance: {
+        ...withStructure.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+    const guarded = advanceGreenhouseNight(posted, state.clock, SEED);
+    expect(guarded.finance.cashCents).toBe(posted.finance.cashCents);
+    expect(
+      guarded.ledger.postings.filter((entry) =>
+        entry.memo.includes('Protected-structure energy'),
+      ),
+    ).toHaveLength(1);
   });
 
   test('humidity above threshold raises disease factor', () => {

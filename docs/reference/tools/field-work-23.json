@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_amendment_status",
-    "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
+    "name": "apply_soil_amendment",
+    "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
     "domain": "field_work",
-    "action": "get_amendment_status",
-    "phase": "*",
+    "action": "apply_soil_amendment",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_amendment_statusInput",
-      "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
+      "title": "apply_soil_amendmentInput",
+      "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -27,6 +27,12 @@
         },
         "allowCapacityRegression": {},
         "amend": {},
+        "amendmentId": {
+          "type": "string"
+        },
+        "amendment_id": {
+          "type": "string"
+        },
         "amountCents": {
           "type": "number"
         },
@@ -190,6 +196,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +358,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +461,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +592,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +608,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -848,6 +868,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -938,6 +961,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -949,6 +975,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -963,7 +992,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_amendment_statusOutput",
+      "title": "apply_soil_amendmentOutput",
       "type": "object",
       "properties": {
         "ok": {

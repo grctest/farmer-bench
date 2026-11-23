@@ -1,14 +1,14 @@
 [
   {
-    "name": "retire_enterprise",
-    "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
+    "name": "apply_digestate",
+    "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
     "domain": "markets",
-    "action": "retire_enterprise",
+    "action": "apply_digestate",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "retire_enterpriseInput",
-      "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
+      "title": "apply_digestateInput",
+      "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "retire_enterpriseOutput",
+      "title": "apply_digestateOutput",
       "type": "object",
       "properties": {
         "ok": {

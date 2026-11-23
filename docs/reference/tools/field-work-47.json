@@ -1,14 +1,14 @@
 [
   {
-    "name": "remove_perennial_block",
-    "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
+    "name": "record_block_yield",
+    "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
     "domain": "field_work",
-    "action": "remove_perennial_block",
+    "action": "record_block_yield",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "remove_perennial_blockInput",
-      "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
+      "title": "record_block_yieldInput",
+      "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "remove_perennial_blockOutput",
+      "title": "record_block_yieldOutput",
       "type": "object",
       "properties": {
         "ok": {

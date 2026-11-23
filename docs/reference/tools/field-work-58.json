@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_imagery_status",
-    "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+    "name": "apply_imagery_prescription",
+    "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
     "domain": "field_work",
-    "action": "get_imagery_status",
-    "phase": "*",
+    "action": "apply_imagery_prescription",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_imagery_statusInput",
-      "description": "Report imagery readings, derived input advice and stale-reading alerts. Read-only.",
+      "title": "apply_imagery_prescriptionInput",
+      "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +352,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +455,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +586,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +602,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -848,6 +862,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -938,6 +955,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -949,6 +969,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -963,7 +986,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_imagery_statusOutput",
+      "title": "apply_imagery_prescriptionOutput",
       "type": "object",
       "properties": {
         "ok": {

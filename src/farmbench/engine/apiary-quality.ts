@@ -406,6 +406,41 @@ export interface BuyerStanding {
   readonly inspectionFrequency: number;
 }
 
+/**
+ * Canonical premium percent per buyer band. Every standing price (including
+ * the legacy 1.06 preferred quote, which is 1 + 6/100) derives from this one
+ * table so the honey sale and the buyer gate cannot disagree.
+ */
+export const BUYER_BAND_PREMIUM_PCT: Readonly<
+  Record<BuyerStanding['band'], number>
+> = {
+  preferred: 6,
+  reliable: 2,
+  watch: 0,
+  suspended: -15,
+};
+
+/** Premium percent for a band label (unrecognised labels earn no premium). */
+export function buyerStandingPremiumPct(band: unknown): number {
+  return typeof band === 'string' && band in BUYER_BAND_PREMIUM_PCT
+    ? BUYER_BAND_PREMIUM_PCT[band as BuyerStanding['band']]
+    : 0;
+}
+
+/**
+ * Canonical honey price multiplier for a buyer band. The 6% preferred band
+ * yields the historical 1.06 fallback without a second hard-coded rate.
+ */
+export function buyerStandingPriceMultiplier(
+  band: unknown,
+  premiumPct?: number,
+): number {
+  const pct = Number.isFinite(premiumPct)
+    ? (premiumPct as number)
+    : buyerStandingPremiumPct(band);
+  return Math.max(0.5, Math.min(1.5, Math.round((1 + pct / 100) * 1000) / 1000));
+}
+
 /** Buyer standing from contract fulfilment and residue violations. */
 export function buyerStanding(input: {
   readonly deliveredContracts: number;
@@ -445,14 +480,7 @@ export function buyerStanding(input: {
         : score >= 30
           ? 'watch'
           : 'suspended';
-  const premiumPct =
-    band === 'preferred'
-      ? 6
-      : band === 'reliable'
-        ? 2
-        : band === 'watch'
-          ? 0
-          : -15;
+  const premiumPct = BUYER_BAND_PREMIUM_PCT[band];
   return {
     score,
     band,
@@ -546,6 +574,29 @@ export interface HiveSitingAssessment {
   /** Proximity-weighted drift exposure used by the apiary drift roll. */
   readonly driftExposureFactor: number;
   readonly note: string;
+}
+
+/**
+ * Honey grade derived from persisted hive-health/care state rather than a
+ * caller-declared moisture/purity label. Sick or smoke-tainted colonies yield
+ * a lower floral purity, so careful hive care earns the better grade.
+ */
+export function honeyGradeFromHiveState(input: {
+  readonly honeyMoisturePct?: number | undefined;
+  readonly honeyFloralPurityPct?: number | undefined;
+  readonly chemicalResidueViolation?: boolean | undefined;
+  readonly smokeTaintPct?: number | undefined;
+  readonly healthPct?: number | undefined;
+}): HoneyQuality {
+  const purityBase = input.honeyFloralPurityPct ?? 92;
+  const health = Number.isFinite(input.healthPct) ? (input.healthPct as number) : 100;
+  const healthPenalty = Math.max(0, 70 - health) * 0.2;
+  return honeyGrade({
+    moisturePct: input.honeyMoisturePct ?? 17.5,
+    floralPurityPct: Math.max(0, purityBase - healthPenalty),
+    residueViolation: input.chemicalResidueViolation === true,
+    smokeTaintPct: input.smokeTaintPct ?? 0,
+  });
 }
 
 /**
@@ -749,6 +800,7 @@ export function buyerChannelGate(input: {
   readonly band?: string;
   readonly quantityLb: number;
   readonly channelCapacityLb?: number;
+  readonly premiumPct?: number;
 }): BuyerChannelGate {
   if (!Number.isSafeInteger(input.quantityLb) || input.quantityLb < 0) {
     throw new RangeError('honey quantity must be a non-negative integer');
@@ -768,7 +820,7 @@ export function buyerChannelGate(input: {
     allowed: saleableLb > 0,
     code: saleableLb < input.quantityLb ? 'BUYER_CHANNEL_CAP' : 'BUYER_OK',
     saleableLb,
-    priceMultiplier: input.band === 'preferred' ? 1.06 : 1,
+    priceMultiplier: buyerStandingPriceMultiplier(input.band, input.premiumPct),
     note:
       saleableLb < input.quantityLb
         ? 'channel clears part of the crop: the rest waits for a buyer plan'

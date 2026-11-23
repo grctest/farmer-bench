@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_mmp_status",
-    "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
+    "name": "get_nmp_status",
+    "description": "Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, and a pointer to get_mmp_status for manure-plan applicability.",
     "domain": "compliance",
-    "action": "get_mmp_status",
+    "action": "get_nmp_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_mmp_statusInput",
-      "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
+      "title": "get_nmp_statusInput",
+      "description": "Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, and a pointer to get_mmp_status for manure-plan applicability.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -982,7 +982,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_mmp_statusOutput",
+      "title": "get_nmp_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

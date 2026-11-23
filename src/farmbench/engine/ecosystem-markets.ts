@@ -1,8 +1,21 @@
 /** Models carbon, water-quality and biodiversity market enrolment and settlement. */
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
 import { evaluatePracticeEvidence } from './verification.ts';
+
+declare module './state/advanced-systems-state.ts' {
+  interface EcosystemMarketRecordState {
+    /** Engine-derived gross payment quoted at verification for auto-settlement. */
+    readonly settlementQuoteCents?: number;
+    /** Contract years used for this enrollment (catalog or season short-term). */
+    readonly contractYears?: number;
+  }
+}
+
+/** Catalog contract years are multi-year; this option settles inside a season. */
+export const ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1;
 
 // @lat: [[marketing-channels#Marketing channels#Ecosystem markets]]
 /** Provisional annual credit yield per acre by programme kind. */
@@ -26,6 +39,21 @@ export interface EcosystemEnrollmentInput {
   readonly yearIndex: number;
   readonly day: number;
   readonly measurementUncertaintyPct?: number;
+  /** Overrides the catalog contract term (e.g. the one-season short option). */
+  readonly contractYears?: number;
+}
+
+/**
+ * One-season variant of a catalog programme. The 3–5 year catalogue rows are
+ * preserved; this derived option makes term-end settlement reachable in 365 days.
+ */
+export function ecosystemShortTermProgram(
+  program: EcosystemProgram,
+): EcosystemProgram {
+  return {
+    ...program,
+    contract_years: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+  };
 }
 
 /** Evidence a verifier must attach to a practice inspection. */
@@ -110,14 +138,18 @@ export function ecosystemEnrollmentRecord(
   if (!isYear(input.yearIndex) || !isDay(input.day)) {
     throw new RangeError('ecosystem enrolment dates are invalid');
   }
-  const ends = addYears(
-    input.yearIndex,
-    input.day,
-    input.program.contract_years,
-  );
+  const contractYears =
+    input.contractYears === undefined
+      ? input.program.contract_years
+      : input.contractYears;
+  if (!Number.isSafeInteger(contractYears) || contractYears < 1) {
+    throw new RangeError('ecosystem contract years must be a positive integer');
+  }
+  const ends = addYears(input.yearIndex, input.day, contractYears);
   return {
     id: input.id,
     programId: input.program.id,
+    contractYears,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     practice: input.practice,
     status: 'enrolled',
@@ -222,21 +254,39 @@ export function verifyEcosystemCredits(
     input.measurementUncertaintyPct ??
     input.record.measurementUncertaintyPct ??
     0;
-  const years = Math.max(1, input.program.contract_years);
+  const years = Math.max(
+    1,
+    input.record.contractYears ?? input.program.contract_years,
+  );
+  const creditsIssued = ecosystemCreditUnits(
+    input.program,
+    input.record.acres,
+    years,
+    uncertainty,
+  );
   return {
     ...input.record,
     status: 'verified',
-    creditsIssued: ecosystemCreditUnits(
-      input.program,
-      input.record.acres,
-      years,
-      uncertainty,
-    ),
+    creditsIssued,
     creditUnit: input.program.credit_unit,
     measurementUncertaintyPct: uncertainty,
+    settlementQuoteCents: ecosystemCreditPaymentCents(
+      input.program,
+      creditsIssued,
+    ),
     lastVerificationYearIndex: input.yearIndex,
     lastVerificationDay: input.day,
   };
+}
+
+/** Enrolls a record on the one-season contract option for in-season settlement. */
+export function ecosystemEnrollmentRecordForSeason(
+  input: Omit<EcosystemEnrollmentInput, 'contractYears'>,
+): EcosystemMarketRecordState {
+  return ecosystemEnrollmentRecord({
+    ...input,
+    contractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+  });
 }
 
 /**
@@ -258,13 +308,18 @@ export function verifyEcosystemCreditsForYear(
     input.measurementUncertaintyPct ??
     input.record.measurementUncertaintyPct ??
     0;
+  const creditsIssued = ecosystemCreditUnits(
+    input.program,
+    input.record.acres,
+    1,
+    uncertainty,
+  );
   return {
     ...verified,
-    creditsIssued: ecosystemCreditUnits(
+    creditsIssued,
+    settlementQuoteCents: ecosystemCreditPaymentCents(
       input.program,
-      input.record.acres,
-      1,
-      uncertainty,
+      creditsIssued,
     ),
   };
 }
@@ -332,7 +387,11 @@ export function ecosystemCreditsNavCents(
   programs: readonly EcosystemProgram[],
 ): number {
   return (state.ecosystemMarkets?.records ?? [])
-    .filter((record) => record.status === 'verified')
+    .filter(
+      (record) =>
+        record.status === 'verified' &&
+        (record.note ?? '') !== 'credits settled',
+    )
     .reduce((sum, record) => {
       const program = programs.find(
         (candidate) => candidate.id === record.programId,
@@ -403,7 +462,12 @@ export function expireEcosystemRecords(
   });
 }
 
-/** Night hook: expires ecosystem records whose contract term has ended. */
+/**
+ * Night hook: expires ecosystem records whose contract term has ended and
+ * settles verified credits from the engine-derived quote recorded at
+ * verification. This makes auto-settlement reachable in the default ruleset
+ * without requiring the optional ecosystem programme option.
+ */
 export function expireEcosystemRecordsForState(
   state: FarmState,
   clock: SimClock,
@@ -415,19 +479,70 @@ export function expireEcosystemRecordsForState(
     (record, index) => record.status !== records[index]?.status,
   );
   if (newlyExpired.length === 0) return state;
+  let ledger = state.ledger;
+  let cashChanged = false;
+  const settledIds: string[] = [];
+  const notices = [...state.notices];
+  const updated = expired.map((record) => {
+    if (
+      record.status !== 'expired' ||
+      (record.note ?? '') === 'credits settled' ||
+      records.find((candidate) => candidate.id === record.id)?.status !==
+        'verified'
+    ) {
+      return record;
+    }
+    const paymentCents = Math.max(0, record.settlementQuoteCents ?? 0);
+    if (paymentCents <= 0) return record;
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Auto-settle ecosystem credits ${record.id}`,
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: paymentCents },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: paymentCents,
+        },
+      ],
+    );
+    cashChanged = true;
+    settledIds.push(record.id);
+    notices.push({
+      id: `NOTICE-ECOSYSTEM-SETTLED-${record.id}-${clock.yearIndex}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'ECOSYSTEM_CREDITS_SETTLED',
+      message: `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
+    });
+    return { ...record, note: 'credits settled' };
+  });
   return {
     ...state,
-    ecosystemMarkets: { ...state.ecosystemMarkets, records: expired },
+    ledger,
+    ...(cashChanged
+      ? {
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        }
+      : {}),
+    ecosystemMarkets: { ...state.ecosystemMarkets, records: updated },
     notices: [
-      ...state.notices,
-      ...newlyExpired.map((record) => ({
-        id: `NOTICE-ECOSYSTEM-EXPIRED-${record.id}-${clock.yearIndex}`,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'ECOSYSTEM_RECORD_EXPIRED',
-        message: `Ecosystem record ${record.id} reached its contract end`,
-      })),
+      ...notices,
+      ...newlyExpired
+        .filter((record) => !settledIds.includes(record.id))
+        .map((record) => ({
+          id: `NOTICE-ECOSYSTEM-EXPIRED-${record.id}-${clock.yearIndex}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'ECOSYSTEM_RECORD_EXPIRED',
+          message: `Ecosystem record ${record.id} reached its contract end`,
+        })),
     ],
   };
 }

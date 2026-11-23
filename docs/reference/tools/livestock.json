@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cullClass": {},
         "cursor": {},
         "dayLengthHours": {
           "type": "number"
@@ -510,6 +511,7 @@
           "type": "number"
         },
         "moldRisk": {},
+        "monthsLate": {},
         "nightMove": {},
         "nitrogenForm": {
           "type": "string"

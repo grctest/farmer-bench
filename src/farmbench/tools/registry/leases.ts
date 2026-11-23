@@ -17,6 +17,9 @@ import {
   grazingLeaseCents,
   parcelCapitalGainCents,
   parcelClosingCostsCents,
+  parcelCostBasisCents,
+  parcelSaleNetCashCents,
+  parcelSaleQuoteCents,
 } from '../../engine/parcel-transfers.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import {
@@ -47,6 +50,13 @@ function soilTextureForClass(soilClass: string): SoilTexture {
   if (soilClass.startsWith('A')) return 'silt_loam';
   if (soilClass.startsWith('C')) return 'clay_loam';
   return 'loam';
+}
+
+function standBlocksLandSale(stand: {
+  readonly stage: string;
+  readonly valuation?: { readonly kind?: string };
+}): boolean {
+  return stand.stage !== 'failed' && stand.valuation?.kind !== 'perennial';
 }
 
 /** Monotonic field id that survives sell-then-rebuy pivots. */
@@ -302,8 +312,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_land',
       phase: 'M/A/E',
       description:
-        'Sell an owned parcel at market value; reports the capital gain against cost basis and removes its acres and fields. Blocked while a crop stand is growing on the parcel.',
-      invoke: (state, args) => {
+        'Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked only while a live growing annual crop occupies the parcel.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
         const held = state.land.parcels.find(
@@ -319,51 +329,93 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { parcelId, reason: 'only owned parcels can be sold' },
           };
         }
-        const planted = state.fields.some(
-          (field) =>
-            field.parcelId === parcelId && field.cropStand !== undefined,
+        const clearingKeys = [
+          'salePriceCents',
+          'sale_price_cents',
+          'costBasisCents',
+          'cost_basis_cents',
+        ];
+        const ignoredArgs = clearingKeys.filter(
+          (key) => input[key] !== undefined,
         );
-        if (planted) {
+        const clearingStand = state.fields.find(
+          (field) =>
+            field.parcelId === parcelId &&
+            field.cropStand !== undefined &&
+            standBlocksLandSale(field.cropStand),
+        );
+        if (clearingStand !== undefined) {
+          const stand = clearingStand.cropStand;
           return {
             state,
             code: 'PRECONDITION_FAILED',
-            data: { parcelId, reason: 'a crop stand is growing on the parcel' },
+            data: {
+              parcelId,
+              fieldId: clearingStand.id,
+              reason: 'a growing crop stand occupies the parcel',
+              rejectionCode: 'CROP_STAND_BLOCKS_SALE',
+              standStage: stand?.stage,
+              enablingTool: 'terminate_crop',
+              enablingArgs: {
+                fieldId: clearingStand.id,
+                ...(stand?.cropId === undefined
+                  ? {}
+                  : { cropId: stand.cropId }),
+              },
+              alternativeEnablingTool: 'harvest_field',
+            },
           };
         }
-        const rawSale = input['salePriceCents'] ?? input['sale_price_cents'];
-        const salePriceCents =
-          rawSale === undefined
-            ? (held.marketValueCents ?? 0)
-            : typeof rawSale === 'number' && Number.isSafeInteger(rawSale)
-              ? rawSale
-              : NaN;
+        const clearedStands = state.fields
+          .filter(
+            (field) =>
+              field.parcelId === parcelId && field.cropStand !== undefined,
+          )
+          .map((field) => ({
+            fieldId: field.id,
+            stage: field.cropStand?.stage,
+            kind: field.cropStand?.valuation?.kind,
+          }));
+        const catalogParcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        const pricingInput = {
+          marketValueCents: held.marketValueCents,
+          purchasePriceCentsPerAcre:
+            catalogParcel?.purchase_price_cents_per_acre,
+          acres: held.acres,
+        };
+        const salePriceCents = parcelSaleQuoteCents(pricingInput);
         if (!Number.isSafeInteger(salePriceCents) || salePriceCents <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { field: 'sale_price_cents', reason: 'must be positive' },
+            data: {
+              field: 'parcelId',
+              reason: 'no engine sale quote is available for the parcel',
+              parcelId,
+            },
           };
         }
-        const rawBasis = input['costBasisCents'] ?? input['cost_basis_cents'];
-        const costBasisCents =
-          rawBasis === undefined
-            ? (held.marketValueCents ?? salePriceCents)
-            : typeof rawBasis === 'number' && Number.isSafeInteger(rawBasis)
-              ? rawBasis
-              : NaN;
+        const costBasisCents = parcelCostBasisCents(pricingInput);
         if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { field: 'cost_basis_cents', reason: 'must be non-negative' },
+            data: {
+              field: 'parcelId',
+              reason: 'no engine cost basis is available for the parcel',
+              parcelId,
+            },
           };
         }
         const capitalGainCents = parcelCapitalGainCents(
           salePriceCents,
           costBasisCents,
         );
+        const closingCostsCents = parcelClosingCostsCents(salePriceCents);
+        const netCashCents = parcelSaleNetCashCents(salePriceCents);
         const bookBasisCents = Math.min(costBasisCents, salePriceCents);
-        const realizedGainCents = salePriceCents - bookBasisCents;
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -372,19 +424,24 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             {
               accountId: 'cash',
               direction: 'debit',
-              amountCents: salePriceCents,
+              amountCents: netCashCents,
+            },
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: closingCostsCents,
             },
             {
               accountId: 'land',
               direction: 'credit',
               amountCents: bookBasisCents,
             },
-            ...(realizedGainCents > 0
+            ...(capitalGainCents > 0
               ? [
                   {
                     accountId: 'other_income',
                     direction: 'credit' as const,
-                    amountCents: realizedGainCents,
+                    amountCents: capitalGainCents,
                   },
                 ]
               : []),
@@ -412,6 +469,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             salePriceCents,
             costBasisCents,
             capitalGainCents,
+            closingCostsCents,
+            netCashCents,
+            priceSource: 'engine_quote',
+            basisSource: 'parcel_state',
+            ignoredArgs,
+            callerPricing: {
+              status: ignoredArgs.length > 0 ? 'ignored' : 'not_supplied',
+              reason:
+                'caller pricing not accepted; engine quote and recorded basis used',
+            },
+            clearedStands,
           },
         };
       },

@@ -15,6 +15,7 @@ import {
   sprayTicketAuditLift,
 } from './spray-ticket-terms.ts';
 import type { FarmState } from './state/types.ts';
+import { BURST_PIPE_REPAIR_COST_CENTS } from './water-rights.ts';
 
 /** Adds a worker to the farm workforce with the requested terms. */
 export function hireWorker(
@@ -270,7 +271,8 @@ export function resolveNightEmergency(input: {
   const repairBillCents = Math.max(
     0,
     Math.floor(
-      loss.repairBillCents ?? (input.kind === 'burst_pipe' ? 45_000 : 0),
+      loss.repairBillCents ??
+        (input.kind === 'burst_pipe' ? BURST_PIPE_REPAIR_COST_CENTS : 0),
     ),
   );
   if (onCallHead >= 1 && bondCents >= costCents) {

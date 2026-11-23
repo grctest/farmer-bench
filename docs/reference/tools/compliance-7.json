@@ -1,14 +1,14 @@
 [
   {
-    "name": "buy_ppe",
-    "description": "Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.",
+    "name": "file_labour_compliance",
+    "description": "File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
     "domain": "compliance",
-    "action": "buy_ppe",
+    "action": "file_labour_compliance",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "buy_ppeInput",
-      "description": "Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.",
+      "title": "file_labour_complianceInput",
+      "description": "File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -336,6 +336,12 @@
         },
         "filed": {},
         "filedDocuments": {},
+        "filingId": {
+          "type": "string"
+        },
+        "filing_id": {
+          "type": "string"
+        },
         "floralPurityPct": {
           "type": "number"
         },
@@ -566,12 +572,6 @@
           "type": "string"
         },
         "policy_id": {
-          "type": "string"
-        },
-        "ppeId": {
-          "type": "string"
-        },
-        "ppe_id": {
           "type": "string"
         },
         "practiceStarted": {},
@@ -965,7 +965,7 @@
       }
     },
     "outputSchema": {
-      "title": "buy_ppeOutput",
+      "title": "file_labour_complianceOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,10 +1,17 @@
 /** Defines agent tools for applying to and managing farm support programs. */
+import { errorMessage } from '../../core/errors.ts';
 import { FSA_CALIBRATED_REFERENCE_CENTS } from '../../engine/calibrated-finance.ts';
 import {
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
 } from '../../engine/disaster-aid.ts';
-import { cancelEcosystemEnrollmentRecord } from '../../engine/ecosystem-markets.ts';
+import {
+  cancelEcosystemEnrollmentRecord,
+  ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+  ecosystemEnrollmentRecordForSeason,
+  ecosystemFieldPracticeEligible,
+  ecosystemShortTermProgram,
+} from '../../engine/ecosystem-markets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   acreageReportKey,
@@ -21,7 +28,15 @@ import {
   programDocumentClosureStatus,
   programStackingAllowed,
 } from '../../engine/programs.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  getReputationScore,
+} from '../../engine/reputation.ts';
+import type {
+  EcosystemMarketRecordState,
+  FarmState,
+} from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
@@ -663,6 +678,140 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 24.4,
+    tool: {
+      name: 'enroll_ecosystem_market_season',
+      domain: 'programs',
+      action: 'enroll_ecosystem_market_season',
+      phase: 'M/A/E',
+      description:
+        'Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const programId = stringArg(input, 'programId');
+        const programs = context?.catalog?.ecosystemMarkets?.programs ?? [];
+        const catalogProgram = programs.find(
+          (candidate) => candidate.id === programId,
+        );
+        if (catalogProgram === undefined) {
+          return { state, code: 'UNKNOWN_PROGRAM', data: { programId } };
+        }
+        const program = ecosystemShortTermProgram(catalogProgram);
+        const fieldId = stringArg(input, 'fieldId');
+        const cropId = stringArg(input, 'cropId');
+        const practice = stringArg(input, 'practice');
+        const acres = numberArg(input, 'acres', 0);
+        const loggedActions = Array.isArray(input['loggedActions'])
+          ? (input['loggedActions'] as unknown[]).filter(
+              (action): action is string => typeof action === 'string',
+            )
+          : [];
+        const eligibility = ecosystemFieldPracticeEligible(state, {
+          fieldId,
+          acres,
+          practice,
+          loggedActions,
+        });
+        const blocking = eligibility.reasons.filter((reason) =>
+          ['no_field', 'unknown_field', 'acres_exceed_field'].includes(reason),
+        );
+        if (blocking.length > 0) {
+          return {
+            state,
+            code: 'FIELD_PRACTICE_INELIGIBLE',
+            data: { fieldId, reasons: eligibility.reasons },
+          };
+        }
+        const records = state.ecosystemMarkets?.records ?? [];
+        const recordId =
+          stringArg(input, 'recordId') ||
+          `ECO-${state.clock.yearIndex}-${state.clock.day}-${records.length + 1}`;
+        let record: EcosystemMarketRecordState;
+        try {
+          record = ecosystemEnrollmentRecordForSeason({
+            id: recordId,
+            program,
+            fieldId,
+            cropId,
+            practice,
+            acres,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            ...(input['measurementUncertaintyPct'] === undefined
+              ? {}
+              : {
+                  measurementUncertaintyPct: numberArg(
+                    input,
+                    'measurementUncertaintyPct',
+                    0,
+                  ),
+                }),
+          });
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: errorMessage(error) },
+          };
+        }
+        const feeCents = record.registryFeeCents ?? 0;
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: feeCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger =
+          feeCents > 0
+            ? postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Ecosystem registry fee: ${recordId}`,
+                [
+                  {
+                    accountId: 'professional_fees',
+                    direction: 'debit',
+                    amountCents: feeCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: feeCents,
+                  },
+                ],
+              )
+            : state.ledger;
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            ecosystemMarkets: {
+              ...state.ecosystemMarkets,
+              records: [...records, record],
+              lastUpdateYearIndex: state.clock.yearIndex,
+              lastUpdateDay: state.clock.day,
+            },
+          },
+          code: 'OK',
+          data: {
+            record,
+            feeCents,
+            contractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+            ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
+          },
+        };
+      },
+    },
+  },
+  {
     order: 24.5,
     tool: {
       name: 'cancel_ecosystem_enrollment',
@@ -713,6 +862,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             ),
           },
         };
+        const buyerStandingBefore = getReputationScore(
+          next,
+          COUNTERPARTY.processor,
+        );
         if (clawbackCents > 0) {
           const ledger = postLedgerEntry(
             next.ledger,
@@ -739,6 +892,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
           };
+          const standingHit = Math.max(
+            1,
+            Math.min(25, Math.round(clawbackCents / 10_000)),
+          );
+          next = adjustReputation(
+            next,
+            COUNTERPARTY.processor,
+            -standingHit,
+            'ecosystem permanence clawback',
+          );
         }
         return {
           state: next,
@@ -750,6 +913,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             yearsHeld,
             clawbackCents,
             reason: cancellation.clawback.reason,
+            buyerStandingBefore,
+            buyerStandingAfter: getReputationScore(
+              next,
+              COUNTERPARTY.processor,
+            ),
           },
         };
       },

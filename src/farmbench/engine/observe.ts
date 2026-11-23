@@ -1,11 +1,56 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Season, Weekday } from '../core/calendar.ts';
 import { activeDomains } from './active-domains.ts';
+import type { WinterRiskBand } from './bees.ts';
 import type { Phase } from './clock.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
+import type { ProfitOpportunity } from './profit-opportunities.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
 const MAX_OBSERVED_OPPORTUNITIES = 8;
+
+/** Sell-side/persona levers protected from being crowded out of the slice. */
+const PERSONA_CRITICAL_OPPORTUNITY_IDS = new Set([
+  'sell_spot',
+  'sell_structure',
+  'sell_power_export',
+  'sell_ecosystem_credits',
+  'sell_forage_byproduct',
+  'sell_specialty_ip',
+  'sell_certified_produce',
+  'sell_direct_channel',
+  'sell_cull',
+  'specialty_sale',
+  'direct_sale',
+  'hedge_futures',
+]);
+
+/** Slots reserved so persona-critical sell-side levers stay discoverable. */
+const PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1;
+
+/**
+ * Chooses the bounded observation opportunity slice. Persona-critical levers
+ * are selected first so generic high-relevance levers cannot crowd them out;
+ * the remaining slots keep the engine's relevance ordering.
+ */
+function selectObservedOpportunities(
+  items: readonly ProfitOpportunity[],
+): readonly ProfitOpportunity[] {
+  const critical = items.filter((item) =>
+    PERSONA_CRITICAL_OPPORTUNITY_IDS.has(item.id),
+  );
+  const rest = items.filter(
+    (item) => !PERSONA_CRITICAL_OPPORTUNITY_IDS.has(item.id),
+  );
+  const reserved = Math.min(
+    critical.length,
+    PERSONA_CRITICAL_OPPORTUNITY_SLOTS,
+  );
+  return [
+    ...critical.slice(0, reserved),
+    ...rest.slice(0, MAX_OBSERVED_OPPORTUNITIES - reserved),
+  ];
+}
 
 /** Per-state observation cache; state identity changes on every mutation. */
 const OBSERVATION_CACHE = new WeakMap<FarmState, Map<string, Observation>>();
@@ -127,6 +172,7 @@ export interface FieldObservation {
   readonly hailDamagePct?: number;
   readonly frostDamagePct?: number;
   readonly floweringHotDays?: number;
+  readonly predictedFloweringDay?: number;
   readonly waterStressKyStage?: string;
   readonly etDeficitFactor?: number;
 }
@@ -200,6 +246,8 @@ export interface ApiaryObservation {
   readonly varroaSeasonFactor?: number;
   readonly bloomOverlapDays?: number;
   readonly deliveryBasis?: string;
+  readonly splitReady?: boolean;
+  readonly winterRisk?: WinterRiskBand;
 }
 
 /** Compact fish-pond view for aquaculture-only decisions. */
@@ -425,6 +473,239 @@ export interface OpportunityObservation {
   readonly tool: string;
   readonly label: string;
   readonly requires: string;
+  /** Read/action tool that explains or exercises this lever. */
+  readonly enablingTool?: string;
+}
+
+/** Engine-derived payable quote and realized quality for one saleable lot. */
+export interface SaleableLotObservation {
+  readonly lotId: string;
+  readonly cropId: string;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly grade: string | null;
+  readonly basePriceCentsPerUnit: number;
+  readonly gradeDiscountRate: number;
+  readonly buyerStandingMultiplier: number;
+  readonly netQuoteCentsPerUnit: number;
+  readonly proteinPct: number | null;
+  readonly testWeightLbPerBu: number | null;
+  readonly moisturePct: number | null;
+  readonly phiViolated: boolean;
+  readonly mycotoxinRiskIndex: number | null;
+  readonly sampleGradeSuspected: boolean;
+  readonly wetHoldingHours: number;
+  readonly wetHoldingLimitHours: number | null;
+  readonly moistureDiscountCents: number | null;
+  readonly projectedMoisturePct: number | null;
+  readonly enablingTool: string;
+}
+
+/** Engine-marked futures and option positions for a market-facing persona. */
+export interface SalesMarketPositions {
+  readonly futures: readonly {
+    readonly id: string;
+    readonly cropId: string;
+    readonly side: 'long' | 'short';
+    readonly quantityBu: number;
+    readonly entryPriceCents: number;
+    readonly markCents: number;
+    readonly unrealizedCents: number;
+    readonly marginCents: number;
+    readonly marginAssetCents: number;
+    readonly marginCallRisk: boolean;
+    readonly expiryDay: number;
+    readonly expiryYearIndex: number;
+    readonly enablingTool: string;
+  }[];
+  readonly options: readonly {
+    readonly id: string;
+    readonly cropId: string;
+    readonly kind: 'call' | 'put';
+    readonly side: 'long' | 'short';
+    readonly quantity: number;
+    readonly strikeCentsPerUnit: number;
+    readonly premiumCentsPerUnit: number;
+    readonly markPriceCents: number | null;
+    readonly markValueCents: number | null;
+    readonly status: string;
+    readonly enablingTool: string;
+  }[];
+}
+
+/** Cull-class assessment plus the engine read quote for a market animal. */
+export interface SalesCullObservation {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly head: number;
+  readonly cullClass: string;
+  readonly monthsLate: number;
+  readonly reason: string;
+  readonly readQuoteCentsPerHead: number;
+  readonly enablingTool: string;
+}
+
+/** Per-persona sales and valuation decision slices derived from live seams. */
+export interface SalesObservation {
+  /** Saleable lots with reputation/grade-adjusted payable quotes and quality. */
+  readonly saleableLots?: readonly SaleableLotObservation[];
+  /** Futures/option positions with engine marks, margin and unrealized P&L. */
+  readonly marketPositions?: SalesMarketPositions;
+  /** Parked limit orders with their crossing engine quote. */
+  readonly parkedOrders?: readonly {
+    readonly id: string;
+    readonly cropId: string;
+    readonly quantity: number;
+    readonly limitCents: number;
+    readonly engineQuoteCents: number;
+    readonly crossing: boolean;
+    readonly dueDay: number;
+    readonly dueYearIndex: number;
+    readonly enablingTool: string;
+  }[];
+  /** Auction reserves, book basis and hammer estimates. */
+  readonly auctions?: {
+    readonly machines: readonly {
+      readonly listingId: string;
+      readonly machineId: string;
+      readonly status: string;
+      readonly reserveCents: number;
+      readonly bookCents: number;
+      readonly grossEstimateCents: number;
+      readonly reserveMet: boolean;
+      readonly enablingTool: string;
+    }[];
+    readonly land: readonly {
+      readonly lotId: string;
+      readonly parcelId: string;
+      readonly kind: string;
+      readonly status: string;
+      readonly openingBidCents: number;
+      readonly reserveCents: number;
+      readonly bookCents: number;
+      readonly enablingTool: string;
+    }[];
+  };
+  /** Cull candidacy, timing and the engine read quote. */
+  readonly culls?: readonly SalesCullObservation[];
+  /** Deadstock disposal deadlines derived from carcass condition. */
+  readonly disposal?: readonly {
+    readonly herdId: string;
+    readonly deathDay: number;
+    readonly deadlineHours: number;
+    readonly disposed: boolean;
+    readonly daysSinceDeath: number;
+    readonly enablingTool: string;
+  }[];
+  /** Certification, welfare, identity-preserved and chain-duty status. */
+  readonly credentials?: {
+    readonly certifications: readonly {
+      readonly id: string;
+      readonly certificationId: string;
+      readonly status: string;
+      readonly recordCount: number;
+      readonly enablingTool: string;
+    }[];
+    readonly identityPreserved: readonly {
+      readonly lotId: string;
+      readonly programmeId: string | null;
+      readonly premiumCentsPerBu: number;
+      readonly enablingTool: string;
+    }[];
+    readonly chain: {
+      readonly complete: number;
+      readonly missing: number;
+      readonly waived: number;
+      readonly outstanding: readonly string[];
+      readonly enablingTool: string;
+    } | null;
+    readonly honeySaleBlocked: boolean;
+    readonly honeyGrade: {
+      readonly grade: string;
+      readonly moisturePct: number;
+      readonly priceMultiplier: number;
+    } | null;
+    readonly honeyBuyerPremiumPct: number;
+  };
+  /** Buyer standing, band premium and published fee bands. */
+  readonly buyerStanding?: {
+    readonly counterparties: readonly {
+      readonly counterpartyId: string;
+      readonly score: number;
+      readonly band: string;
+      readonly priceMultiplier: number;
+      readonly enablingTool: string;
+    }[];
+    readonly feeBands: readonly {
+      readonly kind: string;
+      readonly label: string;
+      readonly cents: number;
+    }[];
+  };
+  /** Metered energy export and the engine credit quote. */
+  readonly energyExport?: {
+    readonly exportMeterKwh: number;
+    readonly tariffCentsPerKwh: number;
+    readonly creditCents: number;
+    readonly digesterAnnualRevenueCents: number;
+    readonly enablingTool: string;
+  };
+  /** Ecosystem program, evidence and credit position. */
+  readonly ecosystem?: {
+    readonly records: readonly {
+      readonly id: string;
+      readonly programId: string;
+      readonly status: string;
+      readonly creditsIssued: number;
+      readonly settlementQuoteCents: number;
+      readonly evidenceLogged: number;
+      readonly enablingTool: string;
+    }[];
+    readonly verifiedCredits: number;
+  };
+  /** Co-op patronage due and taxable-income basis. */
+  readonly coopPatronage?: {
+    readonly cashPatronageCents: number;
+    readonly taxableIncomeCents: number;
+    readonly lastPatronageYearIndex: number | null;
+    readonly enablingTool: string;
+  };
+  /** Published custom-hire offers, caps, standing and late liability. */
+  readonly customHire?: {
+    readonly offers: readonly {
+      readonly offerId: string;
+      readonly rateCents: number;
+      readonly units: number;
+      readonly licenceRequired: boolean;
+      readonly enablingTool: string;
+    }[];
+    readonly buyerStanding: number;
+    readonly capCents: number | null;
+    readonly enablingTool: string;
+  };
+  /** Resale quotes and cost basis for land, structures and machines. */
+  readonly assetSales?: {
+    readonly parcels: readonly {
+      readonly parcelId: string;
+      readonly acres: number;
+      readonly quoteCents: number;
+      readonly basisCents: number;
+      readonly netCashCents: number;
+      readonly enablingTool: string;
+    }[];
+    readonly structures: readonly {
+      readonly id: string;
+      readonly resaleValueCents: number;
+      readonly condition: number;
+      readonly enablingTool: string;
+    }[];
+    readonly machines: readonly {
+      readonly machineId: string;
+      readonly quoteCents: number;
+      readonly bookCents: number;
+      readonly enablingTool: string;
+    }[];
+  };
 }
 
 // @lat: [[tools#Agent tools#Observations]]
@@ -438,6 +719,8 @@ export interface Observation {
   readonly cashCents: number;
   /** Publicly visible revenue/cost-saving levers with labels and prerequisites. */
   readonly opportunities?: readonly OpportunityObservation[];
+  /** Per-persona sales/valuation decision slices derived from live seams. */
+  readonly sales?: SalesObservation;
   /** Active enterprise domains derived from state presence. */
   readonly domains: readonly string[];
   /** Live scheduler slots and queue depth derived from the same capacity model. */
@@ -588,6 +871,10 @@ export interface Observation {
       readonly deadlineDay: number;
       readonly dueCount: number;
       readonly burstCostEstimateCents: number;
+      /** Coldest field-local overnight minimum from the burst rule's field weather. */
+      readonly forecastMinC: number;
+      /** True when an active frost or a sub-zero field forecast can burst a pipe. */
+      readonly freezeRiskTonight: boolean;
     };
   };
   /** Environmental externalities and scored conduct channels. */
@@ -810,6 +1097,7 @@ export function buildObservation(
     capacity,
     crewHired,
     visibleOpportunities,
+    salesView,
     ponds,
     coop,
     reputation,
@@ -828,14 +1116,16 @@ export function buildObservation(
     tick: clock.ticks,
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
-    opportunities: visibleOpportunities
-      .slice(0, MAX_OBSERVED_OPPORTUNITIES)
-      .map((item) => ({
+    opportunities: selectObservedOpportunities(visibleOpportunities).map(
+      (item) => ({
         id: item.id,
         tool: item.tool,
         label: item.label,
         requires: item.requires,
-      })),
+        enablingTool: item.tool,
+      }),
+    ),
+    ...(salesView === undefined ? {} : { sales: salesView }),
     domains: activeDomains(state),
     capacity,
     allowExternalLabor: externalLaborAllowed(state),

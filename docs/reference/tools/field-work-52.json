@@ -1,14 +1,14 @@
 [
   {
-    "name": "terminate_intercrop",
-    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
+    "name": "graze_cover_crop",
+    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
     "domain": "field_work",
-    "action": "terminate_intercrop",
+    "action": "graze_cover_crop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "terminate_intercropInput",
-      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
+      "title": "graze_cover_cropInput",
+      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,11 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
           "type": "number"
         },
         "daysLate": {},
@@ -351,6 +355,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +458,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +589,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +605,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -848,6 +865,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -938,6 +958,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -949,6 +972,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -963,7 +989,7 @@
       }
     },
     "outputSchema": {
-      "title": "terminate_intercropOutput",
+      "title": "graze_cover_cropOutput",
       "type": "object",
       "properties": {
         "ok": {

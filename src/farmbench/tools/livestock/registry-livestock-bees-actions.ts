@@ -4,7 +4,7 @@ import {
   extractionLabour,
   forageIndex,
   geographyForageFactor,
-  honeyGrade,
+  honeyGradeFromHiveState,
   repositionCost,
 } from '../../engine/apiary-quality.ts';
 import {
@@ -1168,27 +1168,40 @@ export function manageBeesGrade(
   input: Record<string, unknown>,
   _context?: ToolInvocationContext,
 ): ToolInvocationResult {
-  const moisturePct = numberArg(input, 'moisturePct', 17.5);
-  const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
+  const rejectedCallerGradeArgs = [
+    'moisturePct',
+    'floralPurityPct',
+    'crystallized',
+    'residueViolation',
+  ].filter((key) => input[key] !== undefined);
   const colonyId = stringArg(input, 'colonyId');
   const grades = state.apiary
     .filter((entry) => colonyId === '' || entry.colony.id === colonyId)
     .map((entry) => ({
       colonyId: entry.colony.id,
       honeyKg: entry.colony.honeyKg,
-      ...honeyGrade({
-        moisturePct,
-        floralPurityPct,
-        crystallized: input['crystallized'] === true,
-        residueViolation:
-          input['residueViolation'] === true ||
-          entry.colony.chemicalResidueViolation === true,
+      ...honeyGradeFromHiveState({
+        honeyMoisturePct: entry.honeyMoisturePct,
+        honeyFloralPurityPct: entry.honeyFloralPurityPct,
+        chemicalResidueViolation: entry.colony.chemicalResidueViolation,
+        smokeTaintPct: entry.smokeTaintPct,
+        healthPct: entry.colony.healthPct,
       }),
     }));
   if (colonyId !== '' && grades.length === 0) {
     return { state, code: 'UNKNOWN_ID', data: { colonyId } };
   }
-  return { state, code: 'OK', data: { grades } };
+  return {
+    state,
+    code: 'OK',
+    data: {
+      grades,
+      ...(rejectedCallerGradeArgs.length > 0
+        ? { rejectedCallerGradeArgs }
+        : {}),
+      source: 'hive health and care records (state-derived)',
+    },
+  };
 }
 
 export function manageBeesExtraction(
@@ -1381,6 +1394,13 @@ export function manageBeesStanding(
   const overrideStanding = hasOverrides
     ? buyerStanding({ ...counters, ...overrides })
     : undefined;
+  // Caller standing counters are reported as untrusted: they are retained for
+  // scenario compatibility but never used by the honey sale to grant a better
+  // band or capacity. The sale derives its authoritative band from settled
+  // contracts and residue history, and only ever honours a worse band.
+  const rejectedStandingArgs = hasOverrides
+    ? (Object.keys(overrides) as string[])
+    : [];
   const deliveredEvidence =
     (overrides.deliveredContracts ?? 0) > counters.deliveredContracts;
   const complianceWorsening =
@@ -1394,7 +1414,9 @@ export function manageBeesStanding(
     overrideStanding !== undefined &&
     (complianceWorsening || deliveredEvidence) &&
     !selfDeclaredPreferred;
-  const effective = persist ? overrideStanding : settledStanding;
+  const effective = persist && overrideStanding !== undefined
+    ? overrideStanding
+    : settledStanding;
   const apiary = persist
     ? state.apiary.map((entry) => ({
         ...entry,
@@ -1414,13 +1436,13 @@ export function manageBeesStanding(
     data: {
       ...effective,
       ...(hasOverrides ? { advisory: overrides } : {}),
-      source: persist
-        ? complianceWorsening
-          ? 'caller override (compliance hold persisted)'
-          : 'caller override (delivered-contract evidence persisted)'
-        : hasOverrides
-          ? 'caller override (advisory only)'
-          : 'settled contracts and residue history',
+      ...(rejectedStandingArgs.length > 0
+        ? {
+            rejectedCallerStandingArgs: rejectedStandingArgs,
+            note: 'caller counters are untrusted for pricing; the sale re-derives standing from state',
+          }
+        : {}),
+      source: 'settled contracts and residue history (state-derived)',
       persisted: persist ? apiary.length : 0,
       colonies: apiary.map((entry) => ({
         colonyId: entry.colony.id,

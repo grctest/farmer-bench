@@ -1,14 +1,14 @@
 [
   {
-    "name": "apply_imagery_prescription",
-    "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+    "name": "order_imagery",
+    "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
     "domain": "field_work",
-    "action": "apply_imagery_prescription",
+    "action": "order_imagery",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "apply_imagery_prescriptionInput",
-      "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
+      "title": "order_imageryInput",
+      "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -986,7 +986,7 @@
       }
     },
     "outputSchema": {
-      "title": "apply_imagery_prescriptionOutput",
+      "title": "order_imageryOutput",
       "type": "object",
       "properties": {
         "ok": {

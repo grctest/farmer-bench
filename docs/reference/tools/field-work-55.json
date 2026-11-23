@@ -1,14 +1,14 @@
 [
   {
-    "name": "plant_transplants",
-    "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
+    "name": "get_intercrop_status",
+    "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
     "domain": "field_work",
-    "action": "plant_transplants",
-    "phase": "M/A/E",
+    "action": "get_intercrop_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "plant_transplantsInput",
-      "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
+      "title": "get_intercrop_statusInput",
+      "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "plant_transplantsOutput",
+      "title": "get_intercrop_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

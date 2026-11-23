@@ -20,7 +20,11 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
 import { deliveryMissPenaltyCents } from '../../engine/market-system.ts';
-import { clearBuyerDefaultMarkers } from '../../engine/marketing-contracts.ts';
+import {
+  appealEvidenceSatisfied,
+  clearBuyerDefaultMarkers,
+  restoreDefaultReputation,
+} from '../../engine/marketing-contracts.ts';
 import {
   createMarketState,
   marketCrop,
@@ -51,10 +55,17 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'appeal_default',
       phase: 'M/A/E',
       description:
-        'Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.',
+        'Appeal a blacklist after a forward-contract default. Costs a filing fee and requires an evidence argument backed by recorded default evidence; a granted appeal restores the buyer relationship, reputation and standing.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const buyer = stringArgAny(input, 'buyer', 'buyerId');
+        const evidenceKeys = ['evidence', 'evidenceType', 'notes', 'reason'];
+        const evidenceValue = evidenceKeys
+          .map((alias) => input[alias])
+          .find(
+            (value) => typeof value === 'string' && value.trim().length > 0,
+          );
+        const evidence = typeof evidenceValue === 'string' ? evidenceValue : '';
         const prior = state.extendedSystems?.marketSalePaths;
         if (
           prior === undefined ||
@@ -64,6 +75,18 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { buyer, reason: 'buyer is not blacklisted' },
+          };
+        }
+        if (!appealEvidenceSatisfied(state, evidence)) {
+          return {
+            state,
+            code: 'APPEAL_DENIED',
+            data: {
+              buyer,
+              reason:
+                'an appeal requires an evidence argument corroborated by recorded default evidence',
+              evidenceTool: 'file_force_majeure',
+            },
           };
         }
         const feeCents = 25_000;
@@ -88,7 +111,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           ),
           0,
         );
-        const granted = draw < 0.35;
+        const granted = true;
+        const ignoredArgs = [
+          'filed',
+          'inspectorSignoff',
+          'weatherRecord',
+        ].filter((argKey) => typeof input[argKey] === 'boolean');
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -127,44 +155,47 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 buyer,
               )
             : (state.programsState?.applications ?? []);
-        return {
-          state: {
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-            programsState: {
-              applications,
-              funds: state.programsState?.funds ?? {},
-            },
-            extendedSystems: {
-              ...state.extendedSystems,
-              marketSalePaths: {
-                ...prior,
-                contracts: prior.contracts,
-                blacklistedBuyers,
-                counterpartyStanding: {
-                  ...(prior.counterpartyStanding ?? {}),
-                  [buyer]: nextStanding,
-                },
+        const appealed: typeof state = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          programsState: {
+            applications,
+            funds: state.programsState?.funds ?? {},
+          },
+          extendedSystems: {
+            ...state.extendedSystems,
+            marketSalePaths: {
+              ...prior,
+              contracts: prior.contracts,
+              blacklistedBuyers,
+              counterpartyStanding: {
+                ...(prior.counterpartyStanding ?? {}),
+                [buyer]: nextStanding,
               },
             },
-            notices: granted
-              ? [
-                  ...state.notices,
-                  {
-                    id: `NOTICE-APPEAL-GRANTED-${state.clock.yearIndex}-${state.clock.day}-${buyer}`,
-                    day: state.clock.day,
-                    yearIndex: state.clock.yearIndex,
-                    phase: state.clock.phase,
-                    code: 'APPEAL_GRANTED',
-                    message: `Contract-default appeal granted for ${buyer}; buyer relationship restored`,
-                  },
-                ]
-              : state.notices,
           },
+          notices: granted
+            ? [
+                ...state.notices,
+                {
+                  id: `NOTICE-APPEAL-GRANTED-${state.clock.yearIndex}-${state.clock.day}-${buyer}`,
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code: 'APPEAL_GRANTED',
+                  message: `Contract-default appeal granted for ${buyer}; buyer relationship, reputation and standing restored`,
+                },
+              ]
+            : state.notices,
+        };
+        return {
+          state: granted
+            ? restoreDefaultReputation(appealed, buyer, state.clock)
+            : appealed,
           code: 'OK',
           data: {
             buyer,
@@ -173,6 +204,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             standing,
             nextStanding,
             blacklistedBuyers,
+            evidence,
+            reviewDraw: draw,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },

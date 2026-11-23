@@ -9,6 +9,7 @@ import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { phaseCapacity } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
+  createSchedulerSystem,
   operatorQualifiedForOperation,
   postWorkOrderCosts,
   runScheduler,
@@ -17,7 +18,10 @@ import {
   activateWorkOrder,
   createWorkOrder,
   pauseWorkOrder,
+  queueWorkOrder,
   reserveWorkOrder,
+  type WorkOrderEffectData,
+  type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
@@ -646,6 +650,213 @@ describe('scheduler activation and status gates', () => {
     expect(data.ownerStatus.fatigue).toBe(60);
     expect(data.ownerStatus.stress).toBe(40);
     expect(data.ownerStatus.unavailable).toBe(false);
+  });
+});
+
+function forcedTillOrder(
+  state: FarmState,
+  id: string,
+  fieldId: string,
+  machineId: string,
+  effectData?: WorkOrderEffectData,
+): WorkOrderState {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) throw new Error('missing field for forced order');
+  const plan = planOperation(
+    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+    { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+  );
+  return activateWorkOrder(
+    reserveWorkOrder(
+      createWorkOrder({
+        id,
+        operation: 'till',
+        fieldId,
+        acres: field.acres,
+        plan: { ...plan, areaRateAcH: 0.01 },
+        createdTick: 0,
+        machineId,
+        operatorId: 'W-owner',
+        ...(effectData === undefined ? {} : { effectData }),
+      }),
+      machineId,
+      'W-owner',
+    ),
+    0,
+  );
+}
+
+function workOrderCostDebits(
+  state: FarmState,
+  orderId: string,
+): { fuel: number; repairs: number } {
+  const posting = state.ledger.postings.find(
+    (candidate) => candidate.memo === `${orderId} costs`,
+  );
+  if (posting === undefined) throw new Error(`missing cost posting ${orderId}`);
+  const sum = (accountId: string) =>
+    posting.entries
+      .filter(
+        (entry) => entry.accountId === accountId && entry.direction === 'debit',
+      )
+      .reduce((total, entry) => total + entry.amountCents, 0);
+  return { fuel: sum('fuel'), repairs: sum('repairs') };
+}
+
+describe('trafficability override', () => {
+  test('an override forces work on an untrafficable field with higher posted fuel and wear than a trafficable baseline', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const wetField = { ...field, trafficable: false };
+    const scheduler = createSchedulerSystem({
+      resources: { crew: 1, machines: 1, trucks: 0 },
+    });
+    const forced = scheduler.run(
+      {
+        ...state,
+        fields: [wetField],
+        workOrders: [
+          forcedTillOrder(state, 'WO-FORCED', wetField.id, machine.machineId, {
+            kind: 'terminate_crop',
+            trafficOverride: true,
+          }),
+        ],
+      },
+      { completedClock: state.clock },
+    );
+    const baseline = scheduler.run(
+      {
+        ...state,
+        workOrders: [
+          forcedTillOrder(state, 'WO-BASE', field.id, machine.machineId, {
+            kind: 'terminate_crop',
+          }),
+        ],
+      },
+      { completedClock: state.clock },
+    );
+
+    expect(forced.workOrders[0]?.status).toBe('active');
+    expect(forced.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
+    expect(baseline.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
+    const forcedCost = workOrderCostDebits(forced, 'WO-FORCED');
+    const baselineCost = workOrderCostDebits(baseline, 'WO-BASE');
+    expect(forcedCost.fuel).toBeGreaterThan(baselineCost.fuel);
+    expect(forcedCost.repairs).toBeGreaterThan(baselineCost.repairs);
+  });
+
+  test('without an override an untrafficable field still pauses active work and holds queued work', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const wetField = { ...field, trafficable: false };
+    const active = forcedTillOrder(
+      state,
+      'WO-PAUSE',
+      wetField.id,
+      machine.machineId,
+    );
+    const queued = queueWorkOrder(
+      forcedTillOrder(state, 'WO-HOLD', wetField.id, machine.machineId),
+      'test',
+    );
+    const result = runScheduler(
+      { ...state, fields: [wetField], workOrders: [active, queued] },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 0 },
+    );
+
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-PAUSE'),
+    ).toMatchObject({
+      status: 'paused_weather',
+      pausedReason: 'field not trafficable',
+    });
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-HOLD')?.status,
+    ).toBe('queued');
+    expect(result.progressed).toHaveLength(0);
+  });
+
+  test('a queued override order dispatches and progresses on an untrafficable field', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const wetField = { ...field, trafficable: false };
+    const queued = queueWorkOrder(
+      forcedTillOrder(
+        state,
+        'WO-QUEUE-OVERRIDE',
+        wetField.id,
+        machine.machineId,
+        {
+          kind: 'terminate_crop',
+          trafficOverride: true,
+        },
+      ),
+      'test',
+    );
+    const resources = { crew: 2, machines: 2, trucks: 0 };
+    const dispatched = runScheduler(
+      { ...state, fields: [wetField], workOrders: [queued] },
+      2,
+      state.clock,
+      resources,
+    );
+    expect(dispatched.state.workOrders[0]?.status).toBe('active');
+    const progressed = runScheduler(
+      dispatched.state,
+      2,
+      state.clock,
+      resources,
+    );
+    expect(progressed.state.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
+  });
+
+  test('a weather-paused override order resumes and progresses on an untrafficable field', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const wetField = { ...field, trafficable: false };
+    const paused = pauseWorkOrder(
+      forcedTillOrder(
+        state,
+        'WO-RESUME-OVERRIDE',
+        wetField.id,
+        machine.machineId,
+        {
+          kind: 'terminate_crop',
+          trafficOverride: true,
+        },
+      ),
+      'weather',
+      'field not trafficable',
+      state.clock.day,
+      state.clock.yearIndex,
+    );
+    const result = runScheduler(
+      { ...state, fields: [wetField], workOrders: [paused] },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 0 },
+    );
+
+    expect(result.state.workOrders[0]?.status).toBe('active');
+    expect(result.state.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
   });
 });
 

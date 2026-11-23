@@ -1,14 +1,14 @@
 [
   {
-    "name": "build_processing_line",
-    "description": "Buy a cheese, butter, canning, freezing or curing line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
+    "name": "get_postharvest_status",
+    "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
     "domain": "field_work",
-    "action": "build_processing_line",
-    "phase": "M/A/E",
+    "action": "get_postharvest_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_processing_lineInput",
-      "description": "Buy a cheese, butter, canning, freezing or curing line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
+      "title": "get_postharvest_statusInput",
+      "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,12 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "lineKind": {},
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -587,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -603,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -863,9 +848,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -956,9 +938,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -970,9 +949,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -987,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "build_processing_lineOutput",
+      "title": "get_postharvest_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

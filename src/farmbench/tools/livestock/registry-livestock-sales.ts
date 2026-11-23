@@ -1,6 +1,11 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
 
-import { buyerChannelGate, honeyGrade } from '../../engine/apiary-quality.ts';
+import {
+  buyerChannelGate,
+  buyerStandingPremiumPct,
+  honeyGradeFromHiveState,
+} from '../../engine/apiary-quality.ts';
+import { derivedApiaryBuyerStanding } from '../../engine/bees.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import {
   type CertificationDefinition,
@@ -18,6 +23,7 @@ import {
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
+  apiarySaleBlocked,
   matchingWithdrawalActive,
   residueTestOutcome,
   traceabilityComplete,
@@ -100,6 +106,24 @@ export function speciesIdsForLivestockProduct(
   }
 }
 
+/**
+ * Catalogue livestock products that legitimately have no source herd: honey
+ * is drawn from apiary colonies, not a livestock animal, so it settles without
+ * removing a head. Every other catalogue livestock product must map to a herd
+ * species or the sale is rejected rather than settling cash for nothing.
+ */
+export const NON_ANIMAL_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
+  'honey_extracted',
+]);
+
+/** Every catalogue livestock product has either a source species or an explicit non-animal exemption. */
+export function isMappedLivestockProduct(productId: string): boolean {
+  return (
+    speciesForLivestockProduct(productId) !== null ||
+    NON_ANIMAL_LIVESTOCK_PRODUCTS.has(productId)
+  );
+}
+
 /** Price-like arguments a catalog-controlled product sale never honours. */
 export const PRODUCT_PRICE_ARGS: ReadonlySet<string> = new Set([
   'price',
@@ -112,16 +136,26 @@ export const PRODUCT_PRICE_ARGS: ReadonlySet<string> = new Set([
   'priceCentsPerKg',
 ]);
 
-/** Worst grade multiplier carried by the farm's apiary state, if graded. */
+/**
+ * Worst honey grade multiplier derived from persisted hive-health/care state.
+ * A caller-declared `honeyGrade` label is never trusted: it may only lower the
+ * state-derived grade (a conservative declaration), never upgrade it.
+ */
 function honeyQualityMultiplier(state: FarmState): number | null {
   const multipliers = state.apiary.flatMap((entry) => {
+    const stateGrade = honeyGradeFromHiveState({
+      honeyMoisturePct: entry.honeyMoisturePct,
+      honeyFloralPurityPct: entry.honeyFloralPurityPct,
+      chemicalResidueViolation: entry.colony.chemicalResidueViolation,
+      smokeTaintPct: entry.smokeTaintPct,
+      healthPct: entry.colony.healthPct,
+    }).grade;
+    const declared = entry.honeyGrade;
     const grade =
-      entry.honeyGrade ??
-      honeyGrade({
-        moisturePct: entry.honeyMoisturePct ?? 17.5,
-        floralPurityPct: entry.honeyFloralPurityPct ?? 92,
-        residueViolation: entry.colony.chemicalResidueViolation === true,
-      }).grade;
+      declared !== undefined &&
+      gradeMultiplier(declared) <= gradeMultiplier(stateGrade)
+        ? declared
+        : stateGrade;
     return [gradeMultiplier(grade)];
   });
   return multipliers.length === 0 ? null : Math.min(...multipliers);
@@ -155,6 +189,23 @@ export function sellLivestockProduct(
 ): ToolInvocationResult {
   let state = initialState;
   const input = asRecord(args);
+  // Quality/standing inputs are never trusted for pricing: the cold chain and
+  // honey grade/standing come from persisted state and are reported as ignored.
+  const ignoredCallerArgs: string[] = [];
+  for (const key of [
+    'tankTempC',
+    'moisturePct',
+    'floralPurityPct',
+    'crystallized',
+    'honeyGrade',
+    'buyerStanding',
+    'deliveredContracts',
+    'missedContracts',
+    'residueViolations',
+    'yearsTrading',
+  ]) {
+    if (input[key] !== undefined) ignoredCallerArgs.push(key);
+  }
   const productId = stringArg(input, 'product');
   const callerPriceArg = Object.keys(input).find((key) =>
     PRODUCT_PRICE_ARGS.has(key),
@@ -174,6 +225,16 @@ export function sellLivestockProduct(
   );
   if (product === undefined || product.category !== 'livestock') {
     return { state, code: 'UNKNOWN_ID', data: { productId } };
+  }
+  if (!isMappedLivestockProduct(product.id)) {
+    return {
+      state,
+      code: 'INVALID_SALE',
+      data: {
+        productId,
+        reason: 'catalogued livestock product has no source species mapping',
+      },
+    };
   }
   const channel = stringArg(input, 'channel');
   const schedulePickup =
@@ -401,23 +462,21 @@ export function sellLivestockProduct(
   }
   // Unified milking gate: withdrawal-active or high-SCC milk cannot be sold
   // (identical thresholds to collect: withdrawal WITHDRAWAL_BLOCKED, SCC>400
-  // dump, warm-tank cooler block). The tank default reads the persisted
-  // bulk-tank state the tick maintains; the caller override is for a
-  // hand-thermometer reading on sale day.
+  // dump, warm-tank cooler block). The cold chain is derived only from the
+  // persisted bulk-tank state the tick maintains; a caller-supplied tankTempC
+  // is reported in ignoredCallerArgs and can never downgrade a warm load.
   const milkHeadTotal = welfareHerds.reduce(
     (total, herd) => total + Math.max(1, herd.head),
     0,
   );
   const milkTankTempC =
-    input['tankTempC'] === undefined
-      ? welfareHerds.length === 0
-        ? 3
-        : welfareHerds.reduce(
-            (total, herd) =>
-              total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
-            0,
-          ) / milkHeadTotal
-      : numberArg(input, 'tankTempC', 3);
+    welfareHerds.length === 0
+      ? 3
+      : welfareHerds.reduce(
+          (total, herd) =>
+            total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
+          0,
+        ) / milkHeadTotal;
   if (productId === 'milk' && welfareHerds.length > 0) {
     const totalHead = milkHeadTotal;
     const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
@@ -485,6 +544,19 @@ export function sellLivestockProduct(
         );
   const welfareMultiplier =
     welfareScore === null ? 1 : welfarePremiumMultiplier(welfareScore);
+  // Honey lot withdrawal gate: a live apiary treatment hold keeps the lot out
+  // of the sale channel entirely (physical hold, not a residue re-roll).
+  if (apiarySaleBlocked(state, productId)) {
+    return {
+      state,
+      code: 'HONEY_WITHDRAWAL_ACTIVE',
+      data: {
+        productId,
+        reason: 'honey lot is inside an apiary treatment withdrawal hold',
+        enablingTool: 'manage_bees action:harvest honey after withdrawal',
+      },
+    };
+  }
   // Honey buyer/channel capacity: suspended standing blocks the sale;
   // every other band clears up to its channel cap. Residue violations
   // are what suspend a seller.
@@ -497,9 +569,10 @@ export function sellLivestockProduct(
         readonly note: string;
       }
     | undefined;
+  let honeyBuyerPremiumPct: number | undefined;
   if (productId === 'honey_extracted') {
-    const bands = state.apiary.map(
-      (entry) => entry.buyerStanding?.band ?? 'reliable',
+    const bands = state.apiary.flatMap((entry) =>
+      entry.buyerStanding === undefined ? [] : [entry.buyerStanding.band],
     );
     const worst =
       bands.length === 0
@@ -511,12 +584,32 @@ export function sellLivestockProduct(
             : bands.includes('preferred') && !bands.includes('reliable')
               ? ('preferred' as const)
               : ('reliable' as const);
+    // Buyer standing is authoritative from state. A persisted band can only
+    // make terms worse (e.g. a recorded suspension), never upgrade a caller-
+    // forged preferred band into the 2000 lb cap or the 6% premium.
+    const stateBand = derivedApiaryBuyerStanding(state).band;
+    const bandRank: Readonly<Record<string, number>> = {
+      suspended: 0,
+      watch: 1,
+      reliable: 2,
+      preferred: 3,
+    };
+    const authoritativeBand =
+      (bandRank[stateBand] ?? 2) < (bandRank[worst] ?? 2) ? stateBand : worst;
     const channelCapacityLb =
-      worst === 'preferred' ? 2000 : worst === 'reliable' ? 500 : 100;
+      authoritativeBand === 'preferred'
+        ? 2000
+        : authoritativeBand === 'reliable'
+          ? 500
+          : 100;
+    const buyerPremiumPct =
+      bands.length === 0 ? 0 : buyerStandingPremiumPct(authoritativeBand);
+    honeyBuyerPremiumPct = buyerPremiumPct;
     honeyGate = buyerChannelGate({
-      band: worst,
+      band: authoritativeBand,
       quantityLb: quantity,
       channelCapacityLb,
+      premiumPct: buyerPremiumPct,
     });
     if (!honeyGate.allowed) {
       return {
@@ -525,7 +618,7 @@ export function sellLivestockProduct(
         data: {
           productId,
           quantity,
-          band: worst,
+          band: authoritativeBand,
           reason: honeyGate.note,
         },
       };
@@ -538,7 +631,7 @@ export function sellLivestockProduct(
           productId,
           quantity,
           saleableLb: honeyGate.saleableLb,
-          band: worst,
+          band: authoritativeBand,
           reason: honeyGate.note,
         },
       };
@@ -785,6 +878,15 @@ export function sellLivestockProduct(
       revenueCents,
       bookValueCents,
       productQualityMultiplier,
+      ...(ignoredCallerArgs.length === 0
+        ? {}
+        : { ignoredCallerArgs: [...ignoredCallerArgs] }),
+      ...(honeyBuyerPremiumPct === undefined
+        ? {}
+        : {
+            buyerStandingPremiumPct: honeyBuyerPremiumPct,
+            honeyBuyerPriceMultiplier: honeyGate?.priceMultiplier ?? 1,
+          }),
       ...(apiaryHoneyMultiplier === null
         ? {}
         : { honeyGradeMultiplier: apiaryHoneyMultiplier }),

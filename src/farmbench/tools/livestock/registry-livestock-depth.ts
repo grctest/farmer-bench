@@ -28,8 +28,11 @@ import {
 } from '../../engine/livestock-processing.ts';
 import { reserveQualityReport } from '../../engine/livestock-reserves.ts';
 import {
+  farmMeetsWelfareStandard,
   herdWelfare,
   transportWelfare,
+  welfareIndex,
+  WELFARE_MINIMUM_STANDARD,
 } from '../../engine/livestock-welfare.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';
@@ -318,9 +321,23 @@ export function manageLivestockDepth(
       'bidSpreadFraction',
       AUCTION_BID_SPREAD_FRACTION,
     );
+    const spreadWithinBounds =
+      Number.isFinite(callerSpread) &&
+      callerSpread >= 0 &&
+      callerSpread <= AUCTION_BID_SPREAD_FRACTION;
     const spreadFraction = Math.min(
       AUCTION_BID_SPREAD_FRACTION,
       Math.max(0, callerSpread),
+    );
+    // A bounded bidSpreadFraction is authoritative in the quote and reported as
+    // applied. Only an out-of-range raw value is rejected (ignored) and clamped.
+    const spreadApplied =
+      input['bidSpreadFraction'] !== undefined && spreadWithinBounds;
+    const auctionAppliedArgs = spreadApplied ? ['bidSpreadFraction'] : [];
+    const auctionIgnoredArgs = auctionEconomicsArgs.filter(
+      (key) =>
+        key !== 'bidSpreadFraction' ||
+        (input['bidSpreadFraction'] !== undefined && !spreadWithinBounds),
     );
     const reserveCentsPerHead = Math.round(
       baseCentsPerHead * AUCTION_RESERVE_FRACTION,
@@ -398,15 +415,19 @@ export function manageLivestockDepth(
         herdId,
         ...result,
         transportScore: transport.transportScore,
+        appliedBidSpreadFraction: spreadFraction,
         feeSchedule,
         appliedFees: {
           commissionCents: result.commissionCents,
           shrinkCents: result.shrinkCents,
           yardageCents: feeSchedule.yardageCentsPerHead * headCount,
         },
-        ...(auctionEconomicsArgs.length === 0
+        ...(auctionAppliedArgs.length === 0
           ? {}
-          : { ignoredArgs: auctionEconomicsArgs }),
+          : { appliedArgs: auctionAppliedArgs }),
+        ...(auctionIgnoredArgs.length === 0
+          ? {}
+          : { ignoredArgs: auctionIgnoredArgs }),
       },
     };
   }
@@ -448,6 +469,24 @@ export function manageLivestockDepth(
       herd.treatments ?? [],
       state.clock.ticks,
     );
+    // One canonical welfare floor gates the processor path: the derived index
+    // for this herd plus the farm-wide standard, both from livestock-welfare.
+    const welfareReport = welfareIndex(state, herd);
+    const farmCompliant = farmMeetsWelfareStandard(state);
+    if (welfareReport.score < WELFARE_MINIMUM_STANDARD) {
+      return {
+        state,
+        code: 'DELIVERY_REJECTED',
+        data: {
+          herdId,
+          reason: 'herd below the canonical welfare minimum standard',
+          welfareScore: welfareReport.score,
+          minimumScore: WELFARE_MINIMUM_STANDARD,
+          meetsMinimumStandard: welfareReport.meetsMinimumStandard,
+          farmMeetsWelfareStandard: farmCompliant,
+        },
+      };
+    }
     const goalWeight = herd.avgWeightKg ?? 0;
     const acceptance = processorDeliveryAcceptance({
       head: headCount,
@@ -579,6 +618,8 @@ export function manageLivestockDepth(
         slotDay: slot.slotDay,
         amountCents,
         usedToday: used,
+        welfareScore: welfareReport.score,
+        farmMeetsWelfareStandard: farmCompliant,
         ...acceptance,
       },
     };

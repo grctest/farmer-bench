@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_shop",
-    "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete it after downtime, or read shop status.",
+    "name": "refuel",
+    "description": "Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts.",
     "domain": "machinery",
-    "action": "manage_shop",
+    "action": "refuel",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_shopInput",
-      "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete it after downtime, or read shop status.",
+      "title": "refuelInput",
+      "description": "Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +352,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -368,6 +372,9 @@
         },
         "gddToFlowering": {
           "type": "number"
+        },
+        "grade": {
+          "type": "string"
         },
         "grainKg": {
           "type": "number"
@@ -443,12 +450,6 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "jobId": {
-          "type": "string"
-        },
-        "job_id": {
-          "type": "string"
-        },
         "kind": {},
         "laborCents": {
           "type": "number"
@@ -457,7 +458,12 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "litres": {},
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -545,12 +551,6 @@
         "outputProductId": {
           "type": "string"
         },
-        "partId": {
-          "type": "string"
-        },
-        "part_id": {
-          "type": "string"
-        },
         "pastureAcres": {
           "type": "number"
         },
@@ -590,6 +590,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -603,6 +606,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -735,6 +741,9 @@
         "solarMj": {
           "type": "number"
         },
+        "source": {
+          "type": "string"
+        },
         "sourceLotId": {
           "type": "string"
         },
@@ -860,6 +869,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -950,6 +962,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -961,6 +976,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -975,7 +993,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_shopOutput",
+      "title": "refuelOutput",
       "type": "object",
       "properties": {
         "ok": {

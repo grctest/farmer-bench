@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_labour_compliance_status",
-    "description": "Report filed employment records, upcoming filing deadlines, PPE stock and the current hazard multiplier.",
+    "name": "buy_ppe",
+    "description": "Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.",
     "domain": "compliance",
-    "action": "get_labour_compliance_status",
-    "phase": "*",
+    "action": "buy_ppe",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_labour_compliance_statusInput",
-      "description": "Report filed employment records, upcoming filing deadlines, PPE stock and the current hazard multiplier.",
+      "title": "buy_ppeInput",
+      "description": "Buy PPE stock (respirator, gloves, goggles, hearing) that lowers the hazard rate for dangerous farm work.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -568,6 +568,12 @@
         "policy_id": {
           "type": "string"
         },
+        "ppeId": {
+          "type": "string"
+        },
+        "ppe_id": {
+          "type": "string"
+        },
         "practiceStarted": {},
         "precipMm": {
           "type": "number"
@@ -959,7 +965,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_labour_compliance_statusOutput",
+      "title": "buy_ppeOutput",
       "type": "object",
       "properties": {
         "ok": {

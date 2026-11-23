@@ -1,6 +1,6 @@
 {
   "kind": "reference-year-baseline",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "driver": "scripted_farm_year",
   "ruleset": "standard",
   "days": 365,
@@ -16,11 +16,11 @@
       "seed": "1",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 21624454,
-      "profitCents": 490454,
+      "terminalNavCents": 21840453,
+      "profitCents": 706453,
       "profitable": true,
       "harvestedCropLots": 1,
-      "finalHash": "727668992c400f211cbc4900f76723f6c8c977073342d193e43c1ecd3e6a332b"
+      "finalHash": "ce216cfded2f7ebfa0466823de65d684c6aac9369a57f191f5f806ccda3b4a29"
     },
     {
       "seed": "2",
@@ -30,7 +30,7 @@
       "profitCents": 1650877,
       "profitable": true,
       "harvestedCropLots": 1,
-      "finalHash": "96a85bdc18683a6f18fbe3960043004e61767af8eed3cf47f16b9e8fc84a81c0"
+      "finalHash": "0b7a0c3550d3ef4b2e94acff6280ae228c935e6fff9385d625270960ac8b098a"
     },
     {
       "seed": "3",
@@ -40,7 +40,372 @@
       "profitCents": 2032827,
       "profitable": true,
       "harvestedCropLots": 1,
-      "finalHash": "7da74859472cc8067e39adcf1495940cbfb9b8440e8f9e4ef64aeee015993b09"
+      "finalHash": "ef2783a47b1b67fa2d18e3b46a3e58f8e0b15441e8a31ddec85fe0c157351aab"
+    }
+  ],
+  "scenarioSeed": "1",
+  "mechanicScenarios": [
+    {
+      "scenario": "pulse_grain_sale",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "d48e0ebdf80acf8fa0a6bd9ea73c6529bcc91b5466a7aedb21fb5cc8a626359d",
+      "openingNavCents": 21184000,
+      "terminalNavCents": 21191751,
+      "profitCents": 7751,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 50000,
+      "toolCodes": [
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "sell_spot",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "limit_order_fill",
+      "seed": "1",
+      "core": false,
+      "outcome": "completed",
+      "finalHash": "d0156fd637df3455c52ad51d1e76ee13086b144d611721d02b39b217d5c9306c",
+      "openingNavCents": 21134000,
+      "terminalNavCents": 21134000,
+      "profitCents": 0,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 0,
+      "toolCodes": [
+        {
+          "tool": "place_limit_order",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "futures_options_settlement",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "b623edf76c416f0e4ef208d006f0593e542293c56f0e2aa1d064403c35512da2",
+      "openingNavCents": 21134000,
+      "terminalNavCents": 21133997,
+      "profitCents": -3,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 3572,
+      "toolCodes": [
+        {
+          "tool": "buy_futures",
+          "code": "OK"
+        },
+        {
+          "tool": "close_position",
+          "code": "OK"
+        },
+        {
+          "tool": "open_option",
+          "code": "OK"
+        },
+        {
+          "tool": "settle_option",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "grade_moisture_settlement",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "cd4f7b61254305e0b51713bc5c185c9e914e7a6d2e0568350ace2409716e1ac0",
+      "openingNavCents": 21184000,
+      "terminalNavCents": 21177691,
+      "profitCents": -6309,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 43691,
+      "toolCodes": [
+        {
+          "tool": "settle_elevator",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "specialty_ip_malting_sale",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "db46f958f4db1ffc754434222b0b01e566a9250bfa6535fe9ca6d882506c11af",
+      "openingNavCents": 21184000,
+      "terminalNavCents": 21191751,
+      "profitCents": 7751,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 50000,
+      "toolCodes": [
+        {
+          "tool": "get_malting_n_guidance",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "sell_spot",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "certification_welfare_sale",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "f2ee90360dd4023fee79e2dd48ead88142f2f0c0977494a8765d60e06e342378",
+      "openingNavCents": 21184000,
+      "terminalNavCents": 21176751,
+      "profitCents": -7249,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 50000,
+      "toolCodes": [
+        {
+          "tool": "apply_certification",
+          "code": "OK"
+        },
+        {
+          "tool": "get_welfare_report",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "sell_spot",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "livestock_cull_auction",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "ceef61abd1376fa77bfd6d75583b9c40a0ef26bfc243a19f622ae3f5a13a2dfc",
+      "openingNavCents": 21134000,
+      "terminalNavCents": 21133316,
+      "profitCents": -684,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 116,
+      "toolCodes": [
+        {
+          "tool": "cull_livestock",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "machinery_resale_auction",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "b72713ffff8a374e30180eea5e512ef02f18e1b35615ae42ada603e4de2dbd4f",
+      "openingNavCents": 21134000,
+      "terminalNavCents": 20770478,
+      "profitCents": -363522,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 338478,
+      "toolCodes": [
+        {
+          "tool": "list_machine_auction",
+          "code": "OK"
+        },
+        {
+          "tool": "settle_machine_auction",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "structure_land_sale",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "2091128368445a0caee492ca596531a1ab7eb2324ae2375d0aefa2c4f109667e",
+      "openingNavCents": 26134000,
+      "terminalNavCents": 26034000,
+      "profitCents": -100000,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 4900000,
+      "toolCodes": [
+        {
+          "tool": "sell_land",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "energy_biogas_ecosystem_credits",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "30c57c14fe556737e8f84dc038e2c2a719f550130ec28b23efe135306b269b5c",
+      "openingNavCents": 21135400,
+      "terminalNavCents": 21337150,
+      "profitCents": 201750,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 1003150,
+      "toolCodes": [
+        {
+          "tool": "settle_ecosystem_credits",
+          "code": "OK"
+        },
+        {
+          "tool": "build_digester",
+          "code": "OK"
+        },
+        {
+          "tool": "settle_biogas_revenue",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "custom_hire",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "f17b5701d205c0f1afcfec6778287897d16afda42130374b4987179068612ce4",
+      "openingNavCents": 21134000,
+      "terminalNavCents": 21140000,
+      "profitCents": 6000,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 6000,
+      "toolCodes": [
+        {
+          "tool": "record_ancillary_income",
+          "code": "OK"
+        }
+      ]
+    },
+    {
+      "scenario": "forage_byproduct_sale",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "ea9082651a9c32b0dacd716b8b71821d91f1f353abee75e4f39853899eb2bb10",
+      "openingNavCents": 21144000,
+      "terminalNavCents": 21135800,
+      "profitCents": -8200,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 1800,
+      "toolCodes": [
+        {
+          "tool": "sell_forage",
+          "code": "OK"
+        }
+      ]
+    }
+  ],
+  "mechanicBands": [
+    {
+      "scenario": "pulse_grain_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "limit_order_fill",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "futures_options_settlement",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "grade_moisture_settlement",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "specialty_ip_malting_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "certification_welfare_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "livestock_cull_auction",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "machinery_resale_auction",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "structure_land_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "energy_biogas_ecosystem_credits",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "custom_hire",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "forage_byproduct_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
     }
   ]
 }

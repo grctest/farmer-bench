@@ -1,2 +1,2 @@
-v6:9fdd0746bbf2847288505588231a3d78177a93f9
-{"path":"src/farmbench/engine/finance/tax-audit-night.ts","symbols":[{"name":"taxAuditNight","kind":"function","startLine":18,"endLine":134,"signature":"function taxAuditNight("}],"timings":{"readMs":2.1137539999999717,"hashMs":0.03165699999954086,"cacheReadMs":2.279222999999547,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7172960000007151}}
+v6:2ce02926a9d26734d607b4dd6f87fbf9141266f2
+{"path":"src/farmbench/engine/finance/tax-audit-night.ts","symbols":[{"name":"taxAuditNight","kind":"function","startLine":19,"endLine":137,"signature":"function taxAuditNight("}],"timings":{"readMs":1.3980379999993602,"hashMs":0.035235999999713385,"cacheReadMs":3.0334100000000035,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7738529999987804}}

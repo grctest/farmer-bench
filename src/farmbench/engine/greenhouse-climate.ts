@@ -178,14 +178,22 @@ export function advanceGreenhouseNight(
       degreeHours: climate.degreeHours + Math.max(0, inside - 10),
     });
   }
-  for (const structure of state.extendedSystems?.protectedStructures ?? []) {
-    if (climateFieldIds.has(structure.fieldId)) continue;
-    next = chargeGreenhouseEnergy(
-      next,
-      clock,
-      `Protected-structure energy: ${structure.id}`,
-      PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0,
-    );
+  const aggregatedEnergyPostedThisNight = state.ledger.postings.some(
+    (posting) =>
+      posting.day === clock.day &&
+      posting.phase === clock.phase &&
+      posting.memo === 'Protected-structure energy',
+  );
+  if (!aggregatedEnergyPostedThisNight) {
+    for (const structure of state.extendedSystems?.protectedStructures ?? []) {
+      if (climateFieldIds.has(structure.fieldId)) continue;
+      next = chargeGreenhouseEnergy(
+        next,
+        clock,
+        `Protected-structure energy: ${structure.id}`,
+        PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0,
+      );
+    }
   }
   return next;
 }

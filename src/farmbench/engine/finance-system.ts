@@ -95,6 +95,10 @@ export function createFinanceSystem(
           ? {}
           : { ecosystemPrograms: options.ecosystemPrograms }),
       };
+      // Patronage posts once on day 365. On that night the tax audit runs
+      // after patronage so coop patronage cash is part of measured income;
+      // every other night keeps its historical slot.
+      const patronageSettlesTonight = clock.day === 365;
       let next = communityComplaintsNight(state, ctx);
       next = financialLifecyclesNight(next, ctx);
       next = structuresWearNight(next, ctx);
@@ -102,9 +106,14 @@ export function createFinanceSystem(
       next = insuranceBillingNight(next, ctx);
       next = payrollPenaltyNight(next, ctx);
       next = insuranceSettlementNight(next, ctx);
-      next = taxAuditNight(next, ctx);
+      if (!patronageSettlesTonight) {
+        next = taxAuditNight(next, ctx);
+      }
       next = leaseRentNight(next, ctx);
       next = patronageNight(next, ctx);
+      if (patronageSettlesTonight) {
+        next = taxAuditNight(next, ctx);
+      }
       next = theftNight(next, ctx);
       next = grantReceiptsNight(next, ctx);
       next = inspectionLotteryNight(next, ctx);

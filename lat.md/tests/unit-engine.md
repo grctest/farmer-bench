@@ -1912,6 +1912,12 @@ Verifies buyer-default appeal mirror and collection delay: default books a delay
 
 Covers [[tests/unit/engine/markets-slot-depth.test.ts]] with 4 tests.
 
+## P0 contract integrity
+
+Verifies P0 contract integrity: forged floor/basis terms are clamped and reported; calibrated roll/cancel fees resist caller overrides; shortfalls write a buyer-default marker and buyback payable; appeals require corroborated evidence; force-majeure filing and reads share recorded state; scale shrink is not a shortfall.
+
+Covers [[tests/unit/engine/p0-contracts-integrity.test.ts]] with 10 tests.
+
 ## regional bids, basis and buyer premiums
 
 Verifies regional bids, basis and buyer premiums: basis and premium lift a buyer above an identical quote; rejected lots earn no basis or premium.

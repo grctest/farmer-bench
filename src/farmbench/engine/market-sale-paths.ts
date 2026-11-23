@@ -198,22 +198,23 @@ export const MALTING_PREMIUM_CENTS_PER_BU = 150;
 export const MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40;
 export const MAX_IP_PREMIUM_CENTS_PER_BU = 500;
 
-/** Grade-to-multiplier table used by product sales (honey, lamb, spent hens). */
-export const GRADE_MULTIPLIERS: Readonly<Record<string, number>> = {
-  malting: 1.15,
-  A: 1,
-  'US No. 1': 1,
-  grade_1: 1,
-  'US No. 2': 0.98,
-  B: 0.9,
-  'US No. 3': 0.95,
-  C: 0.72,
-  feed: 0.85,
-  'high moisture': 0.88,
-  'light test weight': 0.92,
-  processing: 0.4,
-  sample: 0.6,
-};
+/**
+ * Grade-to-multiplier table used by product sales (honey, lamb, spent hens).
+ *
+ * Derived from the published haircut table that elevator.ts re-exports as
+ * CANONICAL_GRADE_DISCOUNTS, so a grade's multiplier is always one minus its
+ * canonical discount and every grade table agrees. The symbol is retained for
+ * existing consumers.
+ */
+export const GRADE_MULTIPLIERS: Readonly<Record<string, number>> =
+  Object.freeze(
+    Object.fromEntries(
+      Object.entries(GRADE_DISCOUNTS).map(([grade, discount]) => [
+        grade,
+        Math.max(0, Math.min(1.5, Math.round((1 - discount) * 1000) / 1000)),
+      ]),
+    ),
+  );
 
 /** Bounded multiplier for a product lot grade; unknown grades stay neutral. */
 export function gradeMultiplier(grade: string | null | undefined): number {

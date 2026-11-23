@@ -4,8 +4,15 @@ import {
   REQUIRED_AID_DOCUMENTS,
   recordAidFiling,
 } from '../../engine/disaster-aid.ts';
-import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
+  MYCOTOXIN_RISK_COEFFICIENT,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+  mycotoxinRiskIndex,
+} from '../../engine/drying.ts';
+import { clampStanding } from '../../engine/direct-channels.ts';
+import {
+  BIN_GRADE_LADDER,
+  binGradeAfterMixing,
   binMixingDockageCents,
   buildSettlementTicket,
   crackedGrainDockageCents,
@@ -18,14 +25,17 @@ import {
   elevatorQueueCost,
   elevatorQueueWaitHours,
   elevatorScaleShrink,
+  elevatorSettlementCents,
   freightCostCents,
   inspectionDefectReveal,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
   queueIdleCostCents,
+  type SettlementTicketInput,
   truckCapacityBu,
   truckLoadsForBushels,
 } from '../../engine/elevator.ts';
+import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   gradeDiscountFromPriceCents,
@@ -34,6 +44,7 @@ import {
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
 import {
+  deliveryEnforcementEnabled,
   deliveryMissKey,
   deliveryMissPenaltyCents,
 } from '../../engine/market-system.ts';
@@ -81,6 +92,74 @@ export function haulDistanceKm(dest: string): number {
 }
 
 /**
+ * Every catalog buyer receives grain at the same physical elevator, so
+ * bookings and the daily cap share one canonical key. The ranked buyer id is
+ * preserved separately on the lot for premium and standing at settlement.
+ */
+const CANONICAL_DELIVERY_DEST: Readonly<Record<string, string>> = {
+  spot_elevator: 'elevator',
+  coop_contract: 'elevator',
+  processor: 'elevator',
+  feed_mill: 'elevator',
+  food_hub: 'elevator',
+  direct_csa: 'elevator',
+};
+
+/** Maps a ranked buyer id to its physical receiving key for bookings. */
+export function canonicalDeliveryDest(dest: string): string {
+  return CANONICAL_DELIVERY_DEST[dest] ?? dest;
+}
+
+/**
+ * Escalate-only enforcement: an explicit `false` cannot silently disable a
+ * run-level delivery mandate; `true` enables it everywhere it is honoured.
+ */
+export function effectiveDeliveryEnforcement(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  rawOverride?: unknown,
+): boolean {
+  const override = rawOverride === true ? true : undefined;
+  return deliveryEnforcementEnabled(state, override);
+}
+
+/** Competitor arena bookings occupying the shared receiving day (in bushels). */
+export function competitorQueueBuForDay(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  day: number,
+): number {
+  const slots = state.competitors?.elevatorSlots ?? [];
+  return slots
+    .filter((slot) => slot.day === day)
+    .reduce((total, slot) => total + Math.max(0, slot.bookedUnits), 0);
+}
+
+/** Engine-owned basis/premium inputs, never supplied by a sale caller. */
+export function engineBuyerTermsOverrides(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+): Readonly<
+  Record<
+    string,
+    {
+      readonly basisCentsPerBu?: number;
+      readonly premiumCentsPerBu?: number;
+      readonly moistureDiscountCentsPerPoint?: number;
+    }
+  >
+> {
+  const extended = state.extendedSystems as
+    | Record<string, unknown>
+    | undefined;
+  const paths =
+    extended !== undefined && typeof extended === 'object'
+      ? (extended['marketSalePaths'] as Record<string, unknown> | undefined)
+      : undefined;
+  const terms = paths?.['buyerTermsOverrides'];
+  return terms !== null && typeof terms === 'object' && terms !== undefined
+    ? (terms as ReturnType<typeof engineBuyerTermsOverrides>)
+    : {};
+}
+
+/**
  * Builds comparable buyer terms for the crop from the market catalog and
  * current booking queues, then ranks them with the existing elevator helper.
  * This is what makes haul destination choice a net-revenue decision.
@@ -106,6 +185,7 @@ export function rankHaulDestinations(
     >
   >,
 ): readonly ElevatorBuyerOffer[] {
+  const terms = { ...engineBuyerTermsOverrides(state), ...(overrides ?? {}) };
   const market = state.market ?? createMarketState();
   const price = marketPrice(market, marketCrop(crop));
   if (!(price > 0) || !(quantityBu > 0)) return [];
@@ -121,6 +201,7 @@ export function rankHaulDestinations(
       ? 8
       : (dryingRate.min + dryingRate.max) / 2;
   const loads = truckLoadsForBushels(quantityBu);
+  const competitorBu = competitorQueueBuForDay(state, state.clock.day);
   const channels = (context?.catalog?.markets.channels ?? []).filter(
     (channel) =>
       channel.channel_type !== 'direct' &&
@@ -128,36 +209,47 @@ export function rankHaulDestinations(
         channel.crop_ids.includes('*') ||
         channel.crop_ids.includes(marketCrop(crop))),
   );
-  const buyers: ElevatorBuyerTerms[] = channels.map((channel) => ({
-    buyerId: channel.id,
-    priceCentsPerBu: price,
-    dryingGatePct: dryingGate,
-    severeGatePct: severeGate,
-    moistureDiscountCentsPerPoint:
-      overrides?.[channel.id]?.moistureDiscountCentsPerPoint ?? 0,
-    dryingFeeCentsPerBuPerPoint: dryingCents,
-    // Regional bid: the catalog premium (when the channel publishes one)
-    // prices as a buyer-specific premium over the spot reference.
-    premiumCentsPerBu:
-      overrides?.[channel.id]?.premiumCentsPerBu ??
-      Math.round(
-        (price *
-          (typeof channel.price_premium_pct === 'number'
-            ? channel.price_premium_pct
-            : 0)) /
-          100,
-      ),
-    basisCentsPerBu: overrides?.[channel.id]?.basisCentsPerBu ?? 0,
-    distanceKm: haulDistanceKm(channel.id),
-    unloadingRateBuPerHour: ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
-    operatingHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
-    queuedBu: bookedDeliveryBu(
-      state,
-      channel.id,
-      state.clock.day,
-      state.clock.yearIndex,
-    ),
-  }));
+  const buyers: ElevatorBuyerTerms[] = channels.map((channel) => {
+    const channelTerms = terms[channel.id];
+    const distanceKm = haulDistanceKm(channel.id);
+    // A rival filling the shared receiving day lengthens this buyer's quoted
+    // queue; nearer buyers take the larger share of the same backlog.
+    const occupancyShare =
+      competitorBu === 0
+        ? 0
+        : competitorBu / (1 + distanceKm / PROVISIONAL_ELEVATOR_DISTANCE_KM);
+    return {
+      buyerId: channel.id,
+      priceCentsPerBu: price,
+      dryingGatePct: dryingGate,
+      severeGatePct: severeGate,
+      moistureDiscountCentsPerPoint:
+        channelTerms?.moistureDiscountCentsPerPoint ?? 0,
+      dryingFeeCentsPerBuPerPoint: dryingCents,
+      // Regional basis and buyer premium are engine inputs (catalog plus
+      // state-backed terms), never caller-supplied settlement marks.
+      premiumCentsPerBu:
+        channelTerms?.premiumCentsPerBu ??
+        Math.round(
+          (price *
+            (typeof channel.price_premium_pct === 'number'
+              ? channel.price_premium_pct
+              : 0)) /
+            100,
+        ),
+      basisCentsPerBu: channelTerms?.basisCentsPerBu ?? 0,
+      distanceKm,
+      unloadingRateBuPerHour: ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+      operatingHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
+      queuedBu:
+        bookedDeliveryBu(
+          state,
+          canonicalDeliveryDest(channel.id),
+          state.clock.day,
+          state.clock.yearIndex,
+        ) + Math.round(occupancyShare),
+    };
+  });
   return elevatorBuyerAlternatives(
     quantityBu,
     moisturePct,
@@ -173,11 +265,12 @@ export function bookedDeliveryBu(
   dueDay: number,
   dueYearIndex: number,
 ): number {
+  const canonicalDest = canonicalDeliveryDest(dest);
   return state.scheduled
     .filter(
       (item) =>
         item.kind === 'delivery' &&
-        item.productId === dest &&
+        item.productId === canonicalDest &&
         item.dueDay === dueDay &&
         (item.dueYearIndex ?? state.clock.yearIndex) === dueYearIndex,
     )
@@ -223,7 +316,8 @@ export function scheduleHaulBooking(
     dueDay < state.clock.day
       ? state.clock.yearIndex + 1
       : state.clock.yearIndex;
-  const booked = bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
+  const bookingDest = canonicalDeliveryDest(dest);
+  const booked = bookedDeliveryBu(state, bookingDest, dueDay, dueYearIndex);
   if (booked + bushels > ELEVATOR_DAILY_BU_CAP + 1e-9) {
     return {
       state,
@@ -243,7 +337,7 @@ export function scheduleHaulBooking(
     dueYearIndex,
     kind: 'delivery',
     amountCents: null,
-    productId: dest,
+    productId: bookingDest,
     quantity: bushels,
     unit: 'bu',
   };
@@ -378,14 +472,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
         );
         const queueIdleCents = queueIdleCostCents(queueWaitHours);
-        // Consume delivery bookings covering today's haul.
+        // Consume delivery bookings covering today's haul. All catalog buyers
+        // share one physical receiving key, so a default booking covers a
+        // ranked buyer's haul.
+        const canonicalDest = canonicalDeliveryDest(dest);
         let remaining = bushels;
         const scheduled = state.scheduled
           .map((item) => {
             if (
               remaining <= 1e-9 ||
               item.kind !== 'delivery' ||
-              item.productId !== dest ||
+              item.productId !== canonicalDest ||
               item.dueDay !== state.clock.day ||
               (item.dueYearIndex ?? state.clock.yearIndex) !==
                 state.clock.yearIndex
@@ -450,6 +547,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               ? result.data
               : {}),
             dest,
+            bookingDest: canonicalDest,
+            rankedBuyerId: ranked[0]?.buyerId ?? dest,
+            deliveryEnforcementEnabled: effectiveDeliveryEnforcement(
+              state,
+              input['enforceDelivery'],
+            ),
             workOrderId: orderId,
             enablingTool: 'activate_work_order',
             truckCapacityBu: truckCapacityBu(),
@@ -484,7 +587,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         'Book elevator receiving capacity for a delivery day (provisional 5,000 bu/day/destination). Overbooked days return SLOT_FULL with the next available day.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const dest = stringArgAny(input, 'dest', 'destination') || 'elevator';
+        const requestedDest =
+          stringArgAny(input, 'dest', 'destination') || 'elevator';
+        const dest = canonicalDeliveryDest(requestedDest);
         const dueDay = numberArg(input, 'deliveryDay', state.clock.day);
         if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 365) {
           return {
@@ -597,10 +702,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const market = state.market ?? createMarketState();
         const marketCrop = cropId === 'corn_early' ? 'corn' : cropId;
         const requestedDest = stringArgAny(input, 'dest', 'destination');
+        const rankedBuyerId = (lot as { buyerId?: unknown }).buyerId;
         const dest =
           requestedDest.length > 0
             ? requestedDest
-            : (lot.storageStructureId ?? 'elevator');
+            : typeof rankedBuyerId === 'string' && rankedBuyerId.length > 0
+              ? rankedBuyerId
+              : (lot.storageStructureId ?? 'elevator');
         const ranked = rankHaulDestinations(
           state,
           context,
@@ -622,9 +730,23 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // The no-lot legacy calculator above keeps the caller price because it
         // posts no ledger entry.
         const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
+        const callerBasis = numberArg(input, 'basisCentsPerBu', 0);
+        const callerPremium = numberArg(input, 'premiumCentsPerBu', 0);
         const marketPriceCents =
           (marketPrice(market, marketCrop) ?? 0) + buyerPremiumCentsPerBu;
-        const buyerScore = getReputationScore(state, dest);
+        // Delivery-window misses write `counterpartyStanding`; folding that
+        // standing into the price score makes missed windows change the terms
+        // this elevator actually pays instead of a cosmetic ledger note.
+        const buyerStandingValue =
+          state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[dest];
+        const reputationScore = getReputationScore(state, dest);
+        const buyerScore =
+          typeof buyerStandingValue === 'number' &&
+          Number.isFinite(buyerStandingValue)
+            ? Math.round(
+                (reputationScore + clampStanding(buyerStandingValue)) / 2,
+              )
+            : reputationScore;
         const deliveryMissCents = deliveryMissPenaltyCents(
           state.programsState?.funds,
           dest,
@@ -715,13 +837,80 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                 shrinkQuantityBu: 0,
                 shrinkPct: 0,
               };
+        // Bin-mixing provenance is resolved before grading: lots sharing a
+        // receiving structure with a moisture spread above the limit rot
+        // together and take the bin down the grade ladder at settlement.
+        const provenanceStructureId =
+          (lot as { originStructureId?: unknown }).originStructureId ??
+          lot.storageStructureId;
+        let moistureSpread = 0;
+        if (provenanceStructureId !== undefined) {
+          const mates = state.inventory.filter((candidate) => {
+            const candidateOrigin = (
+              candidate as { originStructureId?: unknown }
+            ).originStructureId;
+            return (
+              candidate.id !== lot.id &&
+              (candidateOrigin ?? candidate.storageStructureId) ===
+                provenanceStructureId &&
+              typeof candidate.moisturePct === 'number'
+            );
+          });
+          for (const mate of mates) {
+            if (
+              typeof moisturePct === 'number' &&
+              typeof mate.moisturePct === 'number'
+            ) {
+              moistureSpread = Math.max(
+                moistureSpread,
+                Math.abs(moisturePct - mate.moisturePct),
+              );
+            }
+          }
+        }
+        const moistureSpreadPts = Math.round(moistureSpread * 10) / 10;
+        const crackedPct =
+          typeof lot.harvestReport?.crackedGrainPct === 'number'
+            ? lot.harvestReport.crackedGrainPct
+            : 0;
         const risk = mycotoxinRiskIndex(
           moisturePct ?? 14,
           20,
           lot.wetHoldingHours ?? 0,
         );
-        const suspect = risk >= 50;
-        const effectiveGrade = suspect ? 'sample' : (lot.grade ?? 'US No. 1');
+        const suspect = risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD;
+        // Inspection-defect reveal runs before grade resolution so a revealed
+        // defect can downgrade the lot the elevator actually sees.
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const reveal =
+          input['inspect'] === true
+            ? inspectionDefectReveal({
+                lotId: lot.id,
+                quantityBu: settlement.paidQuantityBu,
+                priceCentsPerBu: marketPriceCents,
+                ...(moisturePct === null ? {} : { moisturePct }),
+                wetHoldingHours: lot.wetHoldingHours ?? 0,
+                crackedGrainPct: crackedPct,
+                seed,
+                day: state.clock.day,
+              })
+            : null;
+        let effectiveGrade: string = suspect
+          ? 'sample'
+          : (lot.grade ?? 'US No. 1');
+        effectiveGrade = binGradeAfterMixing(effectiveGrade, moistureSpreadPts);
+        if (reveal?.revealed === true) {
+          const index = BIN_GRADE_LADDER.indexOf(
+            effectiveGrade as (typeof BIN_GRADE_LADDER)[number],
+          );
+          effectiveGrade =
+            index < 0
+              ? 'sample'
+              : (BIN_GRADE_LADDER[
+                  Math.min(BIN_GRADE_LADDER.length - 1, index + 1)
+                ] ?? 'sample');
+        }
         // The lot's settled value already carries harvest quality, grade and
         // IP/malting premiums; the graded market quote is the floor and the
         // fallback when a lot has no settled value. Caller marks are ignored.
@@ -754,49 +943,21 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
           basePriceCentsPerUnit: marketPriceCents,
-          grade: suspect
-            ? 'sample'
-            : ((lot.grade as string | null | undefined) ?? undefined),
+          grade: effectiveGrade,
           marketPriceCentsPerUnit: marketPriceCents,
           counterpartyScore: buyerScore,
           deliveryMissPenaltyCents: deliveryMissCents,
         });
         let price = settledPricing.priceCentsPerUnit;
-        const crackedPct =
-          typeof lot.harvestReport?.crackedGrainPct === 'number'
-            ? lot.harvestReport.crackedGrainPct
-            : 0;
         const crackedDockage = crackedGrainDockageCents(
           settlement.paidQuantityBu,
           price,
           crackedPct,
         );
-        // Bin-mixing provenance: lots sharing a structure with a moisture
-        // spread above the documented limit rot together; the elevator sees it.
-        let moistureSpread = 0;
-        if (lot.storageStructureId !== undefined) {
-          const mates = state.inventory.filter(
-            (candidate) =>
-              candidate.id !== lot.id &&
-              candidate.storageStructureId === lot.storageStructureId &&
-              typeof candidate.moisturePct === 'number',
-          );
-          for (const mate of mates) {
-            if (
-              typeof moisturePct === 'number' &&
-              typeof mate.moisturePct === 'number'
-            ) {
-              moistureSpread = Math.max(
-                moistureSpread,
-                Math.abs(moisturePct - mate.moisturePct),
-              );
-            }
-          }
-        }
         const mixingDockage = binMixingDockageCents(
           settlement.paidQuantityBu,
           price,
-          Math.round(moistureSpread * 10) / 10,
+          moistureSpreadPts,
         );
         // Malting settlement wiring: in-spec barley earns the contract premium,
         // failed spec falls back to a lower feed price. The premium rides the
@@ -825,36 +986,35 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           maltingApplied = true;
         }
-        // Inspection-defect reveal (opt-in via inspect=true): a seeded
-        // receiving sample that can only downgrade. Absent by default, so
-        // legacy settlements price exactly as before.
-        const seed =
-          typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const reveal =
-          input['inspect'] === true
-            ? inspectionDefectReveal({
-                lotId: lot.id,
-                quantityBu: settlement.paidQuantityBu,
-                priceCentsPerBu: price,
-                ...(moisturePct === null ? {} : { moisturePct }),
-                wetHoldingHours: lot.wetHoldingHours ?? 0,
-                crackedGrainPct: crackedPct,
-                seed,
-                day: state.clock.day,
-              })
-            : null;
         const inspectionDockage = reveal?.dockageCents ?? 0;
-        // Grade is already priced into the per-unit settlement price, so only
-        // the extra dockages are posted against cash. This keeps the paid cash
-        // identical to the revenue the observation reports.
-        const gradeOnlyDiscountCents = gradeDiscountFromPriceCents(
+        // The grade haircut is already embedded in `price`. The ticket prints
+        // it from the RAW quote so the line is real, but cash is never debited
+        // for it twice: only the separate dockages post to the ledger.
+        const canonicalGradeHaircutCents = gradeDiscountFromPriceCents(
           effectiveGrade,
-          price,
+          marketPriceCents,
           settlement.paidQuantityBu,
+        );
+        const ticketGrossCents = Math.round(quantity * marketPriceCents);
+        const ticketShrinkCents = Math.round(
+          settlement.shrinkQuantityBu * marketPriceCents,
+        );
+        const gradeHaircutCents = Math.max(
+          0,
+          ticketGrossCents -
+            ticketShrinkCents -
+            Math.round(settlement.paidQuantityBu * price),
         );
         const extraDockageCents =
           crackedDockage + mixingDockage + inspectionDockage;
-        const gradeDiscount = gradeOnlyDiscountCents + extraDockageCents;
+        const moisturePreview =
+          moisturePct === null
+            ? null
+            : moistureSettlementPreview(
+                marketPriceCents,
+                moisturePct,
+                dryingGate ?? 15.5,
+              );
         const sale = sellSpotLot(
           state,
           lot.id,
@@ -917,21 +1077,22 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        // Visible settlement math mirrors the cash posting line by line. The
-        // grade haircut is already inside the per-unit price, so the ticket
-        // does not deduct it a second time.
-        const settlementTicket = buildSettlementTicket({
+        // The ticket is built from the RAW quote with a real grade-haircut
+        // line. Its net reconciles to posted cash: raw gross minus the haircut
+        // equals the already-discounted per-unit price used by sellSpotLot.
+        const settlementTicketInput: SettlementTicketInput = {
           quantityBu: quantity,
-          priceCentsPerBu: price,
+          priceCentsPerBu: marketPriceCents,
           shrinkQuantityBu: settlement.shrinkQuantityBu,
           dryingFeeCents,
-          gradeDiscountCents: 0,
+          gradeDiscountCents: gradeHaircutCents,
           crackedDockageCents: crackedDockage,
           mixingDockageCents: mixingDockage,
-          mycotoxinDockageCents: 0,
           inspectionDockageCents: inspectionDockage,
           queueCostCents,
-        });
+        };
+        const settlementTicket = buildSettlementTicket(settlementTicketInput);
+        const settlementCents = elevatorSettlementCents(settlementTicketInput);
         return {
           state: {
             ...reputedState,
@@ -967,22 +1128,38 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             lotId,
             quantity,
             dest,
+            rankedBuyerId: rankedBuyerId ?? dest,
             buyerReputationScore: buyerScore,
+            buyerStanding:
+              typeof buyerStandingValue === 'number'
+                ? clampStanding(buyerStandingValue)
+                : null,
+            deliveryEnforcementEnabled: effectiveDeliveryEnforcement(
+              state,
+              input['enforceDelivery'],
+            ),
             rankedBuyerPremiumCentsPerBu: buyerPremiumCentsPerBu,
             deliveryMissPenaltyCents: deliveryMissCents,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
-            ignoredArgs: callerPrice > 0 ? ['priceCentsPerBu'] : [],
+            rawQuoteCentsPerBu: marketPriceCents,
+            ignoredArgs: [
+              ...(callerPrice > 0 ? ['priceCentsPerBu'] : []),
+              ...(callerBasis !== 0 ? ['basisCentsPerBu'] : []),
+              ...(callerPremium !== 0 ? ['premiumCentsPerBu'] : []),
+            ],
             dryingFeeCents,
             ...(dryingFeeAlreadyPaidCents > 0
               ? { dryingFeeAlreadyPaidCents }
               : {}),
             shrinkQuantityBu: settlement.shrinkQuantityBu,
             grade: effectiveGrade,
-            gradeDiscountCents: gradeDiscount,
+            gradeDiscountCents: gradeHaircutCents,
+            canonicalGradeHaircutCents,
+            extraDockageCents,
             crackedGrainPct: crackedPct,
             crackedDockageCents: crackedDockage,
-            moistureSpreadPts: Math.round(moistureSpread * 10) / 10,
+            moistureSpreadPts,
             binMixingDockageCents: mixingDockage,
             ...(maltingApplied
               ? {
@@ -991,7 +1168,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                 }
               : {}),
             mycotoxinRisk: Math.round(risk),
+            mycotoxinRiskCoefficient: MYCOTOXIN_RISK_COEFFICIENT,
             mycotoxinSuspect: suspect,
+            ...(moisturePreview === null
+              ? {}
+              : { moistureDiscountPreviewCents: moisturePreview.moistureDiscountCents,
+                  projectedMoisturePctAfterDrydown: moisturePreview.projectedMoisturePct }),
             ...(reveal === null
               ? {}
               : {
@@ -1006,6 +1188,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             queueCostCents,
             revenueCents: finalRevenue,
             netRevenueCents: finalRevenue - queueCostCents,
+            settlementCents,
             settlementTicket,
             ticketLines: settlementTicket.lines,
           },

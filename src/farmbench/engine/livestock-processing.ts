@@ -9,6 +9,10 @@
 
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import {
+  WELFARE_MINIMUM_STANDARD,
+  welfarePremiumMultiplier,
+} from './livestock-welfare.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
@@ -24,8 +28,8 @@ export const AUCTION_YARDAGE_CENTS_PER_HEAD = 150;
 /** Calibrated default processor slot capacity (head per day). */
 export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
 
-/** Calibrated processor welfare floor. */
-export const DELIVERY_WELFARE_FLOOR = 50;
+/** Calibrated processor welfare floor, shared with the welfare index. */
+export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;
 
 /**
  * Builds the `kind:'processing'` scheduled receivable a spot sale must book
@@ -363,12 +367,9 @@ export function processorDeliveryAcceptance(
             (input.avgWeightKg - input.maxWeightKg) / input.maxWeightKg,
           )
         : 0;
-  const welfarePremium =
-    input.welfareScore >= 65
-      ? Math.min(0.08, ((input.welfareScore - 65) / 35) * 0.08)
-      : input.welfareScore < DELIVERY_WELFARE_FLOOR
-        ? -0.1
-        : 0;
+  // One published welfare-to-price curve feeds every buyer path; the old
+  // ad-hoc premium bands are retired in favour of the canonical multiplier.
+  const welfarePremium = welfarePremiumMultiplier(input.welfareScore) - 1;
   const priceMultiplier =
     Math.round((1 + welfarePremium - weightPenalty) * 1000) / 1000;
   return {

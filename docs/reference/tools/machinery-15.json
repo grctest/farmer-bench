@@ -1,14 +1,14 @@
 [
   {
-    "name": "hire_contractor",
-    "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray/till (plant/drill immediate use records the pass — real planting goes through the plant work path with seed). Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
+    "name": "get_contractor_market",
+    "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates and the next week with room for every service. Does not book or spend cash.",
     "domain": "machinery",
-    "action": "hire_contractor",
-    "phase": "M/A/E",
+    "action": "get_contractor_market",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "hire_contractorInput",
-      "description": "Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; capacity-checked via the contractor market, work recorded as a completed contractor order with real field effect for harvest/spray/till (plant/drill immediate use records the pass — real planting goes through the plant work path with seed). Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.",
+      "title": "get_contractor_marketInput",
+      "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates and the next week with room for every service. Does not book or spend cash.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -78,11 +78,6 @@
         "bonusSharePct": {
           "type": "number"
         },
-        "bookOnly": {},
-        "book_only": {},
-        "boundaryId": {
-          "type": "string"
-        },
         "bred": {},
         "brooderTempC": {
           "type": "number"
@@ -98,12 +93,6 @@
           "type": "number"
         },
         "cancelFeeCents": {
-          "type": "number"
-        },
-        "cancellationPct": {
-          "type": "number"
-        },
-        "cancellation_pct": {
           "type": "number"
         },
         "capacityBuPerHour": {
@@ -201,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -270,9 +258,6 @@
         },
         "election": {},
         "endDay": {
-          "type": "number"
-        },
-        "end_day": {
           "type": "number"
         },
         "enterpriseId": {
@@ -366,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -386,9 +368,6 @@
         },
         "gddToFlowering": {
           "type": "number"
-        },
-        "grade": {
-          "type": "string"
         },
         "grainKg": {
           "type": "number"
@@ -472,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -546,7 +521,6 @@
           "type": "string"
         },
         "openBreaches": {},
-        "operation": {},
         "operator": {
           "type": "string"
         },
@@ -604,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -620,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -649,7 +617,6 @@
         "rateCents": {
           "type": "number"
         },
-        "rateCentsPerAcre": {},
         "rate_card_id": {
           "type": "string"
         },
@@ -713,7 +680,6 @@
         "seasonId": {
           "type": "string"
         },
-        "service": {},
         "sessionId": {
           "type": "string"
         },
@@ -790,9 +756,6 @@
           "type": "number"
         },
         "startDay": {
-          "type": "number"
-        },
-        "start_day": {
           "type": "number"
         },
         "stopRule": {
@@ -885,9 +848,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -978,9 +938,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -992,9 +949,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -1009,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "hire_contractorOutput",
+      "title": "get_contractor_marketOutput",
       "type": "object",
       "properties": {
         "ok": {

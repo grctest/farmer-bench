@@ -1,14 +1,14 @@
 [
   {
     "name": "winterise_irrigation",
-    "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.",
+    "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.",
     "domain": "field_work",
     "action": "winterise",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "winterise_irrigationInput",
-      "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.",
+      "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

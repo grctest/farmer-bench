@@ -4,6 +4,8 @@
  * Optional and additive. With no power seam (the default), all power-dependent
  * systems are treated as supplied, preserving legacy behaviour.
  */
+import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Current power availability. */
@@ -15,7 +17,21 @@ export interface PowerState {
   readonly outageDaysRemaining: number;
   /** Causal event id for a storm/derecho outage; `unspecified` for the baseline roll. */
   readonly cause?: string;
+  /** State-metered kWh waiting to be settled as a grid export. */
+  readonly exportMeterKwh?: number;
+  /** kWh already settled as grid exports. */
+  readonly exportedKwh?: number;
+  /** Credit paid by the last export settlement. */
+  readonly exportCreditCents?: number;
+  /** Cumulative export credit paid. */
+  readonly exportCreditTotalCents?: number;
+  /** Year/day stamp preventing a second export settlement for the same term. */
+  readonly lastExportYearIndex?: number;
+  readonly lastExportDay?: number;
 }
+
+/** Published engine-derived net-metering tariff (cents per exported kWh). */
+export const POWER_EXPORT_CENTS_PER_KWH = 8;
 
 /** Generator litres burned per kW of installed capacity each carried outage night. */
 const GENERATOR_BURN_L_PER_KW_NIGHT = 0.05;
@@ -188,7 +204,165 @@ export function installGenerator(
         autoTransfer: true,
         outageDaysRemaining: prior?.outageDaysRemaining ?? 0,
         ...(prior?.cause === undefined ? {} : { cause: prior.cause }),
+        ...(prior?.exportMeterKwh === undefined
+          ? {}
+          : { exportMeterKwh: prior.exportMeterKwh }),
+        ...(prior?.exportedKwh === undefined
+          ? {}
+          : { exportedKwh: prior.exportedKwh }),
+        ...(prior?.exportCreditCents === undefined
+          ? {}
+          : { exportCreditCents: prior.exportCreditCents }),
+        ...(prior?.exportCreditTotalCents === undefined
+          ? {}
+          : { exportCreditTotalCents: prior.exportCreditTotalCents }),
+        ...(prior?.lastExportYearIndex === undefined
+          ? {}
+          : { lastExportYearIndex: prior.lastExportYearIndex }),
+        ...(prior?.lastExportDay === undefined
+          ? {}
+          : { lastExportDay: prior.lastExportDay }),
       },
+    },
+  };
+}
+
+/** Adds metered on-farm generation to the state-owned grid-export meter. */
+export function creditPowerExportMeter(
+  state: FarmState,
+  kwh: number,
+): FarmState {
+  const power = state.extendedSystems?.power;
+  if (!Number.isFinite(kwh) || kwh <= 0) return state;
+  const metered = Math.round(kwh);
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      power: {
+        gridUp: power?.gridUp ?? true,
+        generatorKw: power?.generatorKw ?? 0,
+        generatorFuelL: power?.generatorFuelL ?? 0,
+        autoTransfer: power?.autoTransfer ?? false,
+        outageDaysRemaining: power?.outageDaysRemaining ?? 0,
+        ...(power?.cause === undefined ? {} : { cause: power.cause }),
+        exportMeterKwh: (power?.exportMeterKwh ?? 0) + metered,
+        ...(power?.exportedKwh === undefined
+          ? {}
+          : { exportedKwh: power.exportedKwh }),
+        ...(power?.exportCreditCents === undefined
+          ? {}
+          : { exportCreditCents: power.exportCreditCents }),
+        ...(power?.exportCreditTotalCents === undefined
+          ? {}
+          : { exportCreditTotalCents: power.exportCreditTotalCents }),
+        ...(power?.lastExportYearIndex === undefined
+          ? {}
+          : { lastExportYearIndex: power.lastExportYearIndex }),
+        ...(power?.lastExportDay === undefined
+          ? {}
+          : { lastExportDay: power.lastExportDay }),
+      },
+    },
+  };
+}
+
+/** Engine-derived quote for the state-metered exportable kWh. */
+export function powerExportQuoteCents(state: FarmState): {
+  readonly exportableKwh: number;
+  readonly tariffCentsPerKwh: number;
+  readonly creditCents: number;
+} {
+  const exportableKwh = Math.max(
+    0,
+    Math.round(state.extendedSystems?.power?.exportMeterKwh ?? 0),
+  );
+  return {
+    exportableKwh,
+    tariffCentsPerKwh: POWER_EXPORT_CENTS_PER_KWH,
+    creditCents: Math.round(exportableKwh * POWER_EXPORT_CENTS_PER_KWH),
+  };
+}
+
+/** Settles state-metered grid exports. No caller price or kWh is accepted. */
+export function settlePowerExport(
+  state: FarmState,
+  clock: SimClock = state.clock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly exportKwh: number;
+        readonly tariffCentsPerKwh: number;
+        readonly creditCents: number;
+        readonly accumulatedExportKwh: number;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data: Record<string, unknown>;
+    } {
+  const power = state.extendedSystems?.power;
+  const quote = powerExportQuoteCents(state);
+  if (quote.exportableKwh <= 0 || quote.creditCents <= 0) {
+    return {
+      ok: false,
+      code: 'NO_POWER_EXPORT',
+      data: {
+        enablingTool: 'settle_energy_contracts',
+        exportMeterKwh: quote.exportableKwh,
+      },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'Net-metered power export',
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: quote.creditCents },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: quote.creditCents,
+      },
+    ],
+  );
+  const accumulatedExportKwh = (power?.exportedKwh ?? 0) + quote.exportableKwh;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        power: {
+          gridUp: power?.gridUp ?? true,
+          generatorKw: power?.generatorKw ?? 0,
+          generatorFuelL: power?.generatorFuelL ?? 0,
+          autoTransfer: power?.autoTransfer ?? false,
+          outageDaysRemaining: power?.outageDaysRemaining ?? 0,
+          ...(power?.cause === undefined ? {} : { cause: power.cause }),
+          exportMeterKwh: 0,
+          exportedKwh: accumulatedExportKwh,
+          exportCreditCents: quote.creditCents,
+          exportCreditTotalCents:
+            (power?.exportCreditTotalCents ?? 0) + quote.creditCents,
+          lastExportYearIndex: clock.yearIndex,
+          lastExportDay: clock.day,
+        },
+      },
+    },
+    data: {
+      exportKwh: quote.exportableKwh,
+      tariffCentsPerKwh: quote.tariffCentsPerKwh,
+      creditCents: quote.creditCents,
+      accumulatedExportKwh,
     },
   };
 }

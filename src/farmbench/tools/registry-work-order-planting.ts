@@ -183,6 +183,17 @@ export function createPlantingWorkOrder(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
+  if (field.enterpriseUse !== undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        enterpriseUse: field.enterpriseUse,
+        enablingTool: 'terminate_land_enterprise',
+      },
+    };
+  }
   // Energy-site refusal lives in createOperationWorkOrder below, which is the
   // single choke for all field work orders; no per-tool duplicate is needed.
   const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');

@@ -9,6 +9,7 @@ import type {
   FarmState,
   FieldState,
   IrrigationEventState,
+  NoticeState,
   WaterAllocationState,
   WaterState,
   WellCapacityState,
@@ -299,7 +300,8 @@ export type IrrigationFeasibility =
         | 'NO_WATER_RIGHT'
         | 'WATER_RIGHT_ACREAGE_EXCEEDED'
         | 'WATER_RIGHT_EXCEEDED'
-        | 'WELL_CAPACITY_EXCEEDED';
+        | 'WELL_CAPACITY_EXCEEDED'
+        | 'PIPE_BURST_ACTIVE';
       readonly data: Record<string, unknown>;
     };
 
@@ -316,6 +318,22 @@ export function checkIrrigationFeasibility(
     input.acres > input.field.acres + 1e-9
   ) {
     throw new RangeError('irrigated acres must be finite and on the field');
+  }
+  const burstGate = pipeBurstIrrigationGate(input.field, {
+    yearIndex: input.yearIndex,
+    day: input.day,
+    phase: 'afternoon',
+    ticks: 0,
+  });
+  if (burstGate.blocked) {
+    return {
+      ok: false,
+      code: burstGate.code,
+      data: {
+        ...burstGate.data,
+        reason: 'irrigation system is out of service after a winter burst',
+      },
+    };
   }
   const resolved = ensureFieldWater(
     input.water,
@@ -656,6 +674,39 @@ export function clearBurstFromField(
   return rest;
 }
 
+/** Registered result code carried by the burst irrigation physical gate. */
+export const PIPE_BURST_IRRIGATION_CODE = 'PIPE_BURST_ACTIVE' as const;
+
+/** Structured physical gate for irrigation on a field with a live burst. */
+export type PipeBurstIrrigationGate =
+  | { readonly blocked: false }
+  | {
+      readonly blocked: true;
+      readonly code: typeof PIPE_BURST_IRRIGATION_CODE;
+      readonly data: {
+        readonly fieldId: string;
+        readonly burstUntilDay: number;
+        readonly enablingTool: 'repair_burst_pipe';
+      };
+    };
+
+/** Reports the repair-only block on a field whose burst stamp is still live. */
+export function pipeBurstIrrigationGate(
+  field: PersistedFieldState,
+  clock: SimClock,
+): PipeBurstIrrigationGate {
+  if (!burstActive(field, clock)) return { blocked: false };
+  return {
+    blocked: true,
+    code: PIPE_BURST_IRRIGATION_CODE,
+    data: {
+      fieldId: field.id,
+      burstUntilDay: field.burstUntilDay ?? 0,
+      enablingTool: 'repair_burst_pipe',
+    },
+  };
+}
+
 /**
  * True when a field carries an irrigation system that must be winterised: an
  * existing water right on record, or a pivot whose uniformity state is
@@ -861,6 +912,25 @@ export function applyIrrigateCompletion(
   );
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
+  // Physical gate: a burst system cannot take water until it is repaired.
+  // No permit usage, no soil water and no energy expense is booked; the
+  // registered code and enabling tool are surfaced on a durable notice.
+  const burstGate = pipeBurstIrrigationGate(field, completedClock);
+  if (burstGate.blocked) {
+    const notice: NoticeState = {
+      id: `NOTICE-PIPE-BURST-GATE-${order.id}`,
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: burstGate.code,
+      message:
+        `Irrigation ${order.id} blocked on ${field.id}: burst pipe active ` +
+        `until day ${burstGate.data.burstUntilDay}; call repair_burst_pipe`,
+    };
+    return state.notices.some((entry) => entry.id === notice.id)
+      ? state
+      : { ...state, notices: [...state.notices, notice] };
+  }
   const resolved = ensureFieldWater(
     state.water,
     field,

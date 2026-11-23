@@ -305,6 +305,79 @@ describe('apiary tools', () => {
     ).toBe(800);
   });
 
+  test('holds honey sales through a forced-treatment withdrawal then releases them', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const state = {
+      ...established.state,
+      inventory: [
+        {
+          id: 'mite-dose',
+          productId: 'mite-treatment',
+          quantity: 1,
+          unit: 'colony-treatment',
+          valueCents: 800,
+        },
+      ],
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 2 },
+      })),
+    };
+    const treated = manageBees(
+      state,
+      {
+        action: 'treat',
+        colonyId: 'B-001',
+        inventoryLotId: 'mite-dose',
+        force: true,
+      },
+      { catalog },
+    );
+    expect(treated.code).toBe('OK');
+    const holdUntil = treated.state.apiary[0]?.honeyWithdrawalUntilTick;
+    expect(holdUntil).toBe(initial.clock.ticks + 56 * 4);
+    const held = {
+      ...treated.state,
+      inventory: [
+        ...treated.state.inventory,
+        {
+          id: 'honey-lot',
+          productId: 'honey_extracted',
+          quantity: 3,
+          unit: 'lb',
+          valueCents: 1_500,
+        },
+      ],
+    };
+    const blocked = sellLivestockProduct(
+      held,
+      { product: 'honey_extracted', qty: 3 },
+      { catalog },
+    );
+    expect(blocked.code).toBe('HONEY_WITHDRAWAL_ACTIVE');
+    expect(
+      blocked.state.inventory.find((lot) => lot.id === 'honey-lot')?.quantity,
+    ).toBe(3);
+    const released = sellLivestockProduct(
+      {
+        ...held,
+        clock: { ...held.clock, ticks: (holdUntil ?? 0) + 1 },
+      },
+      { product: 'honey_extracted', qty: 3 },
+      { catalog },
+    );
+    expect(released.code).toBe('OK');
+    expect(released.data).toMatchObject({
+      productId: 'honey_extracted',
+      quantitySold: 3,
+    });
+  });
+
   test('blocks honey harvest until the colony withdrawal timer expires', () => {
     const initial = buildStartingState(catalog);
     const established = manageBees(

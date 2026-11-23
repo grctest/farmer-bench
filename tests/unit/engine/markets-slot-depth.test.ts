@@ -12,6 +12,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
   BUYER_DEFAULT_COLLECTION_DELAY_DAYS,
+  BUYER_DEFAULT_COLLECTION_RECOVERY_PCT,
   BUYER_DEFAULT_HAIRCUT_PCT,
   buyerDefaultKey,
   clearBuyerDefaultMarkers,
@@ -249,13 +250,17 @@ describe('buyer-default appeal mirror and collection delay', () => {
     const clock = { ...marked.clock, day: 35, phase: 'evening' as const };
     const next = settleDueForwardContracts({ ...marked, clock }, clock);
     const haircut = Math.round(5_000 * BUYER_DEFAULT_HAIRCUT_PCT);
-    const booking = next.scheduled.find(
-      (item) => item.id === 'COLLECT-FWD-0-10-0001',
-    );
-    expect(booking?.kind).toBe('collection');
-    expect(booking?.amountCents).toBe(haircut);
+    expect(haircut).toBe(2_500);
+    // The published haircut is a permanent write-off: no collection is booked.
+    expect(
+      next.scheduled.some((item) => item.id === 'COLLECT-FWD-0-10-0001'),
+    ).toBe(false);
+    expect(BUYER_DEFAULT_COLLECTION_RECOVERY_PCT).toBe(0);
+    expect(
+      next.notices.some((n) => n.code === 'BUYER_DEFAULT_WRITE_OFF'),
+    ).toBe(true);
     expect(next.notices.some((n) => n.code === 'COLLECTION_PENDING')).toBe(
-      true,
+      false,
     );
   });
 
@@ -284,16 +289,17 @@ describe('buyer-default appeal mirror and collection delay', () => {
       laterClock,
     );
     const haircut = Math.round(5_000 * BUYER_DEFAULT_HAIRCUT_PCT);
-    expect(accountBalanceCents(collected.ledger, 'cash')).toBe(
-      cashAfterDefault + haircut,
-    );
+    expect(haircut).toBe(2_500);
+    // No recovery arrives on the Evening path; the haircut stays written off.
+    expect(accountBalanceCents(collected.ledger, 'cash')).toBe(cashAfterDefault);
     expect(
       collected.scheduled.some((item) => item.id === 'COLLECT-FWD-0-10-0001'),
     ).toBe(false);
     expect(
       collected.notices.some((n) => n.code === 'COLLECTION_RECEIVED'),
-    ).toBe(true);
+    ).toBe(false);
     expect(BUYER_DEFAULT_COLLECTION_DELAY_DAYS).toBe(30);
+    expect(BUYER_DEFAULT_COLLECTION_RECOVERY_PCT).toBe(0);
   });
 
   test('clearBuyerDefaultMarkers clears only the appealed buyer', () => {
@@ -363,6 +369,7 @@ describe('buyer-default appeal mirror and collection delay', () => {
       const session = createSession({ ...candidate, state: marked });
       const appeal = await invokeTool(session, 'appeal_contract_default', {
         buyer: 'spot_elevator',
+        evidence: 'buyer default marker on FWD-0-10-0001',
       });
       if (
         appeal.code === 'OK' &&
@@ -509,6 +516,7 @@ describe('regional bids, basis and buyer premiums', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(BUYER_DEFAULT_COLLECTION_DELAY_DAYS).not.toBeAny();
+expectTypeOf(BUYER_DEFAULT_COLLECTION_RECOVERY_PCT).not.toBeAny();
 expectTypeOf(BUYER_DEFAULT_HAIRCUT_PCT).not.toBeAny();
 expectTypeOf(ELEVATOR_OPERATING_HOURS_PER_DAY).not.toBeAny();
 expectTypeOf(ELEVATOR_UNLOADING_RATE_BU_PER_HOUR).not.toBeAny();

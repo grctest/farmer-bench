@@ -5,11 +5,15 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   activePollinationContractColonyIds,
   createApiarySystem,
+  deriveSplitReady,
+  deriveWinterRisk,
   effectiveHives,
   forageWeatherFactor,
   pollinationFactor,
   pollinationSensitivity,
   requiredHivesPerAcre,
+  SPLIT_MIN_POPULATION,
+  SPLIT_MIN_SYRUP_KG,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -705,6 +709,66 @@ describe('pollination', () => {
     expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
       settled.finance.cashCents,
     );
+  });
+});
+
+describe('derived split readiness and winter risk', () => {
+  const readyEntry = {
+    colony: {
+      id: 'B-SPLIT',
+      healthPct: 90,
+      population: SPLIT_MIN_POPULATION,
+      honeyKg: 10,
+      miteLevel: 0.05,
+    },
+    valueCents: 25_000,
+    queenStatus: 'queenright' as const,
+    syrupReserveKg: SPLIT_MIN_SYRUP_KG,
+    honeyWithdrawalUntilTick: 40,
+  };
+
+  test('splitReady requires queenright, population, stores and no withdrawal', () => {
+    expect(deriveSplitReady(readyEntry, 40)).toBe(true);
+    expect(deriveSplitReady(readyEntry, 41)).toBe(true);
+    expect(deriveSplitReady(readyEntry, 39)).toBe(false);
+    expect(
+      deriveSplitReady({ ...readyEntry, queenStatus: 'queenless' }, 40),
+    ).toBe(false);
+    expect(
+      deriveSplitReady(
+        {
+          ...readyEntry,
+          colony: {
+            ...readyEntry.colony,
+            population: SPLIT_MIN_POPULATION - 1,
+          },
+        },
+        40,
+      ),
+    ).toBe(false);
+    expect(
+      deriveSplitReady(
+        { ...readyEntry, syrupReserveKg: SPLIT_MIN_SYRUP_KG - 1 },
+        40,
+      ),
+    ).toBe(false);
+  });
+
+  test('winterRisk bands feed, mite and survivor signals', () => {
+    expect(deriveWinterRisk(readyEntry)).toBe('low');
+    expect(
+      deriveWinterRisk({
+        ...readyEntry,
+        colony: { ...readyEntry.colony, miteLevel: 0.3 },
+      }),
+    ).toBe('medium');
+    expect(
+      deriveWinterRisk({
+        ...readyEntry,
+        colony: { ...readyEntry.colony, miteLevel: 0.3 },
+        winterFeedDeficitKg: 1,
+      }),
+    ).toBe('high');
   });
 });
 

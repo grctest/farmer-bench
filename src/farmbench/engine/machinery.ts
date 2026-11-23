@@ -10,6 +10,7 @@ export {
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
+import { appraisalResaleCents } from './transaction-friction.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 
 declare module './state/land-state.ts' {
@@ -240,7 +241,7 @@ export function fullConditionValueCents(machine: MachineState): number {
 }
 
 /** Estimates machinery resale value after accounting for its current condition. */
-function resaleValueAtCondition(
+export function resaleValueAtCondition(
   machine: MachineState,
   condition: number,
 ): number {
@@ -534,6 +535,51 @@ export function repairQuoteCents(
   return express
     ? Math.max(1, Math.round(base * REPAIR_EXPRESS_MULTIPLIER))
     : base;
+}
+
+/**
+ * Dealer repair quote against the machine's current NAV (resale) basis rather
+ * than the full-condition basis, so the cash charge and the asset's carrying
+ * value use the same published scale. The published quote helper remains the
+ * single source of the parts/fee and express maths.
+ */
+export function dealerRepairQuoteCents(
+  machine: MachineState,
+  conditionGainApplied: number,
+  express: boolean,
+): number {
+  return repairQuoteCents(
+    resaleValueAtCondition(machine, machine.condition),
+    conditionGainApplied,
+    express,
+  );
+}
+
+/** Increase in machinery NAV when a repair restores condition. */
+export function repairValueGainCents(
+  machine: MachineState,
+  conditionGainApplied: number,
+): number {
+  const restoredCondition = Math.min(
+    100,
+    machine.condition + conditionGainApplied,
+  );
+  return Math.max(
+    0,
+    resaleValueAtCondition(machine, restoredCondition) -
+      resaleValueAtCondition(machine, machine.condition),
+  );
+}
+
+/** NAV change after a repair's asset uplift and cash charge are both booked. */
+export function repairNetNavCents(
+  machine: MachineState,
+  conditionGainApplied: number,
+  costCents: number,
+): number {
+  return (
+    repairValueGainCents(machine, conditionGainApplied) - Math.max(0, costCents)
+  );
 }
 
 /** Ready tick for downtime measured in whole days (4 phases per day). */
@@ -906,6 +952,51 @@ export function machineAgeYears(engineHours: number | null): number {
   return Math.floor(engineHours / 1000);
 }
 
+/**
+ * Retained used-equipment sale haircut (the published 0.75 of value).
+ * Kept as a fraction so the sale quote can route it through the shared
+ * transaction-friction appraisal math instead of a handler-local multiplier.
+ */
+export const USED_MACHINE_SALE_HAIRCUT_PCT = 0.25;
+
+/**
+ * Canonical primary-sale gross. Condition is applied exactly once through
+ * `resaleValueAtCondition`, hours/age depreciate through the published
+ * appraisal helper, and the retained 0.75 haircut is charged there as the
+ * resale haircut — no second condition factor in the sale handler.
+ */
+export function machineSaleQuoteCents(machine: MachineState): number {
+  return appraisalResaleCents({
+    appraisalCents: resaleValueAtCondition(machine, machine.condition),
+    engineHours: Math.max(0, machine.engineHours ?? 0),
+    ageYears: machineAgeYears(machine.engineHours),
+    haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
+  });
+}
+
+/**
+ * Carrying value of a machine for disposal gain/loss. In-run purchases keep
+ * their recorded cost (capped by the equipment ledger as before); opening
+ * fleet machines have no purchase cost or equipment debit, so their basis is
+ * derived from the full-condition value rather than a zero ledger balance.
+ */
+export function machineBookValueCents(
+  machine: MachineState,
+  equipmentLedgerBalanceCents?: number,
+): number {
+  const basis = machine.purchaseCostCents ?? fullConditionValueCents(machine);
+  if (
+    machine.purchaseCostCents === undefined ||
+    equipmentLedgerBalanceCents === undefined
+  ) {
+    return Math.max(0, Math.round(basis));
+  }
+  return Math.max(
+    0,
+    Math.min(Math.round(basis), Math.round(equipmentLedgerBalanceCents)),
+  );
+}
+
 /** Structured auction realised input exchanged between machinery callers. */
 export interface AuctionRealisedInput {
   readonly bookCents: number;
@@ -993,6 +1084,29 @@ export function auctionMeetsReserve(
     throw new RangeError('auction reserve must be a non-negative safe integer');
   }
   return grossCents >= reservePriceCents;
+}
+
+/**
+ * Published hammer decision used by the auction tools: the engine's reserve
+ * check gates the engine-derived gross so a failed reserve cannot settle.
+ */
+export function auctionHammerWithReserve(
+  input: AuctionRealisedInput & {
+    readonly reservePriceCents?: number | null;
+  },
+): {
+  readonly grossCents: number;
+  readonly noisePct: number;
+  readonly reserveMet: boolean;
+} {
+  const realised = auctionRealisedGrossCents(input);
+  return {
+    ...realised,
+    reserveMet: auctionMeetsReserve(
+      realised.grossCents,
+      input.reservePriceCents,
+    ),
+  };
 }
 
 /** Structured auction settlement exchanged between machinery callers. */

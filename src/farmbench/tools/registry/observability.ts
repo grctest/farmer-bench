@@ -228,6 +228,7 @@ const getFieldStatus: OrderedToolDefinition = {
           hailDamagePct: field.cropStand?.hailDamagePct ?? null,
           frostDamagePct: field.cropStand?.frostDamagePct ?? null,
           floweringHotDays: field.cropStand?.floweringHotDays ?? null,
+          predictedFloweringDay: field.cropStand?.predictedFloweringDay ?? null,
           waterStressKyStage: field.cropStand?.waterStressKyStage ?? null,
           etDeficitFactor: field.cropStand?.etDeficitFactor ?? null,
           weedSeedbank: field.weedSeedbank ?? null,

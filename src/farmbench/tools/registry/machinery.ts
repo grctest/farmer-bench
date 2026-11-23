@@ -13,6 +13,12 @@ import {
 import { applyCropWorkOrderCompletion } from '../../engine/crop-completion.ts';
 import { applyFieldOperationCompletion } from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
+import {
+  buyMachine,
+  contractorHireCents,
+  leaseMachineCostCents,
+  sellMachine,
+} from '../../engine/equipment-acquisition.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -22,13 +28,18 @@ import {
   dayOrdinal,
   equipmentLeadTimeDays,
   factoryOptionsAdjustments,
+  fullConditionValueCents,
   isFreezingSeason,
+  machineAgeYears,
+  machineBookValueCents,
   machineDelivered,
   machineFuelBurnL,
   machineGrounded,
   machineHoursUntilService,
   machineMaintenanceCostCents,
+  machineSaleQuoteCents,
   resolveFactoryOptions,
+  resaleValueAtCondition,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
 import {
@@ -249,6 +260,15 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               calibrationDays: machine.calibrationDays ?? {},
               attachmentId: machine.attachmentId ?? null,
               headerId: machine.headerId ?? null,
+              resaleValueCents: machine.resaleValueCents,
+              fullConditionValueCents: fullConditionValueCents(machine),
+              bookValueCents: machineBookValueCents(machine),
+              saleQuoteCents: machineSaleQuoteCents(machine),
+              estimatedAgeYears: machineAgeYears(machine.engineHours),
+              conditionAtResaleCents: resaleValueAtCondition(
+                machine,
+                machine.condition,
+              ),
             })),
           },
         };
@@ -444,11 +464,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
         ]);
+        const acquired = buyMachine(posted, machine, costCents, {
+          cashAlreadyPosted: true,
+        });
         return {
-          state: {
-            ...posted,
-            machinery: { machines: [...posted.machinery.machines, machine] },
-          },
+          state: acquired,
           code: 'OK',
           data: {
             ...machine,
@@ -496,16 +516,18 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId },
           };
         }
-        const grossCents = Math.round(
-          machine.resaleValueCents * (machine.condition / 100) * 0.75,
-        );
+        // Canonical engine quote: condition is applied once by the shared
+        // resale helper, age/hours depreciate through the published appraisal
+        // math, and the retained 0.75 haircut is charged there. The handler no
+        // longer squares condition by multiplying resaleValueCents again.
+        const grossCents = machineSaleQuoteCents(machine);
         // Auction economics: the yard-counted gross is optimistic;
         // settlement nets the 3% commission and transport maths.
         const settlement = auctionSettlement(grossCents);
         const proceeds = settlement.netCents;
-        const bookValue = Math.min(
-          machine.purchaseCostCents ?? 0,
-          Math.max(0, accountBalanceCents(state.ledger, 'equipment')),
+        const bookValue = machineBookValueCents(
+          machine,
+          accountBalanceCents(state.ledger, 'equipment'),
         );
         const gainCents = Math.max(0, proceeds - bookValue);
         const lossCents = Math.max(0, bookValue - proceeds);
@@ -557,15 +579,13 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ])
             : state;
+        // The acquisition helper owns the asset removal; the ledger posting
+        // above already moved cash, so the helper must not move it twice.
+        const sold = sellMachine(posted, machineId, proceeds, {
+          cashAlreadyPosted: true,
+        });
         return {
-          state: {
-            ...posted,
-            machinery: {
-              machines: state.machinery.machines.filter(
-                (item) => item.machineId !== machineId,
-              ),
-            },
-          },
+          state: sold,
           code: 'OK',
           data: {
             machineId,
@@ -573,6 +593,15 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             grossCents: settlement.grossCents,
             commissionCents: settlement.commissionCents,
             transportCents: settlement.transportCents,
+            bookValueCents: bookValue,
+            fullConditionValueCents: fullConditionValueCents(machine),
+            conditionAppliedCents: resaleValueAtCondition(
+              machine,
+              machine.condition,
+            ),
+            ageYears: machineAgeYears(machine.engineHours),
+            gainCents,
+            lossCents,
           },
         };
       },
@@ -775,6 +804,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ...machine,
             leased: true,
             monthlyCents,
+            totalLeaseCents: leaseMachineCostCents(monthlyCents, 12),
             termMonths: 12,
             leadTimeDays,
             delivered: leadTimeDays === 0,
@@ -863,7 +893,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           ) {
             return { state, code: 'VALIDATION_ERROR', data: { acres, rate } };
           }
-          const costCents = acres * rate;
+          const costCents = contractorHireCents(acres, rate);
           if (state.finance.cashCents < costCents) {
             return {
               state,

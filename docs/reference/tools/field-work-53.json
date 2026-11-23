@@ -1,14 +1,14 @@
 [
   {
-    "name": "raise_transplants",
-    "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
+    "name": "terminate_intercrop",
+    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
     "domain": "field_work",
-    "action": "raise_transplants",
+    "action": "terminate_intercrop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "raise_transplantsInput",
-      "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
+      "title": "terminate_intercropInput",
+      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -98,7 +98,6 @@
         "capacityBuPerHour": {
           "type": "number"
         },
-        "cells": {},
         "certificateId": {
           "type": "string"
         },
@@ -964,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "raise_transplantsOutput",
+      "title": "terminate_intercropOutput",
       "type": "object",
       "properties": {
         "ok": {

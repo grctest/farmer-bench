@@ -791,6 +791,42 @@ export function beeHazardYieldFactor(input: {
   return 1;
 }
 
+/** Fallback test weight (lb/bu) when a crop has no published grain profile. */
+export const FALLBACK_GRAIN_TEST_WEIGHT_LB = 56;
+
+/** Published test weight band (lb/bu) from the catalog grain profile. */
+export interface GrainTestWeightBand {
+  readonly testWeightLbPerBu: number;
+  readonly minTestWeightLbPerBu: number;
+}
+
+/**
+ * Realized test weight for a grain crop from its published profile and stand
+ * quality. The same value is stored on the lot and fed to `harvestGrade`, so
+ * the light/US No. 2/US No. 1 bands are reached by a stored measurement rather
+ * than a throwaway proxy.
+ */
+export function grainTestWeightBand(
+  cropId: string,
+  cumulativeQuality: number,
+): GrainTestWeightBand {
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === cropId && candidate.handling_class === 'grain',
+  );
+  const published = profile?.test_weight_lb_per_bu;
+  const base =
+    published === null || published === undefined
+      ? FALLBACK_GRAIN_TEST_WEIGHT_LB
+      : (published.min + published.max) / 2;
+  const quality = clamp(cumulativeQuality, 0, 1);
+  const testWeightLbPerBu = Math.round((base - 2 + quality * 6) * 10) / 10;
+  return {
+    testWeightLbPerBu,
+    minTestWeightLbPerBu: Math.max(0, Math.round((base - 2) * 10) / 10),
+  };
+}
+
 /**
  * Regrades a high-moisture grain lot once drying brings it into safe storage
  * range. Other grades and lots that remain too wet keep their original label.

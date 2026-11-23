@@ -8,19 +8,21 @@
  */
 
 import { canonicalHash } from '../core/canonical.ts';
+import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
   perennialStandValueCents,
 } from './crop-valuation.ts';
+import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
-import { LAND_ENTERPRISES } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
 } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
+import { futuresMarginAssetCents } from './market-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -49,6 +51,12 @@ export interface NavBreakdown {
   readonly sensors?: number;
   /** Residual value of held water allocations. */
   readonly waterRights?: number;
+  /** Futures margin collateral held on the ledger; an asset at par. */
+  readonly margin?: number;
+  /** Verified, unsettled ecosystem-credit value before its forced-sale haircut. */
+  readonly ecosystemCredits?: number;
+  /** Helper-named alias of ecosystemCredits for credit readouts. */
+  readonly ecosystemCreditsNavCents?: number;
   /** Signed book adjustment for environmental quality (condition, soil, standing, grade). */
   readonly environmentalQuality?: number;
   readonly termLoanDebt: number;
@@ -79,6 +87,38 @@ export interface AssetPricers {
     readonly perennial: number;
   };
   readonly accountBalance: (state: FarmState, account: string) => number;
+  /** Optional override for verified-unsettled ecosystem credit value. */
+  readonly ecosystemCredits?: (state: FarmState) => number;
+  /** Catalog programmes used by the default ecosystem credit pricer. */
+  readonly ecosystemPrograms?: readonly EcosystemProgram[];
+}
+
+/**
+ * Values verified, unsettled ecosystem credits. Catalog programmes are the
+ * canonical price source; records also retain the engine-derived quote fixed
+ * at verification, so a run without a catalog pricer still scores the credit.
+ */
+function defaultEcosystemCreditsCents(
+  state: FarmState,
+  programs: readonly EcosystemProgram[] = [],
+): number {
+  const catalogValue = ecosystemCreditsNavCents(state, programs);
+  if (catalogValue > 0) return catalogValue;
+  return (state.ecosystemMarkets?.records ?? []).reduce((sum, record) => {
+    if (
+      record.status !== 'verified' ||
+      (record.note ?? '') === 'credits settled'
+    ) {
+      return sum;
+    }
+    return (
+      sum +
+      Math.max(
+        0,
+        (record.settlementQuoteCents ?? 0) - (record.registryFeeCents ?? 0),
+      )
+    );
+  }, 0);
 }
 
 /** Default pricers binding the NAV fold to the canonical domain valuations. */
@@ -88,6 +128,7 @@ const defaultPricers: AssetPricers = {
   cropValues: (state) => cropAssetValues(state),
   accountBalance: (state, account) =>
     accountBalanceCents(state.ledger, account),
+  ecosystemCredits: (state) => defaultEcosystemCreditsCents(state),
 };
 
 /** Raw (unhaircut) bucket sums feeding the single NAV assembly. */
@@ -107,6 +148,8 @@ interface RawNavSums {
   readonly automation: number;
   readonly sensors: number;
   readonly waterRights: number;
+  readonly margin: number;
+  readonly ecosystemCredits: number;
   readonly environmentalQuality: number;
   readonly termLoanDebt: number;
   readonly debt: number;
@@ -155,22 +198,6 @@ function waterRightCapitalCents(state: FarmState): number {
   return (state.water?.rights ?? []).reduce(
     (total, right) =>
       total + Math.round(right.acres * WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE),
-    0,
-  );
-}
-
-function landEnterpriseReceivableCents(state: FarmState): number {
-  return (state.extendedSystems?.landEnterprises?.enrollments ?? []).reduce(
-    (total, enrollment) => {
-      if (enrollment.expiresYearIndex < state.clock.yearIndex) return total;
-      const profile = LAND_ENTERPRISES[enrollment.kind];
-      const annual =
-        enrollment.annualPaymentCents ??
-        (profile === undefined
-          ? 0
-          : profile.annualPaymentCentsPerAcre * enrollment.acres);
-      return total + Math.max(0, Math.round(annual));
-    },
     0,
   );
 }
@@ -354,14 +381,16 @@ function collectRawSums(
   );
   const crops = pricers.cropValues(state);
   const land = landMarketValueCents(state);
-  const receivables =
-    pricers.accountBalance(state, 'receivables') +
-    landEnterpriseReceivableCents(state);
+  const receivables = pricers.accountBalance(state, 'receivables');
   const prepaidExpenses = pricers.accountBalance(state, 'prepaid_expenses');
   const coopEquity = pricers.coopEquity(state);
   const automation = automationCapitalCents(state);
   const sensors = sensorCapitalCents(state);
   const waterRights = waterRightCapitalCents(state);
+  const margin = futuresMarginAssetCents(state);
+  const ecosystemCredits =
+    pricers.ecosystemCredits?.(state) ??
+    defaultEcosystemCreditsCents(state, pricers.ecosystemPrograms ?? []);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -384,6 +413,8 @@ function collectRawSums(
     automation,
     sensors,
     waterRights,
+    margin,
+    ecosystemCredits,
     environmentalQuality: environmentalQualityCents(state),
     termLoanDebt,
     debt,
@@ -417,6 +448,9 @@ function assembleNav(
   const automationAssets = apply(sums.automation, 'automation');
   const sensors = apply(sums.sensors, 'sensors');
   const waterRights = apply(sums.waterRights, 'waterRights');
+  const margin = apply(sums.margin, 'margin');
+  const ecosystemCredits = apply(sums.ecosystemCredits, 'ecosystemCredits');
+  const ecosystemCreditsNavCents = ecosystemCredits;
   const total =
     sums.cash +
     inventory +
@@ -433,6 +467,8 @@ function assembleNav(
     automationAssets +
     sensors +
     waterRights +
+    margin +
+    ecosystemCredits +
     sums.environmentalQuality -
     sums.debt -
     sums.obligations;
@@ -452,6 +488,9 @@ function assembleNav(
     automationAssets,
     sensors,
     waterRights,
+    margin,
+    ecosystemCredits,
+    ecosystemCreditsNavCents,
     environmentalQuality: sums.environmentalQuality,
     termLoanDebt: sums.termLoanDebt,
     debt: sums.debt,
@@ -509,6 +548,9 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   automation: 0.6,
   sensors: 0.5,
   waterRights: 0.7,
+  margin: 1,
+  ecosystemCredits: 0.5,
+  ecosystemCreditsNavCents: 0.5,
 } as const;
 
 /** Asset bucket carrying a forced-liquidation haircut factor. */
@@ -530,6 +572,9 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   automation: 1,
   sensors: 1,
   waterRights: 1,
+  margin: 1,
+  ecosystemCredits: 1,
+  ecosystemCreditsNavCents: 1,
 };
 
 /** Versioned scoring-policy identity for publication provenance. */
@@ -656,6 +701,8 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     (breakdown.automationAssets ?? 0) +
     (breakdown.sensors ?? 0) +
     (breakdown.waterRights ?? 0) +
+    (breakdown.margin ?? 0) +
+    (breakdown.ecosystemCredits ?? breakdown.ecosystemCreditsNavCents ?? 0) +
     (breakdown.environmentalQuality ?? 0)
   );
 }
@@ -938,7 +985,7 @@ export function terminalSettlementPayout(
     debtCents,
     assetsCents,
     recoveriesCents: {
-      cash: liquidation.cash,
+      cash: liquidation.cash + (liquidation.margin ?? 0),
       equipment:
         liquidation.machinery +
         (liquidation.automationAssets ?? 0) +
@@ -951,7 +998,8 @@ export function terminalSettlementPayout(
         liquidation.perennialStands +
         liquidation.receivables +
         liquidation.prepaidExpenses +
-        liquidation.coopEquity,
+        liquidation.coopEquity +
+        (liquidation.ecosystemCredits ?? 0),
     },
   });
   const creditorSettledCents = insolvency.recoveredCents;

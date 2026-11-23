@@ -1,14 +1,14 @@
 [
   {
-    "name": "set_variable_irrigation",
-    "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
+    "name": "get_value_added_status",
+    "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
     "domain": "field_work",
-    "action": "set_variable_irrigation",
-    "phase": "M/A/E",
+    "action": "get_value_added_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_variable_irrigationInput",
-      "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
+      "title": "get_value_added_statusInput",
+      "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -620,7 +620,6 @@
         "rate_card_id": {
           "type": "string"
         },
-        "rates": {},
         "rationId": {
           "type": "string"
         },
@@ -964,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "set_variable_irrigationOutput",
+      "title": "get_value_added_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

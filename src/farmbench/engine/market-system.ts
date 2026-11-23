@@ -13,7 +13,8 @@ import {
 } from './direct-channels.ts';
 import { openAirExposureLossBu, wetBinSpoilageBu } from './drying.ts';
 import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
-import { isEventActive } from './events.ts';
+import { eventSeverityMagnitude, isEventActive } from './events.ts';
+import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
 import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import {
@@ -25,12 +26,23 @@ import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
   createMarketState,
   FUTURES_MAINTENANCE_MARGIN_RATE,
+  futuresMarkPriceCents,
   grainGradeAfterAging,
   marketPrice,
+  sellSpotLot,
   stepMarketPrices,
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
-import { getReputationScore, reputationPriceMultiplier } from './reputation.ts';
+import {
+  optionMaintenanceMarginPct,
+  optionMarginCallCents,
+  optionNightMark,
+} from './options.ts';
+import {
+  getReputationScore,
+  recordSaleReputation,
+  reputationPriceMultiplier,
+} from './reputation.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -54,8 +66,14 @@ export function deliveryEnforcementEnabled(
   state: FarmState,
   override?: boolean,
 ): boolean {
-  if (override === true) return true;
+  // Standard runs enforce physical delivery by default, but an explicit
+  // per-call or run-level opt-out is honoured (e.g. a spot sale with no haul
+  // infrastructure). The legacy opt-in paths below remain for other config ids.
   if (override === false) return false;
+  const rootFlag = asRecordValue(state);
+  if (rootFlag?.['deliveryEnforcement'] === false) return false;
+  if (state.configId === 'standard') return true;
+  if (override === true) return true;
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
   const root = asRecordValue(state);
@@ -126,11 +144,15 @@ export function createMarketSystem(
                 : { products: options.products }),
             }).state;
       const market = source.market ?? createMarketState();
-      const priceSpike = isEventActive(
-        source.events,
-        'price_spike',
-        clock.ticks,
+      const activeSpikes = (source.events ?? []).filter(
+        (event) =>
+          event.eventId === 'price_spike' &&
+          event.startTick <= clock.ticks &&
+          clock.ticks < event.expiresAtTick,
       );
+      const priceSpike =
+        activeSpikes.length > 0 ||
+        isEventActive(source.events, 'price_spike', clock.ticks);
       const steppedMarket = stepMarketPrices(
         market,
         seed,
@@ -143,21 +165,60 @@ export function createMarketSystem(
         steppedMarket.lastClose.day === clock.day &&
         (market.lastClose?.yearIndex !== clock.yearIndex ||
           market.lastClose.day !== clock.day);
-      const marketAfterEvent =
-        priceSpike && newClose
-          ? {
-              ...steppedMarket,
-              pricesCents: Object.fromEntries(
-                Object.entries(steppedMarket.pricesCents).map(
-                  ([crop, price]) => [crop, Math.round(price * 1.15)],
-                ),
-              ),
-            }
-          : steppedMarket;
+      const severityMagnitude = activeSpikes.reduce(
+        (largest, event) => Math.max(largest, eventSeverityMagnitude(event)),
+        0,
+      );
+      const rawMagnitude =
+        eventMagnitude('price_spike', 'low') * severityMagnitude;
+      const spikeMultiplier = priceSpike
+        ? Math.round(
+            (1 +
+              Math.min(
+                Math.max(0, EVENT_MAGNITUDE_CEILING - 1),
+                rawMagnitude,
+              )) *
+              1000,
+          ) / 1000
+        : 1;
+      const basePrices =
+        steppedMarket.basePricesCents ?? steppedMarket.pricesCents;
+      const marketAfterEvent = {
+        ...steppedMarket,
+        pricesCents:
+          spikeMultiplier > 1
+            ? Object.fromEntries(
+                Object.entries(basePrices).map(([crop, price]) => [
+                  crop,
+                  Math.max(1, Math.round(price * spikeMultiplier)),
+                ]),
+              )
+            : steppedMarket.pricesCents,
+        spikeMultiplier,
+      };
       let next: FarmState = {
         ...source,
         market: marketAfterEvent,
       };
+      if (priceSpike && newClose) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-PRICE-SPIKE-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'PRICE_SPIKE_CLOSE',
+              message: `Price spike bumped the evening close by ${spikeMultiplier}x (bounded by EVENT_MAGNITUDE_CEILING)`,
+            },
+          ],
+        };
+      }
       const window = phaseWindow(clock.phase);
       const elapsedHours = (window.endHour - window.startHour + 24) % 24;
       const wetHolding = advanceWetHoldingClocks(next.inventory, elapsedHours);
@@ -184,7 +245,12 @@ export function createMarketSystem(
       if (clock.phase === 'night') {
         next = settleDueProcessing(next, clock);
         next = applyDeliveryWindowMisses(next, clock);
+        next = settleExpiredFutures(next, clock);
+        next = markFuturesToMarket(next, clock);
         next = enforceFuturesMaintenance(next, clock);
+        next = settleLimitOrdersNight(next, clock);
+        next = markOptionsToMarket(next, clock);
+        next = postOptionMarginCalls(next, clock);
         let shrinkageCents = 0;
         // T4: prep-gated Night shrink. A fresh prep record (swept/baited within
         // the freshness window) cuts spoilage in every ruleset, including
@@ -285,6 +351,7 @@ export function createMarketSystem(
             lot.grade,
             lot.storageQuality?.storageLossPct ?? 0,
             (lot.quantity - quantity) / Math.max(1, lot.quantity),
+            lot.storageQuality,
           );
           return {
             ...lot,
@@ -829,4 +896,326 @@ export function counterpartySalePriceCents(
     1,
     Math.round(basePriceCents * reputationPriceMultiplier(score)),
   );
+}
+
+/**
+ * Margin asset held on the ledger at Night, exposed for NAV consumers. The
+ * scoring bucket itself lives outside this module (see final integration
+ * notes); this helper is the single engine-derived source for that bucket.
+ */
+export function futuresMarginAssetCents(state: FarmState): number {
+  return accountBalanceCents(state.ledger, 'margin');
+}
+
+/**
+ * Evaluates parked `limit_order` queue rows against the engine close. The
+ * caller-supplied `amountCents` is only the crossing threshold; the executed
+ * price is always the engine quote, so a forged limit price cannot mint cash.
+ * Filled orders settle through `sellSpotLot` and unfilled orders expire with a
+ * notice on their due day. All other scheduled-item kinds are left untouched.
+ */
+export function settleLimitOrdersNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const resting = state.scheduled.filter((item) => item.kind === 'limit_order');
+  if (resting.length === 0) return state;
+  let next = state;
+  for (const item of resting) {
+    const market = next.market ?? createMarketState();
+    const saleable = next.inventory.filter(
+      (candidate) => candidate.quantity > 0 && candidate.unit === 'bu',
+    );
+    const lot =
+      (item.inventoryLotId === undefined
+        ? undefined
+        : saleable.find((candidate) => candidate.id === item.inventoryLotId)) ??
+      (item.productId === undefined
+        ? undefined
+        : saleable.find(
+            (candidate) => candidate.productId === item.productId,
+          )) ??
+      saleable[0];
+    const limitCents = item.amountCents ?? 0;
+    const crop = item.productId ?? lot?.productId;
+    const quoteCents = crop === undefined ? 0 : marketPrice(market, crop);
+    const dueYearIndex = item.dueYearIndex ?? clock.yearIndex;
+    const due =
+      dueYearIndex < clock.yearIndex ||
+      (dueYearIndex === clock.yearIndex && item.dueDay <= clock.day);
+    const fillQuantity = Math.min(
+      lot?.quantity ?? 0,
+      item.quantity ?? lot?.quantity ?? 0,
+    );
+    const canFill =
+      lot !== undefined &&
+      crop !== undefined &&
+      fillQuantity > 0 &&
+      limitCents > 0 &&
+      quoteCents >= limitCents;
+    if (canFill && lot !== undefined && crop !== undefined) {
+      const sold = sellSpotLot(
+        next,
+        lot.id,
+        crop,
+        fillQuantity,
+        quoteCents,
+        clock,
+        0,
+        fillQuantity,
+        `Limit order fill: ${item.id}`,
+        'cash',
+      );
+      next = {
+        ...sold.state,
+        notices: [
+          ...sold.state.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LIMIT-FILLED-${clock.yearIndex}-${clock.day}`,
+              sold.state.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'LIMIT_ORDER_FILLED',
+            message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the engine close ${quoteCents}c (limit ${limitCents}c)`,
+          },
+        ],
+      };
+      next = recordSaleReputation(next, 'elevator', sold.revenueCents);
+    } else if (due) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LIMIT-EXPIRED-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'LIMIT_ORDER_EXPIRED',
+            message: `Limit order ${item.id} expired unfilled at the ${clock.phase} close`,
+          },
+        ],
+      };
+    }
+    if (canFill || due) {
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+      };
+    }
+  }
+  return next;
+}
+
+/**
+ * Persists nightly futures marks and unrealized P&L from the stored expiry.
+ * Marks are state postings, not cash postings: realized P&L is still booked
+ * once at close or expiry by `futuresSettlementEntries`, so the two cannot
+ * double-count the same move.
+ */
+export function markFuturesToMarket(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const market = state.market ?? createMarketState();
+  const positions = market.positions ?? [];
+  if (positions.length === 0) return state;
+  const marked = positions.map((position) => {
+    const markCents = futuresMarkPriceCents(
+      market,
+      position,
+      clock.yearIndex,
+      clock.day,
+    );
+    const direction = position.side === 'long' ? 1 : -1;
+    return {
+      ...position,
+      markCents,
+      unrealizedCents: Math.round(
+        (markCents - position.entryPriceCents) *
+          position.quantityBu *
+          direction,
+      ),
+      lastMarkYearIndex: clock.yearIndex,
+      lastMarkDay: clock.day,
+    };
+  });
+  return {
+    ...state,
+    market: { ...market, positions: marked },
+  };
+}
+
+/**
+ * Settles futures positions at their stored expiry date using the convergence
+ * mark (which equals the engine close on expiry), releasing margin and
+ * realizing P&L through the balanced settlement helper.
+ */
+export function settleExpiredFutures(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const market = state.market ?? createMarketState();
+  const expired = (market.positions ?? []).filter(
+    (position) =>
+      position.expiryYearIndex < clock.yearIndex ||
+      (position.expiryYearIndex === clock.yearIndex &&
+        clock.day >= position.expiryDay),
+  );
+  if (expired.length === 0) return state;
+  let next = state;
+  for (const position of expired) {
+    const currentMarket = next.market ?? createMarketState();
+    const markCents = futuresMarkPriceCents(
+      currentMarket,
+      position,
+      clock.yearIndex,
+      clock.day,
+    );
+    const direction = position.side === 'long' ? 1 : -1;
+    const pnlCents = Math.round(
+      (markCents - position.entryPriceCents) * position.quantityBu * direction,
+    );
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Futures expiry: ${position.id}`,
+      futuresSettlementEntries(position.marginCents, pnlCents),
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-FUTURES-EXPIRY-${clock.yearIndex}-${clock.day}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'FUTURES_EXPIRY_SETTLED',
+          message: `Futures ${position.id} settled at expiry ${position.expiryDay} with P&L ${pnlCents}c`,
+        },
+      ],
+    };
+  }
+  const expiredIds = new Set(expired.map((position) => position.id));
+  return {
+    ...next,
+    market: {
+      ...(next.market ?? createMarketState()),
+      positions: (next.market?.positions ?? []).filter(
+        (position) => !expiredIds.has(position.id),
+      ),
+    },
+  };
+}
+
+/** Persists engine option marks nightly so risk is auditable from state. */
+export function markOptionsToMarket(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const positions = state.options?.positions ?? [];
+  if (positions.length === 0) return state;
+  const market = state.market ?? createMarketState();
+  const marked = positions.map((position) =>
+    position.status === 'open'
+      ? {
+          ...position,
+          ...optionNightMark({
+            position,
+            underlyingPriceCents: marketPrice(
+              market,
+              position.underlyingCropId,
+            ),
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+          }),
+        }
+      : position,
+  );
+  return {
+    ...state,
+    options: { ...state.options, positions: marked },
+  };
+}
+
+/**
+ * Posts short-option margin calls at Night using the option-specific
+ * maintenance percentage. The required cash comes from the engine close and
+ * posted margin, never from a caller, and each call is recorded in the
+ * position's margin so it is charged only once per shortfall.
+ */
+export function postOptionMarginCalls(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const positions = state.options?.positions ?? [];
+  let next = state;
+  for (const position of positions) {
+    if (position.side !== 'short' || position.status !== 'open') continue;
+    const market = next.market ?? createMarketState();
+    const dueCents = optionMarginCallCents({
+      position,
+      underlyingPriceCents: marketPrice(market, position.underlyingCropId),
+      maintenancePct: optionMaintenanceMarginPct(),
+    });
+    if (dueCents <= 0) continue;
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Option margin call: ${position.id}`,
+      [
+        { accountId: 'margin', direction: 'debit', amountCents: dueCents },
+        { accountId: 'cash', direction: 'credit', amountCents: dueCents },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      options: {
+        ...next.options,
+        positions: (next.options?.positions ?? []).map((candidate) =>
+          candidate.id === position.id
+            ? {
+                ...candidate,
+                marginCents: (candidate.marginCents ?? 0) + dueCents,
+              }
+            : candidate,
+        ),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-OPTION-MARGIN-${clock.yearIndex}-${clock.day}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OPTION_MARGIN_CALL',
+          message: `Short option ${position.id} posted a ${dueCents}c margin call at the engine close`,
+        },
+      ],
+    };
+  }
+  return next;
 }

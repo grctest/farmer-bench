@@ -1,14 +1,14 @@
 [
   {
-    "name": "graze_cover_crop",
-    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+    "name": "plant_intercrop",
+    "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
     "domain": "field_work",
-    "action": "graze_cover_crop",
+    "action": "plant_intercrop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "graze_cover_cropInput",
-      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
+      "title": "plant_intercropInput",
+      "description": "Plant a priced clover, vetch or cereal rye companion crop. Creates standing forage that can be grazed or terminated for a nitrogen credit.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -143,6 +143,12 @@
         },
         "commissionBps": {},
         "commodity": {},
+        "companionId": {
+          "type": "string"
+        },
+        "companion_id": {
+          "type": "string"
+        },
         "complaintId": {
           "type": "string"
         },
@@ -989,7 +995,7 @@
       }
     },
     "outputSchema": {
-      "title": "graze_cover_cropOutput",
+      "title": "plant_intercropOutput",
       "type": "object",
       "properties": {
         "ok": {

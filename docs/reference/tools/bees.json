@@ -1,14 +1,14 @@
 [
   {
     "name": "get_bee_treatment_guard",
-    "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
+    "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
     "domain": "bees",
     "action": "get_bee_guard",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_bee_treatment_guardInput",
-      "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
+      "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

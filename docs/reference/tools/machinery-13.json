@@ -1,14 +1,14 @@
 [
   {
-    "name": "calibrate_equipment",
-    "description": "Calibrate equipment. Pass kind (planter/sprayer/combine/tyres) for the season-start ritual: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner); without a kind the legacy +1 condition touch-up applies.",
+    "name": "lease_machine",
+    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction.",
     "domain": "machinery",
-    "action": "calibrate",
+    "action": "lease",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "calibrate_equipmentInput",
-      "description": "Calibrate equipment. Pass kind (planter/sprayer/combine/tyres) for the season-start ritual: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner); without a kind the legacy +1 condition touch-up applies.",
+      "title": "lease_machineInput",
+      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -262,6 +262,9 @@
           "type": "number"
         },
         "enterpriseId": {
+          "type": "string"
+        },
+        "equipmentId": {
           "type": "string"
         },
         "eventId": {
@@ -986,7 +989,7 @@
       }
     },
     "outputSchema": {
-      "title": "calibrate_equipmentOutput",
+      "title": "lease_machineOutput",
       "type": "object",
       "properties": {
         "ok": {

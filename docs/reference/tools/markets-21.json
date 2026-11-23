@@ -1,14 +1,14 @@
 [
   {
     "name": "appeal_contract_default",
-    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+    "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee and requires an evidence argument backed by recorded default evidence; a granted appeal restores the buyer relationship, reputation and standing.",
     "domain": "markets",
     "action": "appeal_default",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "appeal_contract_defaultInput",
-      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee; a seeded review may restore the buyer relationship, otherwise standing falls further.",
+      "description": "Appeal a blacklist after a forward-contract default. Costs a filing fee and requires an evidence argument backed by recorded default evidence; a granted appeal restores the buyer relationship, reputation and standing.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

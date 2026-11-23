@@ -1,14 +1,14 @@
 [
   {
-    "name": "sell_fish",
-    "description": "Sell fish lots at the published provisional price.",
+    "name": "get_enterprise_status",
+    "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
     "domain": "markets",
-    "action": "sell_fish",
-    "phase": "M/A/E",
+    "action": "get_enterprise_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "sell_fishInput",
-      "description": "Sell fish lots at the published provisional price.",
+      "title": "get_enterprise_statusInput",
+      "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -604,9 +604,6 @@
           "type": "number"
         },
         "quantityL": {},
-        "quantityLb": {
-          "type": "number"
-        },
         "quantity_kg": {
           "type": "number"
         },
@@ -966,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "sell_fishOutput",
+      "title": "get_enterprise_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

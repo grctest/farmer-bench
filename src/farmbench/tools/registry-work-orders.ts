@@ -176,6 +176,7 @@ export function createOperationWorkOrder(
   effectData?: WorkOrderEffectData,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const trafficOverride = input['trafficOverride'] === true;
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
@@ -342,6 +343,7 @@ export function createOperationWorkOrder(
     plan,
     createdTick: state.clock.ticks,
     ...(effectData === undefined ? {} : { effectData }),
+    ...(trafficOverride ? { trafficOverride: true as const } : {}),
     ...(zoneRequest.zoneId === undefined ? {} : { zoneId: zoneRequest.zoneId }),
     ...(zoneRequest.zoneAcres === undefined
       ? {}

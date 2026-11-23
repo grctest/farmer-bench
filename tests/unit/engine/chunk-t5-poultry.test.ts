@@ -5,7 +5,10 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { recordCareTask } from '../../../src/farmbench/engine/care.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
+  FLY_WINDOW_DAYS,
+  flyWindowId,
   herdDiscipline,
+  isFlySeason,
   programmePenalties,
   SHEAR_HEAT_RECOVERY_SHARE,
   SHEAR_RELIEF_DAYS,
@@ -436,6 +439,50 @@ describe('T5 non-sheep discipline is byte-identical with the seam present', () =
     expect(programmePenalties({ ...sheepCalm, shornSheep: true })).toEqual(
       programmePenalties(sheepCalm),
     );
+  });
+
+  test('fly control suppresses strike only inside its 90-day window', () => {
+    const strikeNotice =
+      'fly control not set for the season: strike and stress';
+    const base = {
+      speciesId: 'sheep',
+      lastFecOrdinal: 900,
+      fecEpg: null,
+      lastDrenchProduct: null,
+      flyWindowId: 'FLY-0-summer',
+      currentFlyWindowId: 'FLY-1-summer',
+      footbathRotationId: 'FB-1',
+      lastFootbathOrdinal: 900,
+      housingCheckOrdinal: 900,
+      clockOrdinal: 1_000,
+      wetMonth: false,
+      flySeason: true,
+    } as const;
+    const unprotected = programmePenalties(base);
+    expect(unprotected.notices).toContain(strikeNotice);
+    const fresh = programmePenalties({
+      ...base,
+      flyControlDay: 1_000 - (FLY_WINDOW_DAYS - 1),
+      currentDay: 1_000,
+    });
+    expect(fresh.notices).not.toContain(strikeNotice);
+    expect(fresh.healthPenaltyPerDay).toBeLessThan(
+      unprotected.healthPenaltyPerDay,
+    );
+    const expired = programmePenalties({
+      ...base,
+      flyControlDay: 1_000 - FLY_WINDOW_DAYS,
+      currentDay: 1_000,
+    });
+    expect(expired.notices).toContain(strikeNotice);
+    expect(expired.healthPenaltyPerDay).toBe(unprotected.healthPenaltyPerDay);
+  });
+
+  test('fly window id shares the 27C summer/off boundary', () => {
+    expect(isFlySeason(27)).toBe(true);
+    expect(isFlySeason(26.999)).toBe(false);
+    expect(flyWindowId(2, 27)).toBe('FLY-2-summer');
+    expect(flyWindowId(2, 26.999)).toBe('FLY-2-off');
   });
 });
 

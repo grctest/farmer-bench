@@ -480,6 +480,7 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
   const base = (state.extendedSystems?.landEnterprises?.enrollments ?? []).map(
     (entry) => ({
@@ -505,6 +506,9 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
         : duty.acknowledgedDay !== undefined
           ? ('low' as const)
           : ('medium' as const),
+      ...(duty.breached || duty.acknowledgedDay !== undefined
+        ? {}
+        : { enablingTool: 'honour_land_enterprise_duty' }),
     })),
   );
   return [...base, ...duties];

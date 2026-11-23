@@ -18,6 +18,7 @@ import {
   recordCropPlan,
 } from '../../engine/crop-plan.ts';
 import { isEventActive } from '../../engine/events.ts';
+import { winterRationForHousing } from '../../engine/grazing.ts';
 import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
@@ -297,7 +298,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'winterise',
       phase: 'M/A/E',
       description:
-        'Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). Skipping it risks a seeded burst-pipe/pump failure and repair cost on the Night tick.',
+        'Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.',
       invoke: (state, args) => createWinteriseIrrigationWorkOrder(state, args),
     },
   },
@@ -1275,6 +1276,68 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               data: { plan: result.plan, budget: cropPlanBudget(result.plan) },
             }
           : { state, code: result.code, data: {} };
+      },
+    },
+  },
+  {
+    order: 24.9,
+    tool: {
+      name: 'get_winter_ration',
+      domain: 'field_work',
+      action: 'get_winter_ration',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd === undefined) {
+          return { state, code: 'NOT_FOUND', data: { herdId } };
+        }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const fallbackTMinC = weatherForRunDay({
+          seed,
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        }).tMinC;
+        const tMinC = numberArg(input, 'tMinC', fallbackTMinC);
+        const shelterKind = stringArgAny(input, 'shelterKind', 'shelter_kind');
+        const housing =
+          shelterKind === 'range' || shelterKind === 'confined'
+            ? shelterKind
+            : (herd.housing ?? 'confined');
+        const rawSilageQuality = numberArg(input, 'silageQuality', Number.NaN);
+        const silageQuality =
+          Number.isFinite(rawSilageQuality) && rawSilageQuality >= 0
+            ? Math.min(100, rawSilageQuality)
+            : undefined;
+        const ration = winterRationForHousing({
+          speciesId: herd.speciesId,
+          housing,
+          cropYearDay: state.clock.day,
+          tMinC,
+          ...(silageQuality === undefined ? {} : { silageQuality }),
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            herdId,
+            speciesId: herd.speciesId,
+            housing,
+            tMinC,
+            ration,
+            enablingTool: 'manage_livestock',
+            heatingEnablingTool: 'manage_water_ops',
+            shelterEnablingTool: 'move_herd',
+          },
+        };
       },
     },
   },

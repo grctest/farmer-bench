@@ -2,6 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import {
+  advanceStandDay,
+  createCropStand,
+  predictedFloweringDayFor,
+} from '../../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -81,5 +86,113 @@ describe('environmental read tools are registered', () => {
       const result = tool.invoke(state, { fieldId: state.fields[0]?.id });
       expect(result.code, name).toBe('OK');
     }
+  });
+});
+
+describe('derived read-only decision fields', () => {
+  test('predicted flowering day is deterministic and survives stand advance', () => {
+    const stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_200,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 150,
+      yieldUnit: 'bu',
+    });
+    const expected = predictedFloweringDayFor({
+      plantingDay: 100,
+      gddTarget: 1_200,
+    });
+    expect(stand.predictedFloweringDay).toBe(expected);
+    const advanced = advanceStandDay(stand, 12, 28, {
+      waterQuality: 1,
+      nutrientQuality: 1,
+      thermalQuality: 1,
+      pestQuality: 1,
+      physicalQuality: 1,
+      managementQuality: 1,
+      sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
+    });
+    expect(advanced.predictedFloweringDay).toBe(expected);
+  });
+
+  test('field observation and get_field_status expose predicted flowering day', () => {
+    const stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_200,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 150,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 1_000,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 10_000,
+      },
+    });
+    const withStand: FarmState = {
+      ...state,
+      fields: state.fields.map((field) => ({ ...field, cropStand: stand })),
+    };
+    expect(buildObservation(withStand).fields[0]?.predictedFloweringDay).toBe(
+      stand.predictedFloweringDay,
+    );
+    const tool = findTool('get_field_status');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const result = tool.invoke(withStand, {});
+    const row = (result.data as { fields: { predictedFloweringDay: number }[] })
+      .fields[0];
+    expect(row?.predictedFloweringDay).toBe(stand.predictedFloweringDay);
+  });
+
+  test('apiary observation and quality expose split ready with enabling tool', () => {
+    const apiaryState: FarmState = {
+      ...state,
+      apiary: [
+        {
+          colony: {
+            id: 'B-SPLIT',
+            healthPct: 90,
+            population: 20_000,
+            honeyKg: 10,
+            miteLevel: 0.05,
+          },
+          valueCents: 25_000,
+          queenStatus: 'queenright',
+          syrupReserveKg: 10,
+        },
+      ],
+    };
+    const colony = buildObservation(apiaryState).apiary?.[0];
+    expect(colony?.splitReady).toBe(true);
+    expect(colony?.winterRisk).toBe('low');
+    const tool = findTool('get_apiary_quality');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const result = tool.invoke(apiaryState, {});
+    const row = (
+      result.data as {
+        colonies: {
+          splitReady: boolean;
+          enablingTool: string | null;
+        }[];
+      }
+    ).colonies[0];
+    expect(row?.splitReady).toBe(true);
+    expect(row?.enablingTool).toBe('manage_bees action=split');
   });
 });

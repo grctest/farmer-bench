@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_postharvest_status",
-    "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
+    "name": "process_harvest_lot",
+    "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium.",
     "domain": "field_work",
-    "action": "get_postharvest_status",
-    "phase": "*",
+    "action": "process_harvest_lot",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_postharvest_statusInput",
-      "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
+      "title": "process_harvest_lotInput",
+      "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_postharvest_statusOutput",
+      "title": "process_harvest_lotOutput",
       "type": "object",
       "properties": {
         "ok": {

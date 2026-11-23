@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_value_added_status",
-    "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
+    "name": "get_protected_structure_status",
+    "description": "Report installed protected structures and their published yield and energy effects.",
     "domain": "field_work",
-    "action": "get_value_added_status",
+    "action": "get_protected_structure_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_value_added_statusInput",
-      "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
+      "title": "get_protected_structure_statusInput",
+      "description": "Report installed protected structures and their published yield and energy effects.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_value_added_statusOutput",
+      "title": "get_protected_structure_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

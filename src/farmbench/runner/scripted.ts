@@ -1,8 +1,12 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
+import {
+  ecosystemEnrollmentRecordForSeason,
+  verifyEcosystemCredits,
+} from '../engine/ecosystem-markets.ts';
 import { createRun, snapshot } from '../engine/facade.ts';
-import { accountBalanceCents } from '../engine/ledger.ts';
+import { accountBalanceCents, assertLedgerBalanced } from '../engine/ledger.ts';
 import { machineGrounded } from '../engine/machinery.ts';
 import {
   bankruptcyReason,
@@ -23,6 +27,103 @@ const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
 /** Modest published-cap custom-work income that supports the farm household. */
 const SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY = 8_500;
+
+export type SalesMechanicScenario =
+  | 'pulse_grain_sale'
+  | 'limit_order_fill'
+  | 'futures_options_settlement'
+  | 'grade_moisture_settlement'
+  | 'specialty_ip_malting_sale'
+  | 'certification_welfare_sale'
+  | 'livestock_cull_auction'
+  | 'machinery_resale_auction'
+  | 'structure_land_sale'
+  | 'energy_biogas_ecosystem_credits'
+  | 'custom_hire'
+  | 'forage_byproduct_sale';
+
+export const SALES_MECHANIC_SCENARIOS: readonly SalesMechanicScenario[] = [
+  'pulse_grain_sale',
+  'limit_order_fill',
+  'futures_options_settlement',
+  'grade_moisture_settlement',
+  'specialty_ip_malting_sale',
+  'certification_welfare_sale',
+  'livestock_cull_auction',
+  'machinery_resale_auction',
+  'structure_land_sale',
+  'energy_biogas_ecosystem_credits',
+  'custom_hire',
+  'forage_byproduct_sale',
+];
+
+export const SALES_MECHANIC_CORE_SCENARIOS: readonly SalesMechanicScenario[] =
+  SALES_MECHANIC_SCENARIOS.filter(
+    (scenario) => scenario !== 'limit_order_fill',
+  );
+
+export interface SalesMechanicScenarioResult {
+  readonly scenario: SalesMechanicScenario;
+  readonly seed: string;
+  readonly outcome: string;
+  readonly finalHash: string;
+  readonly navCents: number;
+  readonly openingNavCents: number;
+  readonly terminalNavCents: number;
+  readonly profitCents: number;
+  readonly ledgerBalanced: boolean;
+  readonly targetAccount: string;
+  readonly targetValueFlowCents: number;
+  readonly toolCodes: readonly {
+    readonly tool: string;
+    readonly code: string;
+  }[];
+}
+
+export function sanitizeCanonicalInput<T>(value: T): T {
+  const seen = new WeakSet<object>();
+  const visit = (current: unknown): unknown => {
+    if (current === null || typeof current !== 'object') return current;
+    if (seen.has(current)) return current;
+    seen.add(current);
+    if (current instanceof Map) {
+      for (const [key, item] of [...current]) {
+        if (item === undefined) current.delete(key);
+        else current.set(key, visit(item));
+      }
+      return current;
+    }
+    if (current instanceof Set) {
+      for (const item of [...current]) {
+        if (item === undefined) {
+          current.delete(item);
+          continue;
+        }
+        const next = visit(item);
+        if (next !== item) {
+          current.delete(item);
+          current.add(next);
+        }
+      }
+      return current;
+    }
+    if (Array.isArray(current)) {
+      for (let index = 0; index < current.length; index += 1) {
+        const item = current[index];
+        current[index] = item === undefined ? null : visit(item);
+      }
+      return current;
+    }
+    const record = current as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (record[key] === undefined) delete record[key];
+      else record[key] = visit(record[key]);
+    }
+    return current;
+  };
+  visit(value);
+  return value;
+}
 
 // @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
 /** Named scripted execution path variant used across scripted. */
@@ -778,6 +879,7 @@ export async function runScriptedFarmYears(
   if (finalHerd === undefined) {
     throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
   }
+  sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
   const snap = snapshot(session.run);
   return {
@@ -814,6 +916,341 @@ export function runScriptedFarmYear(seed: string): Promise<ScriptedRunResult> {
 
 /** @deprecated Use runScriptedFarmYear. */
 export const runScriptedCropYear = runScriptedFarmYear;
+
+interface ScenarioStep {
+  readonly tool: string;
+  readonly args: (state: FarmState) => Record<string, unknown>;
+}
+
+interface ScenarioSpec {
+  readonly setup: (state: FarmState, catalog: LoadedCatalogBundle) => FarmState;
+  readonly steps: readonly ScenarioStep[];
+}
+
+function grainLotState(
+  state: FarmState,
+  id: string,
+  overrides: Record<string, unknown> = {},
+): FarmState {
+  const lot = {
+    id,
+    productId: 'corn',
+    quantity: 100,
+    unit: 'bu',
+    valueCents: 50_000,
+    grade: 'US No. 1',
+    moisturePct: 14,
+    storageStructureId: 'elevator',
+    ...overrides,
+  } as FarmState['inventory'][number];
+  return { ...state, inventory: [...state.inventory, lot] };
+}
+
+function verifiedEcosystemState(
+  state: FarmState,
+  catalog: LoadedCatalogBundle,
+): FarmState {
+  const program = catalog.ecosystemMarkets?.programs.find(
+    (candidate) => candidate.id === 'eco-carbon-cover',
+  );
+  const field = state.fields[0];
+  if (program === undefined || field === undefined) return state;
+  const record = ecosystemEnrollmentRecordForSeason({
+    id: 'ECO-P7-CREDIT',
+    program,
+    fieldId: field.id,
+    cropId: 'corn',
+    practice: 'cover_crop',
+    acres: 5,
+    yearIndex: 0,
+    day: 1,
+  });
+  const verified = verifyEcosystemCredits({
+    record,
+    program,
+    yearIndex: 0,
+    day: 200,
+    practiceVerified: true,
+  });
+  return {
+    ...state,
+    ecosystemMarkets: { ...state.ecosystemMarkets, records: [verified] },
+  };
+}
+
+const SALES_MECHANIC_SPECS: Readonly<
+  Record<SalesMechanicScenario, ScenarioSpec>
+> = {
+  pulse_grain_sale: {
+    setup: (state) => grainLotState(state, 'L-P7-PULSE'),
+    steps: [
+      { tool: 'end_phase', args: () => ({}) },
+      { tool: 'end_phase', args: () => ({}) },
+      {
+        tool: 'sell_spot',
+        args: () => ({
+          lotId: 'L-P7-PULSE',
+          crop: 'corn',
+          quantity: 100,
+          scheduleHaul: true,
+        }),
+      },
+    ],
+  },
+  limit_order_fill: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'place_limit_order',
+        args: () => ({ priceCents: 50_000, expiresDay: 30 }),
+      },
+    ],
+  },
+  futures_options_settlement: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'buy_futures',
+        args: () => ({
+          crop: 'corn',
+          qty: 100,
+          side: 'long',
+          deliveryDay: 200,
+        }),
+      },
+      {
+        tool: 'close_position',
+        args: (state) => ({
+          positionId: state.market?.positions?.at(-1)?.id ?? '',
+        }),
+      },
+      {
+        tool: 'open_option',
+        args: () => ({
+          contractId: 'opt-corn-call-dec',
+          side: 'long',
+          quantity: 1,
+          strikeCentsPerUnit: 400,
+          expiresDay: 300,
+        }),
+      },
+      {
+        tool: 'settle_option',
+        args: (state) => ({
+          positionId: state.options?.positions?.at(-1)?.id ?? '',
+          exercise: true,
+        }),
+      },
+    ],
+  },
+  grade_moisture_settlement: {
+    setup: (state) =>
+      grainLotState(state, 'L-P7-GRADE', {
+        grade: 'US No. 2',
+        moisturePct: 16,
+      }),
+    steps: [{ tool: 'settle_elevator', args: () => ({ lotId: 'L-P7-GRADE' }) }],
+  },
+  specialty_ip_malting_sale: {
+    setup: (state) =>
+      grainLotState(state, 'L-P7-SPECIALTY', {
+        specialtyIdentity: { programmeId: 'identity-preserved' },
+      }),
+    steps: [
+      { tool: 'get_malting_n_guidance', args: () => ({ crop: 'corn' }) },
+      { tool: 'end_phase', args: () => ({}) },
+      { tool: 'end_phase', args: () => ({}) },
+      {
+        tool: 'sell_spot',
+        args: () => ({
+          lotId: 'L-P7-SPECIALTY',
+          crop: 'corn',
+          quantity: 100,
+          scheduleHaul: true,
+        }),
+      },
+    ],
+  },
+  certification_welfare_sale: {
+    setup: (state) => grainLotState(state, 'L-P7-CERT'),
+    steps: [
+      {
+        tool: 'apply_certification',
+        args: () => ({ certification: 'organic_transitional', acres: 10 }),
+      },
+      {
+        tool: 'get_welfare_report',
+        args: (state) => ({ herdId: state.livestock[0]?.id ?? '' }),
+      },
+      { tool: 'end_phase', args: () => ({}) },
+      { tool: 'end_phase', args: () => ({}) },
+      {
+        tool: 'sell_spot',
+        args: () => ({
+          lotId: 'L-P7-CERT',
+          crop: 'corn',
+          quantity: 100,
+          scheduleHaul: true,
+        }),
+      },
+    ],
+  },
+  livestock_cull_auction: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'cull_livestock',
+        args: (state) => ({
+          herdId: state.livestock[0]?.id ?? '',
+          headCount: 1,
+        }),
+      },
+    ],
+  },
+  machinery_resale_auction: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'list_machine_auction',
+        args: (state) => ({
+          machineId: state.machinery.machines[0]?.machineId ?? '',
+        }),
+      },
+      {
+        tool: 'settle_machine_auction',
+        args: (state) => ({
+          listingId: state.machineAuctions?.at(-1)?.id ?? '',
+        }),
+      },
+    ],
+  },
+  structure_land_sale: {
+    setup: (state) => ({
+      ...state,
+      land: {
+        ...state.land,
+        parcels: [
+          ...state.land.parcels,
+          {
+            ...(state.land.parcels[0] as FarmState['land']['parcels'][number]),
+            parcelId: 'p7-owned-parcel',
+            tenure: 'owned' as const,
+            annualRentCents: 0,
+            marketValueCents: 5_000_000,
+          },
+        ],
+      },
+    }),
+    steps: [
+      { tool: 'sell_land', args: () => ({ parcelId: 'p7-owned-parcel' }) },
+    ],
+  },
+  energy_biogas_ecosystem_credits: {
+    setup: (state, catalog) =>
+      verifiedEcosystemState(
+        {
+          ...state,
+          livestock: state.livestock.map((herd) => ({
+            ...herd,
+            head: Math.max(herd.head, 120),
+          })),
+        },
+        catalog,
+      ),
+    steps: [
+      {
+        tool: 'settle_ecosystem_credits',
+        args: () => ({ recordId: 'ECO-P7-CREDIT' }),
+      },
+      { tool: 'build_digester', args: () => ({}) },
+      { tool: 'settle_biogas_revenue', args: () => ({}) },
+    ],
+  },
+  custom_hire: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'record_ancillary_income',
+        args: () => ({ rateCents: 10_000, units: 1, ownerHours: 1 }),
+      },
+    ],
+  },
+  forage_byproduct_sale: {
+    setup: (state) => ({
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-P7-HAY',
+          productId: 'hay',
+          quantity: 100,
+          unit: 'kg',
+          valueCents: 10_000,
+        } as FarmState['inventory'][number],
+      ],
+    }),
+    steps: [
+      {
+        tool: 'sell_forage',
+        args: () => ({ product: 'hay', quantityKg: 100 }),
+      },
+    ],
+  },
+};
+
+export async function runSalesMechanicScenario(
+  scenario: SalesMechanicScenario,
+  seed = '1',
+): Promise<SalesMechanicScenarioResult> {
+  const spec = SALES_MECHANIC_SPECS[scenario];
+  if (spec === undefined) {
+    throw new TypeError(`unknown sales mechanic scenario: ${scenario}`);
+  }
+  const loaded = await createRun({ seed });
+  const run = { ...loaded, state: spec.setup(loaded.state, loaded.catalog) };
+  const session = createSession(run);
+  const postingStart = session.run.state.ledger.postings.length;
+  const toolCodes: { tool: string; code: string }[] = [];
+  for (const step of spec.steps) {
+    const result = await invokeTool(
+      session,
+      step.tool,
+      step.args(session.run.state),
+    );
+    toolCodes.push({ tool: step.tool, code: result.code });
+  }
+  let targetValueFlowCents = 0;
+  for (const posting of session.run.state.ledger.postings.slice(postingStart)) {
+    for (const entry of posting.entries) {
+      if (entry.accountId === 'cash' && entry.direction === 'debit') {
+        targetValueFlowCents += entry.amountCents;
+      }
+    }
+  }
+  let ledgerBalanced = true;
+  try {
+    assertLedgerBalanced(session.run.state.ledger);
+  } catch {
+    ledgerBalanced = false;
+  }
+  sanitizeCanonicalInput(session.run.state);
+  const score = scoreFarmRun(run.state, session.run.state);
+  const snap = snapshot(session.run);
+  return {
+    scenario,
+    seed,
+    outcome: score.outcome,
+    finalHash: snap.stateHash,
+    navCents: score.terminal.total,
+    openingNavCents: score.opening.total,
+    terminalNavCents: score.terminal.total,
+    profitCents: score.profitCents,
+    ledgerBalanced,
+    targetAccount: 'cash',
+    targetValueFlowCents,
+    toolCodes,
+  };
+}
 
 export function invokeDirectTool(
   session: ToolSession,

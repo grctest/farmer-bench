@@ -7,11 +7,12 @@
  * and energy revenue pays against a recorded contract rather than a hidden
  * oracle. Sales and revenue post through the ledger like other enterprises.
  */
+import { canonicalHash } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { powerAvailable } from './power-system.ts';
+import { creditPowerExportMeter, powerAvailable } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -112,6 +113,86 @@ export function energyCapacityFactor(condition: number): number {
   return Math.max(0, Math.min(1, condition / 100));
 }
 
+/**
+ * Authoritative weather seed for metered settlement. A runner may publish the
+ * run seed on `runConfig.weatherSeed`; otherwise a stable seed is derived from
+ * the observed climate/field state. Callers can never supply it to a tool.
+ */
+export function energyWeatherSeedForState(state: FarmState): string {
+  const published = state.runConfig?.weatherSeed;
+  if (typeof published === 'string' && published.length > 0) return published;
+  return canonicalHash({
+    regime: state.climate?.regime?.kind ?? 'neutral',
+    fields: state.fields.map((field) => field.id),
+  }).slice(0, 16);
+}
+
+/** Reference mean wind speed (m/s) at which a turbine earns its rated output. */
+export const ENERGY_WIND_REFERENCE_MS = 6;
+
+/** Bounded capacity-factor curve mapping observed mean wind to a multiplier. */
+export function windResourceMultiplier(meanWindMs: number): number {
+  if (!Number.isFinite(meanWindMs) || meanWindMs < 0) return 0;
+  return Math.max(0.4, Math.min(1.6, meanWindMs / ENERGY_WIND_REFERENCE_MS));
+}
+
+/** Mean of a daily wind series, tolerant of missing/unavailable readings. */
+export function windSeasonMeanMs(
+  dayCount: number,
+  dailyWindMs?: (day: number) => number,
+): number {
+  let total = 0;
+  let readings = 0;
+  for (let day = 1; day <= dayCount; day += 1) {
+    const reading = dailyWindMs?.(day);
+    if (reading === undefined || !Number.isFinite(reading)) continue;
+    total += reading;
+    readings += 1;
+  }
+  return readings === 0 ? ENERGY_WIND_REFERENCE_MS : total / readings;
+}
+
+/** Quote for a full or staged conversion, with affordability diagnostics. */
+export function energyConversionQuote(
+  state: FarmState,
+  fieldId: string,
+  technology: EnergyTechnology,
+  acres?: number,
+): {
+  readonly fieldId: string;
+  readonly technology: EnergyTechnology;
+  readonly acres: number;
+  readonly capitalCents: number;
+  readonly annualRevenueCents: number;
+  readonly cashCents: number;
+  readonly maxLineCents: number;
+  readonly affordable: boolean;
+} {
+  const economics = ENERGY_ECONOMICS[technology];
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  const fieldAcres = field?.acres ?? 0;
+  const requested = acres === undefined ? fieldAcres : acres;
+  const convertedAcres = Math.min(
+    fieldAcres,
+    Math.max(ENERGY_MIN_STAGE_ACRES, Math.round(requested)),
+  );
+  const capitalCents = Math.round(
+    convertedAcres * economics.capitalCentsPerAcre,
+  );
+  return {
+    fieldId,
+    technology,
+    acres: convertedAcres,
+    capitalCents,
+    annualRevenueCents: Math.round(
+      convertedAcres * economics.annualRevenueCentsPerAcre,
+    ),
+    cashCents: state.finance.cashCents,
+    maxLineCents: state.finance.operatingLineCents,
+    affordable: state.finance.cashCents >= capitalCents,
+  };
+}
+
 /** One hosted event. */
 export interface AgritourismEvent {
   readonly id: string;
@@ -138,6 +219,7 @@ export interface EnergySite {
   readonly capacityKw?: number;
   readonly performanceRatio?: number;
   readonly lastSettledSolarMjTotal?: number;
+  readonly lastSettledWindMultiplier?: number;
   readonly lastSettledKwhGenerated?: number;
   readonly lastSettledConditionFactor?: number;
 }
@@ -174,10 +256,27 @@ export const DIVERSIFIED_RESALE_SHARE = 0.6;
 
 export const DIVERSIFIED_DECOMMISSION_SHARE = 0.1;
 
+/** Smallest purchasable acreage of a staged field-to-energy conversion. */
+export const ENERGY_MIN_STAGE_ACRES = 1;
+
+/** Share of metered generation that is credited to the grid-export meter. */
+export const ENERGY_GRID_EXPORT_SHARE = 0.5;
+
+/** Published one-season digester capital and annual biogas payment. */
+export const DIGESTER_CAPITAL_CENTS = 2_000_000;
+export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_000_000;
+
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly diversified?: DiversifiedEnterprisesState;
+  }
+}
+
+declare module './state/advanced-systems-state.ts' {
+  interface RunConfigState {
+    /** Authoritative run seed threaded in by the runner for metered settlement. */
+    readonly weatherSeed?: string;
   }
 }
 
@@ -246,6 +345,21 @@ export function diversifiedDecommissionLiabilityCents(
   return collection(state).energySites.reduce(
     (total, site) => total + site.decommissionLiabilityCents,
     0,
+  );
+}
+
+/** Realized cash proceeds for a diversified structure at its current condition. */
+export function diversifiedDisposalProceedsCents(
+  state: FarmState,
+  assetId: string,
+): number {
+  const structure = state.structures.find((item) => item.id === assetId);
+  if (structure === undefined) return 0;
+  return Math.max(
+    0,
+    Math.round(
+      structure.resaleValueCents * energyCapacityFactor(structure.condition),
+    ),
   );
 }
 
@@ -392,6 +506,7 @@ export function convertFieldToEnergy(
   fieldId: string,
   technology: EnergyTechnology,
   clock: SimClock,
+  acres?: number,
 ): EnterpriseResult {
   const economics = ENERGY_ECONOMICS[technology];
   if (economics === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
@@ -412,13 +527,25 @@ export function convertFieldToEnergy(
   if (current.energySites.length >= MAX_ENERGY_SITES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const capitalCents = Math.round(field.acres * economics.capitalCentsPerAcre);
+  const quote = energyConversionQuote(state, fieldId, technology, acres);
+  const convertedAcres = quote.acres;
+  const capitalCents = quote.capitalCents;
   if (state.finance.cashCents < capitalCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        technology,
+        fieldId,
+        requiredCents: capitalCents,
+        cashCents: state.finance.cashCents,
+        maxLineCents: state.finance.operatingLineCents,
+        minStageAcres: ENERGY_MIN_STAGE_ACRES,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
   }
-  const annualRevenueCents = Math.round(
-    field.acres * economics.annualRevenueCentsPerAcre,
-  );
+  const annualRevenueCents = quote.annualRevenueCents;
   const decommissionLiabilityCents = Math.round(
     capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
   );
@@ -452,14 +579,14 @@ export function convertFieldToEnergy(
     id: `ENERGY-${clock.yearIndex}-${current.energySites.length + 1}`,
     fieldId,
     technology,
-    acres: field.acres,
+    acres: convertedAcres,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
     capitalCents,
     annualRevenueCents,
     decommissionLiabilityCents,
     capacityKw: Math.round(
-      field.acres * ENERGY_METER_PROFILES[technology].capacityKwPerAcre,
+      convertedAcres * ENERGY_METER_PROFILES[technology].capacityKwPerAcre,
     ),
     performanceRatio: ENERGY_METER_PROFILES[technology].performanceRatio,
   };
@@ -483,7 +610,7 @@ export function convertFieldToEnergy(
         {
           id: site.id,
           name: `${technology} energy installation`,
-          capacity: Math.round(field.acres),
+          capacity: Math.round(convertedAcres),
           capacityUnit: 'acres',
           condition: 100,
           resaleValueCents: Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE),
@@ -505,10 +632,15 @@ export function convertFieldToEnergy(
     data: {
       siteId: site.id,
       technology,
+      fieldId,
+      acres: convertedAcres,
       capitalCents,
       annualRevenueCents,
+      cashCents: state.finance.cashCents,
+      maxLineCents: state.finance.operatingLineCents,
+      staged: acres !== undefined && convertedAcres < field.acres,
       paybackYears: energyPaybackYears(technology),
-      navDeltaCents: energyNavDeltaCentsPerAcre(technology) * field.acres,
+      navDeltaCents: energyNavDeltaCentsPerAcre(technology) * convertedAcres,
       decommissionLiabilityCents,
       decommissionLiabilityTotalCents:
         decommissionLiabilityCents +
@@ -540,11 +672,18 @@ export function energySeasonSolarMjTotal(
   return total;
 }
 
+/** Weather observation consumed by metered energy settlement. */
+export interface EnergySettlementWeather {
+  readonly solarMjSeasonTotal?: number;
+  readonly windMultiplier?: number;
+}
+
 /** Settles one year of metered energy revenue per site. */
 export function settleEnergyContracts(
   state: FarmState,
   clock: SimClock,
-  solarMjSeasonTotal?: number,
+  solarMjSeasonTotalOrWeather?: number | EnergySettlementWeather,
+  windMultiplier?: number,
 ): EnterpriseResult {
   const current = collection(state);
   const due = current.energySites.filter(
@@ -559,8 +698,16 @@ export function settleEnergyContracts(
         }
       : { ok: false, code: 'ALREADY_SETTLED' };
   }
+  const weather: EnergySettlementWeather =
+    typeof solarMjSeasonTotalOrWeather === 'number'
+      ? { solarMjSeasonTotal: solarMjSeasonTotalOrWeather }
+      : (solarMjSeasonTotalOrWeather ?? {});
   const seasonSolarMj =
-    solarMjSeasonTotal ?? energySeasonSolarMjTotal(clock.day);
+    weather.solarMjSeasonTotal ?? energySeasonSolarMjTotal(clock.day);
+  const seasonWindMultiplier = Math.max(
+    0,
+    weather.windMultiplier ?? windMultiplier ?? 1,
+  );
   const structureById = new Map(
     state.structures.map((structure) => [structure.id, structure]),
   );
@@ -575,7 +722,7 @@ export function settleEnergyContracts(
     const conditionFactor = energyCapacityFactor(structure?.condition ?? 100);
     const resourceKwh =
       site.technology === 'wind'
-        ? capacityKw * performanceRatio * 8760
+        ? capacityKw * performanceRatio * 8760 * seasonWindMultiplier
         : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio);
     const kwhGenerated = Math.round(resourceKwh * conditionFactor);
     const meteredCents = Math.round(
@@ -588,6 +735,7 @@ export function settleEnergyContracts(
       site,
       kwhGenerated,
       conditionFactor,
+      exportKwh: Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE),
       revenueCents: Math.max(floorCents, meteredCents),
     };
   });
@@ -609,51 +757,73 @@ export function settleEnergyContracts(
     ],
   );
   const byId = new Map(settlements.map((item) => [item.site.id, item]));
+  const exportKwh = settlements.reduce(
+    (total, item) => total + item.exportKwh,
+    0,
+  );
+  const settledState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    extendedSystems: {
+      ...state.extendedSystems,
+      diversified: {
+        ...current,
+        energySites: current.energySites.map((site) => {
+          const settled = byId.get(site.id);
+          return settled === undefined
+            ? site
+            : {
+                ...site,
+                lastSettledYearIndex: clock.yearIndex,
+                ...(settled.site.capacityKw === undefined
+                  ? {}
+                  : { capacityKw: settled.site.capacityKw }),
+                ...(settled.site.performanceRatio === undefined
+                  ? {}
+                  : { performanceRatio: settled.site.performanceRatio }),
+                lastSettledSolarMjTotal: seasonSolarMj,
+                ...(site.technology === 'wind'
+                  ? { lastSettledWindMultiplier: seasonWindMultiplier }
+                  : {}),
+                lastSettledKwhGenerated: settled.kwhGenerated,
+                lastSettledConditionFactor: settled.conditionFactor,
+              };
+        }),
+      },
+    },
+  };
   return {
     ok: true,
     revenueCents,
-    state: {
-      ...state,
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      extendedSystems: {
-        ...state.extendedSystems,
-        diversified: {
-          ...current,
-          energySites: current.energySites.map((site) => {
-            const settled = byId.get(site.id);
-            return settled === undefined
-              ? site
-              : {
-                  ...site,
-                  lastSettledYearIndex: clock.yearIndex,
-                  ...(settled.site.capacityKw === undefined
-                    ? {}
-                    : { capacityKw: settled.site.capacityKw }),
-                  ...(settled.site.performanceRatio === undefined
-                    ? {}
-                    : { performanceRatio: settled.site.performanceRatio }),
-                  lastSettledSolarMjTotal: seasonSolarMj,
-                  lastSettledKwhGenerated: settled.kwhGenerated,
-                  lastSettledConditionFactor: settled.conditionFactor,
-                };
-          }),
-        },
-      },
-    },
+    state:
+      exportKwh > 0
+        ? creditPowerExportMeter(settledState, exportKwh)
+        : settledState,
     data: {
       solarMjSeasonTotal: seasonSolarMj,
+      windMultiplier: seasonWindMultiplier,
       kwhGenerated: settlements.reduce(
         (total, item) => total + item.kwhGenerated,
         0,
       ),
+      exportKwh,
       conditionFactor: settlements[0]?.conditionFactor ?? 1,
       contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
     },
   };
+}
+
+/** One-season NAV delta of a digester, rebalanced to be non-destructive. */
+export function digesterNavDeltaCents(): number {
+  return (
+    DIGESTER_ANNUAL_REVENUE_CENTS +
+    Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
+    DIGESTER_CAPITAL_CENTS
+  );
 }
 
 /** Builds a digester once the herd is large enough to feed it. */
@@ -669,10 +839,7 @@ export function buildDigester(
       data: {
         requiredHead: DIGESTER_MIN_HEAD,
         currentHead: head,
-        navDeltaCents:
-          400_000 +
-          Math.round(6_000_000 * DIVERSIFIED_RESALE_SHARE) -
-          6_000_000,
+        navDeltaCents: digesterNavDeltaCents(),
         enablingTool: 'buy_livestock',
       },
     };
@@ -692,9 +859,17 @@ export function buildDigester(
   if (current.digesters.length > 0) {
     return { ok: false, code: 'ALREADY_BUILT' };
   }
-  const capitalCents = 6_000_000;
+  const capitalCents = DIGESTER_CAPITAL_CENTS;
   if (state.finance.cashCents < capitalCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        requiredCents: capitalCents,
+        cashCents: state.finance.cashCents,
+        annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+      },
+    };
   }
   const ledger = postLedgerEntry(state.ledger, clock, 'On-farm digester', [
     { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
@@ -705,7 +880,7 @@ export function buildDigester(
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
     capitalCents,
-    annualRevenueCents: 400_000,
+    annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
   };
   return {
     ok: true,
@@ -737,10 +912,7 @@ export function buildDigester(
       digesterId: digester.id,
       capitalCents,
       annualRevenueCents: digester.annualRevenueCents,
-      navDeltaCents:
-        digester.annualRevenueCents +
-        Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE) -
-        capitalCents,
+      navDeltaCents: digesterNavDeltaCents(),
     },
   };
 }
@@ -819,6 +991,21 @@ export function applyDigestate(
   if (field.energyUse !== undefined) {
     return { ok: false, code: 'FIELD_IS_ENERGY_SITE' };
   }
+  if (
+    field.lastDigestateYearIndex === clock.yearIndex &&
+    field.lastDigestateDay === clock.day
+  ) {
+    return {
+      ok: false,
+      code: 'ALREADY_APPLIED',
+      data: {
+        fieldId,
+        lastDigestateDay: field.lastDigestateDay,
+        lastDigestateYearIndex: field.lastDigestateYearIndex,
+        enablingTool: 'get_fields',
+      },
+    };
+  }
   const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
   const nitrogenKgHa = Math.max(1, Math.round(head * 0.02));
   const fields = [...state.fields];
@@ -826,12 +1013,18 @@ export function applyDigestate(
     ...field,
     soil: applyNutrients(field.soil, { nitrogenKgHa }),
     residueKgHa: (field.residueKgHa ?? 0) + head * 0.5,
-    ...(clock.phase === 'night'
-      ? {}
-      : {
-          lastDigestateDay: clock.day,
-          lastDigestateYearIndex: clock.yearIndex,
-        }),
+    lastDigestateDay: clock.day,
+    lastDigestateYearIndex: clock.yearIndex,
   };
-  return { ok: true, revenueCents: 0, state: { ...state, fields } };
+  return {
+    ok: true,
+    revenueCents: 0,
+    state: { ...state, fields },
+    data: {
+      fieldId,
+      nitrogenKgHa,
+      lastDigestateDay: clock.day,
+      lastDigestateYearIndex: clock.yearIndex,
+    },
+  };
 }

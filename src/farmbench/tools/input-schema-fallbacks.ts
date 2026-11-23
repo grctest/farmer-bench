@@ -435,6 +435,8 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'operator',
   'grade',
   'source',
+  'dutyCode',
+  'duty_code',
 ]);
 
 /** Documented numeric arguments whose names lack a recognised numeric suffix. */

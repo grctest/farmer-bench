@@ -1,14 +1,14 @@
 [
   {
-    "name": "record_block_yield",
-    "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
+    "name": "sell_perennial_fruit",
+    "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
     "domain": "field_work",
-    "action": "record_block_yield",
+    "action": "sell_perennial_fruit",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_block_yieldInput",
-      "description": "Record one bounded annual yield observation on a perennial block so biennial-bearing quality effects can fire. Duplicate-year and invalid scores are ignored.",
+      "title": "sell_perennial_fruitInput",
+      "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "record_block_yieldOutput",
+      "title": "sell_perennial_fruitOutput",
       "type": "object",
       "properties": {
         "ok": {

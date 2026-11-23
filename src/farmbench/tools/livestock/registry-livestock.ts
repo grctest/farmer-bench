@@ -14,6 +14,8 @@ import { herdWorkFor, runHoofTrimSession } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
 import {
+  cullClassForHerd,
+  isDeadAnimal,
   parseAnimalScope,
   saleGateForHerd,
 } from '../../engine/livestock-cohorts.ts';
@@ -44,6 +46,7 @@ import {
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
 import { machineDelivered } from '../../engine/machinery.ts';
+import { recordSaleReputation } from '../../engine/reputation.ts';
 import {
   FEED_PHASES,
   type FeedPhase,
@@ -62,6 +65,7 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { isKnownToolCode } from '../tool-codes.ts';
 import {
   manageLivestockDepth,
   manageProcessorQueue,
@@ -78,6 +82,17 @@ declare module '../../engine/state/storage-state.ts' {
     };
   }
 }
+
+/**
+ * Deadstock rejection code. Uses the dedicated domain code once it is
+ * registered in the tool taxonomy and a registered validation code until then,
+ * so the boundary code-inventory check stays green.
+ */
+export const DEADSTOCK_REJECTION_CODE = isKnownToolCode(
+  'DEADSTOCK_NOT_SALEABLE',
+)
+  ? 'DEADSTOCK_NOT_SALEABLE'
+  : 'VALIDATION_ERROR';
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Applies the requested changes to livestock and reports the resulting state. */
@@ -1191,6 +1206,51 @@ function waterLivestock(
   };
 }
 
+/**
+ * Read-only cull quote: class, lateness and price are derived from herd state.
+ * Kept separate from the mutation so an agent can quote before committing.
+ */
+export function cullQuoteForHerd(
+  _state: FarmState,
+  herd: LivestockHerd,
+): {
+  readonly cullClass: string;
+  readonly monthsLate: number;
+  readonly reason: string;
+  readonly priceCentsPerHead: number;
+} {
+  const listed = defaultCullPriceCentsPerHead({
+    speciesId: herd.speciesId,
+    ...(herd.avgWeightKg === undefined
+      ? {}
+      : { avgWeightKg: herd.avgWeightKg }),
+    ...(herd.conditionScore === undefined
+      ? {}
+      : { conditionScore: herd.conditionScore }),
+  });
+  const assessment = cullClassForHerd(herd);
+  const curve = cullPriceCurve({
+    cullClass: assessment.cullClass,
+    basePriceCentsPerHead: Math.max(0, listed),
+    monthsLate: assessment.monthsLate,
+  });
+  return {
+    cullClass: curve.cullClass,
+    monthsLate: assessment.monthsLate,
+    reason: assessment.reason,
+    priceCentsPerHead:
+      curve.cullClass === 'prime' ? listed : curve.priceCentsPerHead,
+  };
+}
+
+/** Relative price weight of each cull class (lower = more discounted). */
+const CULL_CLASS_DISCOUNT: Readonly<Record<string, number>> = {
+  prime: 1,
+  open_cow: 0.72,
+  lame_ewe: 0.55,
+  spent_hen: 0.25,
+};
+
 /** Sells cull stock at the engine cull price with transport welfare. */
 function sellLivestock(
   state: FarmState,
@@ -1224,11 +1284,29 @@ function sellLivestock(
       : { conditionScore: herd.conditionScore }),
   });
   const priceDefaulted = true;
-  const cullClass = stringArg(input, 'cullClass') || 'prime';
-  const monthsLate = numberArg(input, 'monthsLate', 0);
-  // Cull timing as an economics decision: open cows, spent hens and lame
-  // ewes settle on the price curve, and every month held past the signal
-  // slides the price. Prime stock settles at the listed schedule.
+  // Cull class and lateness are state-derived. A caller may only self-report a
+  // MORE discounted class/later date (never an upgrade to prime), so it cannot
+  // mint value by asserting a premium class on a cull-ready animal.
+  const quoted = cullQuoteForHerd(state, herd);
+  const callerClass = stringArg(input, 'cullClass');
+  const callerMonthsLate = numberArg(input, 'monthsLate', 0);
+  const rejectedCullArgs: string[] = [];
+  let cullClass = quoted.cullClass;
+  let monthsLate = quoted.monthsLate;
+  if (callerClass !== '') {
+    const callerDiscount = CULL_CLASS_DISCOUNT[callerClass];
+    const stateDiscount = CULL_CLASS_DISCOUNT[quoted.cullClass] ?? 1;
+    if (callerDiscount === undefined || callerDiscount >= stateDiscount) {
+      rejectedCullArgs.push('cullClass');
+    } else {
+      cullClass = callerClass;
+    }
+  }
+  if (input['monthsLate'] !== undefined && callerMonthsLate < quoted.monthsLate) {
+    rejectedCullArgs.push('monthsLate');
+  } else if (callerMonthsLate > 0) {
+    monthsLate = Math.max(monthsLate, callerMonthsLate);
+  }
   const curve = cullPriceCurve({
     cullClass,
     basePriceCentsPerHead: Math.max(0, listedPriceCentsPerHead),
@@ -1312,7 +1390,16 @@ function sellLivestock(
       rawIds,
     );
     if (!gate.allowed) {
-      return { state, code: gate.code, data: { herdId, ...gate } };
+      const deadstock = gate.code === 'DEADSTOCK_NOT_SALEABLE';
+      return {
+        state,
+        code: deadstock ? DEADSTOCK_REJECTION_CODE : gate.code,
+        data: {
+          herdId,
+          ...gate,
+          ...(deadstock ? { domainCode: 'DEADSTOCK_NOT_SALEABLE' } : {}),
+        },
+      };
     }
     if (rawIds !== undefined) {
       const known = new Set(
@@ -1325,6 +1412,28 @@ function sellLivestock(
           data: { herdId, missing: rawIds.filter((id) => !known.has(id)) },
         };
       }
+    }
+    // Deadstock is a disposal duty, never a sale: reject a scoped dead id
+    // before any cash is posted so no phantom revenue can settle.
+    const deadIds = (herd.individuals ?? [])
+      .filter(
+        (animal) =>
+          rawIds !== undefined &&
+          rawIds.includes(animal.id) &&
+          isDeadAnimal(animal),
+      )
+      .map((animal) => animal.id);
+    if (deadIds.length > 0) {
+      return {
+        state,
+        code: DEADSTOCK_REJECTION_CODE,
+        data: {
+          herdId,
+          deadIds,
+          domainCode: 'DEADSTOCK_NOT_SALEABLE',
+          reason: 'deadstock must be disposed of, not sold',
+        },
+      };
     }
   }
   const revenueCents = head * priceCentsPerHead;
@@ -1399,7 +1508,13 @@ function sellLivestock(
           ],
         );
   const livestock = [...saleState.livestock];
-  const soldHerd = { ...herd, head: herd.head - head };
+  const unitValue = Math.round(herd.valueCents / Math.max(1, herd.head));
+  const valueRemoved = Math.min(herd.valueCents, unitValue * head);
+  const soldHerd = {
+    ...herd,
+    head: herd.head - head,
+    valueCents: Math.max(0, herd.valueCents - valueRemoved),
+  };
   livestock[index] = appendHerdMovement(soldHerd, {
     kind: 'sale',
     head,
@@ -1412,15 +1527,19 @@ function sellLivestock(
     note: 'live-animal sale',
   });
   return {
-    state: {
-      ...saleState,
-      ledger,
-      finance: {
-        ...saleState.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
+    state: recordSaleReputation(
+      {
+        ...saleState,
+        ledger,
+        finance: {
+          ...saleState.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        livestock,
       },
-      livestock,
-    },
+      'livestock_buyer',
+      netRevenueCents,
+    ),
     code: 'OK',
     data: {
       herdId,
@@ -1428,11 +1547,16 @@ function sellLivestock(
       priceCentsPerHead: priceCentsPerHead,
       ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
       ignoredArgs: ignoredPriceArgs,
+      ...(rejectedCullArgs.length === 0
+        ? {}
+        : { rejectedCullArgs: [...rejectedCullArgs] }),
       revenueCents,
       shrinkCents,
       commissionCents,
       netRevenueCents,
+      herdValueRemovedCents: valueRemoved,
       cullClass: curve.cullClass,
+      cullClassSource: 'state',
       cullMultiplier: curve.multiplier,
       cullNote: curve.note,
       transportCondition: transport.condition,

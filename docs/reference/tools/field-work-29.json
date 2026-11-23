@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_harvest",
-    "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.",
+    "name": "manage_greenhouse",
+    "description": "Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.",
     "domain": "field_work",
-    "action": "manage_harvest",
+    "action": "manage_greenhouse",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_harvestInput",
-      "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.",
+      "title": "manage_greenhouseInput",
+      "description": "Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -98,15 +98,6 @@
         "capacityBuPerHour": {
           "type": "number"
         },
-        "cartCapacityBu": {
-          "type": "number"
-        },
-        "cartId": {
-          "type": "string"
-        },
-        "cart_id": {
-          "type": "string"
-        },
         "certificateId": {
           "type": "string"
         },
@@ -185,13 +176,7 @@
         "creep_zone_warmed": {
           "type": "boolean"
         },
-        "crewId": {
-          "type": "string"
-        },
         "crewSize": {},
-        "crew_id": {
-          "type": "string"
-        },
         "crop": {},
         "cropId": {
           "type": "string"
@@ -206,9 +191,6 @@
           "type": "boolean"
         },
         "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
           "type": "number"
         },
         "daysLate": {},
@@ -345,7 +327,6 @@
           },
           "additionalProperties": true
         },
-        "fate": {},
         "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
@@ -702,6 +683,7 @@
         "sessionId": {
           "type": "string"
         },
+        "setpointC": {},
         "severity": {},
         "shadePct": {
           "type": "number"
@@ -982,7 +964,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_harvestOutput",
+      "title": "manage_greenhouseOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -12,6 +12,7 @@ import {
 } from '../../../src/farmbench/engine/land-enterprises.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -175,6 +176,88 @@ describe('reconsidered land enterprises', () => {
       acres: 10,
     });
     expect(bad.code).toBe('UNKNOWN_PRODUCT');
+  });
+
+  test('honour duty tool resolves a duty and clears its enabling hint', async () => {
+    const run = await createRun({ seed: 'land-duty-tool' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      fieldId: FIELD,
+      kind: 'conservation_easement',
+      acres: 10,
+    });
+    expect(enrolled.code).toBe('OK');
+    const enrollment = (
+      enrolled.data as {
+        enrollment: {
+          id: string;
+          duties: readonly { code: string; acknowledgedDay?: number }[];
+        };
+      }
+    ).enrollment;
+    const dutyCode = enrollment.duties[0]?.code ?? '';
+    expect(dutyCode).toBe('Easement Stewardship');
+    expect(
+      landEnterpriseAlerts(session.run.state).find((alert) =>
+        alert.id.startsWith('land-duty:'),
+      )?.enablingTool,
+    ).toBe('honour_land_enterprise_duty');
+    const honoured = await invokeTool(session, 'honour_land_enterprise_duty', {
+      enrollmentId: enrollment.id,
+      dutyCode,
+    });
+    expect(honoured.code).toBe('OK');
+    const acknowledged = (
+      honoured.data as {
+        enrollment: {
+          duties: readonly { code: string; acknowledgedDay?: number }[];
+        };
+      }
+    ).enrollment.duties.find((duty) => duty.code === dutyCode);
+    expect(acknowledged?.acknowledgedDay).toBeDefined();
+    expect(
+      landEnterpriseAlerts(session.run.state).find((alert) =>
+        alert.id.startsWith('land-duty:'),
+      )?.enablingTool,
+    ).toBeUndefined();
+  });
+
+  test('planting an enterprise-use field points at termination', async () => {
+    const run = await createRun({ seed: 'land-plant-block' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      fieldId: FIELD,
+      kind: 'conservation_easement',
+      acres: 10,
+    });
+    expect(enrolled.code).toBe('OK');
+    const blocked = await invokeTool(session, 'plant_field', {
+      fieldId: FIELD,
+      crop: 'corn',
+      seed_units: 10,
+    });
+    expect(blocked.code).toBe('PRECONDITION_FAILED');
+    expect(blocked.data).toMatchObject({
+      enablingTool: 'terminate_land_enterprise',
+    });
+  });
+
+  test('enrollment payment is counted once in NAV', () => {
+    const state = base();
+    const before = computeNav(state);
+    const enrolled = enrollLandEnterprise(
+      state,
+      FIELD,
+      'conservation_easement',
+      10,
+      state.clock,
+    );
+    expect(enrolled.ok).toBe(true);
+    if (!enrolled.ok) throw new TypeError('enroll failed');
+    const after = computeNav(enrolled.state);
+    expect(after.receivables).toBe(before.receivables);
+    expect(after.cash - before.cash).toBe(enrolled.data.amountCents);
+    expect(after.total - before.total).toBe(enrolled.data.amountCents);
   });
 });
 

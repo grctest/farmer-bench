@@ -46,6 +46,55 @@ export function parcelCapitalGainCents(
   return Math.max(0, salePriceCents - costBasisCents);
 }
 
+export interface ParcelSaleBasisInput {
+  readonly marketValueCents?: number | undefined;
+  readonly purchasePriceCentsPerAcre?: number | null | undefined;
+  readonly acres: number;
+}
+
+export function parcelCostBasisCents(input: ParcelSaleBasisInput): number {
+  const perAcre = input.purchasePriceCentsPerAcre;
+  if (
+    perAcre !== null &&
+    perAcre !== undefined &&
+    Number.isFinite(perAcre) &&
+    perAcre > 0 &&
+    Number.isFinite(input.acres) &&
+    input.acres > 0
+  ) {
+    const priceCents = Math.round(perAcre * input.acres);
+    if (Number.isSafeInteger(priceCents) && priceCents > 0) {
+      return priceCents + parcelClosingCostsCents(priceCents);
+    }
+  }
+  if (
+    input.marketValueCents !== undefined &&
+    Number.isSafeInteger(input.marketValueCents) &&
+    input.marketValueCents > 0
+  ) {
+    return input.marketValueCents;
+  }
+  return NaN;
+}
+
+export function parcelSaleQuoteCents(input: ParcelSaleBasisInput): number {
+  if (
+    input.marketValueCents !== undefined &&
+    Number.isSafeInteger(input.marketValueCents) &&
+    input.marketValueCents > 0
+  ) {
+    return input.marketValueCents;
+  }
+  return parcelCostBasisCents(input);
+}
+
+export function parcelSaleNetCashCents(quoteCents: number): number {
+  if (!Number.isSafeInteger(quoteCents) || quoteCents < 0) {
+    throw new RangeError('sale quote must be a non-negative safe integer');
+  }
+  return quoteCents - parcelClosingCostsCents(quoteCents);
+}
+
 /**
  * Flexible cash lease rent: base rent plus a revenue bonus above a trigger.
  * Bonus equals the positive over-trigger gap times the bonus share percent.

@@ -1,14 +1,14 @@
 [
   {
-    "name": "build_protected_structure",
-    "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
+    "name": "build_processing_line",
+    "description": "Buy a cheese, butter, canning, freezing or curing line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
     "domain": "field_work",
-    "action": "build_protected_structure",
+    "action": "build_processing_line",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_protected_structureInput",
-      "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
+      "title": "build_processing_lineInput",
+      "description": "Buy a cheese, butter, canning, freezing or curing line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +352,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +455,12 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "lineKind": {},
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +587,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +603,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -819,7 +834,6 @@
         "storageBookedLb": {
           "type": "number"
         },
-        "structureKind": {},
         "supersOn": {
           "type": "boolean"
         },
@@ -848,6 +862,9 @@
         },
         "toPremisesId": {
           "type": "string"
+        },
+        "to_day": {
+          "type": "number"
         },
         "to_premises_id": {
           "type": "string"
@@ -939,6 +956,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -950,6 +970,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -964,7 +987,7 @@
       }
     },
     "outputSchema": {
-      "title": "build_protected_structureOutput",
+      "title": "build_processing_lineOutput",
       "type": "object",
       "properties": {
         "ok": {

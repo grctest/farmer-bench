@@ -1,14 +1,14 @@
 [
   {
-    "name": "file_labour_compliance",
-    "description": "File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
+    "name": "get_mmp_status",
+    "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
     "domain": "compliance",
-    "action": "file_labour_compliance",
-    "phase": "M/A/E",
+    "action": "get_mmp_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "file_labour_complianceInput",
-      "description": "File an employment record (minimum_wage_report, guest_worker_plan). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
+      "title": "get_mmp_statusInput",
+      "description": "Evaluate provisional Iowa manure MMP applicability from scenario-installed CFO design capacity and quote initial/annual fees. This read-only status does not file plans or charge fees; inspect application history with get_manure_applications.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -336,12 +337,6 @@
         },
         "filed": {},
         "filedDocuments": {},
-        "filingId": {
-          "type": "string"
-        },
-        "filing_id": {
-          "type": "string"
-        },
         "floralPurityPct": {
           "type": "number"
         },
@@ -355,6 +350,9 @@
           "type": "number"
         },
         "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
           "type": "number"
         },
         "frostPocketOffsetC": {
@@ -457,7 +455,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -584,6 +586,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -597,6 +602,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -854,6 +862,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -944,6 +955,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -955,6 +969,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -965,7 +982,7 @@
       }
     },
     "outputSchema": {
-      "title": "file_labour_complianceOutput",
+      "title": "get_mmp_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

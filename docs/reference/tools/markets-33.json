@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_enterprise_status",
-    "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
+    "name": "settle_biogas_revenue",
+    "description": "Collect one year of biogas contract revenue from an installed digester.",
     "domain": "markets",
-    "action": "get_enterprise_status",
-    "phase": "*",
+    "action": "settle_biogas_revenue",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_enterprise_statusInput",
-      "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
+      "title": "settle_biogas_revenueInput",
+      "description": "Collect one year of biogas contract revenue from an installed digester.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_enterprise_statusOutput",
+      "title": "settle_biogas_revenueOutput",
       "type": "object",
       "properties": {
         "ok": {

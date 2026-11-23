@@ -13,6 +13,7 @@ import {
 } from '../../engine/markets.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import {
+  clampSpecialtyDiscountCents,
   cleanoutHoursLoggedFromRecords,
   cleanoutHoursRequired,
   contaminationDowngrade,
@@ -27,6 +28,7 @@ import {
   type SpecialtyIdentityRecord,
   specialtyIdentityFailures,
   specialtyIdentityGates,
+  specialtyProgrammePremiumCentsPerBu,
   specialtyProgrammeTerms,
   stewardshipAudit,
 } from '../../engine/specialty-contracts.ts';
@@ -238,8 +240,9 @@ function deriveIdentityRecord(
   const preppedBins = bins.filter(
     (structure) => structure.lastBinPrepYearIndex === state.clock.yearIndex,
   ).length;
-  const isolationDistanceM =
-    field?.specialtyIdentity?.isolationDistanceM ?? IP_ISOLATION_REQUIRED_M;
+  const measuredIsolationM =
+    field?.specialtyIdentity?.isolationDistanceM ??
+    lot.specialtyIdentity?.isolationDistanceM;
   const savedTraitSeed =
     chain.seedLot?.seedLot?.traitLicensed === false ||
     chain.seedLot?.specialtyIdentity?.stewardshipAuditPassed === false;
@@ -253,7 +256,11 @@ function deriveIdentityRecord(
         ? {}
         : { approvedSkuId: chain.seedLot.productId }
       : { approvedSkuId: chain.seedLot.specialtyIdentity.approvedSkuId }),
-    isolationDistanceM,
+    ...(typeof measuredIsolationM === 'number' &&
+    Number.isFinite(measuredIsolationM) &&
+    measuredIsolationM >= 0
+      ? { isolationDistanceM: measuredIsolationM }
+      : {}),
     isolationRequiredM: IP_ISOLATION_REQUIRED_M,
     cleanoutHoursLogged: cleanoutHoursLoggedFromRecords(
       cleanedEquipmentCount,
@@ -290,22 +297,40 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         'Sign a published specialty programme into a real contract record carrying premium terms, obligations and required documents. File each document with file_specialty_document before settling against the contract id.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const programmeId = stringArgAny(
+        const callerProgrammeId = stringArgAny(
           input,
           'programmeId',
           'programme',
           'program',
         );
-        let terms: ReturnType<typeof specialtyProgrammeTerms>;
-        try {
-          terms = specialtyProgrammeTerms(programmeId);
-        } catch {
+        const stateProgrammeId =
+          state.inventory.find(
+            (lot) => lot.specialtyIdentity?.programmeId !== undefined,
+          )?.specialtyIdentity?.programmeId ??
+          state.fields.find(
+            (field) => field.specialtyIdentity?.programmeId !== undefined,
+          )?.specialtyIdentity?.programmeId;
+        const programmeId =
+          knownProgramme(callerProgrammeId) ??
+          knownProgramme(stateProgrammeId) ??
+          null;
+        if (programmeId === null) {
           return {
             state,
             code: 'UNKNOWN_PROGRAMME',
-            data: { programmeId, enablingTool: 'get_specialty_terms' },
+            data: {
+              programmeId: callerProgrammeId,
+              ...(callerProgrammeId.length > 0
+                ? {
+                    rejectedProgrammeId: callerProgrammeId,
+                    ignoredArgs: ['programmeId'],
+                  }
+                : {}),
+              enablingTool: 'get_specialty_terms',
+            },
           };
         }
+        const terms = specialtyProgrammeTerms(programmeId);
         const prior = signedContractsFor(state)?.contracts ?? [];
         if (prior.length >= MAX_SIGNED_SPECIALTY_CONTRACTS) {
           return {
@@ -338,7 +363,17 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             contracts: [...prior, contract],
           }),
           code: 'OK',
-          data: { contractId: contract.id, ...terms },
+          data: {
+            contractId: contract.id,
+            ...terms,
+            ...(callerProgrammeId.length > 0 &&
+            callerProgrammeId !== programmeId
+              ? {
+                  rejectedProgrammeId: callerProgrammeId,
+                  ignoredArgs: ['programmeId'],
+                }
+              : {}),
+          },
         };
       },
     },
@@ -687,10 +722,18 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             : typeof input['crop'] === 'string'
               ? (input['crop'] as string)
               : undefined;
+        const chain = seedChainForLot(state, lot);
+        const fieldIdentity =
+          chain.fieldId === undefined
+            ? undefined
+            : state.fields.find((field) => field.id === chain.fieldId)
+                ?.specialtyIdentity;
         const programmeId =
           contract?.programmeId ??
+          knownProgramme(
+            lot.specialtyIdentity?.programmeId ?? fieldIdentity?.programmeId,
+          ) ??
           knownProgramme(contractKind ?? null) ??
-          lot.specialtyIdentity?.programmeId ??
           null;
         const identity =
           programmeId === null
@@ -701,15 +744,31 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             ? undefined
             : specialtyIdentityGates(programmeId as string, identity);
         const usesPersistedGates =
-          (contract !== undefined || lot.specialtyIdentity !== undefined) &&
+          (contract !== undefined ||
+            lot.specialtyIdentity !== undefined ||
+            fieldIdentity !== undefined) &&
           gates !== undefined;
         const identityFailures =
           usesPersistedGates && gates !== undefined && !gates.allMet
             ? specialtyIdentityFailures(gates)
             : [];
-        const passedSpec = usesPersistedGates
-          ? gates?.allMet === true
-          : input['passedSpec'] === true;
+        if (usesPersistedGates && gates !== undefined && !gates.allMet) {
+          return {
+            state,
+            code: 'IDENTITY_GATES_FAILED',
+            data: {
+              lotId,
+              programmeId,
+              failed: identityFailures,
+              identityGates: gates,
+              identityRecord: identity,
+              enablingTool: 'sample_lot',
+              settlementCents: 0,
+              ...(contract === undefined ? {} : { contractId: contract.id }),
+            },
+          };
+        }
+        const passedSpec = usesPersistedGates && gates?.allMet === true;
         const cleanoutMet = gates?.cleanout ?? false;
         const offTypeMet = gates?.offType ?? false;
         const identityData: SpecialtyIdentityRecord =
@@ -733,7 +792,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const callerPrice = numberArg(input, 'priceCentsPerUnit', 0);
-        const gradeInput = stringArg(input, 'grade') || 'grade_1';
+        const gradeInput =
+          stringArg(input, 'grade') ||
+          (typeof lot.grade === 'string' ? lot.grade : 'grade_1');
         const grade = contaminationDowngrade(
           gradeInput,
           input['contaminated'] === true,
@@ -770,37 +831,39 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
           basePriceCentsPerUnit: marketPriceCents,
-          grade: lot.grade ?? gradeInput,
+          grade,
           marketPriceCentsPerUnit: marketPriceCents,
         });
         const price = settledPricing.priceCentsPerUnit;
         const ignoredArgs: string[] = [
           ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),
         ];
+        const callerDiscount = numberArg(input, 'discountCents', 0);
+        const appliedDiscount = clampSpecialtyDiscountCents(
+          callerDiscount,
+          quantity,
+          false,
+        );
+        if (callerDiscount !== appliedDiscount)
+          ignoredArgs.push('discountCents');
         const amount = contractSettlementCents(
           quantity,
           price,
-          numberArg(input, 'discountCents', 0),
+          appliedDiscount,
         );
-        // Caller IP premiums are bounded by the engine so they cannot mint
-        // cash; the settled lot value is the state-derived source of the premium.
-        const callerIpPremium = numberArg(input, 'ipPremiumCentsPerBu', 0);
-        const ipPremiumCentsPerBu = Math.max(
-          0,
-          Math.min(
-            Number.isFinite(callerIpPremium) ? callerIpPremium : 0,
-            MAX_IP_PREMIUM_CENTS_PER_BU,
-          ),
-        );
-        if (callerIpPremium > MAX_IP_PREMIUM_CENTS_PER_BU) {
-          ignoredArgs.push('ipPremiumCentsPerBu');
-        }
+        const ipPremiumCentsPerBu = usesPersistedGates
+          ? Math.min(
+              MAX_IP_PREMIUM_CENTS_PER_BU,
+              specialtyProgrammePremiumCentsPerBu(programmeId ?? undefined),
+            )
+          : 0;
         for (const ignored of [
+          'passedSpec',
+          'ipPremiumCentsPerBu',
           'cleanoutHoursLogged',
           'cleanoutHoursRequired',
           'offTypePct',
           'isolationDistanceM',
-          ...(usesPersistedGates ? ['passedSpec'] : []),
         ]) {
           if (input[ignored] !== undefined && !ignoredArgs.includes(ignored)) {
             ignoredArgs.push(ignored);
@@ -814,10 +877,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         });
         // The premium-bearing IP settlement is what actually posts to cash,
         // not the flat commodity amount that was previously only reported.
-        const ipPayableCents =
-          usesPersistedGates && !passedSpec
-            ? ipSettlementCents
-            : Math.max(amount, ipSettlementCents);
+        const ipPayableCents = Math.max(amount, ipSettlementCents);
         // Malting-barley contract wiring: the published 9-12.5% protein band,
         // moisture and germination decide premium vs feed fallback; a claim
         // without spec is rejected instead of paid as malting.
@@ -831,36 +891,53 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             : 'specialty';
         if (wantsMalting) {
           const report = lot.harvestReport;
-          if (report?.proteinPct !== undefined) ignoredArgs.push('proteinPct');
-          if (typeof lot.moisturePct === 'number')
-            ignoredArgs.push('moisturePct');
-          if (
-            report?.germinationPct !== undefined ||
-            lot.seedLot?.germinationPct !== undefined
-          ) {
-            ignoredArgs.push('germinationPct');
+          for (const key of ['proteinPct', 'moisturePct', 'germinationPct']) {
+            if (input[key] !== undefined && !ignoredArgs.includes(key)) {
+              ignoredArgs.push(key);
+            }
+          }
+          if (report?.proteinPct === undefined) {
+            return {
+              state,
+              code: 'MALTING_SPEC_REQUIRED',
+              data: {
+                reason:
+                  'malting settlement requires a harvest report with a persisted protein spec',
+                enablingTool: 'get_specialty_terms',
+                specBand: {
+                  proteinPct: [9, 12.5],
+                  moisturePct: [0, 13.5],
+                  germinationPct: [95, 100],
+                },
+                settlementCents: 0,
+                grade,
+                ignoredArgs,
+                cleanoutMet,
+                offTypeMet,
+                ...(gates === undefined ? {} : { identityGates: gates }),
+              },
+            };
           }
           const claim = maltingContractClaimStatus({
-            ...(report?.proteinPct !== undefined
-              ? { proteinPct: report.proteinPct }
-              : typeof input['proteinPct'] === 'number'
-                ? { proteinPct: input['proteinPct'] as number }
-                : {}),
+            proteinPct: report.proteinPct,
             ...(typeof lot.moisturePct === 'number'
               ? { moisturePct: lot.moisturePct }
-              : typeof input['moisturePct'] === 'number'
-                ? { moisturePct: input['moisturePct'] as number }
-                : {}),
-            ...(report?.germinationPct !== undefined
+              : {}),
+            ...(report.germinationPct !== undefined
               ? { germinationPct: report.germinationPct }
-              : lot.seedLot?.germinationPct !== undefined
-                ? { germinationPct: lot.seedLot.germinationPct }
-                : typeof input['germinationPct'] === 'number'
-                  ? { germinationPct: input['germinationPct'] as number }
-                  : {}),
+              : {}),
           });
+          const cumulativeQuality = report.cumulativeDailyQuality;
+          const qualityMet =
+            typeof cumulativeQuality !== 'number' ||
+            !Number.isFinite(cumulativeQuality) ||
+            cumulativeQuality >= 0.75;
+          const harvestedGrade = lot.grade;
           const specsMet =
-            claim.specsMet === true && (!usesPersistedGates || passedSpec);
+            claim.specsMet === true &&
+            harvestedGrade === 'malting' &&
+            qualityMet &&
+            (!usesPersistedGates || passedSpec);
           if (claim.missingSpec) {
             return {
               state,
@@ -907,11 +984,23 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             price - MALTING_FEED_DISCOUNT_CENTS_PER_BU,
           );
           const contractPrice = price + MALTING_PREMIUM_CENTS_PER_BU;
+          const callerMaltingDiscount = numberArg(input, 'discountCents', 0);
+          const appliedMaltingDiscount = clampSpecialtyDiscountCents(
+            callerMaltingDiscount,
+            quantity,
+            true,
+          );
+          if (
+            callerMaltingDiscount !== appliedMaltingDiscount &&
+            !ignoredArgs.includes('discountCents')
+          ) {
+            ignoredArgs.push('discountCents');
+          }
           const maltingSettlementCents = maltingBarleySettlementCents({
             quantity,
             contractPriceCents: contractPrice,
             feedPriceCents: feedPrice,
-            discountCents: numberArg(input, 'discountCents', 0),
+            discountCents: appliedMaltingDiscount,
             specsMet,
           });
           return postSpecialtySettlement(

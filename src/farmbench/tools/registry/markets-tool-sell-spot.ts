@@ -26,8 +26,13 @@ import {
   counterpartySalePriceCents,
   deliveryEnforcementEnabled,
 } from '../../engine/market-system.ts';
-import { sellSpot, sellSpotLot } from '../../engine/markets.ts';
+import {
+  IGNORED_SALE_PRICE_ARGS,
+  sellSpot,
+  sellSpotLot,
+} from '../../engine/markets.ts';
 import { COUNTERPARTY, recordSaleReputation } from '../../engine/reputation.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import {
@@ -41,6 +46,59 @@ import {
   rankHaulDestinations,
   scheduleHaulBooking,
 } from './logistics.ts';
+
+/**
+ * True when the run carries an explicit physical-delivery opt-in. This mirrors
+ * the engine's run-level seam WITHOUT the `configId === 'standard'` hard-code,
+ * so a plain standard run (no elevator, no delivery flag, no haul work order)
+ * can be recognized as having no haul infrastructure.
+ *
+ * The engine change needed: `deliveryEnforcementEnabled` in
+ * engine/market-system.ts must honour an explicit `false` override before (or
+ * instead of) returning `true` for `configId === 'standard'`, and read the run
+ * flag from `state.runConfig` / `state.configId` rather than forcing every
+ * standard run into enforcement. Until then this tool applies the opt-out
+ * locally so a no-haul run is not blocked.
+ */
+function hasDeliveryOptIn(state: FarmState): boolean {
+  if (state.elevator !== undefined) return true;
+  if (state.configId.toLowerCase().includes('delivery')) return true;
+  const root = state as unknown as Record<string, unknown>;
+  if (root['deliveryEnforcement'] === true) return true;
+  const rootLogistics = root['logistics'];
+  if (
+    rootLogistics !== null &&
+    typeof rootLogistics === 'object' &&
+    (rootLogistics as Record<string, unknown>)['enforceDelivery'] === true
+  ) {
+    return true;
+  }
+  const extended = state.extendedSystems as unknown as
+    | Record<string, unknown>
+    | undefined;
+  if (extended === undefined) return false;
+  const extendedLogistics = extended['logistics'];
+  if (
+    extendedLogistics !== null &&
+    typeof extendedLogistics === 'object' &&
+    (extendedLogistics as Record<string, unknown>)['enforceDelivery'] === true
+  ) {
+    return true;
+  }
+  const marketSalePaths = extended['marketSalePaths'];
+  return (
+    marketSalePaths !== null &&
+    typeof marketSalePaths === 'object' &&
+    (marketSalePaths as Record<string, unknown>)['deliveryEnforcement'] === true
+  );
+}
+
+/** Caller price marks that spot settlement never honours. */
+function attemptedSpotPriceArgs(
+  input: Record<string, unknown>,
+): readonly string[] {
+  return IGNORED_SALE_PRICE_ARGS.filter((key) => input[key] !== undefined);
+}
 
 export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -71,12 +129,15 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        if (input['priceCents'] !== undefined) {
+        const ignoredPriceArgs = attemptedSpotPriceArgs(input);
+        if (ignoredPriceArgs.length > 0) {
           return {
             state,
             code: 'INVALID_SALE',
             data: {
-              field: 'priceCents',
+              rejectionCode: 'CALLER_PRICING_IGNORED',
+              ignoredArgs: [...ignoredPriceArgs],
+              field: ignoredPriceArgs[0],
               reason: 'spot price is engine-controlled',
             },
           };
@@ -105,14 +166,22 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
-        const enforcementOverride =
+        const explicitOverride =
           typeof input['enforceDelivery'] === 'boolean'
             ? input['enforceDelivery']
             : undefined;
-        const enforceDelivery = deliveryEnforcementEnabled(
+        const noHaulInfrastructure =
+          explicitOverride !== true && !hasDeliveryOptIn(state);
+        // Explicitly opt a no-haul run out at this seam. The engine must still
+        // learn to honour an explicit false (see hasDeliveryOptIn note), so the
+        // tool also applies the opt-out locally to keep spot sales reachable.
+        const enforcementOverride =
+          explicitOverride ?? (noHaulInfrastructure ? false : undefined);
+        const engineEnforced = deliveryEnforcementEnabled(
           state,
           enforcementOverride,
         );
+        const enforceDelivery = noHaulInfrastructure ? false : engineEnforced;
         const preflightLot =
           requestedLotId.length > 0
             ? state.inventory.find(

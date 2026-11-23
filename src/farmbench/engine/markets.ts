@@ -1,6 +1,7 @@
 /** Generates market conditions and executes commodity pricing and sale calculations. */
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { postLedgerEntry } from './ledger.ts';
+import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Structured market close exchanged between markets callers. */
@@ -16,6 +17,14 @@ export interface MarketPriceProfile {
   readonly harvestPeakDay: number;
 }
 
+/** Provenance attached to an engine base-price quote. */
+export interface MarketPriceProvenance {
+  readonly sourceId: string;
+  readonly sourceLabel: string;
+  readonly confidence: 'low' | 'medium' | 'high';
+  readonly citation: string;
+}
+
 /** Structured market state exchanged between markets callers. */
 export interface MarketState {
   readonly pricesCents: Readonly<Record<string, number>>;
@@ -23,6 +32,12 @@ export interface MarketState {
   readonly lastClose?: MarketClose;
   readonly contracts?: readonly ForwardMarketingContract[];
   readonly positions?: readonly FuturesPosition[];
+  /** Unshocked engine close used as the base for event bumps and mark-to-market. */
+  readonly basePricesCents?: Readonly<Record<string, number>>;
+  /** Active price-spike multiplier applied to the unshocked close. */
+  readonly spikeMultiplier?: number;
+  /** Source of each base-price quote, projected from catalog provenance when supplied. */
+  readonly priceProvenance?: Readonly<Record<string, MarketPriceProvenance>>;
 }
 
 /**
@@ -39,14 +54,51 @@ export interface FuturesPosition {
   readonly side: 'long' | 'short';
   readonly entryPriceCents: number;
   readonly marginCents: number;
+  /** Engine mark at the last nightly mark-to-market, in cents per unit. */
+  readonly markCents?: number;
+  /** Unrealized P&L at the last nightly mark-to-market, in cents. */
+  readonly unrealizedCents?: number;
+  /** Crop-year index of the last nightly mark. */
+  readonly lastMarkYearIndex?: number;
+  /** Crop-year day of the last nightly mark. */
+  readonly lastMarkDay?: number;
 }
 
 // @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /** Initial margin as a share of position notional. Provisional. */
 export const FUTURES_INITIAL_MARGIN_RATE = 0.08;
 
-/** Maintenance margin share; breaching it forces liquidation. Provisional. */
-export const FUTURES_MAINTENANCE_MARGIN_RATE = 0.04;
+/**
+ * Maintenance margin share; breaching it forces liquidation. Calibrated below
+ * the 8% initial deposit so an ordinary adverse move can reach a margin call;
+ * the previous 0.04 required an implausible move and made calls unreachable.
+ */
+export const FUTURES_MAINTENANCE_MARGIN_RATE = 0.06;
+
+/** Daily carry applied to a deferred futures quote (basis points per day). */
+export const FUTURES_CARRY_BPS_PER_DAY = 0.6;
+
+/** Horizon over which a futures mark converges to the spot close at expiry. */
+export const FUTURES_CONVERGENCE_DAYS = 120;
+
+/**
+ * Caller price aliases that are never accepted as an authoritative sale or
+ * position mark. Sale tools derive their price from the engine quote and may
+ * report whichever of these aliases a caller attempted in `ignoredArgs`.
+ */
+export const IGNORED_SALE_PRICE_ARGS: readonly string[] = [
+  'priceCents',
+  'price',
+  'price_cents',
+  'priceCentsPerUnit',
+  'price_per_unit',
+  'salePriceCents',
+  'premiumCents',
+  'premiumCentsPerUnit',
+  'underlyingPriceCents',
+  'markCents',
+  'markValueCents',
+];
 
 /** Named forward marketing contract type variant used across markets. */
 export type ForwardMarketingContractType =
@@ -105,7 +157,12 @@ export interface ForwardMarketingContract {
   readonly maxMoisturePct?: number;
 }
 
-const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
+/**
+ * Documented fallback base prices. Live runs override these from the crop
+ * catalog (which carries `provenance.economics`); these literals remain the
+ * fallback for no-catalog and tool-fallback call paths.
+ */
+export const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
   corn: 500,
   soybean: 1200,
   wheat: 600,
@@ -113,7 +170,14 @@ const BASE_PRICES_CENTS: Readonly<Record<string, number>> = {
   barley: 450,
 };
 
-const DEFAULT_PRICE_PROFILES: Readonly<Record<string, MarketPriceProfile>> = {
+/**
+ * Documented fallback seasonal profiles. Peak days are provisional code
+ * literals; catalog provenance is reported through `priceProvenance` when the
+ * caller supplies it.
+ */
+export const DEFAULT_PRICE_PROFILES: Readonly<
+  Record<string, MarketPriceProfile>
+> = {
   corn: {
     basePriceCents: BASE_PRICES_CENTS['corn'] ?? 500,
     preHarvestPeakDay: 150,
@@ -179,6 +243,28 @@ const DEFAULT_PRICE_PROFILES: Readonly<Record<string, MarketPriceProfile>> = {
     preHarvestPeakDay: 150,
     harvestPeakDay: 200,
   },
+  // Report-day targets for the livestock-on-feed announcement. Without real
+  // quote keys the day-210 step was drawn but no price moved.
+  cattle: {
+    basePriceCents: 150_000,
+    preHarvestPeakDay: 210,
+    harvestPeakDay: 210,
+  },
+  hog: {
+    basePriceCents: 45_000,
+    preHarvestPeakDay: 210,
+    harvestPeakDay: 210,
+  },
+};
+
+/** Provenance for the code-literal fallback base prices. */
+export const MARKET_BASE_PRICE_FALLBACK_PROVENANCE: MarketPriceProvenance = {
+  sourceId: 'code-literal:markets.ts#BASE_PRICES_CENTS',
+  sourceLabel:
+    'Provisional code-literal base price (catalog value when supplied)',
+  confidence: 'low',
+  citation:
+    'src/farmbench/engine/markets.ts#BASE_PRICES_CENTS and #DEFAULT_PRICE_PROFILES; catalog crops carry provenance.economics',
 };
 
 const COMMON_DAILY_VOLATILITY = 0.006;
@@ -191,6 +277,7 @@ const HARVEST_DISCOUNT = 0.1;
 /** Initializes market state from the supplied inputs, applying required defaults. */
 export function createMarketState(
   basePricesCents: Readonly<Record<string, number>> = {},
+  provenance: Readonly<Record<string, MarketPriceProvenance>> = {},
 ): MarketState {
   const priceProfiles: Record<string, MarketPriceProfile> = {
     ...DEFAULT_PRICE_PROFILES,
@@ -211,15 +298,37 @@ export function createMarketState(
       } satisfies MarketPriceProfile);
     priceProfiles[key] = { ...profile, basePriceCents };
   }
+  const pricesCents = Object.fromEntries(
+    Object.entries(priceProfiles).map(([crop, profile]) => [
+      crop,
+      profile.basePriceCents,
+    ]),
+  );
+  const priceProvenance: Record<string, MarketPriceProvenance> = {};
+  for (const crop of Object.keys(pricesCents)) {
+    priceProvenance[crop] =
+      provenance[crop] ?? MARKET_BASE_PRICE_FALLBACK_PROVENANCE;
+  }
   return {
-    pricesCents: Object.fromEntries(
-      Object.entries(priceProfiles).map(([crop, profile]) => [
-        crop,
-        profile.basePriceCents,
-      ]),
-    ),
+    pricesCents,
     priceProfiles,
+    priceProvenance,
+    basePricesCents: pricesCents,
   };
+}
+
+/**
+ * Returns the recorded provenance of a market quote, falling back to the
+ * documented code-literal source so provenance is always reportable.
+ */
+export function marketPriceProvenance(
+  state: MarketState,
+  crop: string,
+): MarketPriceProvenance {
+  return (
+    state.priceProvenance?.[marketCrop(crop)] ??
+    MARKET_BASE_PRICE_FALLBACK_PROVENANCE
+  );
 }
 
 /** Returns the provisional seasonal reference factor for a commodity and crop-year day. */
@@ -283,7 +392,11 @@ export function stepMarketPrices(
   const stationaryVariance =
     innovationVariance / (1 - (1 - DAILY_MEAN_REVERSION) ** 2);
 
-  for (const [crop, price] of Object.entries(state.pricesCents)) {
+  // Event bumps are an overlay on the unshocked close. Reading the baseline
+  // keeps a spike from compounding into the mean-reverting deviation and makes
+  // the same close observable on every phase of the day.
+  const priorPrices = state.basePricesCents ?? state.pricesCents;
+  for (const [crop, price] of Object.entries(priorPrices)) {
     const profile = state.priceProfiles?.[crop] ?? DEFAULT_PRICE_PROFILES[crop];
     if (profile === undefined) {
       next[crop] = price;
@@ -317,6 +430,7 @@ export function stepMarketPrices(
   return {
     ...state,
     pricesCents: next,
+    basePricesCents: next,
     lastClose: { yearIndex, day },
   };
 }
@@ -324,6 +438,81 @@ export function stepMarketPrices(
 /** Returns a crop's current market price, falling back to its reference profile. */
 export function marketPrice(state: MarketState, crop: string): number {
   return state.pricesCents[marketCrop(crop)] ?? 0;
+}
+
+/**
+ * Term-structure quote for a deferred futures delivery day. The current spot
+ * close is adjusted by the crop's seasonal path at expiry and a bounded daily
+ * carry, so near and deferred contracts no longer share one price.
+ */
+export function futuresQuoteCents(
+  market: MarketState,
+  crop: string,
+  deliveryDay: number,
+  asOfDay = 1,
+  asOfYearIndex = 0,
+  deliveryYearIndex = asOfYearIndex,
+): number {
+  if (
+    !Number.isSafeInteger(deliveryDay) ||
+    deliveryDay < 1 ||
+    deliveryDay > 365
+  ) {
+    throw new RangeError(
+      'futures delivery day must be an integer from 1 to 365',
+    );
+  }
+  const spot = marketPrice(market, crop);
+  if (!(spot > 0)) return 0;
+  const profiles = market.priceProfiles ?? DEFAULT_PRICE_PROFILES;
+  const profile = profiles[marketCrop(crop)];
+  const daysToExpiry = Math.max(
+    0,
+    (deliveryYearIndex - asOfYearIndex) * 365 + deliveryDay - asOfDay,
+  );
+  const expirySeason =
+    profile === undefined
+      ? 1
+      : seasonalMarketFactor(crop, deliveryDay, profiles);
+  const currentSeason =
+    profile === undefined ? 1 : seasonalMarketFactor(crop, asOfDay, profiles);
+  const carry = (FUTURES_CARRY_BPS_PER_DAY / 10_000) * daysToExpiry;
+  return Math.max(
+    1,
+    Math.round(
+      spot * (expirySeason / Math.max(0.01, currentSeason)) * (1 + carry),
+    ),
+  );
+}
+
+/**
+ * Nightly futures mark using the stored expiry. The deferred quote is blended
+ * toward spot and converges exactly to the engine close on the expiry day.
+ */
+export function futuresMarkPriceCents(
+  market: MarketState,
+  position: Pick<
+    FuturesPosition,
+    'crop' | 'entryPriceCents' | 'expiryDay' | 'expiryYearIndex'
+  >,
+  yearIndex: number,
+  day: number,
+): number {
+  const spot = marketPrice(market, position.crop);
+  if (!(spot > 0)) return position.entryPriceCents;
+  const remaining =
+    (position.expiryYearIndex - yearIndex) * 365 + (position.expiryDay - day);
+  if (remaining <= 0) return spot;
+  const quote = futuresQuoteCents(
+    market,
+    position.crop,
+    position.expiryDay,
+    day,
+    yearIndex,
+    position.expiryYearIndex,
+  );
+  const weight = Math.min(1, remaining / FUTURES_CONVERGENCE_DAYS);
+  return Math.max(1, Math.round(spot + (quote - spot) * weight));
 }
 
 /** Maps crop names to the commodity key used by market profiles. */
@@ -542,10 +731,21 @@ export function grainGradeAfterAging(
   grade: string | null | undefined,
   cumulativeLossPct: number,
   nightlyShrinkShare: number,
+  storageQuality?: InventoryStorageQualityState,
 ): string | null | undefined {
   if (grade === null || grade === undefined) return grade;
   const index = GRAIN_AGE_LADDER.indexOf(grade);
   if (index < 0) return grade;
+  // A lot carrying a crop-quality storage record has already been graded for
+  // cumulative storage loss by crop-quality's Night sweep. Age it here only
+  // once: the storage record is the single writer for ordinary grain, and this
+  // path keeps the nightly shrink share as the fallback for record-less lots.
+  if (
+    storageQuality !== undefined &&
+    storageQuality.storageLossPct !== undefined
+  ) {
+    return grade;
+  }
   const cumulative = Math.max(
     0,
     Number.isFinite(cumulativeLossPct) ? cumulativeLossPct : 0,

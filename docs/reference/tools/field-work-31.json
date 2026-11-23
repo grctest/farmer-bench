@@ -1,14 +1,14 @@
 [
   {
-    "name": "process_harvest_lot",
-    "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium.",
+    "name": "build_postharvest_line",
+    "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
     "domain": "field_work",
-    "action": "process_harvest_lot",
+    "action": "build_postharvest_line",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "process_harvest_lotInput",
-      "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium.",
+      "title": "build_postharvest_lineInput",
+      "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -454,6 +454,7 @@
         "lineId": {
           "type": "string"
         },
+        "lineKind": {},
         "locationM": {},
         "loggedActions": {
           "type": "array",
@@ -963,7 +964,7 @@
       }
     },
     "outputSchema": {
-      "title": "process_harvest_lotOutput",
+      "title": "build_postharvest_lineOutput",
       "type": "object",
       "properties": {
         "ok": {

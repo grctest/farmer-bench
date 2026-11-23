@@ -365,9 +365,9 @@ describe('tick-level reserve and night emergencies', () => {
     });
     expect(resolved.code).toBe('NIGHT_EMERGENCY_LOSS');
     expect((resolved.data as { repairBillCents: number }).repairBillCents).toBe(
-      45000,
+      65000,
     );
-    expect(resolved.state.finance.cashCents).toBe(cashBefore - 45000);
+    expect(resolved.state.finance.cashCents).toBe(cashBefore - 65000);
   });
 
   test('the pure reserve engine prices overtime and defaults the losses', () => {

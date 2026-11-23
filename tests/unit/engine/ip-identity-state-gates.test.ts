@@ -31,6 +31,7 @@ interface StageOptions {
   readonly cleanout?: boolean;
   readonly harvestReport?: {
     readonly proteinPct?: number;
+    readonly moisturePct?: number;
     readonly germinationPct?: number;
   };
   readonly productId?: string;
@@ -90,7 +91,10 @@ async function stageSession(seed: string, options: StageOptions = {}) {
     quantity: 1_000,
     unit: 'bu',
     valueCents: 500_000,
-    grade: 'grade_1',
+    grade: options.productId === 'barley' ? 'malting' : 'grade_1',
+    ...(options.harvestReport?.moisturePct === undefined
+      ? {}
+      : { moisturePct: options.harvestReport.moisturePct }),
     ...(options.harvestReport === undefined
       ? {}
       : {
@@ -98,7 +102,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
             yieldPotentialPerAcre: 0,
             biologicalYieldPerAcre: 0,
             harvestedYieldPerAcre: 0,
-            cumulativeDailyQuality: 0,
+            cumulativeDailyQuality: 0.8,
             qualityHistory: [],
             ...(options.harvestReport.proteinPct === undefined
               ? {}
@@ -129,6 +133,17 @@ async function stageSession(seed: string, options: StageOptions = {}) {
   const next: FarmState = {
     ...state,
     clock: { ...state.clock, phase: 'evening' },
+    fields: state.fields.map((candidate, index) =>
+      index === 0
+        ? {
+            ...candidate,
+            specialtyIdentity: {
+              ...(candidate.specialtyIdentity ?? {}),
+              isolationDistanceM: IP_ISOLATION_REQUIRED_M,
+            },
+          }
+        : candidate,
+    ),
     inventory: [
       {
         id: 'L-SEED-IP',
@@ -258,22 +273,31 @@ describe('state-derived IP identity evidence', () => {
       ipPremiumCentsPerBu: 100,
     });
     expect(goodSettle.code).toBe('OK');
-    expect(badSettle.code).toBe('OK');
     const goodData = goodSettle.data as Record<string, unknown>;
+    expect(goodData['payableCents']).toBeGreaterThan(0);
+    // Gates fail closed: a failing persisted record blocks the sale outright,
+    // so caller booleans cannot buy the IP premium or a discounted payout.
+    expect(badSettle.code).toBe('IDENTITY_GATES_FAILED');
     const badData = badSettle.data as Record<string, unknown>;
-    expect(badData['payableCents']).toBeLessThan(
-      goodData['payableCents'] as number,
-    );
-    expect(badData['identityFailures']).toEqual(
+    expect(badData['settlementCents']).toBe(0);
+    expect(badData['enablingTool']).toBe('sample_lot');
+    expect(badData['failed']).toEqual(
       expect.arrayContaining(['approvedSku', 'cleanout', 'refuge']),
     );
-    expect(badData['ignoredArgs']).toEqual(
-      expect.arrayContaining([
-        'passedSpec',
-        'cleanoutHoursLogged',
-        'offTypePct',
-      ]),
-    );
+    expect(badData['identityGates']).toMatchObject({
+      allMet: false,
+      approvedSku: false,
+      cleanout: false,
+      refuge: false,
+    });
+    // The record is derived from state, not from the caller's overriding marks.
+    expect(badData['identityRecord']).toMatchObject({
+      approvedSkuId: 'seed-soybean',
+      refugeAcres: 5,
+      refugeTotalAcres: 100,
+      offTypePct: 0.01,
+      cleanoutHoursLogged: 0,
+    });
   });
 
   test('a saved trait seed licence breach fines cash and records the audit', async () => {
@@ -330,7 +354,7 @@ describe('state-derived IP identity evidence', () => {
     const session = await stageSession('ip-malt-germ', {
       productId: 'barley',
       sku: 'seed-barley',
-      harvestReport: { proteinPct: 11, germinationPct: 96 },
+      harvestReport: { proteinPct: 11, moisturePct: 12, germinationPct: 96 },
     });
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'L-HARVEST-IP',

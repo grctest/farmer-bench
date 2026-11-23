@@ -48,6 +48,7 @@ import {
   erosionLossKgHaPerYear,
   isTrafficable,
   phQualityFactor,
+  type SoilState,
   updatePhosphorusStratification,
   waterStress,
   withOrganicMatter,
@@ -75,7 +76,7 @@ import {
   frostKillFactor,
 } from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
-import { BURST_PIPE_REPAIR_COST_CENTS } from './water-rights.ts';
+import { burstPipeOutcome, totalBurstRepairCostCents } from './water-rights.ts';
 import {
   advanceClimateState,
   fieldWeather,
@@ -487,6 +488,28 @@ export function quarterlyCropGdd(
   );
 }
 
+/** Debits a fraction of each soil nutrient pool and organic matter after erosion. */
+function applyNightlyErosionLoss(
+  soil: SoilState,
+  lossFraction: number,
+): SoilState {
+  return applyNutrientFlux(
+    withOrganicMatter(
+      soil,
+      -Math.min(0.05, soil.organicMatterPct * lossFraction),
+    ),
+    {
+      applied: {},
+      cropUptake: {},
+      losses: {
+        nitrogenKgHa: soil.nitrogenKgHa * lossFraction,
+        phosphorusKgHa: soil.phosphorusKgHa * lossFraction,
+        potassiumKgHa: soil.potassiumKgHa * lossFraction,
+      },
+    },
+  );
+}
+
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(
   baseTempC = 10,
@@ -711,27 +734,7 @@ export function createAgronomySystem(
         const lossFraction = Math.min(0.002, nightlySoilLossKgHa / 100_000);
         const erodedSoil =
           nightlySoilLossKgHa > 0
-            ? applyNutrientFlux(
-                withOrganicMatter(
-                  cropNutrients.soil,
-                  -Math.min(
-                    0.05,
-                    cropNutrients.soil.organicMatterPct * lossFraction,
-                  ),
-                ),
-                {
-                  applied: {},
-                  cropUptake: {},
-                  losses: {
-                    nitrogenKgHa:
-                      cropNutrients.soil.nitrogenKgHa * lossFraction,
-                    phosphorusKgHa:
-                      cropNutrients.soil.phosphorusKgHa * lossFraction,
-                    potassiumKgHa:
-                      cropNutrients.soil.potassiumKgHa * lossFraction,
-                  },
-                },
-              )
+            ? applyNightlyErosionLoss(cropNutrients.soil, lossFraction)
             : cropNutrients.soil;
         const blightPressure =
           field.cropStand?.cropId === 'potato'
@@ -1224,7 +1227,16 @@ export function createAgronomySystem(
           : state.inventory;
       // Burst-pipe emergency repairs post at Night: one balanced entry per
       // burst field, bounded to one burst per field-year by the notice above.
-      const burstCostCents = burstRepairs.length * BURST_PIPE_REPAIR_COST_CENTS;
+      const burstOutcomes = burstRepairs.map(() =>
+        burstPipeOutcome({
+          winterised: false,
+          overdue: true,
+          coldSnap: true,
+          day: context.completedClock.day,
+          yearIndex: context.completedClock.yearIndex,
+        }),
+      );
+      const burstCostCents = totalBurstRepairCostCents(burstOutcomes);
       const ledger =
         burstRepairs.length === 0
           ? state.ledger

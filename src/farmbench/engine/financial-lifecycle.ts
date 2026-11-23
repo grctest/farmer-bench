@@ -19,6 +19,7 @@ import { expireNegotiationSessions } from './negotiation.ts';
 import {
   optionExpired,
   optionInTheMoney,
+  optionMaintenanceMarginPct,
   optionMarginCallCents,
   optionSettlementCashFlowCents,
   settleOptionPosition,
@@ -146,7 +147,13 @@ export function advanceFinancialLifecycles(
     };
   }
 
-  const maintenancePct = FUTURES_MAINTENANCE_MARGIN_RATE * 100;
+  // The option-specific rate is authoritative. market-system's Night tick
+  // posts the same shortfall first; optionMarginCallCents nets posted margin,
+  // so aligning the rate prevents a second charge for the same shortfall.
+  const maintenancePct = Math.max(
+    optionMaintenanceMarginPct(),
+    FUTURES_MAINTENANCE_MARGIN_RATE * 100,
+  );
   const market = next.market ?? createMarketState();
   let marginPositions = next.options?.positions ?? [];
   for (const position of marginPositions) {

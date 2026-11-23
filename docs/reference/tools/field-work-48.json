@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_perennial_status",
-    "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
+    "name": "remove_perennial_block",
+    "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
     "domain": "field_work",
-    "action": "get_perennial_status",
-    "phase": "*",
+    "action": "remove_perennial_block",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_perennial_statusInput",
-      "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
+      "title": "remove_perennial_blockInput",
+      "description": "Remove an established block, release its NAV-bearing structure and recover an age-based salvage cash payment. The only capital exit for an orchard investment.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_perennial_statusOutput",
+      "title": "remove_perennial_blockOutput",
       "type": "object",
       "properties": {
         "ok": {

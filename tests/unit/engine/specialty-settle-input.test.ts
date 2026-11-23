@@ -179,19 +179,78 @@ describe('specialty settlement wiring', () => {
       ],
       settledLotIds: [],
     };
+    const field = base.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const plantOrder = {
+      id: 'WO-SPEC-PLANT',
+      operation: 'plant' as const,
+      fieldId: field.id,
+      acres: field.acres,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: 0,
+      dueDay: null,
+      status: 'complete' as const,
+      progressPct: 100,
+      totalDistanceKm: 0,
+      remainingDistanceKm: 0,
+      areaRateAcH: 0,
+      startedTick: 0,
+      lastProgressTick: 0,
+      pausedReason: null,
+      pausedDay: null,
+      pausedYearIndex: null,
+      effectData: {
+        kind: 'plant_crop' as const,
+        cropId: 'corn',
+        seedUnits: 100,
+        seedUnit: 'lb',
+        populationFactor: 1,
+        seedLotId: 'L-SEED-SPEC',
+      },
+    };
     const session = createSession({
       ...base.run,
       state: {
         ...base.run.state,
-        inventory: base.run.state.inventory.map((lot) => {
-          if (lot.id !== 'LOT-SPEC') return lot;
-          const { storageStructureId: _storage, ...rest } = lot;
-          void _storage;
-          return rest;
-        }),
+        clock: { ...base.run.state.clock, phase: 'evening' },
+        fields: base.run.state.fields.map((candidate, index) =>
+          index === 0
+            ? {
+                ...candidate,
+                specialtyIdentity: { isolationDistanceM: 100 },
+              }
+            : candidate,
+        ),
+        workOrders: [plantOrder],
+        inventory: [
+          {
+            id: 'L-SEED-SPEC',
+            productId: 'seed-corn',
+            quantity: 10,
+            unit: 'bag',
+            valueCents: 10_000,
+            seedLot: { lotKey: 'SEED-SPEC-1', purity: 0.99 },
+            specialtyIdentity: { approvedSkuId: 'seed-corn' },
+          },
+          ...base.run.state.inventory.map((lot) => {
+            if (lot.id !== 'LOT-SPEC') return lot;
+            const { storageStructureId: _storage, ...rest } = lot;
+            void _storage;
+            return { ...rest, seedLotId: 'L-SEED-SPEC' };
+          }),
+        ],
         extendedSystems: {
           ...base.run.state.extendedSystems,
           signedSpecialtyContracts: { contracts: [completeContract] },
+          sprayerHygiene: {
+            machines: [],
+            rinsate: [],
+            notices: [],
+            storage: [],
+            contaminationByField: {},
+          },
         },
       },
     });

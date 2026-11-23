@@ -167,14 +167,21 @@ export function certificationPremiumPct(
   definitions: readonly CertificationDefinition[],
   cropId: string,
   clock: SimClock,
+  options?: { readonly requireRecords?: boolean },
 ): number {
   let best = 0;
-  for (const { definition } of activeCertifications(
+  for (const { application, definition } of activeCertifications(
     state,
     definitions,
     clock,
   )) {
     if (!certificationCoversCrop(definition, cropId)) continue;
+    if (
+      options?.requireRecords === true &&
+      !certificationRecordsComplete(application, definition, clock)
+    ) {
+      continue;
+    }
     best = Math.max(best, definition.premium_pct);
   }
   return best;
@@ -454,13 +461,18 @@ export function resolveCertificationSale(input: {
     };
   }
   let next = input.state;
-  let premiumPct = 0;
+  const premiumPct = certificationPremiumPct(
+    applications,
+    input.definitions,
+    input.cropId,
+    input.clock,
+    { requireRecords: true },
+  );
   let fraudCaught = false;
   const suspendedApplicationIds: string[] = [];
   const recordsIncompleteApplicationIds: string[] = [];
   for (const { application, definition } of active) {
     if (certificationRecordsComplete(application, definition, input.clock)) {
-      premiumPct = Math.max(premiumPct, definition.premium_pct);
       continue;
     }
     recordsIncompleteApplicationIds.push(application.id);

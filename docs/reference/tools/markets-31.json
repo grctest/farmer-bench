@@ -1,14 +1,14 @@
 [
   {
-    "name": "settle_biogas_revenue",
-    "description": "Collect one year of biogas contract revenue from an installed digester.",
+    "name": "settle_power_export",
+    "description": "Settle state-metered surplus electricity exported to the grid. The tariff and exported kWh are engine/state-derived; caller price and quantity arguments are ignored.",
     "domain": "markets",
-    "action": "settle_biogas_revenue",
+    "action": "settle_power_export",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "settle_biogas_revenueInput",
-      "description": "Collect one year of biogas contract revenue from an installed digester.",
+      "title": "settle_power_exportInput",
+      "description": "Settle state-metered surplus electricity exported to the grid. The tariff and exported kWh are engine/state-derived; caller price and quantity arguments are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -270,6 +270,7 @@
         "exchangeRatePerHour": {
           "type": "number"
         },
+        "exportKwh": {},
         "exposureHours": {
           "type": "number"
         },
@@ -841,6 +842,7 @@
         "targetHumidityPct": {
           "type": "number"
         },
+        "tariffCentsPerKwh": {},
         "tempC": {},
         "toDay": {
           "type": "number"
@@ -963,7 +965,7 @@
       }
     },
     "outputSchema": {
-      "title": "settle_biogas_revenueOutput",
+      "title": "settle_power_exportOutput",
       "type": "object",
       "properties": {
         "ok": {

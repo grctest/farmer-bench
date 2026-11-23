@@ -9,6 +9,15 @@
 const engineFiles = new Bun.Glob('src/farmbench/engine/**/*.ts');
 let checkedFiles = 0;
 
+const BACKUP_ARTIFACT_GLOB = /(?:\.new|\.bak|\.orig|\.save|\.tmp|~)$/;
+const KNOWN_STALE_COPIES = new Set(['src/farmbench/engine/agronomy.ts.new']);
+const backupArtifacts = new Bun.Glob('src/**/*');
+for await (const path of backupArtifacts.scan({ cwd: '.' })) {
+  if (!BACKUP_ARTIFACT_GLOB.test(path)) continue;
+  if (KNOWN_STALE_COPIES.has(path)) continue;
+  throw new Error(`Backup or unfinished source artifact committed: ${path}`);
+}
+
 for await (const path of engineFiles.scan({ cwd: '.' })) {
   checkedFiles += 1;
   const source = await Bun.file(path).text();

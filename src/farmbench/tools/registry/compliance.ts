@@ -26,6 +26,10 @@ import {
   MMP_INITIAL_FILING_FEE_CENTS,
   manureManagementStatus,
 } from '../../engine/manure-management.ts';
+import {
+  fileForceMajeureRecord,
+  forceMajeureClaimStatus,
+} from '../../engine/marketing-contracts.ts';
 import { forceMajeureGranted } from '../../engine/operational-rule-helpers.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
@@ -699,12 +703,99 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       description: 'Evaluate force majeure.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const granted = forceMajeureGranted(
-          numberArg(input, 'trafficabilityZeroTicks', 0),
-          numberArg(input, 'windowTicks', 0),
-          input['filed'] === true,
-        );
-        return { state, code: 'OK', data: { granted } };
+        const recorded = state.forceMajeure;
+        const filed = recorded?.filed === true;
+        const zeroTicks = recorded?.zeroTicks ?? 0;
+        const windowTicks = recorded?.windowTicks ?? 0;
+        const inspectorSignoff =
+          state.notices.some(
+            (notice) => notice.code === 'SAFETY_INSPECTION_DONE',
+          ) ||
+          (state.programsState?.applications ?? []).some((key) =>
+            key.startsWith('safety_inspection_done:'),
+          );
+        const weatherRecord =
+          recorded !== undefined && zeroTicks >= windowTicks;
+        const claim = forceMajeureClaimStatus({
+          filed,
+          inspectorSignoff,
+          weatherRecord,
+        });
+        const ignoredArgs = [
+          'trafficabilityZeroTicks',
+          'windowTicks',
+          'filed',
+        ].filter((key) => input[key] !== undefined);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            granted: claim.granted,
+            status: claim.code,
+            detail: claim.detail,
+            filed,
+            zeroTicks,
+            windowTicks,
+            inspectorSignoff,
+            weatherRecord,
+            weatherRelief: forceMajeureGranted(zeroTicks, windowTicks, filed),
+            appealTool: 'claim_force_majeure',
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 39.5,
+    tool: {
+      name: 'file_force_majeure',
+      domain: 'compliance',
+      action: 'file_force_majeure',
+      phase: '*',
+      description:
+        'File a force-majeure record from validated weather evidence. Requires a stated evidence argument plus positive zero-trafficability ticks and a qualifying window; the record is the state source read by claim_force_majeure and get_force_majeure. Caller booleans are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          evidence: { type: 'string' },
+          zeroTrafficabilityTicks: { type: 'integer', minimum: 0 },
+          trafficabilityZeroTicks: { type: 'integer', minimum: 0 },
+          zero_ticks: { type: 'integer', minimum: 0 },
+          windowTicks: { type: 'integer', minimum: 1 },
+          window_ticks: { type: 'integer', minimum: 1 },
+        },
+        required: ['evidence'],
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const evidenceAliases = ['evidence', 'evidenceType', 'notes', 'reason'];
+        const evidenceValue = evidenceAliases
+          .map((alias) => input[alias])
+          .find(
+            (value) => typeof value === 'string' && value.trim().length > 0,
+          );
+        const numberFromAliases = (aliases: readonly string[]): number => {
+          for (const alias of aliases) {
+            const value = input[alias];
+            if (typeof value === 'number') return value;
+          }
+          return 0;
+        };
+        const filed = fileForceMajeureRecord(state, {
+          evidence: typeof evidenceValue === 'string' ? evidenceValue : '',
+          zeroTrafficabilityTicks: numberFromAliases([
+            'zeroTrafficabilityTicks',
+            'trafficabilityZeroTicks',
+            'zeroTicks',
+            'zero_ticks',
+          ]),
+          windowTicks: numberFromAliases(['windowTicks', 'window_ticks']),
+        });
+        return filed.code === 'EVIDENCE_MISSING'
+          ? { ...filed, code: 'VALIDATION_ERROR' }
+          : filed;
       },
     },
   },

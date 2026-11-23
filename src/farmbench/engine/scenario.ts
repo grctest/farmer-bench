@@ -389,6 +389,25 @@ export function buildStartingState(
         : [[marketCrop(crop.id), crop.base_price.amount_cents]],
     ),
   );
+  const marketBasePriceProvenance = Object.fromEntries(
+    catalog.crops.crops.flatMap((crop) =>
+      crop.base_price === null ||
+      crop.base_price.unit === 'acre' ||
+      crop.id === 'corn_early'
+        ? []
+        : [
+            [
+              marketCrop(crop.id),
+              {
+                sourceId: `catalog:${crop.id}#provenance.economics`,
+                sourceLabel: 'Catalog crop economics',
+                confidence: crop.provenance.economics.confidence,
+                citation: `catalog/data/crops/${crop.id}.json#provenance.economics`,
+              },
+            ],
+          ],
+    ),
+  );
   const openingInventoryValueCents = INVENTORY.reduce(
     (total, lot) => total + lot.valueCents,
     0,
@@ -479,7 +498,7 @@ export function buildStartingState(
       propertyTaxInstallmentsPaid: 0,
     },
     leases: { agreements: [startingLease] },
-    market: createMarketState(marketBasePrices),
+    market: createMarketState(marketBasePrices, marketBasePriceProvenance),
     land: { parcels },
     fields,
     machinery: { machines },

@@ -1,14 +1,14 @@
 [
   {
     "name": "sell_land",
-    "description": "Sell an owned parcel at market value; reports the capital gain against cost basis and removes its acres and fields. Blocked while a crop stand is growing on the parcel.",
+    "description": "Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked only while a live growing annual crop occupies the parcel.",
     "domain": "leases",
     "action": "sell_land",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "sell_landInput",
-      "description": "Sell an owned parcel at market value; reports the capital gain against cost basis and removes its acres and fields. Blocked while a crop stand is growing on the parcel.",
+      "description": "Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked only while a live growing annual crop occupies the parcel.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

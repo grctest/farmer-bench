@@ -31,6 +31,24 @@ declare module './state/record-state.ts' {
   }
 }
 
+/** Published maximum specialty discount per bushel, in cents. */
+export const MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU = 40;
+
+/** Clamps a caller discount to the published non-negative band. */
+export function clampSpecialtyDiscountCents(
+  discountCents: number | undefined,
+  quantity: number,
+  perUnit: boolean,
+): number {
+  const raw =
+    typeof discountCents === 'number' && Number.isFinite(discountCents)
+      ? discountCents
+      : 0;
+  const cap =
+    MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU * (perUnit ? 1 : Math.max(0, quantity));
+  return Math.min(Math.max(0, raw), cap);
+}
+
 /** Result of settling a specialty contract at its contract price. */
 export function contractSettlementCents(
   quantity: number,
@@ -43,7 +61,9 @@ export function contractSettlementCents(
   if (!Number.isFinite(priceCentsPerUnit) || priceCentsPerUnit < 0) {
     throw new RangeError('price must be finite and non-negative');
   }
-  return Math.max(0, Math.round(quantity * priceCentsPerUnit - discountCents));
+  const gross = Math.round(quantity * priceCentsPerUnit);
+  const applied = clampSpecialtyDiscountCents(discountCents, quantity, false);
+  return Math.max(0, gross - applied);
 }
 
 /** Applies the contamination downgrade published for a failed lot. */
@@ -329,7 +349,8 @@ export function maltingBarleySettlementCents(input: {
   if (specsMet) {
     return Math.round(quantity * contractPriceCents);
   }
-  return Math.round(quantity * Math.max(0, feedPriceCents - discountCents));
+  const applied = clampSpecialtyDiscountCents(discountCents, quantity, true);
+  return Math.round(quantity * Math.max(0, feedPriceCents - applied));
 }
 
 /** Full contract-doc text for one premium programme. */
@@ -340,6 +361,8 @@ export interface SpecialtyProgrammeTerms {
   readonly documents: readonly string[];
   /** Seed SKUs eligible for the programme's premium; empty when seed is not gated. */
   readonly approvedSkuIds: readonly string[];
+  /** Engine-derived per-bushel premium paid on a conforming lot. */
+  readonly premiumCentsPerBu?: number;
   readonly premiumText: string;
   readonly obligations: readonly string[];
   readonly traps: readonly string[];
@@ -438,6 +461,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-corn'],
+    premiumCentsPerBu: 50,
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -461,6 +485,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-soybean'],
+    premiumCentsPerBu: 50,
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -484,6 +509,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'malting_spec',
     ],
     approvedSkuIds: ['seed-barley'],
+    premiumCentsPerBu: 150,
     premiumText:
       'Contract price on in-spec grain; failed spec falls back to feed price less discount.',
     obligations: [
@@ -505,6 +531,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'off_type_sample',
     ],
     approvedSkuIds: ['seed-soybean'],
+    premiumCentsPerBu: 75,
     premiumText:
       'Premium per bushel, sometimes with a fixed delivery window; segregated storage required.',
     obligations: [
@@ -518,6 +545,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     name: 'Ethanol-plant and processor delivery programme',
     documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
     approvedSkuIds: [],
+    premiumCentsPerBu: 25,
     premiumText:
       'Basis premium for delivery inside the contracted period or slot.',
     obligations: [
@@ -539,6 +567,19 @@ export function specialtyProgrammeTerms(
     throw new RangeError(`unknown specialty programme: ${programmeId}`);
   }
   return terms;
+}
+
+/** Engine-derived per-bushel premium for a programme, zero when unknown. */
+export function specialtyProgrammePremiumCentsPerBu(
+  programmeId: string | undefined,
+): number {
+  if (programmeId === undefined) return 0;
+  const premium = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  )?.premiumCentsPerBu;
+  return typeof premium === 'number' && Number.isFinite(premium) && premium >= 0
+    ? premium
+    : 0;
 }
 
 /**
@@ -597,6 +638,8 @@ export function specialtyIdentityGates(
     !has('isolation_record') ||
     (record.isolationDistanceM !== undefined &&
       record.isolationRequiredM !== undefined &&
+      Number.isFinite(record.isolationDistanceM) &&
+      Number.isFinite(record.isolationRequiredM) &&
       isolationDistanceMet(
         record.isolationDistanceM,
         record.isolationRequiredM,

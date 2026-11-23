@@ -107,6 +107,7 @@ export type WorkOrderEffectData =
       readonly tyrePressureKpa?: number;
       readonly trafficLaneId?: string;
       readonly seedQuality?: number;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'fertilize_soil';
@@ -117,6 +118,7 @@ export type WorkOrderEffectData =
       readonly growthStageAtApplication?: GrowthStageAtApplication;
       readonly spreaderId?: string;
       readonly incorporationPlanned?: boolean;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'harvest_crop';
@@ -134,6 +136,7 @@ export type WorkOrderEffectData =
       /** Frost-harvest gate: explicit override + bounded quality risk. */
       readonly frostOverride?: boolean;
       readonly frostQualityRisk?: number;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'spray_field';
@@ -155,6 +158,7 @@ export type WorkOrderEffectData =
       readonly rateCardId?: string;
       readonly readBack?: SprayReadBack;
       readonly sprayerMachineId?: string;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'irrigate_field';
@@ -162,8 +166,12 @@ export type WorkOrderEffectData =
       /** Foundation seam (05): peak-window weighting + uniformity. */
       readonly growthStage?: string;
       readonly uniformityPct?: number;
+      readonly trafficOverride?: boolean;
     }
-  | { readonly kind: 'terminate_crop' }
+  | {
+      readonly kind: 'terminate_crop';
+      readonly trafficOverride?: boolean;
+    }
   | {
       readonly kind: 'haul_grain';
       readonly lotId: string;
@@ -171,6 +179,7 @@ export type WorkOrderEffectData =
       readonly dest: string;
       /** Foundation seam (09/10): CDL exemption distance. */
       readonly cdlExemptMiles?: number;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'lime_soil';
@@ -178,6 +187,7 @@ export type WorkOrderEffectData =
       /** Foundation seam (01): lime-capable spreader + incorporation flag. */
       readonly spreaderId?: string;
       readonly incorporationPlanned?: boolean;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'repair_tile';
@@ -185,17 +195,23 @@ export type WorkOrderEffectData =
       /** Foundation seam (01/05/09): blowout repair tooling + parts. */
       readonly toolingId?: string;
       readonly partsStatus?: string;
+      readonly trafficOverride?: boolean;
     }
-  | { readonly kind: 'winterise_irrigation' }
+  | {
+      readonly kind: 'winterise_irrigation';
+      readonly trafficOverride?: boolean;
+    }
   | {
       readonly kind: 'forage_field';
       readonly operation: 'mow_forage' | 'rake_forage' | 'bale_forage';
       readonly cropId: string;
       readonly storageId?: string;
+      readonly trafficOverride?: boolean;
     }
   | {
       readonly kind: 'verify_field';
       readonly checkKind: VerifyCheckKind;
+      readonly trafficOverride?: boolean;
     };
 
 /** Validation lists for foundation effect-data seams (chunks own the checks). */
@@ -295,6 +311,8 @@ export interface WorkOrderState {
   /** Set once the machine hold expired and the binding was released. */
   readonly stale?: boolean;
   readonly effectData?: WorkOrderEffectData;
+  /** Operator forced work on an untrafficable field; extra fuel/wear is posted. */
+  readonly trafficOverride?: boolean;
 }
 
 /** Structured create work order input exchanged between work orders callers. */
@@ -312,6 +330,7 @@ export interface CreateWorkOrderInput {
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
   readonly effectData?: WorkOrderEffectData;
+  readonly trafficOverride?: boolean;
   /** REALISM (work-order coverage): single-zone scope. */
   readonly zoneId?: string;
   readonly zoneAcres?: number;
@@ -415,6 +434,10 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     pausedDay: null,
     pausedYearIndex: null,
     ...(input.effectData === undefined ? {} : { effectData: input.effectData }),
+    ...(input.trafficOverride === true ||
+    input.effectData?.trafficOverride === true
+      ? { trafficOverride: true as const }
+      : {}),
   };
 }
 

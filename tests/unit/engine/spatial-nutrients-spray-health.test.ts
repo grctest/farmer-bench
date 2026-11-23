@@ -23,11 +23,13 @@ import {
   applyManureToZones,
   applySprayToZones,
   bufferMaskBlocked,
+  burnFactorsForSoil,
   cellSoilAfterWeather,
   moaForProduct,
   N_BURN_FLOOR,
   N_BURN_RATIO_TRIGGER,
   PK_BURN_FLOOR,
+  PK_BURN_MIN_SOIL_KGHA,
   PK_BURN_RATIO_TRIGGER,
   qDayForCell,
   qDayRollup,
@@ -94,10 +96,45 @@ describe('threshold table (V1 locked, identical to legacy)', () => {
     );
     expect(N_BURN_RATIO_TRIGGER).toBe(1.4);
     expect(N_BURN_FLOOR).toBe(0.3);
-    expect(PK_BURN_RATIO_TRIGGER).toBe(10);
+    expect(PK_BURN_RATIO_TRIGGER).toBe(25);
+    expect(PK_BURN_MIN_SOIL_KGHA).toBe(1_500);
     expect(PK_BURN_FLOOR).toBe(0.7);
     expect(SPRAY_OVER_RATE_TRIGGER).toBe(1.5);
     expect(SPRAY_DAMAGE_CAP).toBe(0.5);
+  });
+});
+
+describe('P/K burn band is reachable and leaves normal soil alone', () => {
+  const cornTotals = {
+    totalNitrogen: cropPotentialNutrientUptakeKgHa('corn', 'nitrogen', 1) ?? 0,
+    totalPhosphorus:
+      cropPotentialNutrientUptakeKgHa('corn', 'phosphorus', 1) ?? 0,
+    totalPotassium:
+      cropPotentialNutrientUptakeKgHa('corn', 'potassium', 1) ?? 0,
+  };
+
+  test('over-applied P/K pools burn while nitrogen stays clean', () => {
+    const burns = burnFactorsForSoil({
+      soilNitrogenKgHa: 0,
+      soilPhosphorusKgHa: 2_000,
+      soilPotassiumKgHa: 6_000,
+      ...cornTotals,
+    });
+    expect(burns.phosphorusBurn).toBe(PK_BURN_FLOOR);
+    expect(burns.potassiumBurn).toBe(PK_BURN_FLOOR);
+    expect(burns.burnFactor).toBe(1);
+  });
+
+  test('normal calibrated soil is not penalised by the new band', () => {
+    const burns = burnFactorsForSoil({
+      soilNitrogenKgHa: 0,
+      soilPhosphorusKgHa: 1_000,
+      soilPotassiumKgHa: 1_000,
+      ...cornTotals,
+    });
+    expect(burns.phosphorusBurn).toBe(1);
+    expect(burns.potassiumBurn).toBe(1);
+    expect(burns.burnFactor).toBe(1);
   });
 });
 
@@ -462,6 +499,7 @@ expectTypeOf(N_BURN_FLOOR).not.toBeAny();
 expectTypeOf(N_BURN_RATIO_TRIGGER).not.toBeAny();
 expectTypeOf(PK_BURN_FLOOR).not.toBeAny();
 expectTypeOf(PK_BURN_RATIO_TRIGGER).not.toBeAny();
+expectTypeOf(PK_BURN_MIN_SOIL_KGHA).not.toBeAny();
 expectTypeOf(SPRAY_DAMAGE_CAP).not.toBeAny();
 expectTypeOf(SPRAY_OVER_RATE_TRIGGER).not.toBeAny();
 expectTypeOf(applyCropNutrientUptake).not.toBeAny();

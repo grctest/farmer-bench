@@ -6,6 +6,11 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import {
   listTools,
   toolAcceptsDryRun,
@@ -79,6 +84,7 @@ const EXPECTED_TOOL_NAMES = [
   'end_phase',
   'enroll_crp',
   'enroll_ecosystem_market',
+  'enroll_ecosystem_market_season',
   'enroll_insurance',
   'enroll_land_enterprise',
   'enroll_non_crop_policy',
@@ -89,6 +95,7 @@ const EXPECTED_TOOL_NAMES = [
   'file_acreage_report',
   'file_complaint',
   'file_disaster_aid_documents',
+  'file_force_majeure',
   'file_labour_compliance',
   'file_lender_package',
   'file_log_entry',
@@ -231,6 +238,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_welfare_report',
   'get_wellbeing_status',
   'get_wildlife_status',
+  'get_winter_ration',
   'get_winterisation_status',
   'get_work_order_resume',
   'get_work_orders',
@@ -248,6 +256,7 @@ const EXPECTED_TOOL_NAMES = [
   'heat_paddock_water',
   'hire_contractor',
   'hire_worker',
+  'honour_land_enterprise_duty',
   'husbandry_task',
   'inspect_infrastructure_asset',
   'inspect_pivot',
@@ -322,6 +331,7 @@ const EXPECTED_TOOL_NAMES = [
   'record_ancillary_income',
   'record_arc_benchmark',
   'record_block_yield',
+  'record_chain_audit',
   'record_construction_review',
   'record_coop_failure',
   'record_credit_denial',
@@ -388,8 +398,10 @@ const EXPECTED_TOOL_NAMES = [
   'sell_land',
   'sell_machine',
   'sell_perennial_fruit',
+  'sell_power_export',
   'sell_product',
   'sell_spot',
+  'sell_structure',
   'send_to_processing',
   'service_automation',
   'set_automation',
@@ -409,6 +421,7 @@ const EXPECTED_TOOL_NAMES = [
   'settle_machine_auction',
   'settle_negotiated_sale',
   'settle_option',
+  'settle_power_export',
   'settle_specialty_contract',
   'share_equipment',
   'shear_wool',
@@ -450,11 +463,81 @@ describe('tool registry inventory', () => {
     expect([...names].sort()).toEqual(EXPECTED_TOOL_NAMES);
   });
 
+  test('sell_structure settles the engine quote and ignores caller prices', async () => {
+    const run = await createRun({ seed: 'sell-structure-inventory' });
+    const session = createSession(run);
+    const structure = run.state.structures[0];
+    expect(structure).toBeDefined();
+    if (structure === undefined) return;
+    const cashBefore = run.state.finance.cashCents;
+    const result = await invokeTool(session, 'sell_structure', {
+      structureId: structure.id,
+      priceCents: 999_999_999,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      ignoredArgs: readonly string[];
+      proceedsCents: number;
+      grossCents: number;
+    };
+    expect(data.ignoredArgs).toContain('priceCents');
+    expect(data.grossCents).toBeGreaterThan(0);
+    expect(data.proceedsCents).toBeGreaterThan(0);
+    expect(
+      session.run.state.structures.some((item) => item.id === structure.id),
+    ).toBe(false);
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore + data.proceedsCents,
+    );
+  });
+
+  test('record_chain_audit validates duty and chain ids', async () => {
+    const session = createSession(
+      await createRun({ seed: 'record-chain-audit-inventory' }),
+    );
+    const missingDuty = await invokeTool(session, 'record_chain_audit', {
+      chainId: 'crop-season',
+      dutyId: 'not-a-duty',
+    });
+    expect(missingDuty.code).toBe('VALIDATION_ERROR');
+    const recorded = await invokeTool(session, 'record_chain_audit', {
+      chainId: 'crop-season',
+      dutyId: 'sell',
+      status: 'complete',
+      evidenceTool: 'sell_spot',
+    });
+    expect(recorded.code).toBe('OK');
+    expect(
+      (session.run.state.chainAudit?.records ?? []).some(
+        (row) => row.chainId === 'crop-season' && row.dutyId === 'sell',
+      ),
+    ).toBe(true);
+  });
+
   test('dry-run previews stay scoped to mutating domains', () => {
     expect(toolAcceptsDryRun('borrow_operating_line')).toBe(true);
     expect(toolAcceptsDryRun('plant_field')).toBe(true);
     expect(toolAcceptsDryRun('get_owner_status')).toBe(false);
     expect(toolAcceptsDryRun('get_observation')).toBe(false);
+  });
+
+  test('get_winter_ration returns a per-head ration read', async () => {
+    const run = await createRun({ seed: 'winter-ration-tool' });
+    const session = createSession(run);
+    const herdId = run.state.livestock[0]?.id;
+    expect(herdId).toBeDefined();
+    const result = await invokeTool(session, 'get_winter_ration', {
+      herdId: herdId ?? '',
+      tMinC: -10,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      ration: { hayKgPerHeadDay: number; beddingKgPerHeadDay: number };
+      enablingTool: string;
+    };
+    expect(data.ration.beddingKgPerHeadDay).toBeGreaterThan(0);
+    expect(data.ration.hayKgPerHeadDay).toBeGreaterThanOrEqual(0);
+    expect(data.enablingTool).toBe('manage_livestock');
   });
 });
 

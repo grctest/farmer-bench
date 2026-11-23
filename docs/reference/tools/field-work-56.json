@@ -1,14 +1,14 @@
 [
   {
-    "name": "order_imagery",
-    "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
+    "name": "plant_transplants",
+    "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
     "domain": "field_work",
-    "action": "order_imagery",
+    "action": "plant_transplants",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "order_imageryInput",
-      "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.",
+      "title": "plant_transplantsInput",
+      "description": "Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -586,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -602,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -862,9 +848,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -955,9 +938,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -969,9 +949,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -986,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "order_imageryOutput",
+      "title": "plant_transplantsOutput",
       "type": "object",
       "properties": {
         "ok": {

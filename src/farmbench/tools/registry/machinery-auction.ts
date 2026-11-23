@@ -3,9 +3,12 @@ import { applyEffects } from '../../engine/effects.ts';
 import { accountBalanceCents } from '../../engine/ledger.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
+  auctionHammerWithReserve,
   auctionMeetsReserve,
   auctionRealisedGrossCents,
   auctionSettlement,
+  fullConditionValueCents,
+  machineBookValueCents,
 } from '../../engine/machinery.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
@@ -153,7 +156,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const bookCents = machine.purchaseCostCents ?? machine.resaleValueCents;
+        // Stable full-condition basis: the engine hammer applies condition
+        // exactly once (the old fallback re-applied it to already-scaled
+        // opening-fleet resale). The engine reserve gates settlement.
+        const bookCents = fullConditionValueCents(machine);
         const realised = auctionRealisedGrossCents({
           bookCents,
           condition: machine.condition,
@@ -163,9 +169,17 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           day: state.clock.day,
           machineId: machine.machineId,
         });
-        if (
-          !auctionMeetsReserve(realised.grossCents, listing.reservePriceCents)
-        ) {
+        const hammer = auctionHammerWithReserve({
+          bookCents,
+          condition: machine.condition,
+          engineHours: machine.engineHours,
+          seed,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          machineId: machine.machineId,
+          reservePriceCents: listing.reservePriceCents ?? null,
+        });
+        if (!hammer.reserveMet) {
           const listings = [...(state.machineAuctions ?? [])];
           listings[index] = {
             ...listing,
@@ -183,6 +197,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               grossCents: realised.grossCents,
               noisePct: realised.noisePct,
               reservePriceCents: listing.reservePriceCents ?? null,
+              reserveMet: false,
+              relistFeeCents: AUCTION_RELIST_COST_CENTS,
               reason: 'reserve_not_met',
             },
           };
@@ -190,9 +206,9 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         // Hammer clears the reserve: settle net of commission + transport.
         const settlement = auctionSettlement(realised.grossCents);
         const proceeds = settlement.netCents;
-        const bookValue = Math.min(
-          bookCents,
-          Math.max(0, accountBalanceCents(state.ledger, 'equipment')),
+        const bookValue = machineBookValueCents(
+          machine,
+          accountBalanceCents(state.ledger, 'equipment'),
         );
         const gainCents = Math.max(0, proceeds - bookValue);
         const lossCents = Math.max(0, bookValue - proceeds);
@@ -268,6 +284,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             bookCents,
             grossCents: settlement.grossCents,
             noisePct: realised.noisePct,
+            reserveMet: auctionMeetsReserve(
+              settlement.grossCents,
+              listing.reservePriceCents,
+            ),
             commissionCents: settlement.commissionCents,
             transportCents: settlement.transportCents,
             proceedsCents: proceeds,

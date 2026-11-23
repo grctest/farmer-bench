@@ -1,14 +1,14 @@
 [
   {
-    "name": "claim_disaster_aid",
-    "description": "Claim feed or grazing disaster aid linked to an active catalog event. The loss must be reported within 30 days with required documents; payment is a provisional per-acre amount with a 45-day lag.",
+    "name": "cancel_ecosystem_enrollment",
+    "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
     "domain": "programs",
-    "action": "claim_disaster_aid",
+    "action": "cancel_ecosystem_enrollment",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "claim_disaster_aidInput",
-      "description": "Claim feed or grazing disaster aid linked to an active catalog event. The loss must be reported within 30 days with required documents; payment is a provisional per-acre amount with a 45-day lag.",
+      "title": "cancel_ecosystem_enrollmentInput",
+      "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,11 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -586,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -602,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -659,6 +645,9 @@
         "reason": {},
         "receivablesCents": {
           "type": "number"
+        },
+        "recordId": {
+          "type": "string"
         },
         "references": {},
         "relativeElevationM": {
@@ -862,9 +851,6 @@
         "toPremisesId": {
           "type": "string"
         },
-        "to_day": {
-          "type": "number"
-        },
         "to_premises_id": {
           "type": "string"
         },
@@ -955,9 +941,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -969,9 +952,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -982,7 +962,7 @@
       }
     },
     "outputSchema": {
-      "title": "claim_disaster_aidOutput",
+      "title": "cancel_ecosystem_enrollmentOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -6,7 +6,7 @@
  * grants twelfth, CRP fifteenth in the Night order.
  */
 
-import { patronageSplitCents } from '../coop.ts';
+import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
 import { coopPatronageCents } from '../coop-system.ts';
 import { applyEffects } from '../effects.ts';
 import { theftDeterrenceFactor } from '../farm-security.ts';
@@ -15,6 +15,29 @@ import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
+/**
+ * Taxable income including cooperative patronage cash. `coop_patronage` is an
+ * income account, so a distribution is taxable when received; tax measurement
+ * should delegate to this list rather than maintain a shorter one.
+ */
+export function taxableIncomeIncludingPatronageCents(state: FarmState): number {
+  const incomeAccounts = [
+    'crop_sales',
+    'livestock_sales',
+    'other_income',
+    'gov_payments',
+    'custom_work',
+    'coop_patronage',
+  ];
+  return Math.max(
+    0,
+    incomeAccounts.reduce(
+      (total, account) => total + accountBalanceCents(state.ledger, account),
+      0,
+    ),
+  );
+}
+
 /** Settles cooperative patronage once per crop year. */
 export function patronageNight(
   state: FarmState,
@@ -35,13 +58,13 @@ export function patronageNight(
       );
       const totalPatronage = coopPatronageCents(eligibleCents, 0.005);
       if (totalPatronage > 0) {
-        const split = patronageSplitCents(totalPatronage, 0.5);
+        const split = patronageSplitCents(totalPatronage, PATRONAGE_CASH_PCT);
         next = applyEffects(
           next,
           [
             {
               type: 'post',
-              memo: 'Cooperative patronage',
+              memo: 'Cooperative patronage (cash)',
               entries: [
                 {
                   accountId: 'cash',
@@ -55,6 +78,26 @@ export function patronageNight(
                 },
               ],
             },
+            ...(split.equityCents > 0
+              ? [
+                  {
+                    type: 'post' as const,
+                    memo: 'Cooperative patronage (allocated equity)',
+                    entries: [
+                      {
+                        accountId: 'coop_equity',
+                        direction: 'debit' as const,
+                        amountCents: split.equityCents,
+                      },
+                      {
+                        accountId: 'owner_equity',
+                        direction: 'credit' as const,
+                        amountCents: split.equityCents,
+                      },
+                    ],
+                  },
+                ]
+              : []),
           ],
           clock,
         );

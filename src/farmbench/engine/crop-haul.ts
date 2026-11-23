@@ -6,10 +6,18 @@ import type {
   WorkOrderState,
 } from './scheduler/work-orders.ts';
 import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Provisional elevator handling fee (cents/bu) for hauled grain. */
 const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
+
+/** Lot fields carried across a haul that are not on the base lot type yet. */
+type HauledGrainLot = InventoryLotState & {
+  originStructureId?: string;
+  buyerId?: string;
+  dryingFeePaidCents?: number;
+};
 
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
 /** Moves a grain lot into elevator storage, posting the handling fee. */
@@ -52,6 +60,41 @@ export function applyHaulWorkOrder(
         }
       : candidate,
   );
+  const source = lot as HauledGrainLot;
+  const receivedLot: HauledGrainLot = {
+    id: `L-${order.id}-ELEV`,
+    productId: lot.productId,
+    quantity: effectData.bushels,
+    unit: lot.unit,
+    valueCents: takeValue,
+    storageStructureId: ELEVATOR_RECEIVING_STRUCTURE_ID,
+    ...(lot.moisturePct === undefined
+      ? {}
+      : { moisturePct: lot.moisturePct }),
+    ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
+    ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+    // Provenance carried through the haul so settlement can price cracked
+    // grain, bin mixing, wet holding and drying credits paid on the farm.
+    ...(lot.harvestReport === undefined
+      ? {}
+      : { harvestReport: lot.harvestReport }),
+    ...(lot.wetHoldingHours === undefined
+      ? {}
+      : { wetHoldingHours: lot.wetHoldingHours }),
+    ...(lot.wetHoldingLimitHours === undefined
+      ? {}
+      : { wetHoldingLimitHours: lot.wetHoldingLimitHours }),
+    ...(source.dryingFeePaidCents === undefined
+      ? {}
+      : { dryingFeePaidCents: source.dryingFeePaidCents }),
+    ...((source.originStructureId ?? lot.storageStructureId) === undefined
+      ? {}
+      : {
+          originStructureId:
+            source.originStructureId ?? lot.storageStructureId,
+        }),
+    buyerId: effectData.dest,
+  };
   return {
     ...state,
     ledger,
@@ -59,21 +102,12 @@ export function applyHaulWorkOrder(
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+    elevator: {
+      tickets: (state.elevator?.tickets ?? 0) + 1,
+    },
     inventory: [
       ...inventory.filter((candidate) => candidate.quantity > 1e-9),
-      {
-        id: `L-${order.id}-ELEV`,
-        productId: lot.productId,
-        quantity: effectData.bushels,
-        unit: lot.unit,
-        valueCents: takeValue,
-        storageStructureId: ELEVATOR_RECEIVING_STRUCTURE_ID,
-        ...(lot.moisturePct === undefined
-          ? {}
-          : { moisturePct: lot.moisturePct }),
-        ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
-        ...(lot.grade === undefined ? {} : { grade: lot.grade }),
-      },
+      receivedLot,
     ],
   };
 }

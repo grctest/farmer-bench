@@ -1,14 +1,14 @@
 [
   {
-    "name": "install_wildlife_control",
-    "description": "Buy and install one physical or deterrent wildlife control on a field. Returns cost and the bounded record; efficacy decays and controls expire.",
+    "name": "scout_wildlife",
+    "description": "Buy a vertebrate-pest scouting visit for one field. Charges the standard scouting fee, returns a noisy per-species pressure estimate, and appends a bounded wildlife observation. Hidden pressure is never published.",
     "domain": "field_work",
-    "action": "install_wildlife_control",
+    "action": "scout_wildlife",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "install_wildlife_controlInput",
-      "description": "Buy and install one physical or deterrent wildlife control on a field. Returns cost and the bounded record; efficacy decays and controls expire.",
+      "title": "scout_wildlifeInput",
+      "description": "Buy a vertebrate-pest scouting visit for one field. Charges the standard scouting fee, returns a noisy per-species pressure estimate, and appends a bounded wildlife observation. Hidden pressure is never published.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -157,12 +157,6 @@
           "type": "string"
         },
         "contract_id": {
-          "type": "string"
-        },
-        "controlId": {
-          "type": "string"
-        },
-        "control_id": {
           "type": "string"
         },
         "correlationGroup": {},
@@ -521,6 +515,7 @@
           "type": "string"
         },
         "nitrogenTiming": {},
+        "noiseMultiplier": {},
         "notes": {},
         "noticeId": {
           "type": "string"
@@ -992,7 +987,7 @@
       }
     },
     "outputSchema": {
-      "title": "install_wildlife_controlOutput",
+      "title": "scout_wildlifeOutput",
       "type": "object",
       "properties": {
         "ok": {

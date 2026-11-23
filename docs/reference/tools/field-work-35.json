@@ -1,14 +1,14 @@
 [
   {
-    "name": "process_value_added_batch",
-    "description": "Consume one raw kg lot on an owned line and mint a graded finished lot. Charges labour and energy; finished goods spoil after their shelf life. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), then sell the finished lot with sell_direct or sell_product.",
+    "name": "build_protected_structure",
+    "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
     "domain": "field_work",
-    "action": "process_value_added_batch",
+    "action": "build_protected_structure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "process_value_added_batchInput",
-      "description": "Consume one raw kg lot on an owned line and mint a graded finished lot. Charges labour and energy; finished goods spoil after their shelf life. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), then sell the finished lot with sell_direct or sell_product.",
+      "title": "build_protected_structureInput",
+      "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,7 +190,6 @@
         "crystallized": {
           "type": "boolean"
         },
-        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -352,9 +351,6 @@
         "fromDay": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
-        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -455,14 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
-        "limit": {},
         "lineId": {
-          "type": "string"
-        },
-        "line_id": {
-          "type": "string"
-        },
-        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -589,9 +578,6 @@
         "premisesId": {
           "type": "string"
         },
-        "premises_id": {
-          "type": "string"
-        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -605,9 +591,6 @@
           "type": "string"
         },
         "product_id": {
-          "type": "string"
-        },
-        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -836,6 +819,7 @@
         "storageBookedLb": {
           "type": "number"
         },
+        "structureKind": {},
         "supersOn": {
           "type": "boolean"
         },
@@ -864,9 +848,6 @@
         },
         "toPremisesId": {
           "type": "string"
-        },
-        "to_day": {
-          "type": "number"
         },
         "to_premises_id": {
           "type": "string"
@@ -958,9 +939,6 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
-        },
         "workerId": {
           "type": "string"
         },
@@ -972,9 +950,6 @@
           "type": "number"
         },
         "yearIndex": {},
-        "year_index": {
-          "type": "number"
-        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -989,7 +964,7 @@
       }
     },
     "outputSchema": {
-      "title": "process_value_added_batchOutput",
+      "title": "build_protected_structureOutput",
       "type": "object",
       "properties": {
         "ok": {

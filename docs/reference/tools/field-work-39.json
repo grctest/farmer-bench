@@ -1,14 +1,14 @@
 [
   {
-    "name": "schedule_irrigation",
-    "description": "Propose an irrigation pass from a noisy soil-moisture reading. An installed soil probe narrows the error; the exact hidden moisture is never revealed.",
+    "name": "set_variable_irrigation",
+    "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
     "domain": "field_work",
-    "action": "schedule_irrigation",
+    "action": "set_variable_irrigation",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_irrigationInput",
-      "description": "Propose an irrigation pass from a noisy soil-moisture reading. An installed soil probe narrows the error; the exact hidden moisture is never revealed.",
+      "title": "set_variable_irrigationInput",
+      "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -620,6 +620,7 @@
         "rate_card_id": {
           "type": "string"
         },
+        "rates": {},
         "rationId": {
           "type": "string"
         },
@@ -963,7 +964,7 @@
       }
     },
     "outputSchema": {
-      "title": "schedule_irrigationOutput",
+      "title": "set_variable_irrigationOutput",
       "type": "object",
       "properties": {
         "ok": {

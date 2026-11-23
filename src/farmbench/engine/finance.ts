@@ -1,6 +1,7 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
+import { adjustNeighbourStanding } from './community.ts';
 import {
   CREDIT_DISBURSEMENT_KIND,
   CREDIT_LOAN_PREFIX,
@@ -17,13 +18,211 @@ import {
   pledgedCollateralHeadroomCents,
 } from './credit.ts';
 import { applyEffects } from './effects.ts';
+import { accountBalanceCents } from './ledger.ts';
 import {
   COLLATERAL_PLEDGE_PENDING_PREFIX,
   isCollateralPledged,
   pendingPledgeFor,
   recordCollateralPledge,
 } from './lender.ts';
+import {
+  adjustReputation,
+  COUNTERPARTY,
+  getReputationScore,
+  recordSaleReputation,
+} from './reputation.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
+
+/** A published custom-work offer posted on the programs application seam. */
+export interface CustomWorkOffer {
+  readonly offerId: string;
+  readonly rateCents: number;
+  readonly units: number;
+  readonly licenceRequired: boolean;
+}
+
+/** Reads the offers published by `post_custom_offer` from farm state. */
+export function publishedCustomWorkOffers(
+  state: FarmState,
+): readonly CustomWorkOffer[] {
+  return (state.programsState?.applications ?? [])
+    .filter((entry) => entry.startsWith('custom_offer:'))
+    .flatMap((entry) => {
+      const parts = entry.split(':');
+      if (parts.length !== 5) return [];
+      const rateCents = Number(parts[2]);
+      const units = Number(parts[3]);
+      if (!Number.isSafeInteger(rateCents) || !Number.isSafeInteger(units)) {
+        return [];
+      }
+      return [
+        {
+          offerId: parts[1] ?? '',
+          rateCents,
+          units,
+          licenceRequired: parts[4] === '1',
+        },
+      ];
+    });
+}
+
+/**
+ * Resolves custom-work rate/units only against a published offer. Caller
+ * supplied rate/units are never a fallback; without an offer the call is
+ * rejected with `NO_OFFER`.
+ */
+export function resolvePublishedCustomWorkRates(
+  state: FarmState,
+  input: {
+    readonly offerId?: string;
+    readonly rateCents?: number;
+    readonly units?: number;
+  },
+):
+  | {
+      readonly ok: true;
+      readonly offer: CustomWorkOffer;
+      readonly source: 'published_offer';
+      readonly ignoredCallerArgs: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'NO_OFFER';
+      readonly data: Record<string, unknown>;
+    } {
+  const offers = publishedCustomWorkOffers(state);
+  const offer =
+    input.offerId === undefined
+      ? undefined
+      : offers.find((candidate) => candidate.offerId === input.offerId);
+  if (offer === undefined) {
+    return {
+      ok: false,
+      code: 'NO_OFFER',
+      data: {
+        reason: 'a published custom-work offer is required',
+        offerId: input.offerId ?? null,
+        publishedOffers: offers.map((candidate) => candidate.offerId),
+      },
+    };
+  }
+  if (offer.licenceRequired) {
+    const licensed = (state.programsState?.applications ?? []).includes(
+      'custom_work_licence',
+    );
+    if (!licensed) {
+      return {
+        ok: false,
+        code: 'NO_OFFER',
+        data: {
+          reason: 'custom_work_licence_required',
+          offerId: offer.offerId,
+        },
+      };
+    }
+  }
+  const ignoredCallerArgs = [
+    ...(input.rateCents === undefined ? [] : ['rateCents']),
+    ...(input.units === undefined ? [] : ['units']),
+  ];
+  return { ok: true, offer, source: 'published_offer', ignoredCallerArgs };
+}
+
+/**
+ * Posts late/failed custom-work liability as a real loss even when the phase
+ * cap has consumed all payable income. Cash pays first; any remainder stays as
+ * accounts payable so the claim cannot silently disappear.
+ */
+export function postCustomWorkLateLiability(
+  state: FarmState,
+  postingClock: FarmState['clock'],
+  liabilityCents: number,
+  memo = 'Custom work late liability',
+): FarmState {
+  if (!Number.isFinite(liabilityCents) || liabilityCents <= 0) return state;
+  const total = Math.round(liabilityCents);
+  const cashPaidCents = Math.min(total, Math.max(0, state.finance.cashCents));
+  const unpaidCents = total - cashPaidCents;
+  const posted = applyEffects(
+    state,
+    [
+      {
+        type: 'post',
+        memo,
+        entries: [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: total,
+          },
+          ...(cashPaidCents > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'credit' as const,
+                  amountCents: cashPaidCents,
+                },
+              ]
+            : []),
+          ...(unpaidCents > 0
+            ? [
+                {
+                  accountId: 'accounts_payable',
+                  direction: 'credit' as const,
+                  amountCents: unpaidCents,
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+    postingClock,
+  );
+  return {
+    ...posted,
+    finance: {
+      ...posted.finance,
+      cashCents: accountBalanceCents(posted.ledger, 'cash'),
+    },
+  };
+}
+
+/**
+ * Routes a custom-work standing hit to a sale-priced counterparty and to
+ * community neighbour standing, so late work reaches real prices and terms.
+ */
+export function applyCustomWorkStandingHit(
+  state: FarmState,
+  postingClock: FarmState['clock'],
+  clientId: string,
+  hit: number,
+  reason = 'custom work completed late',
+): FarmState {
+  const buyerId = COUNTERPARTY.contractor;
+  const withBuyer = adjustReputation(state, buyerId, -Math.abs(hit), reason);
+  const canonical = clientId.startsWith('neighbour:')
+    ? clientId.slice('neighbour:'.length)
+    : clientId;
+  return adjustNeighbourStanding(
+    withBuyer,
+    canonical,
+    -Math.abs(hit),
+    postingClock,
+  );
+}
+
+/** Records timely custom work as a sale so standing feeds price multipliers. */
+export function recordCustomWorkSale(
+  state: FarmState,
+  revenueCents: number,
+): FarmState {
+  return recordSaleReputation(state, COUNTERPARTY.contractor, revenueCents);
+}
+
+/** Authoritative buyer score after a custom-work standing change. */
+export function customWorkBuyerStanding(state: FarmState): number {
+  return getReputationScore(state, COUNTERPARTY.contractor);
+}
 
 // @lat: [[finance#Finance and capital#Credit and debt]]
 /** Borrows against the operating line and posts the cash/debt entries. */

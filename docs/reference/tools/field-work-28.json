@@ -1,14 +1,14 @@
 [
   {
-    "name": "manage_greenhouse",
-    "description": "Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.",
+    "name": "manage_sprayer",
+    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
     "domain": "field_work",
-    "action": "manage_greenhouse",
+    "action": "manage_sprayer",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_greenhouseInput",
-      "description": "Protected cultivation: enable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals, or read climate status. Unmanaged structures keep the flat frost buffer.",
+      "title": "manage_sprayerInput",
+      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -40,6 +40,12 @@
           }
         },
         "animal_id": {
+          "type": "string"
+        },
+        "apiaryId": {
+          "type": "string"
+        },
+        "apiary_id": {
           "type": "string"
         },
         "appealDay": {
@@ -450,6 +456,7 @@
         "latitudeDeg": {
           "type": "number"
         },
+        "legal": {},
         "licenceGranted": {},
         "lineId": {
           "type": "string"
@@ -683,12 +690,14 @@
         "sessionId": {
           "type": "string"
         },
-        "setpointC": {},
         "severity": {},
         "shadePct": {
           "type": "number"
         },
         "shares": {},
+        "shelfLifeDays": {
+          "type": "number"
+        },
         "shelterKind": {
           "type": "string"
         },
@@ -964,7 +973,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_greenhouseOutput",
+      "title": "manage_sprayerOutput",
       "type": "object",
       "properties": {
         "ok": {

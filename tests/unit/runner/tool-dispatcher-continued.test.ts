@@ -7,6 +7,7 @@ import {
   assertLedgerBalanced,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { dealerRepairQuoteCents } from '../../../src/farmbench/engine/machinery.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
@@ -203,10 +204,22 @@ describe('tool dispatcher', () => {
       },
     };
 
-    const sold = await invokeTool(session, 'sell_spot', {
+    const priced = await invokeTool(session, 'sell_spot', {
       crop: 'dry_bean',
       quantity: 4,
       priceCentsPerUnit: 1_000_000,
+    });
+    // Caller price marks cannot set the engine-controlled commercial quote.
+    expect(priced.code).toBe('INVALID_SALE');
+    expect(priced.data).toMatchObject({
+      rejectionCode: 'CALLER_PRICING_IGNORED',
+      ignoredArgs: ['priceCentsPerUnit'],
+      field: 'priceCentsPerUnit',
+    });
+
+    const sold = await invokeTool(session, 'sell_spot', {
+      crop: 'dry_bean',
+      quantity: 4,
     });
 
     expect(sold.code).toBe('OK');
@@ -497,6 +510,12 @@ describe('tool dispatcher', () => {
       grossCents: 2_100_000,
       commissionCents: 63_000,
       transportCents: 15_000,
+      ageYears: 0,
+      bookValueCents: 2_800_000,
+      fullConditionValueCents: 2_800_000,
+      conditionAppliedCents: 2_800_000,
+      gainCents: 0,
+      lossCents: 778_000,
     });
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(
@@ -634,11 +653,10 @@ describe('tool dispatcher', () => {
     expect(session.run.state.machinery.machines[0]?.resaleValueCents).toBe(
       machine.fullConditionValueCents,
     );
+    // The dealer charge is struck on the machine's current condition-scaled
+    // resale basis, not its full-condition value, so cash and NAV agree.
     expect(accountBalanceCents(session.run.state.ledger, 'repairs')).toBe(
-      Math.round(
-        (machine.fullConditionValueCents ?? machine.resaleValueCents) *
-          ((100 - machine.condition) / 100),
-      ),
+      dealerRepairQuoteCents(machine, 100 - machine.condition, false),
     );
 
     session.run = {

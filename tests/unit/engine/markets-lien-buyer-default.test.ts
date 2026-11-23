@@ -258,11 +258,16 @@ describe('buyer-side default on deferred_pay receivables', () => {
     const clock = { ...marked.clock, day: 35, phase: 'evening' as const };
     const next = settleDueForwardContracts({ ...marked, clock }, clock);
     const session = createSession({ ...run, state: next });
-    // Blacklisted buyers appeal through the same tool as seller defaults.
+    // Blacklisted buyers appeal through the same tool as seller defaults;
+    // the recorded buyer_default marker backs the required evidence argument.
     const appeal = await invokeTool(session, 'appeal_contract_default', {
       buyer: 'spot_elevator',
+      evidence: 'buyer default on deferred payment FWD-0-10-0001',
     });
     expect(appeal.code).toBe('OK');
+    expect(
+      session.run.state.programsState?.applications ?? [],
+    ).not.toContain('buyer_default:FWD-0-10-0001');
   });
 });
 

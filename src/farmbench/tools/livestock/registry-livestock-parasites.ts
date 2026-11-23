@@ -6,9 +6,11 @@ import { recordTreatment } from '../../engine/livestock-health.ts';
 import {
   drenchEfficacy,
   FLY_WINDOW_DAYS,
+  flyWindowId,
   recordFootbath,
 } from '../../engine/livestock-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
   stringArg,
@@ -238,7 +240,15 @@ export function handleParasiteActions(
   }
 
   if (action === 'fly_control') {
-    const windowId = `FLY-${state.clock.yearIndex}-summer`;
+    const seedValue =
+      typeof context?.seed === 'string' ? context.seed : 'farmbench';
+    const wx = weatherForRunDay({
+      seed: seedValue,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    const windowId = flyWindowId(state.clock.yearIndex, wx.tMaxC);
     const flyControlDay = state.clock.yearIndex * 365 + state.clock.day;
     const feeCents = Math.max(500, herd.head * 50);
     if (state.finance.cashCents < feeCents) {

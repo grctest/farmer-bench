@@ -281,7 +281,7 @@ describe('cross-file note regressions', () => {
     );
   });
 
-  test('land enterprises appear in NAV and forced liquidation', async () => {
+  test('land enterprise payments are not double-counted as NAV receivables', async () => {
     const state = await base();
     const enrolled: FarmState = {
       ...state,
@@ -305,7 +305,7 @@ describe('cross-file note regressions', () => {
       },
     };
     const plainReceivables = computeNav(state).receivables;
-    expect(computeNav(enrolled).receivables - plainReceivables).toBe(260_000);
+    expect(computeNav(enrolled).receivables - plainReceivables).toBe(0);
     expect(forcedLiquidationBreakdown(enrolled).receivables).toBe(
       computeNav(enrolled).receivables,
     );

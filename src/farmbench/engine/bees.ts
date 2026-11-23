@@ -138,10 +138,51 @@ export interface ApiaryState {
   readonly storageLossPct?: number;
 }
 
+/** Minimum colony population before a split leaves both halves viable. */
+export const SPLIT_MIN_POPULATION = 10_000;
+
+/** Minimum stored syrup (kg) before a split leaves both halves fed. */
+export const SPLIT_MIN_SYRUP_KG = 5;
+
+/** Mite load above which a colony carries material winter-loss risk. */
+export const WINTER_RISK_MITE_THRESHOLD = 0.25;
+
+/** Banded winter-loss risk derived from persisted colony and store seam state. */
+export type WinterRiskBand = 'low' | 'medium' | 'high';
+
+/**
+ * Deterministic split readiness from existing ApiaryState only: a queenright,
+ * populous colony outside a treatment withdrawal window with syrup to spare.
+ */
+export function deriveSplitReady(entry: ApiaryState, ticks: number): boolean {
+  return (
+    entry.queenStatus === 'queenright' &&
+    entry.colony.population >= SPLIT_MIN_POPULATION &&
+    (entry.honeyWithdrawalUntilTick === undefined ||
+      entry.honeyWithdrawalUntilTick <= ticks) &&
+    (entry.syrupReserveKg ?? 0) >= SPLIT_MIN_SYRUP_KG
+  );
+}
+
+/** Bounded winter-loss risk from feed reserve, recorded deficit, mites and survivors. */
+export function deriveWinterRisk(entry: ApiaryState): WinterRiskBand {
+  const reserveKg = (entry.syrupReserveKg ?? 0) + entry.colony.honeyKg;
+  const feedShort = reserveKg <= 0 || (entry.winterFeedDeficitKg ?? 0) > 0;
+  const mites = entry.colony.miteLevel > WINTER_RISK_MITE_THRESHOLD;
+  const survivors =
+    entry.springSurvivors !== undefined && entry.springSurvivors <= 0;
+  const score = Number(feedShort) + Number(mites) + Number(survivors);
+  return score >= 2 ? 'high' : score === 1 ? 'medium' : 'low';
+}
+
 /** Persisted honey-buyer standing and its inputs. */
 export interface ApiaryBuyerStandingState {
   readonly score: number;
   readonly band: 'preferred' | 'reliable' | 'watch' | 'suspended';
+  /** Persisted band premium so standing helpers need no catalog lookup. */
+  readonly premiumPct?: number;
+  /** Persisted inspection cadence derived from the same band. */
+  readonly inspectionFrequency?: number;
   readonly deliveredContracts?: number;
   readonly missedContracts?: number;
   readonly residueViolations?: number;
@@ -210,6 +251,8 @@ export function derivedApiaryBuyerStanding(
   return {
     score: standing.score,
     band: standing.band,
+    premiumPct: standing.premiumPct,
+    inspectionFrequency: standing.inspectionFrequency,
     deliveredContracts,
     missedContracts,
     residueViolations,
@@ -569,6 +612,7 @@ export function apiaryAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly requires?: string;
+  readonly enablingTool?: string;
 }[] {
   const alerts: {
     id: string;
@@ -576,6 +620,7 @@ export function apiaryAlerts(state: FarmState): readonly {
     message: string;
     severity: 'low' | 'medium' | 'high';
     requires?: string;
+    enablingTool?: string;
   }[] = [];
   if (state.apiary.length > 0 && !apiaryBloomActive(state.clock.day)) {
     alerts.push({
@@ -660,6 +705,15 @@ export function apiaryAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `${colony.id} honey is inside a treatment withdrawal window`,
         severity: 'medium',
+      });
+    }
+    if (deriveSplitReady(entry, state.clock.ticks)) {
+      alerts.push({
+        id: `apiary:split:${colony.id}`,
+        kind: 'event',
+        message: `${colony.id} is queenright with stores: split the colony (manage_bees action=split)`,
+        severity: 'low',
+        enablingTool: 'manage_bees action=split',
       });
     }
   }

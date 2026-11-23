@@ -2,6 +2,36 @@
 import { PHASES, type Phase } from './clock.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 
+/**
+ * Calibrated mean thermal GDD accrued per calendar day (degree-days/day).
+ * Matches the replant-window default GDD rate so calendar projections share
+ * one calibration without importing the zone module from phenology.
+ */
+export const CALIBRATED_DAILY_GDD = 12;
+
+/** Deterministic calendar day of flowering onset for a planted stand. */
+export function predictedFloweringDayFor(input: {
+  readonly plantingDay: number;
+  readonly gddTarget: number;
+  readonly dailyGdd?: number;
+}): number {
+  if (
+    !Number.isSafeInteger(input.plantingDay) ||
+    input.plantingDay < 1 ||
+    input.plantingDay > 365
+  ) {
+    throw new RangeError('planting day is invalid');
+  }
+  if (!Number.isFinite(input.gddTarget) || input.gddTarget <= 0) {
+    throw new RangeError('crop GDD target must be finite and positive');
+  }
+  const dailyGdd = input.dailyGdd ?? CALIBRATED_DAILY_GDD;
+  if (!Number.isFinite(dailyGdd) || dailyGdd <= 0) {
+    throw new RangeError('daily GDD must be finite and positive');
+  }
+  return input.plantingDay + Math.round(input.gddTarget / dailyGdd);
+}
+
 /** Named crop stage variant used across phenology. */
 export type CropStage =
   | 'planted'
@@ -30,6 +60,8 @@ export interface CropStand {
   readonly gddTarget: number;
   readonly plantingDay: number;
   readonly plantingYear: number;
+  /** Calendar day flowering is projected from planting day and GDD target. */
+  readonly predictedFloweringDay?: number;
   readonly stage: CropStage;
   readonly gddAccrued: number;
   readonly dailyQuality: number;
@@ -192,6 +224,10 @@ export function createCropStand(input: CropStandInput): CropStand {
   return {
     ...input,
     stage: 'planted',
+    predictedFloweringDay: predictedFloweringDayFor({
+      plantingDay: input.plantingDay,
+      gddTarget: input.gddTarget,
+    }),
     gddAccrued: 0,
     dailyQuality: 1,
     cumulativeQuality: 1,
@@ -321,6 +357,10 @@ export function advanceCropStandTick(
   const updated: CropStand = {
     ...stand,
     gddAccrued,
+    predictedFloweringDay: predictedFloweringDayFor({
+      plantingDay: stand.plantingDay,
+      gddTarget: stand.gddTarget,
+    }),
     stage: stageForGdd(gddAccrued, stand.gddTarget),
     qualityAccumulator: accumulator,
   };

@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_land_enterprise_status",
-    "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+    "name": "honour_land_enterprise_duty",
+    "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
     "domain": "operations",
-    "action": "get_land_enterprise_status",
-    "phase": "*",
+    "action": "honour_land_enterprise_duty",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_land_enterprise_statusInput",
-      "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+      "title": "honour_land_enterprise_dutyInput",
+      "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -253,12 +253,24 @@
         "durationDays": {
           "type": "number"
         },
+        "dutyCode": {
+          "type": "string"
+        },
+        "duty_code": {
+          "type": "string"
+        },
         "ebitdaCents": {
           "type": "number"
         },
         "election": {},
         "endDay": {
           "type": "number"
+        },
+        "enrollmentId": {
+          "type": "string"
+        },
+        "enrollment_id": {
+          "type": "string"
         },
         "enterpriseId": {
           "type": "string"
@@ -963,7 +975,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_land_enterprise_statusOutput",
+      "title": "honour_land_enterprise_dutyOutput",
       "type": "object",
       "properties": {
         "ok": {

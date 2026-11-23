@@ -30,6 +30,7 @@ import {
   beeHazardYieldFactor,
   forageMaturityFeedFactor,
   fusariumTimingAdjustment,
+  grainTestWeightBand,
   harvestQualityOverlay,
   maltingBarleyQuality,
   potatoBlightTimingAdjustment,
@@ -1088,6 +1089,12 @@ function applyHarvestCompletion(
     frostFactor *
     workerSkillFactor(state, order.operatorId);
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
+  // One realized test-weight measurement drives both the grade bands and the
+  // value stored on the lot, so the graded price can be traced back to it.
+  const testWeightBand = grainTestWeightBand(
+    crop.id,
+    stand.cumulativeQuality,
+  );
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,
@@ -1099,8 +1106,9 @@ function applyHarvestCompletion(
       combineQuantityFactor,
     unit: stand.yieldUnit,
     moisturePct: harvestMoisturePct,
-    // Provisional test weight from stand quality; drives grade-linked payout.
-    // Calibrated per-crop test-weight curves are open.
+    // The realized per-crop test weight is stored on the lot and used for the
+    // grade bands; readGrainLotQuality exposes it to downstream tools.
+    testWeight: testWeightBand.testWeightLbPerBu,
     grade: phiViolated
       ? 'sample'
       : (crackedDowngrade ??
@@ -1111,7 +1119,9 @@ function applyHarvestCompletion(
           ? null
           : harvestGrade(
               harvestMoisturePct,
-              54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality)),
+              testWeightBand.testWeightLbPerBu,
+              15.5,
+              testWeightBand.minTestWeightLbPerBu,
             ))),
     valueCentsPerUnit: Math.round(
       crop.base_price.amount_cents * settledValueFactor,
@@ -1132,6 +1142,7 @@ function applyHarvestCompletion(
       ...(maltingProteinPct === undefined
         ? {}
         : { proteinPct: maltingProteinPct }),
+      ...(phiViolated ? { phiViolated: true } : {}),
       ...(crop.id === 'barley'
         ? { germinationPct: harvestGerminationPct }
         : {}),
@@ -1169,10 +1180,16 @@ function applyHarvestCompletion(
         : { limeStatusAtHarvest: field.lime.status }),
     },
   });
+  const realizedQualityLot = {
+    ...baseLot,
+    ...(maltingProteinPct === undefined
+      ? {}
+      : { proteinPct: maltingProteinPct }),
+  };
   const lot =
     quality.quality === undefined
-      ? baseLot
-      : { ...baseLot, storageQuality: quality.quality };
+      ? realizedQualityLot
+      : { ...realizedQualityLot, storageQuality: quality.quality };
   const harvestResidueKgHa = residueKgHaForHarvest(
     crop.id,
     harvestedYieldPerAcre,

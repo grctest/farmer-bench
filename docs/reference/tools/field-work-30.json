@@ -1,14 +1,14 @@
 [
   {
-    "name": "build_postharvest_line",
-    "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+    "name": "manage_harvest",
+    "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.",
     "domain": "field_work",
-    "action": "build_postharvest_line",
+    "action": "manage_harvest",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_postharvest_lineInput",
-      "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+      "title": "manage_harvestInput",
+      "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -98,6 +98,15 @@
         "capacityBuPerHour": {
           "type": "number"
         },
+        "cartCapacityBu": {
+          "type": "number"
+        },
+        "cartId": {
+          "type": "string"
+        },
+        "cart_id": {
+          "type": "string"
+        },
         "certificateId": {
           "type": "string"
         },
@@ -176,7 +185,13 @@
         "creep_zone_warmed": {
           "type": "boolean"
         },
+        "crewId": {
+          "type": "string"
+        },
         "crewSize": {},
+        "crew_id": {
+          "type": "string"
+        },
         "crop": {},
         "cropId": {
           "type": "string"
@@ -191,6 +206,9 @@
           "type": "boolean"
         },
         "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
           "type": "number"
         },
         "daysLate": {},
@@ -327,6 +345,7 @@
           },
           "additionalProperties": true
         },
+        "fate": {},
         "feeCentsPerUnit": {},
         "fieldId": {
           "type": "string"
@@ -454,7 +473,6 @@
         "lineId": {
           "type": "string"
         },
-        "lineKind": {},
         "locationM": {},
         "loggedActions": {
           "type": "array",
@@ -964,7 +982,7 @@
       }
     },
     "outputSchema": {
-      "title": "build_postharvest_lineOutput",
+      "title": "manage_harvestOutput",
       "type": "object",
       "properties": {
         "ok": {

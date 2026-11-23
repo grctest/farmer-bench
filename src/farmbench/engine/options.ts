@@ -2,6 +2,21 @@
 import type { OptionContractDefinition } from '../catalog/schemas.ts';
 import type { OptionsPositionState } from './state/types.ts';
 
+declare module './state/advanced-systems-state.ts' {
+  interface OptionsPositionState {
+    /** Persisted engine mark from the last nightly mark-to-market. */
+    readonly markValueCents?: number;
+    /** Engine underlying price used for the persisted mark. */
+    readonly markPriceCents?: number;
+    /** Crop-year index of the persisted mark. */
+    readonly markYearIndex?: number;
+    /** Crop-year day of the persisted mark. */
+    readonly markDay?: number;
+    /** Optional price floor for a structured-marketing settlement. */
+    readonly floorPriceCentsPerUnit?: number;
+  }
+}
+
 /** Structured option open input exchanged between options callers. */
 export interface OptionOpenInput {
   readonly id: string;
@@ -13,6 +28,12 @@ export interface OptionOpenInput {
   readonly openedDay: number;
   readonly expiresYearIndex?: number;
   readonly expiresDay?: number;
+  /** Engine underlying close; when supplied the premium includes intrinsic and time value. */
+  readonly underlyingPriceCents?: number;
+  /** Volatility used for the time-value component. */
+  readonly volatilityPct?: number;
+  /** Optional price floor for a structured-marketing position. */
+  readonly floorPriceCentsPerUnit?: number;
 }
 
 /** Structured option settlement exchanged between options callers. */
@@ -23,9 +44,8 @@ export interface OptionSettlement {
   readonly reason: 'exercised' | 'expired' | 'closed';
 }
 
-// @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
-/** Option premium per underlying unit from the published catalog percentage. */
-export function optionPremiumCentsPerUnit(
+/** Flat catalog premium used as the documented floor for a live quote. */
+export function optionCatalogPremiumCentsPerUnit(
   contract: OptionContractDefinition,
   strikeCentsPerUnit: number,
 ): number {
@@ -36,15 +56,97 @@ export function optionPremiumCentsPerUnit(
   );
 }
 
+/**
+ * Engine option quote: intrinsic value at the live underlying close plus the
+ * remaining sqrt-of-time value, floored by the published catalog percentage.
+ * Caller marks never enter; the underlying price must come from market state.
+ */
+export function quoteOptionPremiumCents(input: {
+  readonly contract: OptionContractDefinition;
+  readonly strikeCentsPerUnit: number;
+  readonly underlyingPriceCents: number;
+  readonly daysRemaining: number;
+  readonly volatilityPct?: number;
+}): number {
+  const catalogFloor = optionCatalogPremiumCentsPerUnit(
+    input.contract,
+    input.strikeCentsPerUnit,
+  );
+  if (
+    !Number.isFinite(input.underlyingPriceCents) ||
+    input.underlyingPriceCents < 0
+  ) {
+    throw new RangeError('option underlying price must be finite non-negative');
+  }
+  if (!Number.isFinite(input.daysRemaining) || input.daysRemaining < 0) {
+    throw new RangeError('option days remaining must be finite non-negative');
+  }
+  const intrinsic =
+    input.contract.kind === 'call'
+      ? Math.max(0, input.underlyingPriceCents - input.strikeCentsPerUnit)
+      : Math.max(0, input.strikeCentsPerUnit - input.underlyingPriceCents);
+  const volatility = input.volatilityPct ?? 20;
+  // Reuse the published time-value helper on a unit long position so the
+  // premium decays with the same sqrt-of-time curve as the nightly mark.
+  const timeValue = optionTimeValueCents(
+    {
+      premiumCentsPerUnit: catalogFloor,
+      quantity: 1,
+      side: 'long',
+      openedYearIndex: 0,
+      openedDay: 1,
+      expiresYearIndex: 0,
+      expiresDay: 365,
+    },
+    0,
+    Math.max(1, 365 - Math.min(365, input.daysRemaining)),
+    volatility,
+  );
+  return Math.max(catalogFloor, Math.round(intrinsic + timeValue));
+}
+
+// @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
+/**
+ * Option premium per underlying unit. The two-argument form keeps the published
+ * catalog fallback; supplying the engine close and days-to-expiry adds
+ * intrinsic and time value through `quoteOptionPremiumCents`.
+ */
+export function optionPremiumCentsPerUnit(
+  contract: OptionContractDefinition,
+  strikeCentsPerUnit: number,
+  underlyingPriceCents?: number,
+  daysRemaining?: number,
+  volatilityPct?: number,
+): number {
+  if (underlyingPriceCents === undefined || daysRemaining === undefined) {
+    return optionCatalogPremiumCentsPerUnit(contract, strikeCentsPerUnit);
+  }
+  return quoteOptionPremiumCents({
+    contract,
+    strikeCentsPerUnit,
+    underlyingPriceCents,
+    daysRemaining,
+    ...(volatilityPct === undefined ? {} : { volatilityPct }),
+  });
+}
+
 /** Total premium paid by a long or received by a short. */
 export function optionPremiumTotalCents(
   contract: OptionContractDefinition,
   strikeCentsPerUnit: number,
   quantity: number,
+  underlyingPriceCents?: number,
+  daysRemaining?: number,
+  volatilityPct?: number,
 ): number {
   return (
-    optionPremiumCentsPerUnit(contract, strikeCentsPerUnit) *
-    requirePositiveQuantity(quantity)
+    optionPremiumCentsPerUnit(
+      contract,
+      strikeCentsPerUnit,
+      underlyingPriceCents,
+      daysRemaining,
+      volatilityPct,
+    ) * requirePositiveQuantity(quantity)
   );
 }
 
@@ -68,12 +170,20 @@ export function openOptionPosition(
   input: OptionOpenInput,
 ): OptionsPositionState {
   const quantity = requirePositiveQuantity(input.quantity);
+  const expiresYearIndex = input.expiresYearIndex ?? input.openedYearIndex;
+  const expiresDay = input.expiresDay ?? input.contract.expiry_day;
+  const daysRemaining = Math.max(
+    0,
+    (expiresYearIndex - input.openedYearIndex) * 365 +
+      (expiresDay - input.openedDay),
+  );
   const premiumCentsPerUnit = optionPremiumCentsPerUnit(
     input.contract,
     input.strikeCentsPerUnit,
+    input.underlyingPriceCents,
+    daysRemaining,
+    input.volatilityPct,
   );
-  const expiresYearIndex = input.expiresYearIndex ?? input.openedYearIndex;
-  const expiresDay = input.expiresDay ?? input.contract.expiry_day;
   if (
     !isYear(input.openedYearIndex) ||
     !isDay(input.openedDay) ||
@@ -110,6 +220,9 @@ export function openOptionPosition(
     expiresDay,
     status: 'open',
     ...(marginCents > 0 ? { marginCents } : {}),
+    ...(input.floorPriceCentsPerUnit === undefined
+      ? {}
+      : { floorPriceCentsPerUnit: input.floorPriceCentsPerUnit }),
   };
 }
 
@@ -180,6 +293,44 @@ export function optionMarkValueCents(
     optionIntrinsicValueCents(position, underlyingPriceCents) +
     optionTimeValueCents(position, yearIndex, day)
   );
+}
+
+/**
+ * Option-specific maintenance margin share of underlying notional. Set above
+ * the 15–18% posted margin so a modest adverse underlying move can trigger a
+ * real margin call through `optionMarginCallCents`.
+ */
+export const OPTION_MAINTENANCE_MARGIN_RATE = 0.2;
+
+/** Maintenance percentage passed to the option margin-call helper. */
+export function optionMaintenanceMarginPct(): number {
+  return OPTION_MAINTENANCE_MARGIN_RATE * 100;
+}
+
+/**
+ * Persisted nightly mark record for an option position, derived solely from
+ * the engine close and the calendar.
+ */
+export function optionNightMark(input: {
+  readonly position: OptionsPositionState;
+  readonly underlyingPriceCents: number;
+  readonly yearIndex: number;
+  readonly day: number;
+}): Pick<
+  OptionsPositionState,
+  'markValueCents' | 'markPriceCents' | 'markYearIndex' | 'markDay'
+> {
+  return {
+    markValueCents: optionMarkValueCents(
+      input.position,
+      input.underlyingPriceCents,
+      input.yearIndex,
+      input.day,
+    ),
+    markPriceCents: input.underlyingPriceCents,
+    markYearIndex: input.yearIndex,
+    markDay: input.day,
+  };
 }
 
 /** True when the option has positive intrinsic value at the given price. */

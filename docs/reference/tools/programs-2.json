@@ -1,14 +1,14 @@
 [
   {
-    "name": "cancel_ecosystem_enrollment",
-    "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
+    "name": "enroll_ecosystem_market_season",
+    "description": "Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days.",
     "domain": "programs",
-    "action": "cancel_ecosystem_enrollment",
+    "action": "enroll_ecosystem_market_season",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "cancel_ecosystem_enrollmentInput",
-      "description": "Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.",
+      "title": "enroll_ecosystem_market_seasonInput",
+      "description": "Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -646,9 +646,6 @@
         "receivablesCents": {
           "type": "number"
         },
-        "recordId": {
-          "type": "string"
-        },
         "references": {},
         "relativeElevationM": {
           "type": "number"
@@ -962,7 +959,7 @@
       }
     },
     "outputSchema": {
-      "title": "cancel_ecosystem_enrollmentOutput",
+      "title": "enroll_ecosystem_market_seasonOutput",
       "type": "object",
       "properties": {
         "ok": {

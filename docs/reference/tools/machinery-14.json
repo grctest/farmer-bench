@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_contractor_market",
-    "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates and the next week with room for every service. Does not book or spend cash.",
+    "name": "calibrate_equipment",
+    "description": "Calibrate equipment. Pass kind (planter/sprayer/combine/tyres) for the season-start ritual: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner); without a kind the legacy +1 condition touch-up applies.",
     "domain": "machinery",
-    "action": "get_contractor_market",
-    "phase": "*",
+    "action": "calibrate",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_contractor_marketInput",
-      "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates and the next week with room for every service. Does not book or spend cash.",
+      "title": "calibrate_equipmentInput",
+      "description": "Calibrate equipment. Pass kind (planter/sprayer/combine/tyres) for the season-start ritual: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner); without a kind the legacy +1 condition touch-up applies.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -190,6 +190,7 @@
         "crystallized": {
           "type": "boolean"
         },
+        "cursor": {},
         "dayLengthHours": {
           "type": "number"
         },
@@ -351,6 +352,9 @@
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
         "frostPocketOffsetC": {
           "type": "number"
         },
@@ -451,7 +455,11 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "limit": {},
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {},
@@ -578,6 +586,9 @@
         "premisesId": {
           "type": "string"
         },
+        "premises_id": {
+          "type": "string"
+        },
         "premiumChannel": {},
         "priceBasis": {},
         "priceCents": {
@@ -591,6 +602,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -848,6 +862,9 @@
         "toPremisesId": {
           "type": "string"
         },
+        "to_day": {
+          "type": "number"
+        },
         "to_premises_id": {
           "type": "string"
         },
@@ -938,6 +955,9 @@
         },
         "withdrawalTicks": {},
         "withdrawal_ticks": {},
+        "work_order_id": {
+          "type": "string"
+        },
         "workerId": {
           "type": "string"
         },
@@ -949,6 +969,9 @@
           "type": "number"
         },
         "yearIndex": {},
+        "year_index": {
+          "type": "number"
+        },
         "yieldScore": {},
         "zoneId": {
           "type": "string"
@@ -963,7 +986,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_contractor_marketOutput",
+      "title": "calibrate_equipmentOutput",
       "type": "object",
       "properties": {
         "ok": {

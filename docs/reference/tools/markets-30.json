@@ -1,14 +1,14 @@
 [
   {
-    "name": "build_digester",
-    "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+    "name": "sell_power_export",
+    "description": "Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.",
     "domain": "markets",
-    "action": "build_digester",
+    "action": "sell_power_export",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_digesterInput",
-      "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+      "title": "sell_power_exportInput",
+      "description": "Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -270,6 +270,7 @@
         "exchangeRatePerHour": {
           "type": "number"
         },
+        "exportKwh": {},
         "exposureHours": {
           "type": "number"
         },
@@ -841,6 +842,7 @@
         "targetHumidityPct": {
           "type": "number"
         },
+        "tariffCentsPerKwh": {},
         "tempC": {},
         "toDay": {
           "type": "number"
@@ -963,7 +965,7 @@
       }
     },
     "outputSchema": {
-      "title": "build_digesterOutput",
+      "title": "sell_power_exportOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,14 +1,14 @@
 [
   {
-    "name": "thin_perennial_fruit",
-    "description": "Set a fruit-thinning crop-load percentage on a perennial block within its thinning window. Overloading the block lowers fruit quality.",
+    "name": "prune_perennial_block",
+    "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
     "domain": "field_work",
-    "action": "thin_perennial_fruit",
+    "action": "prune_perennial_block",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "thin_perennial_fruitInput",
-      "description": "Set a fruit-thinning crop-load percentage on a perennial block within its thinning window. Overloading the block lowers fruit quality.",
+      "title": "prune_perennial_blockInput",
+      "description": "Perform one dormant-season pruning pass on a perennial block. Paid, annual and rejected outside the crop dormancy window.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -986,7 +986,7 @@
       }
     },
     "outputSchema": {
-      "title": "thin_perennial_fruitOutput",
+      "title": "prune_perennial_blockOutput",
       "type": "object",
       "properties": {
         "ok": {

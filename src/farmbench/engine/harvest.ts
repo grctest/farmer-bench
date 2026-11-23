@@ -29,6 +29,8 @@ export interface CropHarvestReport {
   /** Malting wiring (06): protein/moisture/germination at harvest. */
   readonly proteinPct?: number;
   readonly germinationPct?: number;
+  /** PHI wiring: the harvest fell inside a spray's pre-harvest interval. */
+  readonly phiViolated?: boolean;
   /** Disease-timing wiring (04): protectant at the susceptible window. */
   readonly sprayedAtHead?: boolean;
   readonly sprayedProtectant?: boolean;
@@ -374,5 +376,74 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     ...(input.harvestReport === undefined
       ? {}
       : { harvestReport: input.harvestReport }),
+  };
+}
+
+/** Observable realized grain quality read back from a stored lot. */
+export interface GrainLotQualityRead {
+  readonly lotId: string;
+  readonly grade: string | null;
+  readonly moisturePct: number | null;
+  readonly proteinPct: number | null;
+  readonly testWeightLbPerBu: number | null;
+  readonly phiViolated: boolean;
+}
+
+/**
+ * Read helper exposing the realized protein and test weight carried on a lot
+ * (not only inside its harvest report). Harvest stores these values at grade
+ * formation; observation/sale tools outside this engine seam can project them.
+ */
+export function readGrainLotQuality(lot: {
+  readonly id: string;
+  readonly grade?: string | null;
+  readonly moisturePct?: number | null;
+  readonly testWeight?: number | null;
+  readonly proteinPct?: number | null;
+  readonly harvestReport?: {
+    readonly proteinPct?: number;
+    readonly phiViolated?: boolean;
+  } | null;
+}): GrainLotQualityRead {
+  const reportedProtein = lot.harvestReport?.proteinPct;
+  return {
+    lotId: lot.id,
+    grade: lot.grade ?? null,
+    moisturePct: lot.moisturePct ?? null,
+    proteinPct:
+      typeof lot.proteinPct === 'number'
+        ? lot.proteinPct
+        : typeof reportedProtein === 'number'
+          ? reportedProtein
+          : null,
+    testWeightLbPerBu:
+      typeof lot.testWeight === 'number' ? lot.testWeight : null,
+    phiViolated: lot.harvestReport?.phiViolated === true,
+  };
+}
+
+/**
+ * Published wet-grain discount preview. The canonical cash path applies the
+ * grade table, scale shrink and drying fee; this helper surfaces the documented
+ * per-point moisture rule alongside a field-drydown projection so the two
+ * published moisture helpers reach the live settlement view without being
+ * double-counted against cash.
+ */
+export function moistureSettlementPreview(
+  priceCentsPerBu: number,
+  moisturePct: number,
+  standardMoisturePct = 15.5,
+  drydownDays = 0,
+): {
+  readonly moistureDiscountCents: number;
+  readonly projectedMoisturePct: number;
+} {
+  return {
+    moistureDiscountCents: moistureDiscountCents(
+      priceCentsPerBu,
+      moisturePct,
+      standardMoisturePct,
+    ),
+    projectedMoisturePct: drydownMoisture(moisturePct, drydownDays),
   };
 }

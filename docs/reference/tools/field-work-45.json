@@ -1,14 +1,14 @@
 [
   {
-    "name": "sell_perennial_fruit",
-    "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
+    "name": "harvest_perennial_block",
+    "description": "Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile or after this year’s harvest.",
     "domain": "field_work",
-    "action": "sell_perennial_fruit",
+    "action": "harvest_perennial_block",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "sell_perennial_fruitInput",
-      "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
+      "title": "harvest_perennial_blockInput",
+      "description": "Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile or after this year’s harvest.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "sell_perennial_fruitOutput",
+      "title": "harvest_perennial_blockOutput",
       "type": "object",
       "properties": {
         "ok": {

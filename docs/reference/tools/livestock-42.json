@@ -568,6 +568,9 @@
         "policy_id": {
           "type": "string"
         },
+        "pondId": {
+          "type": "string"
+        },
         "practiceStarted": {},
         "precipMm": {
           "type": "number"

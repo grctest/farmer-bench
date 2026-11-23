@@ -5,18 +5,26 @@ import {
   buildDigester,
   convertFieldToEnergy,
   diversifiedDecommissionLiabilityCents,
+  diversifiedDisposalProceedsCents,
   ENERGY_ECONOMICS,
   ENERGY_TECHNOLOGIES,
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
   energySeasonSolarMjTotal,
+  energyWeatherSeedForState,
   hostAgritourism,
   isAgritourismOffering,
   isEnergyTechnology,
   settleBiogasRevenue,
   settleEnergyContracts,
+  windResourceMultiplier,
+  windSeasonMeanMs,
 } from '../../engine/diversified-enterprises.ts';
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  powerExportQuoteCents,
+  settlePowerExport,
+} from '../../engine/power-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -81,11 +89,15 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         if (!isEnergyTechnology(technology)) {
           return { state, code: 'VALIDATION_ERROR', data: { technology } };
         }
+        const acresArg = input['acres'];
         const result = convertFieldToEnergy(
           state,
           stringArgAny(input, 'fieldId', 'field_id'),
           technology,
           state.clock,
+          typeof acresArg === 'number' && Number.isFinite(acresArg)
+            ? acresArg
+            : undefined,
         );
         return result.ok
           ? {
@@ -110,34 +122,123 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.',
-      invoke: (state, args) => {
-        const seed = stringArgAny(asRecord(args), 'seed') || 'farmbench';
+      invoke: (state) => {
+        const seed = energyWeatherSeedForState(state);
+        const observedWeather = (day: number) => {
+          try {
+            return weatherForRunDay({
+              seed,
+              climate: state.climate,
+              yearIndex: state.clock.yearIndex,
+              day,
+            });
+          } catch {
+            return undefined;
+          }
+        };
         const seasonSolarMj = energySeasonSolarMjTotal(
           state.clock.day,
-          (day) => {
-            try {
-              return weatherForRunDay({
-                seed,
-                climate: state.climate,
-                yearIndex: state.clock.yearIndex,
-                day,
-              }).solarMj;
-            } catch {
-              return Number.NaN;
-            }
-          },
+          (day) => observedWeather(day)?.solarMj ?? Number.NaN,
         );
-        const result = settleEnergyContracts(state, state.clock, seasonSolarMj);
+        const windMultiplier = windResourceMultiplier(
+          windSeasonMeanMs(
+            state.clock.day,
+            (day) => observedWeather(day)?.windMs ?? Number.NaN,
+          ),
+        );
+        const result = settleEnergyContracts(state, state.clock, {
+          solarMjSeasonTotal: seasonSolarMj,
+          windMultiplier,
+        });
         return result.ok
           ? {
               state: result.state,
               code: 'OK',
               data: {
                 revenueCents: result.revenueCents,
+                weatherSource: 'state',
                 ...(result.data ?? {}),
               },
             }
           : { state, code: result.code, data: { ...(result.data ?? {}) } };
+      },
+    },
+  },
+  {
+    order: 132.4,
+    tool: {
+      name: 'sell_power_export',
+      domain: 'markets',
+      action: 'sell_power_export',
+      phase: 'M/A/E',
+      description:
+        'Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const quote = powerExportQuoteCents(state);
+        const ignoredArgs = [
+          'priceCents',
+          'tariffCentsPerKwh',
+          'exportKwh',
+        ].filter((key) => input[key] !== undefined);
+        const result = settlePowerExport(state, state.clock);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...(result.data ?? {}),
+                exportKwh: quote.exportableKwh,
+                tariffCentsPerKwh: quote.tariffCentsPerKwh,
+                creditCents: quote.creditCents,
+                ignoredArgs,
+              },
+            }
+          : {
+              state,
+              code: result.code,
+              data: {
+                ...(result.data ?? {}),
+                exportKwh: quote.exportableKwh,
+                tariffCentsPerKwh: quote.tariffCentsPerKwh,
+                creditCents: quote.creditCents,
+                ignoredArgs,
+              },
+            };
+      },
+    },
+  },
+  {
+    order: 132.5,
+    tool: {
+      name: 'settle_power_export',
+      domain: 'markets',
+      action: 'settle_power_export',
+      phase: 'M/A/E',
+      description:
+        'Settle state-metered surplus electricity exported to the grid. The tariff and exported kWh are engine/state-derived; caller price and quantity arguments are ignored.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const ignoredArgs = [
+          'priceCents',
+          'tariffCentsPerKwh',
+          'exportKwh',
+        ].filter((key) => input[key] !== undefined);
+        const result = settlePowerExport(state, state.clock);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...(result.data ?? {}), ignoredArgs },
+            }
+          : {
+              state,
+              code:
+                result.code === 'NO_POWER_EXPORT'
+                  ? 'NOTHING_TO_SETTLE'
+                  : result.code,
+              data: { ...(result.data ?? {}), ignoredArgs },
+            };
       },
     },
   },
@@ -334,22 +435,33 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             (total, site) => total + site.decommissionLiabilityCents,
             0,
           );
+          const payableCents = Math.max(
+            0,
+            Math.min(
+              liabilityCents,
+              accountBalanceCents(state.ledger, 'accounts_payable'),
+            ),
+          );
+          const cashPaidCents = Math.max(
+            0,
+            Math.min(payableCents, state.finance.cashCents),
+          );
           const ledger =
-            liabilityCents > 0
+            cashPaidCents > 0
               ? postLedgerEntry(
                   state.ledger,
                   state.clock,
-                  'Release energy decommission liability on divestiture',
+                  'Pay energy decommission liability on divestiture',
                   [
                     {
                       accountId: 'accounts_payable',
                       direction: 'debit',
-                      amountCents: liabilityCents,
+                      amountCents: cashPaidCents,
                     },
                     {
-                      accountId: 'other_income',
+                      accountId: 'cash',
                       direction: 'credit',
-                      amountCents: liabilityCents,
+                      amountCents: cashPaidCents,
                     },
                   ],
                 )
@@ -358,6 +470,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             state: {
               ...state,
               ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
               structures: state.structures.filter(
                 (structure) => !removedIds.has(structure.id),
               ),
@@ -377,6 +493,8 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               target,
               retired: removedIds.size,
               releasedDecommissionLiabilityCents: liabilityCents,
+              decommissionCashPaidCents: cashPaidCents,
+              unpaidDecommissionCents: payableCents - cashPaidCents,
             },
           };
         }
@@ -387,9 +505,38 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           const removedIds = new Set(
             diversified.digesters.map((digester) => digester.id),
           );
+          const realizedProceedsCents = [...removedIds].reduce(
+            (total, id) => total + diversifiedDisposalProceedsCents(state, id),
+            0,
+          );
+          const ledger =
+            realizedProceedsCents > 0
+              ? postLedgerEntry(
+                  state.ledger,
+                  state.clock,
+                  'Digester disposal proceeds',
+                  [
+                    {
+                      accountId: 'cash',
+                      direction: 'debit',
+                      amountCents: realizedProceedsCents,
+                    },
+                    {
+                      accountId: 'other_income',
+                      direction: 'credit',
+                      amountCents: realizedProceedsCents,
+                    },
+                  ],
+                )
+              : state.ledger;
           return {
             state: {
               ...state,
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
               structures: state.structures.filter(
                 (structure) => !removedIds.has(structure.id),
               ),
@@ -399,7 +546,11 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               },
             },
             code: 'OK',
-            data: { target, retired: removedIds.size },
+            data: {
+              target,
+              retired: removedIds.size,
+              realizedProceedsCents,
+            },
           };
         }
         return {

@@ -1,11 +1,12 @@
 /**
  * Spatial nutrients, spray & health (spatial systems — half-field truth).
  *
- * Zone/cell overloads for the field-scalar legacy path. Every threshold below
- * is intentionally identical to the legacy scalar it scopes per cell/zone;
- * see `spatialNutrientSprayThresholdTable()`. Any retune must go through
- * `catalog/data/realism/calibration.json` + source-register provenance with a
- * calibration-review flag — never a silent edit here.
+ * Zone/cell overloads for the field-scalar legacy path. Thresholds below track
+ * the legacy scalars they scope per cell/zone except the deliberately
+ * recalibrated P/K burn pair (see `PK_BURN_RATIO_TRIGGER` and
+ * `PK_BURN_MIN_SOIL_KGHA`); see `spatialNutrientSprayThresholdTable()`. Any
+ * further retune must go through `catalog/data/realism/calibration.json` +
+ * source-register provenance with a calibration-review flag.
  *
  * Legacy scalar wrappers (`fertilizer.ts`, `crop-nutrients.ts`,
  * `crop-operations.ts`) keep their exact behaviour for `standard`; the
@@ -78,14 +79,23 @@ export const N_BURN_RATIO_TRIGGER = 1.4;
 export const N_BURN_FLOOR = 0.3;
 /** N burn slope per unit of excess ratio above the trigger. */
 export const N_BURN_SLOPE = 0.25;
-/** P/K burn trigger multiple of total demand (legacy provisional). */
-export const PK_BURN_RATIO_TRIGGER = 10;
+/**
+ * P/K burn trigger multiple of total crop demand, recalibrated from the
+ * unreachable legacy 10x/2000 kg/ha pair. Corn's total P/K uptake is only
+ * ~48.88/185.96 kg/ha, so 25x leaves a normal calibrated 1000 kg/ha soil
+ * pool (P ratio 20.5) unpenalised while firing on over-applied fields.
+ */
+export const PK_BURN_RATIO_TRIGGER = 25;
 /** P/K burn floor (lighter than N). */
 export const PK_BURN_FLOOR = 0.7;
 /** P/K burn slope per unit of excess ratio above the trigger. */
 export const PK_BURN_SLOPE = 0.05;
-/** P/K burn additionally requires this absolute soil pool (kg/ha). */
-export const PK_BURN_MIN_SOIL_KGHA = 2_000;
+/**
+ * P/K burn additionally requires this absolute soil pool (kg/ha). Lowered
+ * from 2000 so a heavy over-application can actually reach it; the 1000
+ * kg/ha normal calibrated pool stays below the floor.
+ */
+export const PK_BURN_MIN_SOIL_KGHA = 1_500;
 /** Spray phytotoxicity trigger: multiples of the label max rate. */
 export const SPRAY_OVER_RATE_TRIGGER = 1.5;
 /** Spray burn slope per unit of excess ratio above the trigger. */

@@ -60,6 +60,36 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "climate-cool",
+      "name": "Cool regime",
+      "kind": "cool",
+      "min_years": 1,
+      "max_years": 3,
+      "annual_probability": 0,
+      "precipitation_multiplier": 0.95,
+      "temperature_delta_c": -2,
+      "growing_season_shift_days": -5,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "climate-variable",
+      "name": "Variable regime",
+      "kind": "variable",
+      "min_years": 1,
+      "max_years": 2,
+      "annual_probability": 0,
+      "precipitation_multiplier": 1,
+      "temperature_delta_c": 0,
+      "growing_season_shift_days": 0,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

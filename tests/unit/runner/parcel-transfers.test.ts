@@ -121,9 +121,21 @@ describe('parcel buy/sell and grazing leases (Plan 29 batch 6)', () => {
     expect(sold.code).toBe('OK');
     expect(sold.data).toMatchObject({
       parcelId: 'P-OWNED',
+      acres: 40,
       salePriceCents: 9_000_000,
-      costBasisCents: 8_000_000,
-      capitalGainCents: 1_000_000,
+      priceSource: 'engine_quote',
+      // The caller's cost_basis_cents is ignored: basis is the recorded
+      // parcel value, so the gain is zero and closing costs come off the top.
+      costBasisCents: 9_000_000,
+      basisSource: 'parcel_state',
+      capitalGainCents: 0,
+      closingCostsCents: 180_000,
+      netCashCents: 8_820_000,
+      ignoredArgs: ['cost_basis_cents'],
+      callerPricing: {
+        status: 'ignored',
+        reason: 'caller pricing not accepted; engine quote and recorded basis used',
+      },
     });
     expect(
       session.run.state.land.parcels.some(

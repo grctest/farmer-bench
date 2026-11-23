@@ -20,7 +20,7 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_bee_guard',
       phase: '*',
       description:
-        'State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.',
+        'State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const colonyId = stringArgAny(input, 'colonyId', 'colony_id', 'hiveId');

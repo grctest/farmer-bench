@@ -451,6 +451,7 @@
           "type": "number"
         },
         "licenceGranted": {},
+        "licenceRequired": {},
         "lineId": {
           "type": "string"
         },

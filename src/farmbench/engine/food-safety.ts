@@ -189,6 +189,9 @@ export function traceabilityComplete(lot: InventoryLotState): boolean {
   const origin = (lot as { origin?: unknown }).origin;
   const hasOrigin =
     (typeof lot.seedLotId === 'string' && lot.seedLotId.length > 0) ||
+    (typeof (lot as { processedFromLotId?: unknown }).processedFromLotId ===
+      'string' &&
+      (lot as { processedFromLotId: string }).processedFromLotId.length > 0) ||
     lot.seedLot !== undefined ||
     lot.harvestReport !== undefined ||
     (typeof origin === 'string' && origin.length > 0) ||
@@ -260,4 +263,32 @@ export function lotHoldActive(
   currentTick: number,
 ): boolean {
   return (lot.lotHoldUntilTick ?? 0) > currentTick;
+}
+
+/** Minimal state needed to evaluate the apiary-side honey sale hold. */
+export interface ApiarySaleState {
+  readonly clock: { readonly ticks: number };
+  readonly apiary: readonly HoneyWithdrawalState[];
+}
+
+/**
+ * True when a honey sale is held by any colony's treatment withdrawal clock.
+ *
+ * Clean honey sales pass: the hold is derived only from a live apiary
+ * withdrawal, so lots with no seeded treatment remain saleable.
+ */
+export function apiarySaleBlocked(
+  state: ApiarySaleState,
+  productId: string,
+): boolean {
+  if (productId !== 'honey_extracted') return false;
+  return state.apiary.some((entry) => {
+    const lotHoldUntilTick = honeyLotHoldUntilTick(
+      entry.honeyWithdrawalUntilTick,
+    );
+    return lotHoldActive(
+      lotHoldUntilTick === undefined ? {} : { lotHoldUntilTick },
+      state.clock.ticks,
+    );
+  });
 }

@@ -2,6 +2,7 @@
 // @lat: [[land-water#Reconsidered land enterprises]]
 import {
   enrollLandEnterprise,
+  honourLandEnterpriseDuty,
   isLandEnterpriseId,
   landEnterpriseAlerts,
   terminateLandEnterprise,
@@ -63,6 +64,35 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
           : { state, code: result.code, data: { id } };
+      },
+    },
+  },
+  {
+    order: 159.5,
+    tool: {
+      name: 'honour_land_enterprise_duty',
+      domain: 'operations',
+      action: 'honour_land_enterprise_duty',
+      phase: 'M/A/E',
+      description:
+        'Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const enrollmentId = stringArgAny(
+          input,
+          'enrollmentId',
+          'enrollment_id',
+        );
+        const dutyCode = stringArgAny(input, 'dutyCode', 'duty_code');
+        const result = honourLandEnterpriseDuty(
+          state,
+          enrollmentId,
+          dutyCode,
+          state.clock,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { enrollmentId, dutyCode } };
       },
     },
   },

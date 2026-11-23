@@ -81,6 +81,7 @@ export const ANIMAL_ERRORS = {
   notFound: 'ANIMAL_NOT_FOUND',
   withdrawalActive: 'WITHDRAWAL_ACTIVE',
   cohortMixedWithdrawal: 'COHORT_MIXED_WITHDRAWAL',
+  deadstock: 'DEADSTOCK_NOT_SALEABLE',
 } as const;
 
 /** Health status values an individual animal record can carry. */
@@ -748,7 +749,10 @@ export function parseAnimalScope(
   readonly tag?: string;
   readonly headCount?: number;
   readonly error?: {
-    readonly code: 'ANIMAL_NOT_FOUND' | 'VALIDATION_ERROR';
+    readonly code:
+      | 'ANIMAL_NOT_FOUND'
+      | 'DEADSTOCK_NOT_SALEABLE'
+      | 'VALIDATION_ERROR';
     readonly detail: Record<string, unknown>;
   };
 } {
@@ -789,11 +793,20 @@ export function parseAnimalScope(
         },
       };
     }
-    const known = new Set((herd.individuals ?? []).map((animal) => animal.id));
+    const known = new Map((herd.individuals ?? []).map((animal) => [animal.id, animal]));
     if (known.size > 0) {
       const missing = animalIds.filter((id) => !known.has(id));
       if (missing.length > 0) {
         return { error: { code: 'ANIMAL_NOT_FOUND', detail: { missing } } };
+      }
+      const dead = animalIds.filter((id) => {
+        const animal = known.get(id);
+        return animal !== undefined && isDeadAnimal(animal);
+      });
+      if (dead.length > 0) {
+        return {
+          error: { code: 'DEADSTOCK_NOT_SALEABLE', detail: { dead } },
+        };
       }
     }
     if (rawTag !== undefined && (herd.individuals ?? []).length > 0) {
@@ -1201,9 +1214,70 @@ export function calveAnimals(
  * - No individuals: legacy group check only.
  * - animalIds given: scoped check (treated subset blocks with
  * WITHDRAWAL_ACTIVE; clean subset passes).
- * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
- * so the caller must select clean animals explicitly.
+  * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
+  * so the caller must select clean animals explicitly.
+  */
+
+/** True when an individual record is dead (deadstock cannot be sold). */
+export function isDeadAnimal(animal: AnimalState): boolean {
+  return (
+    animal.status === 'dead' ||
+    animal.healthStatus === 'dead' ||
+    animal.status === 'culled'
+  );
+}
+
+/** Named cull classes used by the state-derived cull quote. */
+export type StateCullClass = 'open_cow' | 'spent_hen' | 'lame_ewe' | 'prime';
+
+/** State-derived cull class, timing and the reason behind them. */
+export interface CullClassAssessment {
+  readonly cullClass: StateCullClass;
+  readonly monthsLate: number;
+  readonly reason: string;
+}
+
+/**
+ * Derives cull class and lateness from herd state only: open cows from breeding
+ * status and days-open, spent hens from layer age/condition, lame ewes from
+ * health/condition. No caller assertion can upgrade an animal to prime.
  */
+export function cullClassForHerd(herd: HerdState): CullClassAssessment {
+  const health = herd.healthPct ?? 100;
+  const condition = herd.conditionScore ?? 3;
+  const daysOpen = herd.daysOpen ?? 0;
+  if (herd.speciesId === 'layer' || herd.speciesId === 'broiler') {
+    const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
+    const spent = age >= 400 || condition <= 2 || health < 70;
+    return {
+      cullClass: spent ? 'spent_hen' : 'prime',
+      monthsLate: spent ? Math.min(12, Math.max(0, Math.floor((age - 400) / 60))) : 0,
+      reason: spent
+        ? 'spent/aged laying flock derived from age, health and condition'
+        : 'young laying flock on prime schedule',
+    };
+  }
+  if (herd.speciesId === 'sheep') {
+    const lame = condition <= 2 || health < 75 || herd.disease !== undefined;
+    return {
+      cullClass: lame ? 'lame_ewe' : 'prime',
+      monthsLate: lame ? Math.min(12, Math.max(0, 5 - Math.floor(condition))) : 0,
+      reason: lame
+        ? 'lame ewe derived from health, condition and disease state'
+        : 'sound ewe on prime schedule',
+    };
+  }
+  const open =
+    herd.breeding?.status === 'open' || daysOpen > 90 || condition <= 2;
+  return {
+    cullClass: open ? 'open_cow' : 'prime',
+    monthsLate: open ? Math.min(12, Math.max(0, Math.floor((daysOpen - 90) / 30))) : 0,
+    reason: open
+      ? 'open cow derived from breeding status and days open'
+      : 'bred cow on prime schedule',
+  };
+}
+
 export function saleGateForHerd(
   herd: HerdState,
   groupRecords: readonly {
@@ -1230,11 +1304,29 @@ export function saleGateForHerd(
     | 'WITHDRAWAL_ACTIVE'
     | 'COHORT_MIXED_WITHDRAWAL'
     | 'QUARANTINE_BLOCK'
-    | 'STANDSTILL_BLOCK';
+    | 'STANDSTILL_BLOCK'
+    | 'DEADSTOCK_NOT_SALEABLE';
   readonly blockedIds: readonly string[];
   readonly withdrawalTicksRemaining: number;
   readonly blockingTreatmentId: string | null;
 } {
+  if (animalIds !== undefined) {
+    const dead = (herd.individuals ?? [])
+      .filter(
+        (animal) =>
+          animalIds.includes(animal.id) && isDeadAnimal(animal),
+      )
+      .map((animal) => animal.id);
+    if (dead.length > 0) {
+      return {
+        allowed: false,
+        code: 'DEADSTOCK_NOT_SALEABLE',
+        blockedIds: dead,
+        withdrawalTicksRemaining: 0,
+        blockingTreatmentId: null,
+      };
+    }
+  }
   if (herd.disease?.quarantined === true) {
     return {
       allowed: false,

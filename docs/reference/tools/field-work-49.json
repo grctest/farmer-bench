@@ -1,14 +1,14 @@
 [
   {
-    "name": "get_perennial_profiles",
-    "description": "Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.",
+    "name": "get_perennial_status",
+    "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
     "domain": "field_work",
-    "action": "get_perennial_profiles",
+    "action": "get_perennial_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_perennial_profilesInput",
-      "description": "Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.",
+      "title": "get_perennial_statusInput",
+      "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_perennial_profilesOutput",
+      "title": "get_perennial_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

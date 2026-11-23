@@ -1,6 +1,10 @@
 /** Records grain scale tickets and reconciles delivered quantities and grades. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
+import {
+  DEFAULT_GRADE_DISCOUNT,
+  GRADE_DISCOUNTS,
+} from './market-sale-paths.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Scale ticket. */
@@ -242,23 +246,45 @@ export function elevatorScaleShrink(
   };
 }
 
-/** Calculates the net elevator payment after applying the delivery terms and deductions. */
+/**
+ * Calculates the net elevator payment after applying the delivery terms and
+ * deductions. The numeric form is the published legacy calculator and is kept
+ * intact. Passing a `SettlementTicketInput` delegates to the canonical line-item
+ * ticket so the advertised calculator and the live settlement share one formula.
+ */
 export function elevatorSettlementCents(
-  quantityBu: number,
-  priceCentsPerBu: number,
-  discountCents: number,
-  dryingCents: number,
+  quantityBuOrInput: number | SettlementTicketInput,
+  priceCentsPerBu?: number,
+  discountCents?: number,
+  dryingCents?: number,
 ): number {
+  if (
+    typeof quantityBuOrInput === 'object' &&
+    quantityBuOrInput !== null
+  ) {
+    return buildSettlementTicket(quantityBuOrInput).netCents;
+  }
   return Math.max(
     0,
-    quantityBu * priceCentsPerBu - discountCents - dryingCents,
+    quantityBuOrInput * (priceCentsPerBu ?? 0) -
+      (discountCents ?? 0) -
+      (dryingCents ?? 0),
   );
+}
+
+/** The single canonical grade-to-haircut table shared by every grain path. */
+export const CANONICAL_GRADE_DISCOUNTS: Readonly<Record<string, number>> =
+  GRADE_DISCOUNTS;
+
+/** Haircut rate for a grade from the canonical table, with a safe default. */
+export function canonicalGradeDiscountRate(grade: string): number {
+  return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
 }
 
 /** Calculates the price reduction associated with a grain grade. */
 export function gradeDiscountTableCents(
   grade: string,
-  discountTable: Readonly<Record<string, number>>,
+  discountTable: Readonly<Record<string, number>> = GRADE_DISCOUNTS,
 ): number {
   return discountTable[grade] ?? 0;
 }
@@ -371,6 +397,8 @@ export interface ElevatorBuyerOffer {
   readonly transportCostCents: number;
   readonly netRevenueCents: number;
   readonly queueWaitHours: number;
+  /** Time value of the truck queue, charged against the buyer's net bid. */
+  readonly queueIdleCostCents?: number;
   readonly acceptedTodayBu: number;
   readonly deferredBu: number;
 }
@@ -471,19 +499,21 @@ export function elevatorBuyerAlternatives(
     );
     const grossRevenueCents =
       disposition === 'reject' ? 0 : quantityBu * buyer.priceCentsPerBu;
+    const throughput = elevatorQueueThroughput(
+      buyer.queuedBu,
+      quantityBu,
+      buyer.unloadingRateBuPerHour,
+      buyer.operatingHoursPerDay,
+    );
+    const queueIdleCents = queueIdleCostCents(throughput.queueWaitHours);
     const netRevenueCents = Math.max(
       0,
       grossRevenueCents +
         (disposition === 'reject' ? 0 : basisCents + premiumCents) -
         discountCents -
         dryingCents -
-        transportCostCents,
-    );
-    const throughput = elevatorQueueThroughput(
-      buyer.queuedBu,
-      quantityBu,
-      buyer.unloadingRateBuPerHour,
-      buyer.operatingHoursPerDay,
+        transportCostCents -
+        queueIdleCents,
     );
     offers.push({
       buyerId: buyer.buyerId,
@@ -496,6 +526,7 @@ export function elevatorBuyerAlternatives(
       transportCostCents,
       netRevenueCents,
       queueWaitHours: throughput.queueWaitHours,
+      queueIdleCostCents: queueIdleCents,
       acceptedTodayBu:
         disposition === 'reject' ? 0 : throughput.acceptedOfferedBu,
       deferredBu:

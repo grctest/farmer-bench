@@ -103,6 +103,38 @@ describe('crop nutrient lifecycle', () => {
     expect(cornUptake.soil.nitrogenKgHa).toBeLessThan(cornSoil.nitrogenKgHa);
   });
 
+  test('over-applied P/K burns quality while normal calibrated soil does not', () => {
+    const corn = () =>
+      createCropStand({
+        cropId: 'corn',
+        baseTempC: 10,
+        gddTarget: 1_000,
+        plantingDay: 1,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 200,
+        yieldUnit: 'bu',
+      });
+    const normalSoil = applyNutrients(createSoil('loam'), {
+      nitrogenKgHa: 300,
+      phosphorusKgHa: 1_000,
+      potassiumKgHa: 1_000,
+    });
+    const normal = applyCropNutrientUptake(normalSoil, corn(), 500);
+    expect(normal.nutrientQuality).toBe(1);
+    const overAppliedSoil = applyNutrients(createSoil('loam'), {
+      nitrogenKgHa: 300,
+      phosphorusKgHa: 2_000,
+      potassiumKgHa: 6_000,
+    });
+    const overApplied = applyCropNutrientUptake(overAppliedSoil, corn(), 500);
+    expect(overApplied.nutrientQuality).toBeLessThan(normal.nutrientQuality);
+    expect(overApplied.nutrientQuality).toBeCloseTo(0.49, 6);
+  });
+
   test('extreme nitrogen burns the crop instead of helping it', () => {
     const burnedSoil = applyNutrients(createSoil('loam'), {
       nitrogenKgHa: 1_000,

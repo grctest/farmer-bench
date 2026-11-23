@@ -615,6 +615,32 @@ describe('dispatcher: combine, forage, malting settlement', () => {
       priceCentsPerUnit: 700,
     });
     expect(rejected.code).toBe('MALTING_SPEC_REQUIRED');
+    // The spec now comes from the persisted harvest report on the lot; caller
+    // marks are report-only and must not decide the grade.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: session.run.state.inventory.map((lot) =>
+          lot.id === 'LOT-MALT'
+            ? {
+                ...lot,
+                grade: 'malting',
+                moisturePct: 12,
+                harvestReport: {
+                  yieldPotentialPerAcre: 0,
+                  biologicalYieldPerAcre: 0,
+                  harvestedYieldPerAcre: 0,
+                  cumulativeDailyQuality: 0.9,
+                  qualityHistory: [],
+                  proteinPct: 11,
+                  germinationPct: 97,
+                },
+              }
+            : lot,
+        ),
+      },
+    };
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'malting_barley',
       lotId: 'LOT-MALT',
@@ -625,7 +651,15 @@ describe('dispatcher: combine, forage, malting settlement', () => {
       germinationPct: 97,
     });
     expect(settled.code).toBe('OK');
-    expect(settled.data).toMatchObject({ grade: 'malting' });
+    expect(settled.data).toMatchObject({
+      grade: 'malting',
+      maltingSpecsMet: true,
+      ignoredArgs: expect.arrayContaining([
+        'proteinPct',
+        'moisturePct',
+        'germinationPct',
+      ]),
+    });
   });
 });
 

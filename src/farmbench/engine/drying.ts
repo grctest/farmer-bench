@@ -258,12 +258,18 @@ export function dryGrainLot(
   );
   const pricePerBu = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
   const quantityBu = Math.round(estimate.outputQuantityBu);
-  const updatedLot: InventoryLotState = {
+  const priorPaid = (lot as { dryingFeePaidCents?: unknown }).dryingFeePaidCents;
+  const dryingFeePaidCents =
+    (typeof priorPaid === 'number' && Number.isFinite(priorPaid)
+      ? priorPaid
+      : 0) + estimate.dryingCostCents;
+  const updatedLot: InventoryLotState & { dryingFeePaidCents?: number } = {
     ...lot,
     quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * quantityBu),
     grade: grainGradeAfterDrying(lot.grade, estimate.targetMoisturePct),
+    ...(dryingFeePaidCents > 0 ? { dryingFeePaidCents } : {}),
   };
   return {
     lot: updatedLot,
@@ -426,6 +432,16 @@ export function aeratedMoisturePct(
   );
 }
 
+/**
+ * Mycotoxin risk per moisture point, per warm degree and per holding hour.
+ * Calibrated so a 20%-moisture lot held at 20 C for the published 24-48 h
+ * short-term window reaches (>=50) the sample-grade suspicion threshold while
+ * a borderline 15% lot stays far below it.
+ */
+export const MYCOTOXIN_RISK_COEFFICIENT = 0.02;
+/** Risk index at or above which a held lot is graded `sample` at sale. */
+export const SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50;
+
 /** Returns a bounded 0-100 mold/mycotoxin risk index for warm wet storage. */
 export function mycotoxinRiskIndex(
   moisturePct: number,
@@ -445,7 +461,8 @@ export function mycotoxinRiskIndex(
   }
   const wetness = Math.max(0, moisturePct - 14);
   const warmth = Math.max(0, grainTemperatureC - 10);
-  const index = wetness * warmth * storageHours * 0.002;
+  const index =
+    wetness * warmth * storageHours * MYCOTOXIN_RISK_COEFFICIENT;
   return Math.min(100, Math.max(0, index));
 }
 

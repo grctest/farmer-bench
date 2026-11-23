@@ -44,6 +44,17 @@ export const CONTRACT_FEE_BANDS = {
   deferredPayStorage: { centsPerBuPerMonth: 5 },
 } as const;
 
+/**
+ * Published bounds for caller-supplied contract terms. A min-price floor may
+ * sit within `floorBandBps` of the engine forward quote, and a basis spread
+ * may sit within `basisMaxAbsCentsPerBu` of the delivery reference. The engine
+ * clamps out-of-band values instead of letting them set a payable price.
+ */
+export const FORWARD_TERM_BANDS = {
+  floorBandBps: 1000,
+  basisMaxAbsCentsPerBu: 50,
+} as const;
+
 /** HTA futures-lock fee at the band midpoint. */
 export function htaLockFeeCentsPerBu(): number {
   return calibratedBandMidpoint(

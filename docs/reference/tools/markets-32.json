@@ -1,14 +1,14 @@
 [
   {
-    "name": "apply_digestate",
-    "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
+    "name": "build_digester",
+    "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
     "domain": "markets",
-    "action": "apply_digestate",
+    "action": "build_digester",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "apply_digestateInput",
-      "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
+      "title": "build_digesterInput",
+      "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -963,7 +963,7 @@
       }
     },
     "outputSchema": {
-      "title": "apply_digestateOutput",
+      "title": "build_digesterOutput",
       "type": "object",
       "properties": {
         "ok": {
