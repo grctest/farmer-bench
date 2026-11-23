@@ -14,7 +14,7 @@ Verifies P0 contract integrity: caller floor/basis terms are clamped, calibrated
 ```
 
 If the split in [step 4](step-4-split-over-broad-specs.md) is adopted instead, use the narrower
-171-char paragraph proposed there; do not keep both descriptions on one leaf.
+133-char paragraph proposed there; do not keep both descriptions on one leaf.
 
 ## 5.2 Unexpanded template literals in three descriptions (finding F-08)
 

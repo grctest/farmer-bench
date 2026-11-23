@@ -92,8 +92,8 @@ Representative (full list in finding **F-02**):
   `w2-soil-water-nutrient-physics.test.ts` — 7 each
 - `tests/unit/tools/root-crop-disease-fixes.test.ts`, `tests/unit/runner/caveat-fixes.test.ts` — 6 each
 
-Timestamps corroborate the cause: the spec files are dated 2026-11-16…20, while 83 of the 85
-unlinked test files are dated 2026-11-21…23 — test groups were added after the spec snapshot
+Timestamps corroborate the cause: the spec files are dated 2026-11-16…20, while all 85 unlinked
+test files are dated 2026-11-21…23 (7 / 65 / 13) — test groups were added after the spec snapshot
 and never backfilled.
 
 One of these groups is currently red: `tests/unit/agent-readiness-v2-crossfile.test.ts:56`

@@ -32,7 +32,7 @@ Product labels are enforced as data: rate, crop stage, buffer, pollinator, re-en
 
 Residue tests, withdrawal periods, and lot traceability gate animal and crop sales.
 
-[[src/farmbench/engine/food-safety.ts#residueTestRequired]] selects tested products and [[src/farmbench/engine/food-safety.ts#residueTestOutcome]] decides pass or fine. [[src/farmbench/engine/food-safety.ts#herdWithdrawalActive]] blocks treated animals, and [[src/farmbench/engine/food-safety.ts#traceabilityComplete]] checks lot lineage. [[src/farmbench/engine/food-safety.ts#matchingWithdrawalActive]] extends withdrawal to a matching-species herd, [[src/farmbench/engine/food-safety.ts#traceabilityLotId]] builds lot identity, and a failed test carries [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS]].
+[[src/farmbench/engine/food-safety.ts#residueTestRequired]] selects tested products and [[src/farmbench/engine/food-safety.ts#residueTestOutcome]] decides pass or fine. [[src/farmbench/engine/food-safety.ts#herdWithdrawalActive]] blocks treated animals, and [[src/farmbench/engine/food-safety.ts#traceabilityComplete]] checks lot lineage. [[src/farmbench/engine/food-safety.ts#matchingWithdrawalActive]] extends withdrawal to a matching-species herd, [[src/farmbench/engine/food-safety.ts#traceabilityLotId]] builds lot identity, and a failed test carries [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS]]. [[src/farmbench/engine/food-safety.ts#apiarySaleBlocked]] extends withdrawal to extracted honey: lots stamped via [[src/farmbench/engine/food-safety.ts#honeyLotHoldUntilTick]] are rejected at sale until [[src/farmbench/engine/food-safety.ts#lotHoldActive]] clears.
 
 ## Chain audit and verification
 

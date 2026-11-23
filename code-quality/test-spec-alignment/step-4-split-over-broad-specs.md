@@ -60,7 +60,7 @@ Verifies force-majeure filing and subsequent reads share the same recorded evide
 Covers [[tests/unit/engine/p0-contracts-integrity.test.ts]] with 3 tests.
 ```
 
-Total remains 10 tests, so no coverage is lost. The narrower H2 paragraph is 171 chars
+Total remains 10 tests, so no coverage is lost. The narrower H2 paragraph is 133 chars
 (≤250), clearing the hard `lat check` violation.
 
 ## 4.2 Files where extra describes have no spec/backlink

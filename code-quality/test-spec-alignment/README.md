@@ -39,7 +39,8 @@ banner governs this work.
 
 - **High (3):** 5 dangling code references; 85 entirely unlinked test files; `lat check` gate non-functional.
 - **Medium-High (2):** 34 non-canonical short-form references; one 321-character leading paragraph (>250).
-- **Medium (4):** over-broad specs; stale "with N tests" counts; template-literal/corrupt headings; unstable `bun test` baseline.
+- **Medium (4):** over-broad specs; stale "with N tests" counts; template-literal descriptions; unstable `bun test` baseline.
+- **Low (1):** malformed section names (`/…` prefixes, empty `()` suffixes, two heading/description mismatches).
 - **Info (1):** the canonical backlink core is otherwise sound (no duplicates, no missing `Covers` targets).
 
 ## Validation snapshot

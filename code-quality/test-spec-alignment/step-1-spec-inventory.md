@@ -30,7 +30,7 @@ heading scan (`^# `, `^## `, `^### `):
 | `tests/unit-tools.md` | 1 | 52 | 0 | 52 | 52 |
 | `tests/unit-validity.md` | 1 | 12 | 0 | 12 | 12 |
 | `tests/tests.md` (index) | 1 | 0 | 0 | 0 | 0 |
-| **Total** | 18 | **774** | **5** | **777** | **763** |
+| **Total** | 18 | **774** | **5** | **777** | **772** |
 
 The 5 `###` leaves live at `lat.md/tests/unit-engine.md:1555` (Machine breakdown names its
 recovery tools), `:1559` (Proposed orders name activation), `:1567` (Pregnancy check), `:1571`
@@ -38,7 +38,8 @@ recovery tools), `:1559` (Proposed orders name activation), `:1567` (Pregnancy c
 `:1563` Livestock fee postings keep cash consistent with the ledger) deliberately have no
 `Covers` line — that explains `506 H2` vs `504 Covers` and is correct structure, not a gap.
 
-All 763 `Covers [[tests/…]]` wiki links point to files that exist (0 dangling spec→code links).
+All 772 `Covers [[tests/…]]` wiki links point to files that exist (0 dangling spec→code links);
+the 5 `###` leaves are referenced from code instead of carrying a `Covers` line.
 
 ## 1.2 Leading-paragraph validation
 

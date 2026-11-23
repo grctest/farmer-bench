@@ -34,7 +34,7 @@ Ditches, culverts, lanes and field entrances have a bounded asset inventory with
 
 Frost gates and winterisation deadlines bound the irrigation season, with a burst-pipe bill for skipping close-out.
 
-[[src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS]] lists crops a forecast freeze blocks at planting, [[src/farmbench/engine/water-rights.ts#frostPlantingGate]] requires an explicit override, and [[src/farmbench/engine/water-rights.ts#frostProtectionOutcome]] caps a protection pass. At season end [[src/farmbench/engine/water-rights.ts#winterisationStatus]] marks a system overdue past [[src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY]], and [[src/farmbench/engine/water-rights.ts#burstPipeOutcome]] charges [[src/farmbench/engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS]] when it meets a cold snap.
+[[src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS]] lists crops a forecast freeze blocks at planting, [[src/farmbench/engine/water-rights.ts#frostPlantingGate]] requires an explicit override, and [[src/farmbench/engine/water-rights.ts#frostProtectionOutcome]] caps a protection pass. At season end [[src/farmbench/engine/water-rights.ts#winterisationStatus]] marks a system overdue past [[src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY]], and [[src/farmbench/engine/water-rights.ts#burstPipeOutcome]] charges [[src/farmbench/engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS]] when it meets a cold snap. [[src/farmbench/engine/water-rights.ts#pipeBurstIrrigationGate]] makes the burst a physical state: irrigation is refused with [[src/farmbench/engine/water-rights.ts#PIPE_BURST_IRRIGATION_CODE]] until `repair_burst_pipe` clears the stamp and posts the outcome-derived cost.
 
 ## Crop history and rotation
 

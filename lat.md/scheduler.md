@@ -8,7 +8,7 @@ Agents create orders through tools; the scheduler decides who works next, with e
 
 A work order tracks operation, field or zone, progress, status, and resume conditions.
 
-[[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS]] enumerates supported operations and [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState]] is the record. [[src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder]] builds one, [[src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder]] makes progress, and [[src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder]] closes it. [[src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders]] fixes deterministic priority order.
+[[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS]] enumerates supported operations and [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState]] is the record. [[src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder]] builds one, [[src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder]] makes progress, and [[src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder]] closes it. [[src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders]] fixes deterministic priority order. [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderEffectData]] now carries `trafficOverride`: when set, the scheduler permits forced work on untrafficable ground and prices the extra mud wear and fuel into the order, while the default gate still pauses.
 
 ## Coverage and zones
 
