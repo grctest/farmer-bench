@@ -2,7 +2,8 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';
-import { sharedAjv, validateCatalogValue } from './validate.ts';
+import { FarmBenchValidationError } from '../core/errors.ts';
+import { readCatalogJson, validateCatalogValue } from './validate.ts';
 
 /** TypeBox schema validating the product category section of the catalog. */
 export const ProductCategorySchema = Type.Union([
@@ -206,26 +207,14 @@ export type ProductManifest = Static<typeof ProductManifestSchema>;
 /** Validated product catalog record derived from its TypeBox schema. */
 export type ProductCatalog = Static<typeof ProductCatalogSchema>;
 
-const validateProductManifestSchema = sharedAjv.compile<ProductManifest>(
-  ProductManifestSchema,
-);
-const validateProductCategoryFileSchema =
-  sharedAjv.compile<ProductCategoryFile>(ProductCategoryFileSchema);
-
 /** Loads shared metadata and each populated product category in stable order. */
 export async function loadProductCatalog(): Promise<ProductCatalog> {
   const directory = fileURLToPath(new URL('./data/products/', import.meta.url));
-  const manifestInput: unknown = await Bun.file(
-    join(directory, 'manifest.json'),
-  ).json();
-  if (!validateProductManifestSchema(manifestInput)) {
-    throw new TypeError(
-      `Invalid product manifest: ${validationDetails(
-        validateProductManifestSchema.errors,
-      )}`,
-    );
-  }
-  const manifest = manifestInput;
+  const manifest = validateCatalogValue<ProductManifest>(
+    ProductManifestSchema,
+    await readCatalogJson(join(directory, 'manifest.json')),
+    'product manifest',
+  );
 
   const files: string[] = [];
   for await (const file of new Bun.Glob('*.json').scan({
@@ -248,7 +237,7 @@ export async function loadProductCatalog(): Promise<ProductCatalog> {
     const unexpected = categoryFiles.filter(
       (file) => !expectedFiles.includes(file),
     );
-    throw new TypeError(
+    throw new FarmBenchValidationError(
       `Product category files do not match manifest (missing: ${missing.join(', ') || 'none'}; unexpected: ${unexpected.join(', ') || 'none'})`,
     );
   }
@@ -256,7 +245,7 @@ export async function loadProductCatalog(): Promise<ProductCatalog> {
   const products: InputProduct[] = [];
   for (const category of [...manifest.product_categories].sort()) {
     const file = `${category}.json`;
-    const input: unknown = await Bun.file(join(directory, file)).json();
+    const input: unknown = await readCatalogJson(join(directory, file));
     const categoryFile = parseProductCategoryFile(input, category);
     products.push(...categoryFile.products);
   }
@@ -275,22 +264,19 @@ export function parseProductCategoryFile(
   value: unknown,
   expectedCategory: ProductCategory,
 ): ProductCategoryFile {
-  if (!validateProductCategoryFileSchema(value)) {
-    throw new TypeError(
-      `Invalid ${expectedCategory} product file: ${validationDetails(
-        validateProductCategoryFileSchema.errors,
-      )}`,
-    );
-  }
-  const categoryFile = value;
+  const categoryFile = validateCatalogValue<ProductCategoryFile>(
+    ProductCategoryFileSchema,
+    value,
+    `${expectedCategory} product file`,
+  );
   if (categoryFile.category !== expectedCategory) {
-    throw new TypeError(
+    throw new FarmBenchValidationError(
       `Expected product category "${expectedCategory}", received "${categoryFile.category}"`,
     );
   }
   for (const product of categoryFile.products) {
     if (product.category !== expectedCategory) {
-      throw new TypeError(
+      throw new FarmBenchValidationError(
         `Product ${product.id} is in category "${product.category}" instead of "${expectedCategory}"`,
       );
     }
@@ -308,7 +294,9 @@ export function parseProductCatalog(value: unknown): ProductCatalog {
   const indexIds = new Set<string>();
   for (const index of catalog.price_indices) {
     if (indexIds.has(index.id)) {
-      throw new TypeError(`Duplicate input price index ID: ${index.id}`);
+      throw new FarmBenchValidationError(
+        `Duplicate input price index ID: ${index.id}`,
+      );
     }
     indexIds.add(index.id);
   }
@@ -316,13 +304,15 @@ export function parseProductCatalog(value: unknown): ProductCatalog {
   const supplierIds = new Set<string>();
   for (const supplier of catalog.supplier_policies) {
     if (supplierIds.has(supplier.id)) {
-      throw new TypeError(`Duplicate supplier policy ID: ${supplier.id}`);
+      throw new FarmBenchValidationError(
+        `Duplicate supplier policy ID: ${supplier.id}`,
+      );
     }
     supplierIds.add(supplier.id);
     let previousMinimumUnits = 0;
     for (const tier of supplier.bulk_discounts) {
       if (tier.minimum_units <= previousMinimumUnits) {
-        throw new RangeError(
+        throw new FarmBenchValidationError(
           `Bulk discount tiers must increase for supplier ${supplier.id}`,
         );
       }
@@ -333,7 +323,7 @@ export function parseProductCatalog(value: unknown): ProductCatalog {
   const requirementIds = new Set<string>();
   for (const requirement of catalog.unpriced_requirements) {
     if (requirementIds.has(requirement.id)) {
-      throw new TypeError(
+      throw new FarmBenchValidationError(
         `Duplicate unpriced input requirement ID: ${requirement.id}`,
       );
     }
@@ -343,39 +333,21 @@ export function parseProductCatalog(value: unknown): ProductCatalog {
   const productIds = new Set<string>();
   for (const product of catalog.products) {
     if (productIds.has(product.id)) {
-      throw new TypeError(`Duplicate input product ID: ${product.id}`);
+      throw new FarmBenchValidationError(
+        `Duplicate input product ID: ${product.id}`,
+      );
     }
     productIds.add(product.id);
     if (product.supplier_id !== null && !supplierIds.has(product.supplier_id)) {
-      throw new TypeError(
+      throw new FarmBenchValidationError(
         `Unknown supplier "${product.supplier_id}" for product ${product.id}`,
       );
     }
     if (product.price_index !== null && !indexIds.has(product.price_index)) {
-      throw new TypeError(
+      throw new FarmBenchValidationError(
         `Unknown price index "${product.price_index}" for product ${product.id}`,
       );
     }
   }
   return catalog;
-}
-
-/** Formats schema validation errors without dropping their precise paths. */
-function validationDetails(
-  errors:
-    | Array<{
-        readonly instancePath: string;
-        readonly message?: string;
-      }>
-    | null
-    | undefined,
-): string {
-  return (
-    errors
-      ?.map(
-        (error) =>
-          `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-      )
-      .join('; ') ?? 'unknown schema validation error'
-  );
 }

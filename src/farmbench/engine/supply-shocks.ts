@@ -8,6 +8,7 @@ import type {
   ScheduledItemState,
   SupplyShockRecordState,
 } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 
 /** Structured supply shock clock exchanged between supply shocks callers. */
@@ -315,9 +316,7 @@ export function createSupplyShockSystem(options: {
     name: 'supplyShocks',
     run: (state, context) => {
       const clock = context.completedClock;
-      const seed =
-        options.seed ??
-        (typeof context.seed === 'string' ? context.seed : 'farmbench');
+      const seed = options.seed ?? systemSeed(context);
       return advanceSupplyShocks({
         state,
         clock,

@@ -8,6 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { ToolInputError } from '../../../src/farmbench/core/errors.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
   BIN_PREP_MULTIPLIER_PREPPED,
@@ -739,7 +740,7 @@ describe('storage tool wiring: dryer caps, bin entry, and lot moves', () => {
         harnessUsed: true,
         standbyObserver: true,
       }),
-    ).toThrow(RangeError);
+    ).toThrow(ToolInputError);
   });
 
   test('manage_storage move re-homes a lot with destination capacity checks', () => {

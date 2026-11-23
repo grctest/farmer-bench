@@ -1,5 +1,11 @@
 // @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: core. */
+export type {
+  AdvisorReport,
+  StandingBand,
+  StandingReport,
+} from '../engine/advisories.ts';
+export { advisorAdvice, standingRating } from '../engine/advisories.ts';
 export {
   CALIBRATION_INTERVAL_DAYS,
   CALIBRATION_KINDS,

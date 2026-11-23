@@ -163,7 +163,11 @@ export function celsiusToFahrenheit(celsius: number): number {
   );
 }
 
-/** Fahrenheit degree-days per Celsius degree-day (Plan 29 §0: GDD_F = 1.8 * GDD_C). */
+/**
+ * Fahrenheit degree-days per Celsius degree-day (scale factor 1.8, no offset).
+ * Owner: core/units.ts. Sync: multiply only — never add/subtract 32 as
+ * celsiusToFahrenheit does for absolute temperature; canonical GDD is C-days.
+ */
 export const GDD_FAHRENHEIT_PER_CELSIUS_DAY = 1.8;
 
 /** Converts Fahrenheit degree-days to the canonical Celsius degree-day unit. */

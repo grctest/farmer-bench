@@ -6,15 +6,18 @@
  * handler exception may reject a call); the result-code inventory; the alias
  * table; and O(1) index lookups without duplicates.
  */
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  errorMessage,
   FarmBenchError,
+  HarnessError,
   ToolInputError,
 } from '../../../src/farmbench/core/errors.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import * as infrastructureAssets from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import {
   createSession,
   invokeTool,
@@ -32,11 +35,16 @@ import {
 import {
   normalizeToolArgKeys,
   TOOL_ARG_ALIASES,
+  type ToolStatus,
+  toolStatusForCode,
 } from '../../../src/farmbench/tools/registry-types.ts';
 import {
+  CANONICAL_TOOL_ERROR_CODES,
   canonicalToolCode,
   classifyToolError,
+  isBoundaryResultCode,
   isKnownToolCode,
+  LEGACY_TOOL_CODE_ALIASES,
   requireToolResultCode,
   type ToolResultCode,
 } from '../../../src/farmbench/tools/tool-codes.ts';
@@ -89,6 +97,49 @@ describe('exception classification', () => {
     });
   });
 
+  test('an explicit HarnessError keeps its name, cause, and harness classification', () => {
+    const cause = new Error('loop did not advance');
+    const error = new HarnessError(
+      'provider loop failed to advance the simulated horizon',
+      { cause },
+    );
+    expect(error.name).toBe('HarnessError');
+    expect(error.code).toBe('HARNESS_ERROR');
+    expect(error.cause).toBe(cause);
+    expect(classifyToolError(error)).toEqual({
+      code: 'HARNESS_ERROR',
+      message: 'provider loop failed to advance the simulated horizon',
+      harness: true,
+    });
+  });
+
+  test('a non-Error helper throw still yields a string rejection message', async () => {
+    const run = await createRun({ seed: 'boundary-nonerror-helper' });
+    const session = createSession(run);
+    const helper = spyOn(
+      infrastructureAssets,
+      'addInfrastructureAsset',
+    ).mockImplementation(() => {
+      throw 'plain helper failure';
+    });
+    try {
+      const result = await invokeTool(
+        session,
+        'register_infrastructure_asset',
+        { kind: 'ditch' },
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('expected a rejection envelope');
+      expect(result.code).toBe('VALIDATION_ERROR');
+      expect(result.status).toBe('rejected');
+      expect(session.harnessErrors).toHaveLength(0);
+      expect(typeof result.data.message).toBe('string');
+      expect(result.data.message).toBe('plain helper failure');
+    } finally {
+      helper.mockRestore();
+    }
+  }, 120_000);
+
   test('dynamic codes are validated before crossing the public seam', () => {
     expect(requireToolResultCode('OK')).toBe('OK');
     expect(requireToolResultCode('INSUFFICIENT_FUNDS')).toBe(
@@ -116,6 +167,32 @@ describe('argument validation at the boundary', () => {
     expect(primitive.ok).toBe(false);
     const array = await invokeTool(session, 'get_observation', ['nope']);
     expect(array.code).toBe('VALIDATION_ERROR');
+  }, 120_000);
+
+  test('agent-input type errors reject without becoming harness faults', async () => {
+    const run = await createRun({ seed: 'boundary-agent-input-1' });
+    const session = createSession(run);
+    const bin = run.state.structures.find(
+      (structure) => structure.capacityUnit === 'bu',
+    );
+    expect(bin).toBeDefined();
+    const probes: readonly (readonly [string, Record<string, unknown>])[] = [
+      ['manage_storage', { action: 'enter_bin', oxygenPct: 'not-a-number' }],
+      [
+        'manage_storage',
+        { action: 'prep_bin', structureId: bin?.id, baited: 'yes' },
+      ],
+      ['manage_storage', { action: 'estimate', maxMoisturePct: 'wet' }],
+      ['manage_storage', { action: 'estimate', temperatureC: 'hot' }],
+      ['record_marketing_plan', { crops: [] }],
+    ];
+    for (const [tool, args] of probes) {
+      const result = await invokeTool(session, tool, args);
+      expect(result.code).toBe('VALIDATION_ERROR');
+      expect(result.ok).toBe(false);
+      expect(result.status).toBe('rejected');
+    }
+    expect(session.harnessErrors).toHaveLength(0);
   }, 120_000);
 
   test('outcome guards narrow the public envelope', async () => {
@@ -227,6 +304,14 @@ describe('result-code inventory', () => {
     const unregistered = [...codes].filter((code) => !isKnownToolCode(code));
     expect(unregistered).toEqual([]);
   });
+
+  test('boundary membership and queued/partial status mapping are stable', () => {
+    expect(isBoundaryResultCode('BATCH_TOO_LARGE')).toBe(true);
+    expect(isBoundaryResultCode('OK')).toBe(true);
+    expect(isBoundaryResultCode('CLAIM_LATE')).toBe(false);
+    expect(toolStatusForCode('QUEUED')).toBe('queued');
+    expect(toolStatusForCode('PARTIAL_FILL')).toBe('partial');
+  });
 });
 
 // @lat: [[unit-tools#Tool unit tests#alias table and indexes]]
@@ -247,6 +332,19 @@ describe('alias table and indexes', () => {
       }) as Record<string, unknown>;
       expect(precedence[camel]).toBe('camel');
     }
+  });
+
+  test('canonical codes are identities and every legacy alias maps to one', () => {
+    for (const code of CANONICAL_TOOL_ERROR_CODES) {
+      expect(canonicalToolCode(code)).toBe(code);
+    }
+    for (const [legacy, canonical] of Object.entries(
+      LEGACY_TOOL_CODE_ALIASES,
+    )) {
+      expect(canonicalToolCode(legacy)).toBe(canonical);
+      expect(isKnownToolCode(canonical)).toBe(true);
+    }
+    expect(canonicalToolCode('UNKNOWN_LOT')).toBe('UNKNOWN_LOT');
   });
 
   test('registry names are unique and lookups match the linear scan', () => {
@@ -276,10 +374,20 @@ describe('alias table and indexes', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(FarmBenchError).not.toBeAny();
+expectTypeOf(HarnessError).not.toBeAny();
 expectTypeOf(TOOL_ARG_ALIASES).not.toBeAny();
 expectTypeOf(ToolInputError).not.toBeAny();
 expectTypeOf(canonicalToolCode).not.toBeAny();
+expectTypeOf(canonicalToolCode('X')).toEqualTypeOf<string>();
 expectTypeOf(classifyToolError).not.toBeAny();
+expectTypeOf(
+  classifyToolError(new HarnessError('x')).code,
+).toEqualTypeOf<ToolResultCode>();
+expectTypeOf(classifyToolError).returns.not.toBeAny();
+expectTypeOf(errorMessage).returns.toBeString();
+expectTypeOf(requireToolResultCode).returns.toEqualTypeOf<ToolResultCode>();
+expectTypeOf(isBoundaryResultCode).not.toBeAny();
+expectTypeOf(toolStatusForCode).returns.toEqualTypeOf<ToolStatus>();
 expectTypeOf(createRun).not.toBeAny();
 expectTypeOf(createSession).not.toBeAny();
 expectTypeOf(findTool).not.toBeAny();

@@ -16,7 +16,7 @@ Covers [[tests/unit/persistence/archive.test.ts]] with 3 tests.
 
 Verifies stored state hashes detect tampering: a modified state_json fails its stored hash on read; malformed persisted state fails structure validation.
 
-Covers [[tests/unit/persistence/integrity.test.ts]] with 2 tests.
+Covers [[tests/unit/persistence/integrity.test.ts]] with 3 tests.
 
 ## incremental phase commits
 
@@ -77,3 +77,9 @@ Covers [[tests/unit/persistence/transcript-evidence.test.ts]] with 3 tests.
 Verifies verify_run_bundle entrypoint: returns the manifest for an untampered portable bundle; rejects a bundle whose manifest fails root-hash validation.
 
 Covers [[tests/unit/persistence/verify-bundle.test.ts]] with 2 tests.
+
+## persisted JSON boundary rejections
+
+Verifies that malformed persisted score, tool-call, and outcome artifacts fail with typed `INVALID_PERSISTED_DATA` errors instead of leaking partial state.
+
+Covers [[tests/unit/persistence/persisted-json-boundaries.test.ts]] with 9 tests.

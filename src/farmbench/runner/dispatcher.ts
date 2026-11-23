@@ -579,10 +579,8 @@ function snapshotCached(session: ToolSession): RunSnapshot {
 }
 
 /** Builds a tool response with the current state hash, NAV, and phase limits.
- *
- * The single assertion below is confined to this factory: `ok` is a boolean at
- * construction time but is always one literal at runtime, so the result is a
- * member of the `ToolEnvelope` union.
+ * Both literal `ok` arms share one set of fields in a stable order; TypeScript
+ * checks each `ToolEnvelope` arm without a whole-object assertion.
  */
 function envelope<TData>(
   session: ToolSession,
@@ -595,8 +593,7 @@ function envelope<TData>(
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   const roundsLeft = Math.max(0, maxRounds - session.roundsUsed);
-  return {
-    ok,
+  const fields = {
     status,
     code: requireToolResultCode(code),
     data,
@@ -616,7 +613,10 @@ function envelope<TData>(
         }
       : {}),
     availableTools: availableTools(session),
-  } as ToolEnvelope<TData>;
+  };
+  return ok
+    ? { ok: true, ...fields }
+    : { ok: false, ...fields, data: data as TData & ToolFailureData };
 }
 
 /** Structured rejection options exchanged between dispatcher helpers. */

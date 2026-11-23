@@ -247,3 +247,45 @@ describe('tool schema / handler argument parity', () => {
     expect([...missing].sort()).toEqual([]);
   });
 });
+
+describe('generated tool dispatch schema', () => {
+  const seed = 'boundary-generated-closed';
+  const tool = findTool('get_observation');
+  const closedTool = findTool('plant_field');
+  if (
+    tool === undefined ||
+    tool.validationInputSchema === undefined ||
+    closedTool === undefined ||
+    closedTool.validationInputSchema === undefined
+  ) {
+    throw new Error('missing generated validation fixture tool');
+  }
+
+  test(`P-1 (${seed}) rejects unknown keys at dispatch`, () => {
+    const schema = closedTool.validationInputSchema as {
+      readonly additionalProperties?: unknown;
+    };
+    expect(schema.additionalProperties).toBe(false);
+    const result = validateToolArgs(closedTool, { not_a_tool_argument: 1 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => issue.message)).toContain(
+        'must NOT have additional properties',
+      );
+    }
+  });
+
+  test(`P-2 (${seed}) rejects wrong-typed numeric arguments`, () => {
+    const result = validateToolArgs(tool, { hours: 'two' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => issue.path)).toContain('/hours');
+    }
+  });
+
+  test(`P-3 (${seed}) accepts snake_case aliases still read by handlers`, () => {
+    expect(validateToolArgs(tool, { field_id: 'F-001' }).ok).toBe(true);
+    expect(validateToolArgs(tool, { crop_id: 'corn' }).ok).toBe(true);
+    expect(validateToolArgs(tool, { depth_mm: 12 }).ok).toBe(true);
+  });
+});

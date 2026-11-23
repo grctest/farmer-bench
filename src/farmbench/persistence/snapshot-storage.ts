@@ -11,7 +11,9 @@ import {
   canonicalStringifyCached,
   sha256HexUtf8,
 } from '../core/canonical.ts';
+import { errorMessage } from '../core/errors.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
+import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { persistGridSnapshots } from './grid-snapshots.ts';
 import {
@@ -253,6 +255,12 @@ export function parseSnapshotRow(row: {
       'STATE_HASH_MISMATCH',
       'snapshot state hash does not match its stored digest',
     );
+  }
+  try {
+    assertStateInvariants(state);
+  } catch (error) {
+    if (error instanceof PersistedDataError) throw error;
+    throw new PersistedDataError('INVALID_PERSISTED_DATA', errorMessage(error));
   }
   return { state, stateHash: stored ?? recomputed };
 }

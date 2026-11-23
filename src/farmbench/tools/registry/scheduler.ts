@@ -1,4 +1,5 @@
 /** Defines agent tools for creating, inspecting, and resuming scheduled work. */
+import { errorMessage } from '../../core/errors.ts';
 import {
   type CalibrationKind,
   calibrationOverdue,
@@ -964,7 +965,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { reason: errorMessageFrom(error) },
+            data: { reason: errorMessage(error) },
           };
         }
         const workOrders = [...state.workOrders];
@@ -1081,11 +1082,6 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
-
-/** Wraps an unknown throw into a plain message for a validation envelope. */
-function errorMessageFrom(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Builds observed resume conditions from optional tool arguments. */
 function observedFromArgs(input: Readonly<Record<string, unknown>>) {

@@ -1,4 +1,5 @@
 /** Agent tools for event-linked feed and grazing disaster aid. */
+import { errorMessage } from '../../core/errors.ts';
 import {
   aidFilingFor,
   DISASTER_AID_KINDS,
@@ -90,7 +91,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
         if (!decision.eligible) {

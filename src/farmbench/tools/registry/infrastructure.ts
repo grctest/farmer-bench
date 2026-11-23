@@ -1,4 +1,5 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
+import { errorMessage, ToolInputError } from '../../core/errors.ts';
 import { binSafetyStatus } from '../../engine/bin-entry.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import { heatDamageShare } from '../../engine/drying.ts';
@@ -45,11 +46,11 @@ export function assertBinEntryInput(
     typeof input['oxygenPct'] !== 'number' ||
     !Number.isFinite(input['oxygenPct'])
   ) {
-    throw new RangeError('oxygenPct must be a finite number');
+    throw new ToolInputError('oxygenPct must be a finite number');
   }
   for (const key of ['crustedGrain', 'harnessUsed', 'standbyObserver']) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
-      throw new RangeError(`${key} must be a boolean`);
+      throw new ToolInputError(`${key} must be a boolean`);
     }
   }
 }
@@ -107,7 +108,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },
@@ -147,7 +148,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'UNKNOWN_ID',
-            data: { assetId, message: (error as Error).message },
+            data: { assetId, message: errorMessage(error) },
           };
         }
       },
@@ -193,7 +194,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },

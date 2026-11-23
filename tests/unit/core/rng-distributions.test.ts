@@ -123,13 +123,30 @@ describe('counter RNG distributions', () => {
       RangeError,
     );
   });
+
+  test('choice rejects sparse arrays with holes', () => {
+    const sparse: string[] = [];
+    sparse.length = 1;
+    expect(() =>
+      choice(sparse, 'rng-boundary-1', 'scenario', 1, 'morning', 0),
+    ).toThrow('choice candidate array contains a hole');
+  });
+
+  test('gamma returns zero for zero scale and rejects non-positive shape', () => {
+    expect(gamma(2, 0, 'rng-boundary-1', 'livestock', 1, 'night', 0)).toBe(0);
+    expect(() =>
+      gamma(0, 1, 'rng-boundary-1', 'livestock', 1, 'night', 0),
+    ).toThrow('gamma shape must be positive and scale non-negative');
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(bernoulli).not.toBeAny();
 expectTypeOf(beta).not.toBeAny();
 expectTypeOf(choice).not.toBeAny();
+expectTypeOf(choice<string>).returns.toBeString();
 expectTypeOf(gamma).not.toBeAny();
+expectTypeOf(gamma).returns.toBeNumber();
 expectTypeOf(logNormal).not.toBeAny();
 expectTypeOf(normal).not.toBeAny();
 expectTypeOf(poisson).not.toBeAny();

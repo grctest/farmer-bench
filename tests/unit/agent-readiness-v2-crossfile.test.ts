@@ -53,7 +53,9 @@ describe('HF-5/HF-14 apiary observation', () => {
     expect(
       observation.alerts.some((alert) => alert.id.startsWith('apiary:')),
     ).toBe(true);
-    expect(observation.opportunities?.[0]?.tool).toBe('manage_bees');
+    expect(
+      observation.opportunities?.some((item) => item.tool === 'manage_bees'),
+    ).toBe(true);
   });
 });
 

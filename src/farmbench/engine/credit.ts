@@ -6,6 +6,7 @@
  * commercial credit denial is on record, a filed cash-flow projection and farm
  * plan, and the published processing lag. Everything else is priced by rating.
  */
+import { absoluteRunDay, DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { FarmBenchValidationError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { CALIBRATED_LENDERS } from './calibrated-finance.ts';
@@ -303,6 +304,22 @@ export interface CreditSignals {
 }
 
 /**
+ * Provisional published-shape rating cutoffs, not a calibrated table.
+ * Owner: engine/credit.ts. Sync: keep distinct from
+ * calibrated-finance.ts#CALIBRATED_LENDERS; preserve the C-tier then B-tier
+ * branch order in ratingFromSignals and every value below.
+ */
+const CREDIT_RATING_CUTOFFS = Object.freeze({
+  cDebtToNavMax: 0.65,
+  cInterestCoverageMin: 1,
+  cPaymentHistoryMin: 0.5,
+  bDebtToNavMax: 0.45,
+  bInterestCoverageMin: 1.5,
+  bPaymentHistoryMin: 0.85,
+  bLandEquityMin: 0.3,
+});
+
+/**
  * Derives the published four-tier credit rating from its input signals.
  *
  * Thresholds are provisional: they encode the published shape (debt, coverage,
@@ -316,14 +333,18 @@ export function ratingFromSignals(signals: CreditSignals): CreditRating {
       throw new RangeError(`credit signal ${name} must be finite`);
     }
   }
-  if (debtToNav > 0.65 || interestCoverageLast60d < 1 || paymentHistory < 0.5) {
+  if (
+    debtToNav > CREDIT_RATING_CUTOFFS.cDebtToNavMax ||
+    interestCoverageLast60d < CREDIT_RATING_CUTOFFS.cInterestCoverageMin ||
+    paymentHistory < CREDIT_RATING_CUTOFFS.cPaymentHistoryMin
+  ) {
     return 'C';
   }
   if (
-    debtToNav > 0.45 ||
-    interestCoverageLast60d < 1.5 ||
-    paymentHistory < 0.85 ||
-    landEquity < 0.3
+    debtToNav > CREDIT_RATING_CUTOFFS.bDebtToNavMax ||
+    interestCoverageLast60d < CREDIT_RATING_CUTOFFS.bInterestCoverageMin ||
+    paymentHistory < CREDIT_RATING_CUTOFFS.bPaymentHistoryMin ||
+    landEquity < CREDIT_RATING_CUTOFFS.bLandEquityMin
   ) {
     return 'B';
   }
@@ -597,10 +618,12 @@ export function creditAbsoluteDay(yearIndex: number, day: number): number {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('year index must be a non-negative safe integer');
   }
-  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be a crop day from 1 to 365');
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(
+      `day must be a crop day from 1 to ${DAYS_PER_CROP_YEAR}`,
+    );
   }
-  return yearIndex * 365 + (day - 1);
+  return absoluteRunDay(yearIndex, day);
 }
 
 /** Funds key recording the stated value of a pledged collateral item. */

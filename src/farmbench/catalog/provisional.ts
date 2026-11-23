@@ -1,4 +1,5 @@
 /** Inventories provisional estimates with an owner and issue per number. */
+import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 
 export interface ProvisionalEstimate {
   readonly constantId: string;
@@ -838,13 +839,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
 /** Validates one register row before it is accepted. */
 export function assertProvisionalEstimate(estimate: ProvisionalEstimate): void {
   if (estimate.constantId.length === 0) {
-    throw new TypeError('provisional constant id must be non-empty');
+    throw new CatalogError('provisional constant id must be non-empty');
   }
   if (estimate.value.length === 0) {
-    throw new TypeError(`provisional ${estimate.constantId} needs its value`);
+    throw new CatalogError(
+      `provisional ${estimate.constantId} needs its value`,
+    );
   }
   if (estimate.owner.length === 0 || estimate.issue.length === 0) {
-    throw new TypeError(
+    throw new CatalogError(
       `provisional ${estimate.constantId} needs an owner and issue`,
     );
   }
@@ -852,18 +855,18 @@ export function assertProvisionalEstimate(estimate: ProvisionalEstimate): void {
     estimate.tolerancePct !== null &&
     (!Number.isFinite(estimate.tolerancePct) || estimate.tolerancePct < 0)
   ) {
-    throw new TypeError(
+    throw new CatalogError(
       `provisional ${estimate.constantId} tolerance is out of range`,
     );
   }
   if (estimate.unit !== undefined && estimate.unit.trim().length === 0) {
-    throw new TypeError(`provisional ${estimate.constantId} unit is empty`);
+    throw new CatalogError(`provisional ${estimate.constantId} unit is empty`);
   }
   if (
     estimate.sourceId !== undefined &&
     estimate.sourceId !== estimate.constantId
   ) {
-    throw new TypeError(
+    throw new CatalogError(
       `provisional ${estimate.constantId} has a mismatched source binding`,
     );
   }
@@ -877,7 +880,7 @@ export function assertProvisionalRegister(
   for (const record of records) {
     assertProvisionalEstimate(record);
     if (seen.has(record.constantId)) {
-      throw new TypeError(
+      throw new CatalogError(
         `provisional register duplicates ${record.constantId}`,
       );
     }
@@ -903,7 +906,7 @@ export function assertProvisionalCoverage(
   const tagged = new Set(records.map((record) => record.constantId));
   const missing = lowConfidenceConstantIds.filter((id) => !tagged.has(id));
   if (missing.length > 0) {
-    throw new TypeError(
+    throw new CatalogError(
       `provisional register is missing low-confidence constants: ${missing.join(', ')}`,
     );
   }

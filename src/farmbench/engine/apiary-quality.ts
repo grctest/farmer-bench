@@ -22,9 +22,18 @@ export const DEFAULT_BUYER_CHANNEL_LB = 500;
 
 /** Calibrated bloom foraging temperature band (C). */
 export const FORAGE_MIN_BLOOM_TEMP_C = 12;
-/** Shared forage max bloom temp c constant used across apiary quality calculations. */
+/**
+ * Upper end of the calibrated bloom-foraging temperature band (degrees C).
+ * Owner: engine/apiary-quality.ts. Sync: keep in band with
+ * FORAGE_MIN_BLOOM_TEMP_C (12 C) and FORAGE_OPTIMAL_MAX_TEMP_C (32 C); the
+ * bee forage path consumes all three.
+ */
 export const FORAGE_MAX_BLOOM_TEMP_C = 38;
-/** Shared forage optimal max temp c constant used across apiary quality calculations. */
+/**
+ * Optimal upper foraging temperature (degrees C, calibrated).
+ * Owner: engine/apiary-quality.ts. Sync: must stay below FORAGE_MAX_BLOOM_TEMP_C
+ * (38 C) and above FORAGE_MIN_BLOOM_TEMP_C (12 C).
+ */
 export const FORAGE_OPTIMAL_MAX_TEMP_C = 32;
 
 /** Bounded forage floor when no bloom is available (dearth rations, not a total outage). */

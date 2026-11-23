@@ -1,5 +1,10 @@
 /** Models input availability, supplier pricing, and purchases for farm supplies. */
 import type { InputProduct, InputSupplierPolicy } from '../catalog/products.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+  TICKS_PER_CROP_YEAR,
+} from '../core/calendar.ts';
 import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -826,7 +831,8 @@ export function placeInputOrder(
     code: fulfillable < quantity ? 'PARTIAL_FILL' : 'OK',
     data: {
       ...scheduled,
-      etaTick: dueYearIndex * 1460 + (dueDay - 1) * 4,
+      etaTick:
+        dueYearIndex * TICKS_PER_CROP_YEAR + (dueDay - 1) * PHASES_PER_DAY,
       costCents,
       grossCostCents: savedSeedOrder ? savedGrossCents : grossCostCents,
       discountCents: savedSeedOrder ? 0 : discountCents,
@@ -859,10 +865,14 @@ export function inputDeliveryEtaTick(
   if (!Number.isSafeInteger(dueYearIndex) || dueYearIndex < 0) {
     throw new RangeError('due year index must be a non-negative safe integer');
   }
-  if (!Number.isSafeInteger(dueDay) || dueDay < 1 || dueDay > 365) {
-    throw new RangeError('due day must be between 1 and 365');
+  if (
+    !Number.isSafeInteger(dueDay) ||
+    dueDay < 1 ||
+    dueDay > DAYS_PER_CROP_YEAR
+  ) {
+    throw new RangeError(`due day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
-  return dueYearIndex * 1460 + (dueDay - 1) * 4;
+  return dueYearIndex * TICKS_PER_CROP_YEAR + (dueDay - 1) * PHASES_PER_DAY;
 }
 
 /**

@@ -8,8 +8,10 @@ import {
   errorMessage,
   FarmBenchError,
   FarmBenchValidationError,
+  HarnessError,
   type HarnessFault,
   harnessFaultFrom,
+  MAX_HARNESS_FAULT_MESSAGE_CHARS,
   MAX_HARNESS_FAULTS,
 } from '../../../src/farmbench/core/errors.ts';
 
@@ -64,6 +66,11 @@ describe('harness fault evidence', () => {
     expect(typeof fault.stack).toBe('string');
     expect(harnessFaultFrom('plain', 'tool:test').message).toBe('plain');
 
+    const longMessage = 'x'.repeat(MAX_HARNESS_FAULT_MESSAGE_CHARS + 100);
+    expect(harnessFaultFrom(longMessage, 'tool:long').message).toBe(
+      longMessage.slice(0, MAX_HARNESS_FAULT_MESSAGE_CHARS),
+    );
+
     const faults: HarnessFault[] = [];
     for (let index = 0; index < MAX_HARNESS_FAULTS + 5; index += 1) {
       appendHarnessFault(faults, { at: `a${index}`, message: `m${index}` });
@@ -87,7 +94,11 @@ expectTypeOf(ERROR_CODES).not.toBeAny();
 expectTypeOf(ERROR_MESSAGES).not.toBeAny();
 expectTypeOf(FarmBenchError).not.toBeAny();
 expectTypeOf(FarmBenchValidationError).not.toBeAny();
+expectTypeOf(HarnessError).not.toBeAny();
+expectTypeOf(new HarnessError('x').code).toEqualTypeOf<'HARNESS_ERROR'>();
 expectTypeOf(MAX_HARNESS_FAULTS).not.toBeAny();
+expectTypeOf(MAX_HARNESS_FAULT_MESSAGE_CHARS).toBeNumber();
 expectTypeOf(appendHarnessFault).not.toBeAny();
 expectTypeOf(harnessFaultFrom).not.toBeAny();
 expectTypeOf(errorMessage).not.toBeAny();
+expectTypeOf(errorMessage).returns.toBeString();

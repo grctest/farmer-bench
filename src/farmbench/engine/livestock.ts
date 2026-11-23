@@ -27,6 +27,7 @@ import {
   type LivestockHerdTickContext,
 } from './livestock-tick.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
+import { systemSeed } from './system-seed.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { weatherForRunDay } from './weather.ts';
 
@@ -341,8 +342,7 @@ export function createLivestockSystem(
         'cooler_failure',
         context.completedClock.ticks,
       );
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       // Single regime-aware weather source for the tick.
       const runWx = weatherForRunDay({
         seed,

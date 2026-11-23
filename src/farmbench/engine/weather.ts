@@ -38,6 +38,7 @@ import type {
   ClimateState,
   FieldState,
 } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { enableWorkWindows } from './work-windows.ts';
 
@@ -210,10 +211,10 @@ function wetChainUniforms(seed: string): readonly number[] {
   const values: number[] = [];
   for (let day = 0; day < DAYS_PER_CROP_YEAR; day += 1) {
     state = (state + 0x9e37_79b9) >>> 0;
-    let z = state;
-    z = Math.imul(z ^ (z >>> 16), 0x21f0_aaad);
-    z = Math.imul(z ^ (z >>> 15), 0x735a_2d97);
-    values.push(((z ^ (z >>> 15)) >>> 0) / 2 ** 32);
+    let mixedWord = state;
+    mixedWord = Math.imul(mixedWord ^ (mixedWord >>> 16), 0x21f0_aaad);
+    mixedWord = Math.imul(mixedWord ^ (mixedWord >>> 15), 0x735a_2d97);
+    values.push(((mixedWord ^ (mixedWord >>> 15)) >>> 0) / 2 ** 32);
   }
   return values;
 }
@@ -261,12 +262,19 @@ function dailyWetStatesForSeed(seed: string): readonly DailyWetState[] {
 /** Resolves one day's calibrated Markov state. */
 export function wetStateForDay(seed: string, day: number): DailyWetState {
   if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
-    throw new RangeError('day must be between 1 and 365');
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
   const state = dailyWetStatesForSeed(seed)[day - 1];
   if (state === undefined) throw new RangeError('invalid day');
   return state;
 }
+
+/**
+ * Half-extent in metres of the daily convective-cell centroid draw.
+ * Owner: engine/weather.ts. Sync: metres; the uniform sample is centred on 0
+ * and multiplied by this extent for both x and y; frozen for comparability.
+ */
+const CONVECTIVE_CELL_HALF_EXTENT_M = 10_000;
 
 /** One day's convective-cell centroid/intensity on the shared weather stream. */
 function convectiveCellForDay(
@@ -278,9 +286,11 @@ function convectiveCellForDay(
   readonly intensity: number;
 } {
   const xM =
-    (uniform(seed, 'weather', day, 'convective-cell', 0) - 0.5) * 10_000;
+    (uniform(seed, 'weather', day, 'convective-cell', 0) - 0.5) *
+    CONVECTIVE_CELL_HALF_EXTENT_M;
   const yM =
-    (uniform(seed, 'weather', day, 'convective-cell', 1) - 0.5) * 10_000;
+    (uniform(seed, 'weather', day, 'convective-cell', 1) - 0.5) *
+    CONVECTIVE_CELL_HALF_EXTENT_M;
   const intensity = uniform(seed, 'weather', day, 'convective-cell', 2);
   return { xM, yM, intensity };
 }
@@ -290,19 +300,25 @@ const CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI;
 /** Expected cloud attenuation folded into the anchor-normalized solar path. */
 const CLOUD_FACTOR_MEAN = 0.86;
 
+/**
+ * Floor on clear-sky solar energy in MJ/m2/day.
+ * Owner: engine/weather.ts. Sync: MJ/m2/day; frozen for comparability.
+ */
+const MIN_CLEAR_SKY_SOLAR_MJ = 2;
+
 /** Clear-sky solar envelope scaled to the Ames annual radiation anchor. */
 function clearSkySolarMj(day: number): number {
   const raw = 8 + 12 * Math.sin((day / DAYS_PER_CROP_YEAR) * Math.PI);
   return Math.max(
-    2,
+    MIN_CLEAR_SKY_SOLAR_MJ,
     raw * (AMES_ANCHOR.solarMjPerM2PerDay / CLEAR_SKY_SOLAR_MEAN_MJ),
   );
 }
 
 /** Generates the daily weather path; pure function of (seed, day). */
 export function dailyWeather(seed: string, day: number): DailyWeather {
-  if (day < 1 || day > 365) {
-    throw new RangeError('day must be between 1 and 365');
+  if (day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
   const month = weatherMonthForRunDay(day);
   const monthlyNormal = MONTHLY_NORMALS[month - 1];
@@ -403,8 +419,8 @@ export function relativeHumidityForDay(
     readonly precipMm: number;
   },
 ): number {
-  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be between 1 and 365');
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
   for (const [label, value] of [
     ['minimum temperature', weather.tMinC],
@@ -439,9 +455,11 @@ export function validateDailyWeather(weather: DailyWeather): void {
   if (
     !Number.isSafeInteger(weather.day) ||
     weather.day < 1 ||
-    weather.day > 365
+    weather.day > DAYS_PER_CROP_YEAR
   ) {
-    throw new RangeError('weather day must be an integer within 1-365');
+    throw new RangeError(
+      `weather day must be an integer within 1-${DAYS_PER_CROP_YEAR}`,
+    );
   }
   for (const [label, value] of [
     ['minimum temperature', weather.tMinC],
@@ -476,8 +494,14 @@ export function forecastWeather(
   horizonDays: number,
   issuedDay: number = targetDay - horizonDays,
 ): DailyWeather {
-  if (!Number.isSafeInteger(targetDay) || targetDay < 1 || targetDay > 365) {
-    throw new RangeError('targetDay must be between 1 and 365');
+  if (
+    !Number.isSafeInteger(targetDay) ||
+    targetDay < 1 ||
+    targetDay > DAYS_PER_CROP_YEAR
+  ) {
+    throw new RangeError(
+      `targetDay must be between 1 and ${DAYS_PER_CROP_YEAR}`,
+    );
   }
   if (
     !Number.isSafeInteger(horizonDays) ||
@@ -592,8 +616,8 @@ export function fieldWeather(
   day: number,
   profile?: FieldWeatherProfile,
 ): DailyWeather {
-  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be between 1 and 365');
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
   if (weather.day !== day) {
     throw new RangeError('weather day must match the requested field day');
@@ -850,7 +874,7 @@ function climateRegimeStateForYear(
     startedYearIndex: yearIndex,
     startedDay: 1,
     endsYearIndex: yearIndex + duration - 1,
-    endsDay: 365,
+    endsDay: DAYS_PER_CROP_YEAR,
     severity,
     precipitationMultiplier: shape.precipitationMultiplier,
     temperatureDeltaC: shape.temperatureDeltaC,
@@ -927,8 +951,7 @@ export function createClimateSystem(
   return {
     name: 'climate',
     run: (state, context) => {
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       let next = state;
       if (
         options?.workWindows !== false &&
@@ -1134,8 +1157,12 @@ export function hailSwathIntensity(input: {
   readonly swathWidthM?: number;
   readonly locationM?: FieldLocation;
 }): number {
-  if (!Number.isSafeInteger(input.day) || input.day < 1 || input.day > 365) {
-    throw new RangeError('day must be between 1 and 365');
+  if (
+    !Number.isSafeInteger(input.day) ||
+    input.day < 1 ||
+    input.day > DAYS_PER_CROP_YEAR
+  ) {
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
   if (input.fieldId.length === 0) {
     throw new RangeError('fieldId must not be empty');
@@ -1237,7 +1264,7 @@ export function driftSetbackDistanceM(input: {
 /** Generates the full year path. */
 export function weatherYear(seed: string): DailyWeather[] {
   const out: DailyWeather[] = [];
-  for (let day = 1; day <= 365; day += 1) {
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
     out.push(dailyWeather(seed, day));
   }
   return out;

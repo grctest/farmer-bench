@@ -12,7 +12,7 @@ The 26 persona prompts were re-run into [[agent-readiness-v2]], re-deriving each
 
 Seven remediation passes closed most v1 defects: schema fallbacks expose handler arguments, [[src/farmbench/engine/labor-system.ts#runNightDomainPasses]] advances owner-only night domains, [[src/farmbench/core/ids.ts#uniqueNoticeId]] deduplicates notices, work orders bind or queue with state-derived capacity, and [[src/farmbench/engine/observe.ts#buildObservation]] publishes labelled opportunities and deadlines. Settlement pays premiums to cash through the extended grade table, and caller-trusted pricing was removed from crop insurance, `send_to_processing`, ancillary income, and co-op settlement. The 26 re-audits are recorded in [[agent-readiness-v2/README.md]].
 
-Cross-persona gaps that remain: fixed-cost/yield calibration leaves every reference seed ~$50k in the red with no profitability floor; irrigation writes a year without a day and fails the water-date invariant on the next tick; `collect` shares one product pool per species; `hoof_trim` sessions cannot complete; co-op night capital calls only touch `capitalCallCents`; `record_farm_plan` cannot re-baseline after a pivot; [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] has no caller; scoring has no NAV bucket for automation or sensor capital; and the four-item opportunity slice never rotates to newly active domains. The grain-sale fix claimed in `agent-readiness/implementation-status.md` is absent from [[src/farmbench/runner/scripted.ts]], and aquaculture was untouched by remediation.
+Cross-persona gaps that remain: fixed-cost/yield calibration is still externally sourced, but the seeded reference now clears the enforced `PUBLISHED_PROFITABILITY_FLOOR_CENTS` on all three seeds; irrigation writes a year without a day and fails the water-date invariant on the next tick; `collect` shares one product pool per species; `hoof_trim` sessions cannot complete; co-op night capital calls only touch `capitalCallCents`; `record_farm_plan` cannot re-baseline after a pivot; [[src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision]] has no caller; scoring has no NAV bucket for automation or sensor capital; and the four-item opportunity slice never rotates to newly active domains. The scripted grain-sale fix is present at [[src/farmbench/runner/scripted.ts#runScriptedFarmYears]] (dry + `scheduleHaul` before `sell_spot`); aquaculture was untouched by remediation.
 
 V2 also surfaced new critical defects: uncapped caller loss in [[src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents]] via `claim_non_crop_loss`, caller-seeded `fairPriceCents` in [[src/farmbench/tools/registry/advanced-systems.ts]] allowing a negotiated-price mint, HTA/basis contracts that fail `assertStateInvariants`, force-majeure claims that write invalid state, `manage_sprayer clean` throwing in `snapshot()`, a `store_root_crop` t-into-cwt unit-mismatch crash, and `processHarvestLot` zeroing its source lot.
 
@@ -24,7 +24,7 @@ Closed: the uncapped non-crop insurance claim (`claimPayoutCents` now caps recov
 
 Also closed: perennial fruit sales, standard-ruleset VRA/zones, new specialty-contract and malting-guidance tools, owner-only asset observability, carry-over automation preservation, farm-plan amendments with re-baselined variance, read-only tools in reflection, `dry_run` gating, lease structure/rent/notice/termination seams, NAV buckets for automation/sensor/water-right capital, and the value-added, apiary, dairy, sheep and swine reachability seams.
 
-Still requiring external economic data or a product decision: fixed-cost/yield calibration (the reference still loses ~$50k on every seed with no profitability floor), the six oversized-file gate, perennial years-to-bearing versus the 365-day horizon, and a few advisory-only seams noted in the v2 `findings-and-fixes.md`.
+Still requiring external economic data: fixed-cost/yield calibration, the six oversized-file gate, perennial years-to-bearing versus the 365-day horizon, and a few advisory-only seams — the baseline profitability floor is now enforced.
 
 ## Final remediation pass (current implemented state)
 
@@ -32,7 +32,7 @@ A final pass closed the remaining locally implementable v2 findings. Only items 
 
 The pass covered forage work-order settlement, settled-value direct sales, state-derived IP identity gates and non-crop loss derivation, the root-crop disease/observability stack, the cow/crew/solo/aquaculture reachability clusters, two-enterprise and diversified seams, and the precision/value-added/regenerative/perennial dead seams. New tools include `sell_forage`, `relicense_seed`, `rest_until_fit`, `advance_one_day`, fish-pond tools, `get_contractor_market`, `sample_lot`, `file_acreage_report` and `sell_bulk_lot`; new result codes map domain rejections to `rejected` via [[src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES]].
 
-Only items requiring external economic data or product decisions remain open: profitability floors and fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in [[agent-readiness-v2/README.md]] rather than implemented with arbitrary constants.
+Only items requiring external economic data or product decisions remain open: higher fixed-cost/yield calibration, perennial years-to-bearing versus the 365-day horizon, and fish price/catalog data. These are documented in [[agent-readiness-v2/README.md]] rather than implemented with arbitrary constants.
 
 ## V3 scenario sweep (current implemented state)
 
@@ -40,13 +40,13 @@ The 91 scenario prompts in `prompts/` were run into [[agent-readiness-v3]]: re-a
 
 The sweep confirms that the earlier remediation passes made most enterprise loops settle real cash, but it also surfaced fresh probe-confirmed defects: a negative `bornYearIndex` crash when buying adult livestock, fractional-kg inventory lots that break the safe-integer invariant, duplicate notice collisions at settlement, a farm-plan amendment invariant crash, caller-controlled auction fees that mint cash, and `bin_entry` state corruption on an unknown lot. Many narrow strategies still have advisory-only signature mechanics that are stored but never read by production or settlement.
 
-Profitability remains the shared external-data gap: no published fixed-seed year clears a profitability floor, and perennial bearing age, fish pricing and fixed-cost/yield calibration still require product or data decisions. These limits are recorded in [[agent-readiness-v3/README.md]] rather than papered over with arbitrary constants.
+Profitability floors are enforced; the remaining shared external-data gap is calibrated fixed-cost/yield, perennial bearing age and fish pricing. These limits are recorded in [[agent-readiness-v3/README.md]] rather than papered over with arbitrary constants.
 
 ## Environmental-effect prompts
 
 The 55 prompts in `prompts/environmental-prompts/` audit natural phenomena — rain, sun, heat, frost, hail, wind, drought, soil, and their effects on livestock, bees, energy and equipment — rather than production enterprises.
 
-Each prompt mirrors the six-section production-prompt structure and targets one implemented or documented environmental seam, including advisory-only helpers whose lack of live callers is itself the finding. The set is indexed in [[prompts/environmental-prompts/README.md]] and is deliberately not yet run, so no `agent-readiness/environmental-*` audit folders exist.
+Each prompt mirrors the six-section production-prompt structure and targets one implemented or documented environmental seam, including advisory-only helpers whose lack of live callers is itself the finding. The environmental seams themselves are documented in [[environmental-systems]] and [[weather]]. The 55 prompts are audited in `agent-environmental-readiness/` (55 scenario folders); the old `agent-readiness/environmental-*` path is not used.
 
 ## Sales and valuation prompts
 
@@ -62,9 +62,11 @@ They audit the benchmark's own measurement machinery and the contracts between s
 
 ## V3 findings remediation (current implemented state)
 
-The v3 audits' locally implementable findings were implemented across the engine and tools. Critical crashes and mints were fixed: adult livestock purchases no longer write an invalid birth year, fraction-kg lots are quantized, `record_farm_plan amend:true` satisfies the plan invariant, non-crop auction fees are engine-derived, `bin_entry` validates lots, duplicate notice ids are deduplicated, winterisation completes without a machine, and spray residues survive work-order settlement.
+Locally implementable V3 findings were fixed in the engine and tools: birth-year crash, fraction-kg lots, plan-amendment invariants, caller-controlled auction fees, `bin_entry` validation, duplicate notice ids, winterisation, spray residues.
 
-Reachability and settlement wiring covered per-zone VRI, ET/Ky water yield, frost buffers and survival factors, protected-crop energy and transplants, FSA/tax/lender state-derived reads, `close_program_documents`, calibrated tax elections, contract/lease rent formulas, crew specialty and payroll lateness, security deterrence, and the value-added lifecycle chain. Profitability floors, fixed-cost/yield calibration and fish price data remain external-data work and are documented rather than invented.
+The concrete fixes: adult livestock purchases no longer write an invalid birth year, fraction-kg lots are quantized, `record_farm_plan amend:true` satisfies the plan invariant, non-crop auction fees are engine-derived, `bin_entry` validates lots, duplicate notice ids are deduplicated, winterisation completes without a machine, and spray residues survive work-order settlement.
+
+Reachability and settlement wiring covered per-zone VRI, ET/Ky water yield, frost buffers and survival factors, protected-crop energy and transplants, FSA/tax/lender state-derived reads, `close_program_documents`, calibrated tax elections, contract/lease rent formulas, crew specialty and payroll lateness, security deterrence, and the value-added lifecycle chain. Fixed-cost/yield calibration and fish price data remain external-data work; the reference profitability floor is enforced and all three seeds clear it.
 
 ## Certified and ecosystem-services farmer
 

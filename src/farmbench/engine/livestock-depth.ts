@@ -267,8 +267,10 @@ export function heatStressIndex(tempC: number, rhPct: number): number {
 export function coldStressIndex(tempC: number, windMps: number): number {
   const windKmh = Math.max(0, windMps) * 3.6;
   if (windKmh < CALM_WIND_MPS * 3.6) return Math.round(tempC);
-  const v = windKmh ** 0.16;
-  return Math.round(13.12 + 0.6215 * tempC - 11.37 * v + 0.3965 * tempC * v);
+  const windTerm = windKmh ** 0.16;
+  return Math.round(
+    13.12 + 0.6215 * tempC - 11.37 * windTerm + 0.3965 * tempC * windTerm,
+  );
 }
 
 /** Returns true when heat/cold stress exceeds the published danger threshold. */

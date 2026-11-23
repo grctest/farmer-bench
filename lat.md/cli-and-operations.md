@@ -6,7 +6,7 @@ Commands validate inputs, load settings, and delegate; no benchmark logic lives 
 
 ## Command surface
 
-One dispatcher routes catalog, run, season, play, replay, report, archive, and verification commands.
+A single [[src/farmbench/cli.ts#runCli]] function routes catalog, smoke, run, season, play, models, human-baseline, replay, report, timeline, archive, export/import and verify commands.
 
 [[src/farmbench/cli.ts#runCli]] parses argv and routes commands, with shared flag parsing from [[src/farmbench/cli/args.ts#parseCliOptions]]. Runs go through [[src/farmbench/cli/commands/run.ts#runRunCommand]], seasons through [[src/farmbench/season/cli.ts#runSeasonCli]], and archives through the export, import, and verify commands. `farmbench run --driver ai --provider <id> --model <key>` delegates a one-attempt season to the season CLI; the default `noop_loop` and `scripted_farm_year` drivers remain deterministic and provider-free.
 
@@ -26,7 +26,7 @@ Replay steps persisted runs; reports and leaderboards summarize sealed manifests
 
 Human play uses the same registered tools and dispatcher as model runs.
 
-[[src/farmbench/cli/commands/play.ts#runPlayCommand]] exposes briefings, calls, and phase advancement so a person can drive the identical tool surface a model uses, which keeps manual probing and model evaluation on one contract.
+The CLI entry [[src/farmbench/cli/commands/play.ts#runPlayCommand]] opens the loop, and [[src/farmbench/runner/play.ts#runPlayCommand]] executes each briefing/call/phase line through the same registered tools a model uses, which keeps manual probing and model evaluation on one contract.
 
 ## Archive and verification commands
 

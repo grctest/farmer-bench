@@ -1,10 +1,32 @@
 // @lat: [[core-primitives#Core primitives#Calendar]]
 /** Provides the fixed crop-year calendar and date, season, weekday, and daylight conversions. */
-/** Frozen crop-year length in days. Owner: core/calendar.ts. */
+/**
+ * Frozen crop-year length in days (365, no leap day).
+ *
+ * Purpose: the single horizon used by the clock, absoluteRunDay, attempt
+ * horizons and the 1460-tick year golden runs assume. Owner: core/calendar.ts.
+ * Sync: TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY; the clock
+ * owns the four phase boundaries. Changing this breaks date conversions and
+ * golden comparability.
+ */
 export const DAYS_PER_CROP_YEAR = 365;
-/** Simulation phases in one day; the clock phase list owns the canonical four. */
+/**
+ * Phase boundaries in one simulated day; the clock owns the canonical four.
+ *
+ * Purpose: scales a crop year into addressable phase ends for attempt
+ * horizons and sleep clamps. Owner: engine/clock.ts owns the phase list; this
+ * mirror lives in core/calendar.ts. Sync: must equal the clock's phase count;
+ * changing it changes TICKS_PER_CROP_YEAR and every golden run.
+ */
 export const PHASES_PER_DAY = 4;
-/** Ticks (phase ends) in one crop year. */
+/**
+ * Number of phase-end ticks in one crop year (1460).
+ *
+ * Purpose: bounds attempt horizons, Night-close cadence and retention windows
+ * without callers re-deriving the product. Owner: core/calendar.ts.
+ * Sync: must stay DAYS_PER_CROP_YEAR * PHASES_PER_DAY; a change invalidates
+ * golden hashes and all tick-addressed evidence.
+ */
 export const TICKS_PER_CROP_YEAR = DAYS_PER_CROP_YEAR * PHASES_PER_DAY;
 export const CROP_YEAR_MONTHS = [
   3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2,
@@ -22,11 +44,38 @@ export const WEEKDAYS = [
 ] as const;
 const DAYLIGHT_LATITUDE_RADIANS = (42 * Math.PI) / 180;
 
-/** Named calendar month variant used across calendar. */
+/**
+ * Axial tilt in degrees used by the daylight declination.
+ * Owner: core/calendar.ts. Sync: degrees; frozen for comparability.
+ */
+const AXIAL_TILT_DEGREES = 23.44;
+/**
+ * Spring-equinox day offset (Jan-based, non-leap).
+ * Owner: core/calendar.ts. Sync: days in the declination sine; frozen.
+ */
+const SPRING_EQUINOX_DAY_OFFSET = 81;
+/**
+ * Hours in one day, scaling the daylight-hours acos result.
+ * Owner: core/calendar.ts. Sync: hours; frozen for comparability.
+ */
+const HOURS_PER_DAY = 24;
+/**
+ * Week length for the fixed-origin weekday math.
+ * Owner: core/calendar.ts. Sync: days; keep aligned with WEEKDAYS.
+ */
+const DAYS_PER_WEEK = 7;
+/**
+ * Bounds for the daylight cosine hour angle before acos.
+ * Owner: core/calendar.ts. Sync: unitless clamps; frozen for comparability.
+ */
+const COSINE_CLAMP_MIN = -1;
+const COSINE_CLAMP_MAX = 1;
+
+/** Fixed March-to-February, no-leap crop-year month order; sync with CROP_YEAR_MONTHS. */
 export type CalendarMonth = (typeof CROP_YEAR_MONTHS)[number];
-/** Named season variant used across calendar. */
+/** The four fixed three-month seasons returned by seasonForRunDay. */
 export type Season = 'spring' | 'summer' | 'fall' | 'winter';
-/** Named weekday variant used across calendar. */
+/** Monday-first weekday order used by weekdayForRunDay; no host Date arithmetic. */
 export type Weekday = (typeof WEEKDAYS)[number];
 
 /** Structured calendar date exchanged between calendar callers. */
@@ -110,7 +159,8 @@ export function weekdayForRunDay(runDay: number, yearIndex = 0): Weekday {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('year index must be a non-negative safe integer');
   }
-  const weekdayIndex = ((yearIndex % 7) + runDay - 1) % 7;
+  const weekdayIndex =
+    ((yearIndex % DAYS_PER_WEEK) + runDay - 1) % DAYS_PER_WEEK;
   const weekday = WEEKDAYS[weekdayIndex];
   if (weekday === undefined) {
     throw new RangeError('weekday calculation produced an invalid index');
@@ -123,18 +173,30 @@ export function daylightHoursForRunDay(runDay: number): number {
   const date = calendarDateFromRunDay(runDay);
   const dayOfYear = dayOfYearFromCalendarDate(date);
   const declination =
-    ((23.44 * Math.PI) / 180) *
-    Math.sin((2 * Math.PI * (dayOfYear - 81)) / 365);
+    ((AXIAL_TILT_DEGREES * Math.PI) / 180) *
+    Math.sin(
+      (2 * Math.PI * (dayOfYear - SPRING_EQUINOX_DAY_OFFSET)) /
+        DAYS_PER_CROP_YEAR,
+    );
   const cosineHourAngle =
     -Math.tan(DAYLIGHT_LATITUDE_RADIANS) * Math.tan(declination);
-  const boundedCosine = Math.max(-1, Math.min(1, cosineHourAngle));
-  return (24 * Math.acos(boundedCosine)) / Math.PI;
+  const boundedCosine = Math.max(
+    COSINE_CLAMP_MIN,
+    Math.min(COSINE_CLAMP_MAX, cosineHourAngle),
+  );
+  return (HOURS_PER_DAY * Math.acos(boundedCosine)) / Math.PI;
 }
 
 /** Validates the simulation's one-based day coordinate. */
 function assertRunDay(runDay: number): void {
-  if (!Number.isSafeInteger(runDay) || runDay < 1 || runDay > 365) {
-    throw new RangeError('run day must be an integer from 1 through 365');
+  if (
+    !Number.isSafeInteger(runDay) ||
+    runDay < 1 ||
+    runDay > DAYS_PER_CROP_YEAR
+  ) {
+    throw new RangeError(
+      `run day must be an integer from 1 through ${DAYS_PER_CROP_YEAR}`,
+    );
   }
 }
 
@@ -180,9 +242,13 @@ export function janDayOfYearFromRunDay(runDay: number): number {
  * and drivers that schedule on published calendar dates.
  */
 export function runDayFromJanDayOfYear(janDay: number): number {
-  if (!Number.isSafeInteger(janDay) || janDay < 1 || janDay > 365) {
+  if (
+    !Number.isSafeInteger(janDay) ||
+    janDay < 1 ||
+    janDay > DAYS_PER_CROP_YEAR
+  ) {
     throw new RangeError(
-      'Jan day-of-year must be an integer from 1 through 365',
+      `Jan day-of-year must be an integer from 1 through ${DAYS_PER_CROP_YEAR}`,
     );
   }
   let month = 1;

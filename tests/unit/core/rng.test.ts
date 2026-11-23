@@ -48,6 +48,44 @@ describe('counter-based RNG', () => {
     );
   });
 
+  test('rngPhaseCoordinate rejects invalid year indices', () => {
+    expect(() => rngPhaseCoordinate(-1, 'morning', 'crop', 'corn')).toThrow(
+      'year index must be a non-negative safe integer',
+    );
+    expect(() =>
+      rngPhaseCoordinate(
+        Number.MAX_SAFE_INTEGER + 1,
+        'morning',
+        'crop',
+        'corn',
+      ),
+    ).toThrow('year index must be a non-negative safe integer');
+  });
+
+  test('rngPhaseCoordinate rejects empty identity parts', () => {
+    expect(() => rngPhaseCoordinate(1, '', 'crop', 'corn')).toThrow(
+      'RNG phase identity parts must not be empty',
+    );
+    expect(() => rngPhaseCoordinate(1, 'morning', '', 'corn')).toThrow(
+      'RNG phase identity parts must not be empty',
+    );
+    expect(() => rngPhaseCoordinate(1, 'morning', 'crop', '')).toThrow(
+      'RNG phase identity parts must not be empty',
+    );
+  });
+
+  test('uniform rejects empty seed, stream, and phase', () => {
+    expect(() => uniform('', 'weather', 1, 'morning', 0)).toThrow(
+      'seed must not be empty',
+    );
+    expect(() =>
+      uniform('rng-boundary-1', '' as RNGStream, 1, 'morning', 0),
+    ).toThrow('stream must not be empty');
+    expect(() => uniform('rng-boundary-1', 'weather', 1, '', 0)).toThrow(
+      'phase must not be empty',
+    );
+  });
+
   test('produces the same counter draw in a fresh runtime process', () => {
     const expected = uniform('cross-process-seed', 'weather', 25, 'night', 9);
     const child = spawnSync(

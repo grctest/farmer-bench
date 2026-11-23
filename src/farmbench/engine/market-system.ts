@@ -54,6 +54,7 @@ import {
   siloHeatingRisk,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 
 /**
@@ -124,8 +125,7 @@ export function createMarketSystem(
     name: 'markets',
     run: (state, context) => {
       const clock = context.completedClock;
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const source =
         options.supplyShocks === undefined
           ? state

@@ -28,7 +28,13 @@ Covers [[tests/unit/core/errors.test.ts]] with 2 tests.
 
 Verifies harness fault evidence: normalizes thrown values and bounds the retained list.
 
-Covers [[tests/unit/core/errors.test.ts]] with 1 test.
+Covers [[tests/unit/core/errors.test.ts]] with 2 tests.
+
+## fallback warning scopes
+
+Verifies that fallback warnings are scoped to the current attempt, no-op outside a scope, and isolated across nested and asynchronous scopes.
+
+Covers [[tests/unit/core/fallback-warnings.test.ts]] with 3 tests.
 
 ## typed IDs
 
@@ -52,13 +58,13 @@ Covers [[tests/unit/core/numerics.test.ts]] with 3 tests.
 
 Verifies counter RNG distributions: matches pinned v2 distribution vectors; derives deterministic, parameter-validated samples from counters.
 
-Covers [[tests/unit/core/rng-distributions.test.ts]] with 4 tests.
+Covers [[tests/unit/core/rng-distributions.test.ts]] with 6 tests.
 
 ## counter-based RNG
 
 Verifies counter-based RNG: is stable for the same coordinates and bounded in \[0, 1); isolates streams and coordinates.
 
-Covers [[tests/unit/core/rng.test.ts]] with 5 tests.
+Covers [[tests/unit/core/rng.test.ts]] with 8 tests.
 
 ## canonical unit conversions
 

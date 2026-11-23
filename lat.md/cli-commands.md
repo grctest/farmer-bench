@@ -2,7 +2,7 @@
 
 Individual commands keep argument handling thin and delegate to the same services models use.
 
-Each command validates inputs, opens one run store, and prints results. See [[cli-and-operations#Command surface]] for routing and [[api-barrels]] for the public surface.
+Run-scoped commands validate inputs and open exactly one run store through [[src/farmbench/cli/with-single-run.ts#withSingleRun]]; catalog, smoke and models are store-free operators that validate inputs and print results. See [[cli-and-operations#CLI and operations#Command surface]] for routing and [[api-barrels]] for the public surface.
 
 ## Catalog and smoke
 

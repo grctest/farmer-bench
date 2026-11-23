@@ -1,7 +1,7 @@
 /** Defines the information-economy tools: sensors, scouting, trials, plans and forecasts. */
 
 import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
-import { errorMessage } from '../../core/errors.ts';
+import { errorMessage, ToolInputError } from '../../core/errors.ts';
 
 import {
   FARM_EVENT_OFFERS,
@@ -171,7 +171,7 @@ function parseMarketingPlanCrops(
 ) {
   const raw = input['crops'] ?? input['targets'];
   if (!Array.isArray(raw) || raw.length === 0) {
-    throw new TypeError('crops or targets must be a non-empty array');
+    throw new ToolInputError('crops or targets must be a non-empty array');
   }
   return raw.map((value) => {
     const item = asRecord(value);

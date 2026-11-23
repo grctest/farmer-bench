@@ -66,4 +66,4 @@ Standing Night rules are free intents; a purchased asset is the priced equipment
 
 [[src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES]] is the floor and `get_action_capacity` reports the same slots. Crop-work tools bind a runnable machine/operator or queue work rather than charging a `proposed` order that never runs; specialist root harvesters activate, and repairing a machine auto-resumes paused orders.
 
-The agent-readiness audit at [[agent-readiness/large-crew-multi-foreman-farmer/findings-and-fixes.md]] records the verified implemented-state gap and its proposed fix.
+The foreman staffing caveat is an open design item, not shipped behavior: [[src/farmbench/engine/delegation.ts#FOREMAN_SPAN_OF_CONTROL]] bounds direct reports, but [[src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState]] derives slots only from hands and the serviceable fleet.

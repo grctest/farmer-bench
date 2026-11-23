@@ -277,21 +277,21 @@ export function environmentalQualityBreakdown(
     const soil = field.soil;
     const acres = bounded(field.acres, 0, Number.MAX_SAFE_INTEGER, 0);
     if (soil === undefined || acres <= 0) continue;
-    const n =
+    const nitrogenSufficiencyRatio =
       bounded(
         soil.nitrogenKgHa,
         0,
         3 * SOIL_N_REFERENCE_KG_HA,
         SOIL_N_REFERENCE_KG_HA,
       ) / SOIL_N_REFERENCE_KG_HA;
-    const p =
+    const phosphorusSufficiencyRatio =
       bounded(
         soil.phosphorusKgHa,
         0,
         3 * SOIL_P_REFERENCE_KG_HA,
         SOIL_P_REFERENCE_KG_HA,
       ) / SOIL_P_REFERENCE_KG_HA;
-    const k =
+    const potassiumSufficiencyRatio =
       bounded(
         soil.potassiumKgHa,
         0,
@@ -300,12 +300,20 @@ export function environmentalQualityBreakdown(
       ) / SOIL_K_REFERENCE_KG_HA;
     const compaction = 1 - bounded(field.compaction, 0, 1, 0) * 0.2;
     const stone = 1 - (bounded(field.stoneLoad, 0, 3, 0) / 3) * 0.15;
-    const factor = Math.max(
+    const soilQualityFactor = Math.max(
       0.5,
-      Math.min(1.1, ((n + p + k) / 3) * compaction * stone),
+      Math.min(
+        1.1,
+        ((nitrogenSufficiencyRatio +
+          phosphorusSufficiencyRatio +
+          potassiumSufficiencyRatio) /
+          3) *
+          compaction *
+          stone,
+      ),
     );
     soilQualityCents += Math.round(
-      acres * SOIL_QUALITY_CENTS_PER_ACRE * (factor - 1),
+      acres * SOIL_QUALITY_CENTS_PER_ACRE * (soilQualityFactor - 1),
     );
   }
 

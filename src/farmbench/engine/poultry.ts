@@ -426,12 +426,13 @@ export function advanceLayerProgramNight(
         clock.yearIndex * 365 + clock.day - moltOrdinal >= MOLT_RECOVERY_DAYS
       ) {
         changed = true;
-        return {
+        const nextBatch = {
           ...batch,
-          moltDay: undefined,
-          moltYearIndex: undefined,
           shellQualityPct: Math.min(100, (batch.shellQualityPct ?? 96) + 4),
-        };
+        } as PoultryBatchState & { moltDay?: number; moltYearIndex?: number };
+        delete nextBatch.moltDay;
+        delete nextBatch.moltYearIndex;
+        return nextBatch;
       }
       return batch;
     });

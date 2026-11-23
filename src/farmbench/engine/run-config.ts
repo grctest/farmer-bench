@@ -43,14 +43,28 @@ declare module './state/advanced-systems-state.ts' {
 
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
 // @lat: [[design-decisions#Design decisions#Realism behind data presence]]
-/** Legacy-identical spatial defaults for `standard` (no zones, no grid). */
+/**
+ * Legacy-identical spatial defaults for `standard`: no zones, no grid.
+ *
+ * Purpose: the absence-of-data contract that keeps standard runs hash-identical
+ * with or without realism code. Owner: engine/run-config.ts.
+ * Sync: cellM is in metres; keep aligned with REALISM_SPATIAL and the --ruleset
+ * / --cellM flags. Never mix rulesets on one leaderboard.
+ */
 export const STANDARD_SPATIAL = {
   cellM: 10,
   zonesEnabled: false,
   gridEnabled: false,
 } as const satisfies SpatialConfig;
 
-/** Full-fidelity defaults for `realism_v1` (zones + 1m grid). */
+/**
+ * Full-fidelity spatial defaults for `realism_v1`: 1 m zones and grid on.
+ *
+ * Purpose: the opt-in presence contract for realism state and the 1 m cell
+ * grid. Owner: engine/run-config.ts. Sync: cellM is in metres; keep in step
+ * with STANDARD_SPATIAL, --ruleset / --cellM and resolveSpatialConfig. Never
+ * mix rulesets on one leaderboard.
+ */
 export const REALISM_SPATIAL = {
   cellM: 1,
   zonesEnabled: true,
@@ -64,7 +78,15 @@ const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
   'individual',
 ]);
 
-/** Parses a ruleset id, failing closed on unknown values. */
+/**
+ * Parses the ruleset id at the CLI/trust boundary, failing closed.
+ *
+ * Purpose: decides which systems may allocate extended state, so a misspelled
+ * ruleset can never silently yield a non-comparable run. Owner:
+ * engine/run-config.ts. Sync: accept only 'standard' | 'realism_v1'
+ * (VALID_RULESETS, the --ruleset flag); keep in step with the spatial defaults
+ * and never mix rulesets on one leaderboard.
+ */
 export function parseRulesetId(value: string): RulesetId {
   if (!VALID_RULESETS.has(value)) {
     throw new RangeError('--ruleset must be one of standard, realism_v1.');
@@ -72,7 +94,14 @@ export function parseRulesetId(value: string): RulesetId {
   return value as RulesetId;
 }
 
-/** Parses a grid cell size in metres. */
+/**
+ * Parses the grid cell size in metres, failing closed.
+ *
+ * Purpose: bounds the opt-in spatial grid to published resolutions before it
+ * reaches resolveSpatialConfig. Owner: engine/run-config.ts.
+ * Sync: accept only 1 | 5 | 10 metres (--cellM, SpatialCellM and the inline
+ * guards); realism_v1 defaults to 1 m, standard to 10 m with grid off.
+ */
 export function parseSpatialCellM(value: string): SpatialCellM {
   const parsed = Number(value);
   if (parsed !== 1 && parsed !== 5 && parsed !== 10) {
@@ -81,7 +110,14 @@ export function parseSpatialCellM(value: string): SpatialCellM {
   return parsed;
 }
 
-/** Parses a livestock fidelity level. */
+/**
+ * Parses the livestock fidelity level, failing closed.
+ *
+ * Purpose: selects herd/cohort/individual detail before extended herd state is
+ * allocated. Owner: engine/run-config.ts.
+ * Sync: accept only 'herd' | 'cohort' | 'individual' (VALID_LIVESTOCK and the
+ * --livestock-detail flag); standard runs must stay herd-identical.
+ */
 export function parseLivestockDetail(value: string): LivestockDetail {
   if (!VALID_LIVESTOCK.has(value)) {
     throw new RangeError(

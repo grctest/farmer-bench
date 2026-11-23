@@ -212,7 +212,7 @@ export function toolAcceptsDryRun(toolName: string): boolean {
 /** Shared broad validation schema per domain (generated tools only). */
 const VALIDATION_SCHEMAS = new Map<string, Record<string, unknown>>();
 
-/** Returns the dispatch-only closed schema for a generated tool. */
+/** Returns the dispatch-only closed, typed schema for a generated tool. */
 function validationSchemaFor(
   domain: string,
   closed = false,
@@ -224,7 +224,9 @@ function validationSchemaFor(
     type: 'object',
     ...(closed ? { additionalProperties: false } : {}),
     properties: {
-      ...Object.fromEntries(VALIDATION_ARG_KEYS.map((key) => [key, {}])),
+      ...Object.fromEntries(
+        VALIDATION_ARG_KEYS.map((key) => [key, toolArgSchema(key)]),
+      ),
       ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
     },
   };

@@ -142,4 +142,4 @@ Covers [[tests/unit/catalog/source-register.test.ts]] with 2 tests.
 
 Verifies validateCatalogValue: returns the typed value when the schema matches; throws a catchable FarmBenchValidationError on mismatch.
 
-Covers [[tests/unit/catalog/validate.test.ts]] with 3 tests.
+Covers [[tests/unit/catalog/validate.test.ts]] with 4 tests.

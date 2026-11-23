@@ -2,7 +2,7 @@
 
 Start here when changing a subsystem: this maps common tasks to the docs and source entry points to read first.
 
-Follow the linked docs before editing; they name the invariants and sync obligations that tests enforce. See [[architecture#Module layers]] for the dependency rules.
+Follow the linked docs before editing; they name the invariants and sync obligations that tests enforce. See [[architecture#Module layers]] for the dependency rules. For the current state of the error, boundary, gate, and API hardening work, start with [[code-quality-improvements]].
 
 ## Simulation and state
 

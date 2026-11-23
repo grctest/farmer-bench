@@ -48,6 +48,7 @@ import {
   safetyIncidentRate,
 } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import { rollWorkerReliabilityNight } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
@@ -565,8 +566,7 @@ export function createLaborSystem(): TickSystem {
     name: 'labor',
     run: (state, context) => {
       const clock = context.completedClock;
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const isNight = clock.phase === 'night';
       // Fatigue couples to real field hours: each active/paused order bound to
       // the operator counts ~2h per phase tick (provisional).

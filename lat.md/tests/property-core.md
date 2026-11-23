@@ -16,7 +16,7 @@ Covers [[tests/property/core/money.test.ts]] with 1 test.
 
 Verifies RNG statistical calibration: uniform coordinates are flat across all registered streams; continuous distributions match their analytic moments.
 
-Covers [[tests/property/core/rng-calibration.test.ts]] with 4 tests.
+Covers [[tests/property/core/rng-calibration.test.ts]] with 5 tests.
 
 ## unit conversion properties
 

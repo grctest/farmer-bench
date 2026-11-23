@@ -42,6 +42,7 @@ import {
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
 import { soilTrafficabilityReason } from './soil.ts';
 import type { FarmState } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepDebtByCategory } from './upkeep.ts';
 import { weatherForRunDay } from './weather.ts';
@@ -130,8 +131,7 @@ export function createMachinerySystem(
     name: 'machinery',
     run: (state, context) => {
       const clock = context.completedClock;
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       let next: FarmState = state;
       next = deliverDueFuel(next);
       next = completeReadyRepairs(next, clock);

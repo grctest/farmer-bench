@@ -1,6 +1,7 @@
 /** RNG statistical calibration. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import fc from 'fast-check';
 import type { RNGStream } from '../../../src/farmbench/core/rng.ts';
 import {
   bernoulli,
@@ -168,6 +169,19 @@ describe('RNG statistical calibration', () => {
     expect(Math.abs(correlation)).toBeLessThan(0.06);
     expect(left.slice(0, 64)).not.toEqual(right.slice(0, 64));
   });
+
+  test('evicting the bounded prefix cache never changes a seed-addressed draw', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 50 }), (offset) => {
+        const anchor = uniform('cache-anchor', 'weather', 7, 'night', 3);
+        for (let index = 0; index < 1_100; index += 1) {
+          uniform(`cache-fill-${offset}-${index}`, 'weather', 7, 'night', 3);
+        }
+        expect(uniform('cache-anchor', 'weather', 7, 'night', 3)).toBe(anchor);
+      }),
+      { seed: 1, numRuns: 20 },
+    );
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
@@ -189,4 +203,5 @@ expectTypeOf(normal).returns.toEqualTypeOf<number>();
 expectTypeOf(poisson).not.toBeAny();
 expectTypeOf(poisson).returns.toEqualTypeOf<number>();
 expectTypeOf(uniform).not.toBeAny();
+expectTypeOf(uniform).parameter(1).toEqualTypeOf<RNGStream>();
 expectTypeOf(uniform).returns.toEqualTypeOf<number>();

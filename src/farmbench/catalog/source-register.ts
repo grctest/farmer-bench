@@ -1,5 +1,5 @@
 /** Registers one row per sourced constant with provenance and tolerance. */
-
+import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 export type SourceConfidence = 'low' | 'medium' | 'high';
 
 /** Structured source record exchanged between source register callers. */
@@ -1411,10 +1411,10 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
 /** Validates one source row before it enters the register. */
 export function assertSourceRecord(record: SourceRecord): void {
   if (record.constantId.length === 0) {
-    throw new TypeError('source constant id must be non-empty');
+    throw new CatalogError('source constant id must be non-empty');
   }
   if (record.source.length === 0 || record.citation.length === 0) {
-    throw new TypeError(
+    throw new CatalogError(
       `source ${record.constantId} needs a source and citation`,
     );
   }
@@ -1422,7 +1422,7 @@ export function assertSourceRecord(record: SourceRecord): void {
     record.tolerancePct !== null &&
     (!Number.isFinite(record.tolerancePct) || record.tolerancePct < 0)
   ) {
-    throw new TypeError(
+    throw new CatalogError(
       `source ${record.constantId} tolerance is out of range`,
     );
   }
@@ -1430,18 +1430,18 @@ export function assertSourceRecord(record: SourceRecord): void {
     record.retrievedAtIso !== null &&
     Number.isNaN(Date.parse(record.retrievedAtIso))
   ) {
-    throw new TypeError(
+    throw new CatalogError(
       `source ${record.constantId} retrieval date is invalid`,
     );
   }
   if (record.url !== null && !/^https?:\/\/\S+$/.test(record.url)) {
-    throw new TypeError(`source ${record.constantId} URL is invalid`);
+    throw new CatalogError(`source ${record.constantId} URL is invalid`);
   }
   if (record.unit !== undefined && record.unit.trim().length === 0) {
-    throw new TypeError(`source ${record.constantId} unit is empty`);
+    throw new CatalogError(`source ${record.constantId} unit is empty`);
   }
   if (record.testId !== undefined && record.testId.trim().length === 0) {
-    throw new TypeError(`source ${record.constantId} test id is empty`);
+    throw new CatalogError(`source ${record.constantId} test id is empty`);
   }
 }
 
@@ -1451,7 +1451,7 @@ export function assertSourceRegister(records: readonly SourceRecord[]): void {
   for (const record of records) {
     assertSourceRecord(record);
     if (seen.has(record.constantId)) {
-      throw new TypeError(`source register duplicates ${record.constantId}`);
+      throw new CatalogError(`source register duplicates ${record.constantId}`);
     }
     seen.add(record.constantId);
   }

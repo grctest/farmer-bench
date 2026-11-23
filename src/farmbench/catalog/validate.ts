@@ -11,7 +11,7 @@
  * loosening strict would silently accept unknown schema keywords.
  */
 import Ajv, { type ValidateFunction } from 'ajv';
-import { FarmBenchValidationError } from '../core/errors.ts';
+import { errorMessage, FarmBenchValidationError } from '../core/errors.ts';
 
 // @lat: [[catalog-domains#Catalog domains#Schema and validation]]
 /** Shared Ajv instance; compile once per schema via the module-level call. */
@@ -46,4 +46,17 @@ export function validateCatalogValue<T>(
       )
       .join('; ') || 'unknown schema validation error';
   throw new FarmBenchValidationError(`Invalid ${label}: ${details}`);
+}
+
+/** Reads a bundled catalog JSON file, rethrowing JSON failures as typed errors. */
+export async function readCatalogJson(path: string | URL): Promise<unknown> {
+  try {
+    return await Bun.file(path).json();
+  } catch (error) {
+    if (error instanceof FarmBenchValidationError) throw error;
+    throw new FarmBenchValidationError(
+      `Invalid catalog JSON at ${String(path)}: ${errorMessage(error)}`,
+      { cause: error },
+    );
+  }
 }

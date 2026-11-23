@@ -12,9 +12,17 @@ import type { FarmState } from './state/types.ts';
 
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
-/** Shared canonical system order constant used across tick calculations.
- * `clock` is advanced directly by `runTick`; `scoring` and `observation` are
- * reporting passes with no registered tick-system factory. */
+/**
+ * Fixed execution order of the sixteen tick systems.
+ *
+ * Purpose: the single order every caller runs so replays stay bit-identical;
+ * `clock` is advanced directly by runTick, while `scoring` and `observation`
+ * are reporting passes with no registered tick-system factory.
+ * Owner: engine/tick.ts (this order); engine/systems.ts owns the expected set.
+ * Sync: keep in lockstep with standardSystemNames and the facade/dispatcher
+ * assemblies; reordering or subsetting fails assertSameSystemSet and breaks
+ * golden comparability.
+ */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
   'climate',
@@ -34,17 +42,17 @@ export const CANONICAL_SYSTEM_ORDER = [
   'observation',
 ] as const;
 
-/** Named tick system name variant used across tick. */
+/** Union of the fixed tick slots; sync with CANONICAL_SYSTEM_ORDER. */
 export type TickSystemName = (typeof CANONICAL_SYSTEM_ORDER)[number];
 
 /** Structured tick system context exchanged between tick callers. */
 export interface TickSystemContext extends Readonly<Record<string, unknown>> {
   readonly completedClock: SimClock;
   /** Seed threaded to systems that draw per-tick randomness. */
-  readonly seed?: unknown;
+  readonly seed?: string;
 }
 
-/** Named tick system variant used across tick. */
+/** A phase-runner bound to one non-clock slot (`clock` is advanced by runTick). */
 export type TickSystem = {
   readonly name: Exclude<TickSystemName, 'clock'>;
   readonly run: (state: FarmState, context: TickSystemContext) => FarmState;

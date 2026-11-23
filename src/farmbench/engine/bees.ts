@@ -18,6 +18,7 @@ import {
   SMOKE_TAINT_ONSET_INDEX,
   varroaSeasonFactor,
 } from './apiary-quality.ts';
+import { MITE_HEALTH_DEBIT_THRESHOLD } from './bees-mite-constants.ts';
 import { settleApiaryWinterAndStorage } from './bees-winter-storage.ts';
 import {
   APIARY_BLOOM_CALENDAR,
@@ -36,6 +37,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { stageForGdd } from './phenology.ts';
 import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
 import type { FarmState } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import {
   driftDepositionFactor,
   driftSetbackDistanceM,
@@ -297,7 +299,7 @@ export function updateColony(
   const healthPct =
     population <= 0
       ? 0
-      : miteLevel > 0.5
+      : miteLevel > MITE_HEALTH_DEBIT_THRESHOLD
         ? Math.max(0, colony.healthPct - 5)
         : Math.min(100, colony.healthPct + 1);
   return { ...colony, population, honeyKg, miteLevel, healthPct };
@@ -650,11 +652,11 @@ export function apiaryAlerts(state: FarmState): readonly {
       });
     }
     const varroaSeason = varroaSeasonFactor(state.clock.day);
-    if (colony.miteLevel > 0.25 || varroaSeason >= 0.7) {
+    if (colony.miteLevel > WINTER_RISK_MITE_THRESHOLD || varroaSeason >= 0.7) {
       alerts.push({
         id: `apiary:mite:${colony.id}`,
         kind: 'event',
-        message: `${colony.id} mite load ${Math.round(colony.miteLevel * 100)}% in a ${Math.round(varroaSeason * 100)}% brood season: treat before the 50% damage gate (manage_bees action:treat)`,
+        message: `${colony.id} mite load ${Math.round(colony.miteLevel * 100)}% in a ${Math.round(varroaSeason * 100)}% brood season: treat before the ${Math.round(MITE_HEALTH_DEBIT_THRESHOLD * 100)}% damage gate (manage_bees action:treat)`,
         severity: colony.miteLevel > 0.4 ? 'high' : 'medium',
         requires: 'manage_bees action:treat with a mite-treatment dose',
       });
@@ -734,8 +736,7 @@ export function createApiarySystem(
     name: 'apiary',
     run: (state, context) => {
       const day = context.completedClock.day;
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       // Calibrated forage weather: temperature, wind and rain gate flight
       // through the shared forage index (bloom-gated per colony below).
       // The rain-only proxy stays exported as the no-weather fallback.

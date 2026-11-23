@@ -24,6 +24,7 @@ import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { GridWorld } from './spatial/grid-tick.ts';
 import { createSupplyShockSystem } from './supply-shocks.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem, TickSystemName } from './tick.ts';
 import { createClimateSystem } from './weather.ts';
 
@@ -117,7 +118,7 @@ function createAquacultureSystem(): TickSystem {
       advanceAquacultureNight(
         state,
         context.completedClock,
-        typeof context.seed === 'string' ? context.seed : 'farmbench',
+        systemSeed(context),
       ),
   };
 }

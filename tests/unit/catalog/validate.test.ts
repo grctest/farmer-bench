@@ -2,7 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { Type } from '@sinclair/typebox';
 import { expectTypeOf } from 'expect-type';
+import { parseCalendarCatalog } from '../../../src/farmbench/catalog/calendar.ts';
 import { parseEventsCatalog } from '../../../src/farmbench/catalog/events.ts';
+import { parseGrainHandlingCatalog } from '../../../src/farmbench/catalog/grain-handling.ts';
+import { parseHumanBaselineCatalog } from '../../../src/farmbench/catalog/human-baselines.ts';
 import { validateCatalogValue } from '../../../src/farmbench/catalog/validate.ts';
 import {
   FarmBenchError,
@@ -59,9 +62,32 @@ describe('validateCatalogValue', () => {
       expect((error as FarmBenchValidationError).code).toBe('VALIDATION_ERROR');
     }
   });
+
+  test('calendar, human-baseline, and grain-handling loaders reject invalid shapes with the typed code', () => {
+    const loaders = [
+      () => parseCalendarCatalog({ nope: true }),
+      () => parseHumanBaselineCatalog({ nope: true }),
+      () => parseGrainHandlingCatalog({ nope: true }),
+    ];
+    for (const loader of loaders) {
+      try {
+        loader();
+        throw new Error('unreachable: invalid catalog must throw');
+      } catch (error) {
+        expect(error).toBeInstanceOf(FarmBenchValidationError);
+        expect((error as FarmBenchValidationError).code).toBe(
+          'VALIDATION_ERROR',
+        );
+        expect((error as Error).message).toContain('Invalid ');
+      }
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+expectTypeOf(parseCalendarCatalog).not.toBeAny();
+expectTypeOf(parseGrainHandlingCatalog).not.toBeAny();
+expectTypeOf(parseHumanBaselineCatalog).not.toBeAny();
 expectTypeOf(FarmBenchError).not.toBeAny();
 expectTypeOf(FarmBenchValidationError).not.toBeAny();
 expectTypeOf(parseEventsCatalog).not.toBeAny();

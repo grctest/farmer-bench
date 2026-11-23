@@ -1169,26 +1169,31 @@ export function advanceHerdForTick(
       ...(dystocia?.calfLost === true ? { head: updated.head } : {}),
       ...(calved && dystocia?.calfLost !== true
         ? { newbornHead: Math.max(1, birthGain) }
-        : nextDaysSinceBirth !== undefined &&
-            nextDaysSinceBirth > 3 &&
-            herd.newbornHead !== undefined
-          ? { newbornHead: undefined }
-          : {}),
+        : {}),
     };
+    const expireNewborn =
+      !(calved && dystocia?.calfLost !== true) &&
+      nextDaysSinceBirth !== undefined &&
+      nextDaysSinceBirth > 3 &&
+      herd.newbornHead !== undefined;
+    const base = { ...finalHerd } as typeof finalHerd & {
+      newbornHead?: number;
+    };
+    if (expireNewborn) delete base.newbornHead;
     // T7: care-less death writes run only under realism_v1 (index §1.6).
     const deaths = Math.max(0, headAfterFox - updated.head);
     const realismLedger = state.runConfig?.rulesetId === 'realism_v1';
     const withDeaths =
       night && deaths > 0 && (herd.care !== undefined || realismLedger)
-        ? appendHerdMovement(finalHerd, {
+        ? appendHerdMovement(base, {
             kind: 'death',
             head: deaths,
             yearIndex: context.completedClock.yearIndex,
             day: context.completedClock.day,
-            premisesId: finalHerd.premisesId ?? `PREM-${herd.id}`,
+            premisesId: base.premisesId ?? `PREM-${herd.id}`,
             note: 'overnight losses',
           })
-        : finalHerd;
+        : base;
     if (!calved) return applyDetail(withDeaths, 0, 0);
     const withBirth = recordHerdBirth(
       withDeaths,

@@ -120,6 +120,26 @@ describe('season manifest seal', () => {
     expect(attemptContentHash({ ...first, navCents: 101 })).not.toBe(hash);
   });
 
+  test('excludes wall-clock latency and environment evidence from the hash', () => {
+    const first = manifest('run-1', 100);
+    const hash = attemptContentHash(first);
+    expect(attemptContentHash({ ...first, latencyMs: 4321 })).toBe(hash);
+    expect(
+      attemptContentHash({
+        ...first,
+        attemptWarnings: ['telemetry: noisy', 'observer: noisy'],
+        contextError: 'environment dependent',
+      }),
+    ).toBe(hash);
+    expect(attemptContentHash({ ...first, navCents: 101 })).not.toBe(hash);
+    expect(
+      attemptContentHash({
+        ...first,
+        modelSettings: { toolMode: 'explicit' },
+      }),
+    ).not.toBe(hash);
+  });
+
   test('bundles seal when every attempt carries a hash, else omit', () => {
     const sealed: SeasonManifestBundle = createSeasonManifestBundle(
       'seal-season',

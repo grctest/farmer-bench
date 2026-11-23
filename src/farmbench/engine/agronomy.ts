@@ -60,6 +60,7 @@ import {
 import { applyGridTickToState, type GridWorld } from './spatial/grid-tick.ts';
 import { productMode, sprayEfficacyMultiplier } from './sprayer-hygiene.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import {
   drainedWaterloggingFactor,
@@ -518,8 +519,7 @@ export function createAgronomySystem(
   return {
     name: 'agronomy',
     run: (state, context) => {
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const climate = advanceClimateState(
         state.climate,
         context.completedClock,

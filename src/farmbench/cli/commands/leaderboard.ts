@@ -8,10 +8,9 @@ import { type FarmBenchEnvironment, loadSettings } from '../../settings.ts';
 /** True when the season manifest simply does not exist yet. */
 function isMissingArtifact(error: unknown): boolean {
   if (error === null || typeof error !== 'object') return false;
-  const code = (error as { code?: unknown }).code;
-  if (code === 'ENOENT') return true;
-  const cause = (error as { cause?: unknown }).cause;
-  return cause !== undefined && isMissingArtifact(cause);
+  if ('code' in error && error.code === 'ENOENT') return true;
+  if ('cause' in error) return isMissingArtifact(error.cause);
+  return false;
 }
 
 // @lat: [[cli-commands#CLI commands#Leaderboard and reports]]

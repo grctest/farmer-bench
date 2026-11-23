@@ -282,11 +282,11 @@ export async function measureProfile(
   return {
     label,
     ...(() => {
-      const p = percentiles(samplesMs);
+      const percentileValues = percentiles(samplesMs);
       return {
-        p50Ms: p.p50,
-        p95Ms: p.p95,
-        maxMs: p.max,
+        p50Ms: percentileValues.p50,
+        p95Ms: percentileValues.p95,
+        maxMs: percentileValues.max,
         minMs: Math.ceil(sortedMin(samplesMs)),
         stdevMs: Math.ceil(stdev(samplesMs)),
       };

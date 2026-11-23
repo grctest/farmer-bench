@@ -19,6 +19,13 @@ import { canonicalHash } from '../core/canonical.ts';
 import { writeFileAtomic } from './atomic-write.ts';
 import { decodeJsonArtifact } from './persisted-json.ts';
 
+/** Reads an error code without asserting a shape the caught value may not have. */
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  if (!('code' in error)) return undefined;
+  return typeof error.code === 'string' ? error.code : undefined;
+}
+
 /** Structured archive entry exchanged between archive callers. */
 export interface ArchiveEntry {
   readonly path: string;
@@ -113,13 +120,13 @@ function checkpointSqlite(runDirectory: string): void {
   } catch (error) {
     // A non-SQLite file named run.sqlite is archived as-is (fixtures/tests);
     // there is no WAL to fold in. Real I/O failures still propagate.
-    if ((error as { code?: string }).code === 'SQLITE_NOTADB') return;
+    if (errorCode(error) === 'SQLITE_NOTADB') return;
     throw error;
   }
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
   } catch (error) {
-    if ((error as { code?: string }).code !== 'SQLITE_NOTADB') throw error;
+    if (errorCode(error) !== 'SQLITE_NOTADB') throw error;
   } finally {
     db.close();
   }
@@ -283,11 +290,7 @@ export async function exportRunBundle(
   try {
     await link(temporary, output);
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error as NodeJS.ErrnoException).code === 'EEXIST'
-    ) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
       throw new Error('Run bundle destination already exists.');
     }
     throw error;

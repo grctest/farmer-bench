@@ -6,7 +6,7 @@ Validity decides whether a scored run may join a leaderboard, and documents why.
 
 ## Publication gates
 
-Nine gates cover horizon, fairness, outcomes, archives, golden coverage, reference policy, exploits, dominance, calibration, and security.
+Nine gates (V1–V9) cover fairness, completion, archives, scoring, feasibility, exploits, dominance, calibration and security; the one-crop-year horizon is enforced inside V5 (`evaluateReference`). [[src/farmbench/validity/gates.ts#GATE_NAMES]] is authoritative.
 
 [[src/farmbench/validity/gates.ts#ValidityGateId]] names V1–V9, and [[src/farmbench/validity/gates.ts#evaluateValidityGates]] evaluates them from [[src/farmbench/validity/gates.ts#ValidityEvidence]]. [[src/farmbench/validity/gates.ts#validityReleaseReport]] turns results into a publish/no-publish decision with evidence text.
 

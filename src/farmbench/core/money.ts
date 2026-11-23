@@ -2,7 +2,15 @@
 declare const moneyBrand: unique symbol;
 
 // @lat: [[core-primitives#Core primitives#Money and rounding]]
-/** Named money variant used across money. */
+/**
+ * Branded money amount held as integer cents.
+ *
+ * Purpose: keeps cash type-distinct from physical quantities (bushels, kg,
+ * hours) so ledger, finance, market and scoring callers cannot pass a
+ * quantity where money is expected. Owner: core/money.ts.
+ * Sync: construct only through moneyFromCents; values must be safe integers
+ * in cents, and splits/prorations must use this module's half-even helpers.
+ */
 export type Money = number & { readonly [moneyBrand]: 'Money' };
 
 /** Validates integer cents and brands them so callers distinguish money from quantities. */

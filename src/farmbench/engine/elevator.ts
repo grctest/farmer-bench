@@ -15,12 +15,20 @@ export interface ScaleTicket {
   readonly discountCents: number;
 }
 
-/** Shared provisional elevator drying cents per bu constant used across elevator calculations. */
+/**
+ * Provisional grain-drying charge in cents per bushel (8).
+ * Owner: engine/elevator.ts. Sync: cents/bu, provisional; keep consistent with
+ * the scale-ticket grade discounts and the published 56/60 lb test weights.
+ */
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
 /** Published truck + trailer payload from (25 short tons). */
 export const TRUCK_PAYLOAD_SHORT_TONS = 25;
-/** Shared pounds per short ton constant used across elevator calculations. */
+/**
+ * Pounds in one short ton (2,000 lb, published).
+ * Owner: engine/elevator.ts. Sync: derives TRUCK_PAYLOAD_LB from the 25-short-ton
+ * truck limit; do not confuse with the 56/60 lb-per-bushel test weights.
+ */
 export const POUNDS_PER_SHORT_TON = 2_000;
 /** Shared truck payload lb constant used across elevator calculations. */
 export const TRUCK_PAYLOAD_LB = TRUCK_PAYLOAD_SHORT_TONS * POUNDS_PER_SHORT_TON;

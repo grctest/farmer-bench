@@ -1,4 +1,5 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
+import { errorMessage } from '../../core/errors.ts';
 
 import {
   AUTOMATION_ASSET_PROFILES,
@@ -600,7 +601,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'PRECONDITION_FAILED',
-            data: { message: (error as Error).message },
+            data: { message: errorMessage(error) },
           };
         }
       },

@@ -11,6 +11,10 @@
  *   provider payloads, persisted reads).
  * - bare Error: internal invariants that are never user input.
  */
+// Purpose: the closed vocabulary callers branch on via FarmBenchError.code;
+// never parse message text. Owner: core/errors.ts. Sync: ERROR_MESSAGES must
+// carry one string per code (Record<ErrorCode, string>); ToolResultCode and
+// handler rejections draw from this same set.
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'UNKNOWN_ID',
@@ -53,7 +57,7 @@ export const ERROR_CODES = [
   'BATCH_TOO_LARGE',
 ] as const;
 
-/** Named error code variant used across errors. */
+/** Union of stable protocol codes; sync with ERROR_CODES and ERROR_MESSAGES. */
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** Shared error messages constant used across errors calculations. */
@@ -162,6 +166,9 @@ export interface HarnessFault {
 /** Maximum harness faults retained per session (oldest dropped first). */
 export const MAX_HARNESS_FAULTS = 32;
 
+/** Maximum characters retained from a harness fault's message (bounded evidence). */
+export const MAX_HARNESS_FAULT_MESSAGE_CHARS = 2_048;
+
 /** Extracts an operator-readable message from an unknown thrown value.
  * Purpose: the single audited `unknown`-to-`string` conversion used by harness
  * fault records, tool-error classification, and tool handler rejections.
@@ -174,7 +181,7 @@ export function errorMessage(error: unknown): string {
 
 /** Converts an unknown thrown value into one bounded harness fault record. */
 export function harnessFaultFrom(error: unknown, at: string): HarnessFault {
-  const message = errorMessage(error);
+  const message = errorMessage(error).slice(0, MAX_HARNESS_FAULT_MESSAGE_CHARS);
   const stack =
     error instanceof Error && error.stack !== undefined
       ? error.stack.slice(0, 1_024)

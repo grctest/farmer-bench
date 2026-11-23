@@ -91,6 +91,175 @@ describe('provider-neutral helpers and mock adapter paths', () => {
   });
 });
 
+// @lat: [[unit-providers#Provider unit tests#provider error taxonomy branches]]
+describe('provider error taxonomy branches', () => {
+  const cases = [
+    {
+      name: '401 status',
+      error: { status: 401 },
+      code: 'AUTH',
+      retryable: false,
+    },
+    {
+      name: '403 status',
+      error: { status: 403 },
+      code: 'AUTH',
+      retryable: false,
+    },
+    {
+      name: '404 status',
+      error: { status: 404 },
+      code: 'MODEL_NOT_FOUND',
+      retryable: false,
+    },
+    {
+      name: '429 status',
+      error: { status: 429 },
+      code: 'RATE_LIMIT',
+      retryable: true,
+    },
+    {
+      name: '408 status',
+      error: { status: 408 },
+      code: 'TIMEOUT',
+      retryable: true,
+    },
+    {
+      name: '504 status',
+      error: { status: 504 },
+      code: 'TIMEOUT',
+      retryable: true,
+    },
+    {
+      name: '400 status with context text',
+      error: Object.assign(new Error('maximum context length exceeded'), {
+        status: 400,
+      }),
+      code: 'CONTEXT_OVERFLOW',
+      retryable: false,
+    },
+    {
+      name: 'unauthorized text',
+      error: new Error('unauthorized: api key rejected'),
+      code: 'AUTH',
+      retryable: false,
+    },
+    {
+      name: 'missing model text',
+      error: new Error('no such model'),
+      code: 'MODEL_NOT_FOUND',
+      retryable: false,
+    },
+    {
+      name: 'quota text',
+      error: new Error('quota exceeded'),
+      code: 'RATE_LIMIT',
+      retryable: true,
+    },
+    {
+      name: 'ETIMEDOUT text',
+      error: new Error('ETIMEDOUT'),
+      code: 'TIMEOUT',
+      retryable: true,
+    },
+    {
+      name: 'context text',
+      error: new Error('maximum context length exceeded'),
+      code: 'CONTEXT_OVERFLOW',
+      retryable: false,
+    },
+    {
+      name: 'token limit text',
+      error: new Error('token limit exceeded'),
+      code: 'CONTEXT_OVERFLOW',
+      retryable: false,
+    },
+    {
+      name: 'unrecognized text',
+      error: new Error('odd failure'),
+      code: 'UNKNOWN',
+      retryable: false,
+    },
+    {
+      name: 'SDK timeout code',
+      error: { code: 'ETIMEDOUT' },
+      code: 'TIMEOUT',
+      retryable: true,
+    },
+    {
+      name: 'SDK unknown code',
+      error: { code: 'ECONNRESET' },
+      code: 'UNKNOWN',
+      retryable: false,
+    },
+  ] as const;
+
+  test('maps statuses, SDK codes and message fallbacks onto the taxonomy', () => {
+    expect(cases.length).toBe(16);
+    for (const { error, code, retryable } of cases) {
+      expect(classifyProviderError('p', error)).toMatchObject({
+        code,
+        retryable,
+        provider: 'p',
+      });
+    }
+  });
+
+  test('reads every Retry-After shape with an injected clock', () => {
+    const nowMs = Date.parse('2026-01-01T00:00:00.000Z');
+    const retryAfterMs = (error: unknown): number | undefined =>
+      classifyProviderError('p', error, nowMs).retryAfterMs;
+    expect(
+      retryAfterMs({ status: 429, retryAfter: '2026-01-01T00:00:02.000Z' }),
+    ).toBe(2000);
+    expect(retryAfterMs({ status: 429, retryAfter: 2 })).toBe(2000);
+    expect(retryAfterMs({ status: 429, retryAfter: '2' })).toBe(2000);
+    expect(retryAfterMs({ status: 429, retryAfter: 2500 })).toBe(2500);
+    expect(retryAfterMs({ status: 429, retry_after: '3' })).toBe(3000);
+    expect(retryAfterMs({ status: 429, headers: { 'retry-after': '4' } })).toBe(
+      4000,
+    );
+    expect(retryAfterMs({ status: 429, retryAfter: 1000 })).toBe(1_000_000);
+    expect(retryAfterMs({ status: 429, retryAfter: 1001 })).toBe(1001);
+    expect(retryAfterMs({ status: 429, retryAfter: -5 })).toBe(0);
+    expectTypeOf(retryAfterMs({ status: 429 })).toEqualTypeOf<
+      number | undefined
+    >();
+  });
+
+  test('redacts Anthropic and GitHub token shapes', () => {
+    expect(redactProviderText('key=sk-ant-fake1234')).toBe('key=[REDACTED]');
+    expect(redactProviderText('token=ghp_fake1234')).toBe('token=[REDACTED]');
+  });
+
+  test('reclassification preserves a typed retry hint by identity', () => {
+    const typed = new ProviderError(
+      'RATE_LIMIT',
+      'openrouter',
+      'rate limited',
+      true,
+      5000,
+    );
+    const classified = classifyProviderError('p', typed);
+    expect(classified).toBe(typed);
+    expect(classified.retryable).toBe(true);
+    expect(classified.retryAfterMs).toBe(5000);
+  });
+
+  test('reclassification keeps a typed abort non-retryable', () => {
+    const typed = new ProviderError(
+      'TIMEOUT',
+      'openrouter',
+      'openrouter request aborted',
+      false,
+    );
+    const classified = classifyProviderError('p', typed);
+    expect(classified).toBe(typed);
+    expect(classified.retryable).toBe(false);
+    expect(classified.retryAfterMs).toBeUndefined();
+  });
+});
+
 // @lat: [[unit-providers#Provider unit tests#OpenRouter adapter branch paths]]
 describe('OpenRouter adapter branch paths', () => {
   test('handles string content, snake-case usage and tool-call envelopes', async () => {

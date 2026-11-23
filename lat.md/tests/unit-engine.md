@@ -1914,7 +1914,7 @@ Covers [[tests/unit/engine/markets-slot-depth.test.ts]] with 4 tests.
 
 ## P0 contract integrity
 
-Verifies P0 contract integrity: forged floor/basis terms are clamped and reported; calibrated roll/cancel fees resist caller overrides; shortfalls write a buyer-default marker and buyback payable; appeals require corroborated evidence; force-majeure filing and reads share recorded state; scale shrink is not a shortfall.
+Verifies P0 contract integrity: caller floor/basis terms are clamped, calibrated fees resist overrides, shortfalls set a default marker and buyback payable, appeals need evidence, force-majeure reads share state, and shrink is not a shortfall.
 
 Covers [[tests/unit/engine/p0-contracts-integrity.test.ts]] with 10 tests.
 
@@ -3069,3 +3069,27 @@ Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.
 Verifies that owner illness is opt-in, reduces labor, blocks owner bookings, resolves deterministically at Night, and is ticked by the labor system.
 
 Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 4 tests.
+
+## wave I certification and program fixes
+
+Verifies wave I certification fixes: organic certification has a reachable one-season transitional profile, and related program actions settle through the public tool surface.
+
+Covers [[tests/unit/engine/wave-i-certifications-programs.test.ts]] with 6 tests.
+
+## wave I ecosystem and finance tool fixes
+
+Verifies wave I ecosystem and finance fixes: cancelling an enrollment posts a permanence clawback and the associated finance/program state stays consistent.
+
+Covers [[tests/unit/engine/wave-i-certifications-programs.test.ts]] with 4 tests.
+
+## wave I engine wiring fixes
+
+Verifies wave I engine wiring: drying regrades a high-moisture lot for direct engine callers and the downstream read paths agree with the dispatcher path.
+
+Covers [[tests/unit/engine/wave-i-certifications-programs.test.ts]] with 2 tests.
+
+## Livestock environmental seams
+
+Verifies W6 livestock environmental seams: thermal indices are calibrated and agree with the live bands, and the environmental stress flags agree across the engine and observation paths.
+
+Covers [[tests/unit/engine/w6-livestock-environment.test.ts]] with 11 tests.

@@ -41,6 +41,7 @@
  *   cache via `markRollupDirty` so §H readers recompute once, then hit.
  */
 
+import { TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { recordFallbackWarning } from '../../core/fallback-warnings.ts';
 import type { SimClock } from '../clock.ts';
 import { isEventActive } from '../events.ts';
@@ -107,7 +108,7 @@ import {
 
 // @lat: [[spatial-realism#Spatial realism#Grid snapshots]]
 /** Ticks per crop year (4 phases x 365 days); per-tick demand slice. */
-export const GRID_TICKS_PER_YEAR = 1460;
+export const GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR;
 
 /**
  * Layer count used for the pre-alloc LOD estimate: 18 SoA layers +

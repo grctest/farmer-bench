@@ -452,7 +452,7 @@ export interface LenderUnderwritingInputs {
 export function commercialDenialReason(
   input: LenderUnderwritingInputs,
 ): string | null {
-  const t = CALIBRATED_LENDERS.denialTriggers;
+  const denialTriggers = CALIBRATED_LENDERS.denialTriggers;
   if (!Number.isFinite(input.workingCapitalRatio)) {
     throw new RangeError('working capital ratio must be finite');
   }
@@ -462,13 +462,13 @@ export function commercialDenialReason(
   if (!Number.isFinite(input.dscr)) {
     throw new RangeError('DSCR must be finite');
   }
-  if (input.workingCapitalRatio < t.minWorkingCapitalRatio) {
+  if (input.workingCapitalRatio < denialTriggers.minWorkingCapitalRatio) {
     return 'working_capital_below_0_10';
   }
-  if (input.debtToAsset > t.maxDebtToAsset) {
+  if (input.debtToAsset > denialTriggers.maxDebtToAsset) {
     return 'debt_to_asset_above_0_70';
   }
-  if (input.dscr < t.minDscr) {
+  if (input.dscr < denialTriggers.minDscr) {
     return 'dscr_below_1_15';
   }
   return null;

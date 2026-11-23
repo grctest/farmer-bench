@@ -102,7 +102,10 @@ export function redactProviderText(
 }
 
 /** Reads Retry-After seconds/date from common provider error shapes. */
-function readRetryAfterMs(error: unknown): number | undefined {
+function readRetryAfterMs(
+  error: unknown,
+  nowMs: number = Date.now(),
+): number | undefined {
   const record =
     error !== null && typeof error === 'object'
       ? (error as Record<string, unknown>)
@@ -122,18 +125,20 @@ function readRetryAfterMs(error: unknown): number | undefined {
   const seconds = Number(raw);
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
   const date = Date.parse(raw);
-  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+  return Number.isNaN(date) ? undefined : Math.max(0, date - nowMs);
 }
 
 /** Maps HTTP/status failures onto the provider error taxonomy. */
 export function classifyProviderError(
   provider: string,
   error: unknown,
+  nowMs: number = Date.now(),
 ): ProviderError {
+  if (error instanceof ProviderError) return error;
   const message = redactProviderText(
     error instanceof Error ? error.message : String(error),
   );
-  const retryAfterMs = readRetryAfterMs(error);
+  const retryAfterMs = readRetryAfterMs(error, nowMs);
   const status = (error as { status?: unknown })?.status;
   const numericStatus = typeof status === 'number' ? status : undefined;
   if (numericStatus === 401 || numericStatus === 403) {

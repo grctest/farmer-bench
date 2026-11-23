@@ -1,7 +1,8 @@
 /** Defines calendar checkpoint schemas and validates their crop-year dates. */
 import { type Static, Type } from '@sinclair/typebox';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
-import { sharedAjv } from './validate.ts';
+import { errorMessage, FarmBenchValidationError } from '../core/errors.ts';
+import { readCatalogJson, validateCatalogValue } from './validate.ts';
 
 const CalendarDateSchema = Type.Object(
   {
@@ -54,37 +55,28 @@ export type CalendarCatalog = Static<typeof CalendarCatalogSchema>;
 /** Validated calendar checkpoint record derived from its TypeBox schema. */
 export type CalendarCheckpoint = Static<typeof CalendarCheckpointSchema>;
 
-const validateCalendarCatalogSchema = sharedAjv.compile<CalendarCatalog>(
-  CalendarCatalogSchema,
-);
-
 // @lat: [[catalog-loaders#Catalog loaders#Calendar, crops, varieties]]
 /** Loads and validates the fixed dated checkpoints shipped with the benchmark. */
 export async function loadCalendarCatalog(): Promise<CalendarCatalog> {
-  const input: unknown = await Bun.file(
+  const input: unknown = await readCatalogJson(
     new URL('./data/calendar.json', import.meta.url),
-  ).json();
+  );
   return parseCalendarCatalog(input);
 }
 
 /** Validates checkpoint shapes, date conversions, ordering, and unique IDs. */
 export function parseCalendarCatalog(value: unknown): CalendarCatalog {
-  if (!validateCalendarCatalogSchema(value)) {
-    const details =
-      validateCalendarCatalogSchema.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid calendar catalog: ${details}`);
-  }
-
-  const catalog = value;
+  const catalog = validateCatalogValue<CalendarCatalog>(
+    CalendarCatalogSchema,
+    value,
+    'calendar catalog',
+  );
   const ids = new Set<string>();
   for (const checkpoint of catalog.checkpoints) {
     if (ids.has(checkpoint.id)) {
-      throw new TypeError(`Duplicate calendar checkpoint ID: ${checkpoint.id}`);
+      throw new FarmBenchValidationError(
+        `Duplicate calendar checkpoint ID: ${checkpoint.id}`,
+      );
     }
     ids.add(checkpoint.id);
     if (checkpoint.kind === 'date') {
@@ -104,7 +96,7 @@ export function parseCalendarCatalog(value: unknown): CalendarCatalog {
       'end',
     );
     if (checkpoint.end_run_day < checkpoint.start_run_day) {
-      throw new RangeError(
+      throw new FarmBenchValidationError(
         `Invalid calendar checkpoint ${checkpoint.id}: range ends before it starts`,
       );
     }
@@ -119,9 +111,18 @@ function assertRunDayMatches(
   expectedRunDay: number,
   endpoint = 'date',
 ): void {
-  const actualRunDay = runDayFromCalendarDate(date.month, date.day);
+  let actualRunDay: number;
+  try {
+    actualRunDay = runDayFromCalendarDate(date.month, date.day);
+  } catch (error) {
+    if (error instanceof FarmBenchValidationError) throw error;
+    throw new FarmBenchValidationError(
+      `Invalid calendar checkpoint ${id}: ${errorMessage(error)}`,
+      { cause: error },
+    );
+  }
   if (actualRunDay !== expectedRunDay) {
-    throw new RangeError(
+    throw new FarmBenchValidationError(
       `Invalid calendar checkpoint ${id}: ${endpoint} resolves to day ${actualRunDay}, not ${expectedRunDay}`,
     );
   }

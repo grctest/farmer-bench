@@ -1,4 +1,5 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
+import { ToolInputError } from '../../core/errors.ts';
 import { performBinEntry } from '../../engine/bin-entry.ts';
 import { grainGradeAfterDrying } from '../../engine/crop-quality.ts';
 import {
@@ -287,7 +288,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             input['baited'] !== undefined &&
             typeof input['baited'] !== 'boolean'
           ) {
-            throw new RangeError('baited must be a boolean');
+            throw new ToolInputError('baited must be a boolean');
           }
           const baited =
             typeof input['baited'] === 'boolean' ? input['baited'] : true;
@@ -844,7 +845,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           (typeof input['maxMoisturePct'] !== 'number' ||
             !Number.isFinite(input['maxMoisturePct']))
         ) {
-          throw new RangeError('maxMoisturePct must be finite');
+          throw new ToolInputError('maxMoisturePct must be finite');
         }
         const wetHoldingWindowRequested = Object.hasOwn(input, 'temperatureC');
         if (
@@ -855,7 +856,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             typeof temperatureC !== 'number' ||
             !Number.isFinite(temperatureC))
         ) {
-          throw new RangeError(
+          throw new ToolInputError(
             'cropId, finite moisturePct, and finite temperatureC are required for a wet-holding estimate',
           );
         }

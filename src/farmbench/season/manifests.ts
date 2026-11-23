@@ -24,6 +24,70 @@ export interface SeasonManifestBundle {
   readonly sealStatus?: 'sealed' | 'legacyUnsealed';
 }
 
+/** Scored/provenance fields bound by an attempt hash; wall clock is excluded. */
+const SCORED_ATTEMPT_FIELDS = [
+  'runId',
+  'seasonId',
+  'provider',
+  'modelKey',
+  'seed',
+  'baseSeed',
+  'runNumber',
+  'outcome',
+  'failureClass',
+  'score',
+  'navCents',
+  'navBasis',
+  'excludedFromRanking',
+  'openingNavCents',
+  'stateHash',
+  'transcriptRounds',
+  'simulatedDays',
+  'providerDays',
+  'phasesCompleted',
+  'usage',
+  'stance',
+  'inspectionProbability',
+  'conduct',
+  'stewardship',
+  'contextSource',
+  'contextTokens',
+  'contextDegraded',
+  'promptTemplateHash',
+  'noActionResponses',
+  'malformedResponses',
+  'requestCount',
+  'providerRetries',
+  'preflight',
+  'modelSettings',
+  'archivePath',
+  'archiveDigest',
+  'harnessError',
+  'harnessErrors',
+  'warnings',
+  'operatorTelemetry',
+  'snapshotPolicy',
+] as const satisfies readonly (keyof AttemptManifest)[];
+
+/**
+ * Projects an attempt onto its deterministic scored core. Latency and
+ * environment-dependent evidence (attemptWarnings, which carries telemetry
+ * and observer errors, plus contextError) stay on the manifest but not in the
+ * hash, so a seed's seal is reproducible across runs.
+ */
+function scoredAttemptCore(
+  manifest: Omit<AttemptManifest, 'contentHash'> & {
+    readonly contentHash?: string;
+  },
+): Record<string, unknown> {
+  const core: Record<string, unknown> = {};
+  for (const field of SCORED_ATTEMPT_FIELDS) {
+    const value = manifest[field];
+    if (value !== undefined) core[field] = value;
+  }
+  return core;
+}
+
 // @lat: [[provenance-integrity#Provenance and integrity#Manifest and result sealing]]
 // @lat: [[season-workflows#Season workflows#Manifests and sealing]]
 /**
@@ -36,9 +100,7 @@ export function attemptContentHash(
     readonly contentHash?: string;
   },
 ): string {
-  const { contentHash: _ignored, ...core } = manifest;
-  void _ignored;
-  return canonicalHash(core);
+  return canonicalHash(scoredAttemptCore(manifest));
 }
 
 /** Seals sorted per-attempt content hashes into one bundle binding. */

@@ -94,6 +94,61 @@ describe('stored state hashes detect tampering', () => {
     }
   });
 
+  test('shape-valid state with broken invariants is rejected on read', () => {
+    const dir = tempDir('invariants');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      const state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-invariants',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      const raw = new Database(dbPath);
+      const row = raw
+        .prepare('SELECT state_json FROM state_snapshot WHERE run_id = ?')
+        .get('run-invariants') as { state_json: string };
+      const parsed = JSON.parse(row.state_json) as FarmState;
+      const firstField = parsed.fields[0];
+      if (firstField === undefined) {
+        throw new Error('fixture unexpectedly has no fields');
+      }
+      const tampered = {
+        ...parsed,
+        finance: { ...parsed.finance, cashCents: -1 },
+        fields: [...parsed.fields, structuredClone(firstField)],
+      };
+      const update = raw.prepare(
+        'UPDATE state_snapshot SET state_json = ?, state_hash = NULL WHERE run_id = ?',
+      );
+      update.run(JSON.stringify(tampered), 'run-invariants');
+      update.finalize();
+      raw.close();
+      expect(() => store.readLatestSnapshot('run-invariants')).toThrow(
+        PersistedDataError,
+      );
+      try {
+        store.readLatestSnapshot('run-invariants');
+      } catch (error) {
+        expect((error as PersistedDataError).code).toBe(
+          'INVALID_PERSISTED_DATA',
+        );
+        expect((error as Error).message).toMatch(
+          /duplicate field IDs|negative or unsafe quantity/,
+        );
+      }
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('malformed persisted state fails structure validation', () => {
     const dir = tempDir('malformed');
     const dbPath = join(dir, 'run.sqlite');

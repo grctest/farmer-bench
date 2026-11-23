@@ -41,6 +41,7 @@ import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
 import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
+import { systemSeed } from '../system-seed.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
@@ -1247,7 +1248,7 @@ export function createSchedulerSystem(
             next,
             progressed.order,
             completedClock,
-            typeof context.seed === 'string' ? context.seed : 'farmbench',
+            systemSeed(context),
           );
         }
         // REALISM (D): zoned D/E ops (plant/fertilize/spray/harvest/irrigate/

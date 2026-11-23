@@ -65,11 +65,7 @@ export async function readSeasonProgress(
   try {
     raw = await readFile(path, 'utf8');
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error as NodeJS.ErrnoException).code === 'ENOENT'
-    ) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       return [];
     }
     throw error;

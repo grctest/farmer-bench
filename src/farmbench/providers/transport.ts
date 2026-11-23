@@ -5,6 +5,10 @@
  * the request omits one) and operator aborts always reject, so an in-flight
  * inference request can never outlive its cancellation — a timed-out request
  * no longer consumes tokens, cost, or rate-limit quota unnoticed.
+ *
+ * Timeout ownership: the session-level wrapper is the scored-inference
+ * deadline; adapter-level wrappers cover direct (non-session) calls.
+ * Consolidation is deferred pending operator sign-off.
  */
 import { ProviderError } from './types.ts';
 

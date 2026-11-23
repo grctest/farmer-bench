@@ -710,15 +710,23 @@ describe('run store persistence', () => {
     const clockUrl = pathToFileURL(
       join(process.cwd(), 'src', 'farmbench', 'engine', 'clock.ts'),
     ).href;
+    const ledgerUrl = pathToFileURL(
+      join(process.cwd(), 'src', 'farmbench', 'engine', 'ledger.ts'),
+    ).href;
     const childScript = `
       import { openRunStore } from ${JSON.stringify(runStoreUrl)};
       import { advancePhase } from ${JSON.stringify(clockUrl)};
+      import { postLedgerEntry } from ${JSON.stringify(ledgerUrl)};
       const store = openRunStore(${JSON.stringify(dbPath)});
       const state = store.readLatestSnapshot('run-killed');
       if (state === null) throw new Error('initial snapshot missing');
       store.writeSnapshot('run-killed', {
         ...state,
         clock: advancePhase(state.clock),
+        ledger: postLedgerEntry(state.ledger, state.clock, 'killed checkpoint', [
+          { accountId: 'cash', direction: 'debit', amountCents: 12_345 },
+          { accountId: 'crop_sales', direction: 'credit', amountCents: 12_345 },
+        ]),
         finance: {
           ...state.finance,
           cashCents: state.finance.cashCents + 12_345,

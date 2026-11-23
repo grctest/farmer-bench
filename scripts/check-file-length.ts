@@ -18,6 +18,17 @@ import { resolve } from 'node:path';
 
 const MAX_LINES = 1_500;
 const BASELINE = resolve(import.meta.dir, 'file-size-baseline.json');
+
+/** Prompt/agent audit output is generated analysis, not shippable source. */
+const AUDIT_OUTPUT_PREFIXES = [
+  'agent-readiness/',
+  'agent-readiness-v2/',
+  'agent-readiness-v3/',
+  'agent-sales-readiness/',
+  'agent-environmental-readiness/',
+  'agent-extra-readiness/',
+  'testing-readiness/',
+] as const;
 const fileList = execFileSync(
   'git',
   ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -36,6 +47,9 @@ function collectOversized(): {
     // The knowledge graph is prose, not code: long test specs are legitimate and
     // must not force artificial splits of source modules.
     if (filePath.startsWith('lat.md/')) continue;
+    if (AUDIT_OUTPUT_PREFIXES.some((prefix) => filePath.startsWith(prefix))) {
+      continue;
+    }
     const contents = readFileSync(resolve(filePath));
     if (contents.includes(0)) continue;
     const text = contents.toString('utf8');

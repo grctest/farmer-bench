@@ -1,6 +1,4 @@
 {
-  "agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.json": 1558,
-  "agent-extra-readiness/information/subscription-timeliness-farmer/evidence/probe-seed1.raw.txt": 1560,
   "docs/reference/tools.json": 2179,
   "src/farmbench/catalog/source-register.ts": 1509,
   "src/farmbench/engine/observe-views.ts": 1929,

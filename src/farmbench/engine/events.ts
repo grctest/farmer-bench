@@ -1,5 +1,6 @@
 /** Selects, schedules, and tracks weather and other catalogued farm events. */
 import type { EventsCatalog } from '../catalog/schemas.ts';
+import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -19,6 +20,7 @@ import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
 import { reportGridOutage, reportStormGridOutage } from './power-system.ts';
 import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type { ClimateState, EventState, FarmState } from './state/types.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import {
   activeCompoundDisasters,
@@ -132,7 +134,7 @@ export function rollEvents(
   pYear: number,
   yearIndex = 0,
 ): GameEvent[] {
-  const pTick = 1 - (1 - pYear) ** (1 / 1460);
+  const pTick = 1 - (1 - pYear) ** (1 / TICKS_PER_CROP_YEAR);
   const triggered: GameEvent[] = [];
   for (const entry of EVENT_CATALOG) {
     const eventTriggerRoll = uniform(
@@ -230,8 +232,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
   const system: TickSystem = {
     name: 'events',
     run: (state, context) => {
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const clock = context.completedClock;
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
@@ -250,7 +251,8 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               1,
               definition.annual_probability * shockFrequencyMultiplier,
             );
-        const tickProbability = 1 - (1 - annualProbability) ** (1 / 1460);
+        const tickProbability =
+          1 - (1 - annualProbability) ** (1 / TICKS_PER_CROP_YEAR);
         const isTheft = definition.id === 'theft';
         const theftDay =
           1 +
@@ -566,8 +568,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const clock = context.completedClock;
       if (clock.phase !== 'night') return next;
       next = advanceLandEnterpriseNight(next, clock);
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const outageDay =
         1 +
         Math.floor(

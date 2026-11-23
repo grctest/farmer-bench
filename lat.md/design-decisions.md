@@ -56,7 +56,7 @@ Caches are bounded, grids have LOD, and run evidence has retention limits.
 
 The runtime import graph in `src/` is acyclic; type-only imports are excluded.
 
-Shared primitives live in leaf modules such as [[src/farmbench/engine/lease-shared.ts]], [[src/farmbench/engine/livestock-constants.ts]], [[src/farmbench/engine/labour-ramp.ts]], [[src/farmbench/engine/compliance-constants.ts]], and [[src/farmbench/tools/registry/info-common.ts]]. Where a tick module needs an owner-module function, it is supplied through the context (for example `updateLivestock` on [[src/farmbench/engine/livestock-tick.ts#LivestockHerdTickContext]]) rather than imported back. [[scripts/check-import-cycles.ts]] enforces this on every `check`.
+Shared primitives live in leaf modules such as [[src/farmbench/engine/lease-shared.ts]], [[src/farmbench/engine/livestock-constants.ts]], [[src/farmbench/engine/labour-ramp.ts]], [[src/farmbench/engine/compliance-constants.ts]], [[src/farmbench/engine/system-seed.ts#systemSeed]], and [[src/farmbench/tools/registry/info-common.ts]]. Where a tick module needs an owner-module function, it is supplied through the context (for example `updateLivestock` on [[src/farmbench/engine/livestock-tick.ts#LivestockHerdTickContext]]) rather than imported back. `systemSeed` lives in a dependency-free leaf instead of [[src/farmbench/engine/tick.ts]], so tick systems (including [[src/farmbench/engine/weather.ts]]) can resolve the run seed without importing the tick module back into their dependency chain. [[scripts/check-import-cycles.ts]] enforces this on every `check`.
 
 ## Compile-time strictness
 

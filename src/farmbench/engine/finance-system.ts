@@ -53,6 +53,7 @@ import {
 import { advanceManureStorageNight } from './manure-storage.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
 import { settleStripTrialsNight } from './strip-trials.ts';
+import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 
 export const ANCILLARY_DOMINANCE_NOTICE_CODE = 'ANCILLARY_DOMINANCE';
@@ -71,7 +72,17 @@ export interface FinanceSystemOptions {
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
 // @lat: [[finance#Finance and capital#Night settlement]]
-/** Finance system: nightly household draw, interest, insurance, leases, tax, and upkeep. */
+/**
+ * Night finance composer — household, lending, insurance, leases, tax and
+ * upkeep subsystems in fixed historical order.
+ *
+ * Purpose: the only place Night-close obligations are sequenced into ledger
+ * postings; callers rely on that order for reproducible balances, NAV and
+ * state hashes. Owner: engine/finance/ subsystems plus this composer.
+ * Sync: subsystem order here is ledger-posting order and therefore hash
+ * order; do not reorder without a golden-hash review, and keep the finance/
+ * night modules in step.
+ */
 export function createFinanceSystem(
   options: FinanceSystemOptions = {},
 ): TickSystem {
@@ -85,8 +96,7 @@ export function createFinanceSystem(
       if (clock.phase !== 'night') {
         return state;
       }
-      const seed =
-        typeof context.seed === 'string' ? context.seed : 'farmbench';
+      const seed = systemSeed(context);
       const ctx: FinanceNightContext = {
         clock,
         seed,

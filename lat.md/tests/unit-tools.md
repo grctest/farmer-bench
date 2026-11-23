@@ -16,13 +16,13 @@ Covers [[tests/unit/tools/advisory-standings.test.ts]] with 2 tests.
 
 Verifies exception classification: domain errors keep their stable code; unexpected RangeError/TypeError are harness faults.
 
-Covers [[tests/unit/tools/boundary.test.ts]] with 4 tests.
+Covers [[tests/unit/tools/boundary.test.ts]] with 8 tests.
 
 ## argument validation at the boundary
 
 Verifies argument validation at the boundary: non-object args are rejected without reaching a handler; declared schemas reject missing, mistyped, and unknown fields.
 
-Covers [[tests/unit/tools/boundary.test.ts]] with 3 tests.
+Covers [[tests/unit/tools/boundary.test.ts]] with 5 tests.
 
 ## registry-wide throw sweep
 
@@ -34,13 +34,13 @@ Covers [[tests/unit/tools/boundary.test.ts]] with 1 test.
 
 Verifies result-code inventory: every literal handler code is registered in the taxonomy.
 
-Covers [[tests/unit/tools/boundary.test.ts]] with 1 test.
+Covers [[tests/unit/tools/boundary.test.ts]] with 2 tests.
 
 ## alias table and indexes
 
 Verifies alias table and indexes: every documented snake_case alias mirrors to its canonical key; registry names are unique and lookups match the linear scan.
 
-Covers [[tests/unit/tools/boundary.test.ts]] with 2 tests.
+Covers [[tests/unit/tools/boundary.test.ts]] with 3 tests.
 
 ## get_season_manifest reads a persisted bundle
 
@@ -262,7 +262,7 @@ Covers [[tests/unit/tools/secrecy.test.ts]] with 2 tests.
 
 Verifies tool arg keys: leaves non-objects alone; returns the input unchanged when there is nothing to mirror.
 
-Covers [[tests/unit/tools/tool-arg-keys.test.ts]] with 5 tests.
+Covers [[tests/unit/tools/tool-arg-keys.test.ts]] with 7 tests.
 
 ## §E blocking partition
 
@@ -317,3 +317,9 @@ Covers [[tests/unit/tools/crew-hint.test.ts]] with 2 tests.
 Verifies that `Observation.opportunities` and `get_profit_levers` expose the same currently visible levers with their prerequisite tools.
 
 Covers [[tests/unit/tools/crew-hint.test.ts]] with 1 test.
+
+## p0 land integrity
+
+Verifies p0 land integrity: sell_land ignores caller price and basis and settles from the engine quote, and auction bid paths keep caller-controlled terms from changing settlement.
+
+Covers [[tests/unit/tools/p0-land-integrity.test.ts]] with 6 tests.

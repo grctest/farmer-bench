@@ -102,6 +102,12 @@ Verifies provider-neutral helpers and mock adapter paths: normalizes usage, reda
 
 Covers [[tests/unit/providers/provider-paths.test.ts]] with 2 tests.
 
+## provider error taxonomy branches
+
+Verifies that numeric status, message fallback, and Retry-After shapes map to stable provider codes with the documented retryability.
+
+Covers [[tests/unit/providers/provider-paths.test.ts]] with 5 tests.
+
 ## OpenRouter adapter branch paths
 
 Verifies OpenRouter adapter branch paths: handles string content, snake-case usage and tool-call envelopes; reads alternate model-list shapes and throws classified listing errors.

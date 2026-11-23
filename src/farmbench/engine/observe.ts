@@ -1062,7 +1062,17 @@ export {
 } from './observe-views.ts';
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
-/** Builds an agent-visible summary without exposing internal or operator-only state. */
+/**
+ * Builds the agent-visible observation without leaking internal state.
+ *
+ * Purpose: the single projection consumed by prompts, tools and scoring, so
+ * it decides what the agent can see and must stay deterministic and bounded.
+ * Owner: engine/observe.ts, with slice builders in observe-views.ts and
+ * observe-alerts.ts. Sync: every emitted collection is ordered by code units
+ * via core/canonical.ts#compareCodeUnits (never localeCompare) because those
+ * arrays reach hashes, transcripts and leaderboards; keep the slice builders
+ * and MAX_OBSERVED_NOTICES in step.
+ */
 export function buildObservation(
   state: FarmState,
   options: ObservationOptions = {},

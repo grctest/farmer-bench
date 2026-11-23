@@ -24,6 +24,26 @@ const files = new Set(
 
 const edges = new Map<string, Set<string>>();
 for (const file of files) edges.set(file, new Set());
+
+function addEdge(
+  source: ts.SourceFile,
+  specifier: string | undefined,
+  typeOnly: boolean,
+): void {
+  if (typeof specifier !== 'string' || !specifier.startsWith('.') || typeOnly) {
+    return;
+  }
+  const resolved = ts.resolveModuleName(
+    specifier,
+    source.fileName,
+    parsed.options,
+    ts.sys,
+  ).resolvedModule?.resolvedFileName;
+  if (resolved !== undefined && files.has(resolved)) {
+    edges.get(source.fileName)?.add(resolved);
+  }
+}
+
 for (const source of program.getSourceFiles()) {
   if (!files.has(source.fileName)) continue;
   for (const statement of source.statements) {
@@ -61,23 +81,28 @@ for (const source of program.getSourceFiles()) {
         typeOnly = true;
       }
     }
-    if (
-      typeof specifier !== 'string' ||
-      !specifier.startsWith('.') ||
-      typeOnly
-    ) {
-      continue;
-    }
-    const resolved = ts.resolveModuleName(
-      specifier,
-      source.fileName,
-      parsed.options,
-      ts.sys,
-    ).resolvedModule?.resolvedFileName;
-    if (resolved !== undefined && files.has(resolved)) {
-      edges.get(source.fileName)?.add(resolved);
-    }
+    addEdge(source, specifier, typeOnly);
   }
+
+  const visitCall = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      let specifier: string | undefined;
+      const argument = node.arguments[0];
+      if (argument !== undefined && ts.isStringLiteralLike(argument)) {
+        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          specifier = argument.text;
+        } else if (
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === 'require'
+        ) {
+          specifier = argument.text;
+        }
+      }
+      addEdge(source, specifier, false);
+    }
+    ts.forEachChild(node, visitCall);
+  };
+  visitCall(source);
 }
 
 let index = 0;

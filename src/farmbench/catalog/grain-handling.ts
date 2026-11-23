@@ -2,8 +2,9 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Static, Type } from '@sinclair/typebox';
+import { FarmBenchValidationError } from '../core/errors.ts';
 import { CROP_IDS, type CropId } from './schemas.ts';
-import { sharedAjv } from './validate.ts';
+import { readCatalogJson, validateCatalogValue } from './validate.ts';
 
 const RangeSchema = Type.Object(
   {
@@ -80,16 +81,12 @@ export type GrainHandlingProfile = Static<typeof GrainHandlingProfileSchema>;
 /** Validated grain handling catalog record derived from its TypeBox schema. */
 export type GrainHandlingCatalog = Static<typeof GrainHandlingCatalogSchema>;
 
-const validateGrainHandlingCatalog = sharedAjv.compile<GrainHandlingCatalog>(
-  GrainHandlingCatalogSchema,
-);
-
 /** Loads the user-supplied provisional harvest-moisture and handling table. */
 export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> {
   const directory = fileURLToPath(new URL('./data/', import.meta.url));
-  const value: unknown = await Bun.file(
+  const value: unknown = await readCatalogJson(
     join(directory, 'grain-handling.json'),
-  ).json();
+  );
   return parseGrainHandlingCatalog(value);
 }
 
@@ -97,29 +94,22 @@ export async function loadGrainHandlingCatalog(): Promise<GrainHandlingCatalog> 
 export function parseGrainHandlingCatalog(
   value: unknown,
 ): GrainHandlingCatalog {
-  if (!validateGrainHandlingCatalog(value)) {
-    const details =
-      validateGrainHandlingCatalog.errors
-        ?.map(
-          (error) =>
-            `${error.instancePath || '/'} ${error.message ?? 'is invalid'}`,
-        )
-        .join('; ') ?? 'unknown schema validation error';
-    throw new TypeError(`Invalid grain-handling catalog: ${details}`);
-  }
-
-  const catalog = value;
+  const catalog = validateCatalogValue<GrainHandlingCatalog>(
+    GrainHandlingCatalogSchema,
+    value,
+    'grain-handling catalog',
+  );
   const ids = new Set<CropId>();
   for (const profile of catalog.profiles) {
     if (ids.has(profile.crop_id)) {
-      throw new TypeError(
+      throw new FarmBenchValidationError(
         `Duplicate grain-handling profile for crop ${profile.crop_id}`,
       );
     }
     ids.add(profile.crop_id);
     for (const [label, range] of Object.entries(profile)) {
       if (isNumericRange(range) && range.max < range.min) {
-        throw new RangeError(
+        throw new FarmBenchValidationError(
           `Invalid ${label} range for crop ${profile.crop_id}`,
         );
       }

@@ -103,11 +103,6 @@ function applyProportionalFieldEffect(
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
   const fields = [...state.fields];
-  const stamp = {
-    lastTillageYearIndex: undefined as number | undefined,
-    lastTillageDay: undefined as number | undefined,
-  };
-  void stamp;
   switch (order.operation) {
     case 'till': {
       const incorporatesLime =

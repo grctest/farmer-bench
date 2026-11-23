@@ -63,7 +63,7 @@ export async function writeFileAtomicExclusive(
       if (
         error instanceof Error &&
         'code' in error &&
-        (error as NodeJS.ErrnoException).code === 'EEXIST'
+        error.code === 'EEXIST'
       ) {
         return false;
       }

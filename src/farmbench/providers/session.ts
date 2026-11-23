@@ -629,6 +629,9 @@ export async function runProviderDay(
               : AbortSignal.any([options.signal, attemptController.signal]);
           const attemptStartedAt = performance.now();
           try {
+            // Timeout ownership: this session wrapper is the scored-inference
+            // deadline; the adapter wrapper covers direct (non-session) calls.
+            // Consolidation is deferred pending operator sign-off.
             const response = await withProviderTimeout(
               adapter.invoke({
                 model: options.model,

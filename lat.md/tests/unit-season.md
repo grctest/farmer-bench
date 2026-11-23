@@ -34,7 +34,7 @@ Covers [[tests/unit/season/manager.test.ts]] with 4 tests.
 
 Verifies season manifest seal: content hashes bind the scored core and detect tampering; bundles seal when every attempt carries a hash, else omit.
 
-Covers [[tests/unit/season/manifest-seal.test.ts]] with 2 tests.
+Covers [[tests/unit/season/manifest-seal.test.ts]] with 3 tests.
 
 ## season manifest auto-write
 

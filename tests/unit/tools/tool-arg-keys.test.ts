@@ -1,9 +1,13 @@
 /** Tool-arg key normalization: snake_case ids mirror to canonical camelCase. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { ToolInputError } from '../../../src/farmbench/core/errors.ts';
 import {
   asRecord,
   normalizeToolArgKeys,
+  optionalStringArg,
+  requiredNumberArg,
+  requiredStringArg,
   stringArg,
   stringArgAny,
 } from '../../../src/farmbench/tools/registry-types.ts';
@@ -64,10 +68,44 @@ describe('tool arg keys', () => {
       );
     }
   });
+
+  test('mirrors the legacy quantity key to the action-specific numeric key', () => {
+    expect(
+      normalizeToolArgKeys({ quantity: 5, action: 'water' }),
+    ).toMatchObject({ quantityL: 5 });
+    expect(normalizeToolArgKeys({ quantity: 5 })).toMatchObject({
+      quantityKg: 5,
+    });
+    expect(normalizeToolArgKeys({ quantity: 5, quantityKg: 9 })).toMatchObject({
+      quantityKg: 9,
+    });
+    expect(normalizeToolArgKeys({ quantity: Number.NaN })).toEqual({
+      quantity: Number.NaN,
+    });
+  });
+
+  test('argument readers validate inputs and throw typed rejections', () => {
+    expect(requiredStringArg({ x: 'ok' }, 'x')).toBe('ok');
+    expect(() => requiredStringArg({}, 'x')).toThrow(ToolInputError);
+    expect(() => requiredStringArg({}, 'x')).toThrow(
+      'tool argument "x" must be a non-empty string',
+    );
+    expect(requiredNumberArg({ x: 1.5 }, 'x')).toBe(1.5);
+    expect(() => requiredNumberArg({ x: '1' }, 'x')).toThrow(ToolInputError);
+    expect(() => requiredNumberArg({ x: '1' }, 'x')).toThrow(
+      'tool argument "x" must be a finite number',
+    );
+    expect(optionalStringArg({ x: '' }, 'x')).toBeUndefined();
+    expect(optionalStringArg({ x: 'ok' }, 'x')).toBe('ok');
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(asRecord).not.toBeAny();
 expectTypeOf(normalizeToolArgKeys).not.toBeAny();
+expectTypeOf(optionalStringArg).returns.toEqualTypeOf<string | undefined>();
+expectTypeOf(requiredNumberArg).returns.toBeNumber();
+expectTypeOf(requiredStringArg).returns.toBeString();
 expectTypeOf(stringArg).not.toBeAny();
 expectTypeOf(stringArgAny).not.toBeAny();
+expectTypeOf(ToolInputError).not.toBeAny();

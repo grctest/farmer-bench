@@ -28,6 +28,8 @@ Calibration reports, release workflow, and API manifest keep published artifacts
 
 [[scripts/calibration-report.ts#runCalibrationReport]] builds calibration evidence, and [[scripts/release.ts#runReleaseWorkflow]] runs release steps. [[scripts/generate-api-manifest.ts]] regenerates the API manifest, and [[scripts/check-golden-updates.ts]] enforces golden update trailers.
 
+[[scripts/check-api-barrels.ts]] is a read-only entry-point gate: it fails when [[src/farmbench/public-engine.ts]] and [[src/farmbench/public/engine.ts]] expose different runtime export sets, or when [[src/farmbench/ops-surface.ts]] exports a name absent from [[src/farmbench/index.ts]]. It runs as `bun run api:barrels` in the aggregate `check` chain; manifest generation stays a separate `bun run api:manifest` step.
+
 ## Bench and docs
 
 Bench harnesses and docs tooling support measured performance and generated documentation.
