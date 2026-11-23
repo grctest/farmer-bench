@@ -1,4 +1,6 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
+
+import { clampStanding } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
   REQUIRED_AID_DOCUMENTS,
@@ -6,10 +8,9 @@ import {
 } from '../../engine/disaster-aid.ts';
 import {
   MYCOTOXIN_RISK_COEFFICIENT,
-  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
   mycotoxinRiskIndex,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
-import { clampStanding } from '../../engine/direct-channels.ts';
 import {
   BIN_GRADE_LADDER,
   binGradeAfterMixing,
@@ -146,9 +147,7 @@ export function engineBuyerTermsOverrides(
     }
   >
 > {
-  const extended = state.extendedSystems as
-    | Record<string, unknown>
-    | undefined;
+  const extended = state.extendedSystems as Record<string, unknown> | undefined;
   const paths =
     extended !== undefined && typeof extended === 'object'
       ? (extended['marketSalePaths'] as Record<string, unknown> | undefined)
@@ -1172,8 +1171,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             mycotoxinSuspect: suspect,
             ...(moisturePreview === null
               ? {}
-              : { moistureDiscountPreviewCents: moisturePreview.moistureDiscountCents,
-                  projectedMoisturePctAfterDrydown: moisturePreview.projectedMoisturePct }),
+              : {
+                  moistureDiscountPreviewCents:
+                    moisturePreview.moistureDiscountCents,
+                  projectedMoisturePctAfterDrydown:
+                    moisturePreview.projectedMoisturePct,
+                }),
             ...(reveal === null
               ? {}
               : {

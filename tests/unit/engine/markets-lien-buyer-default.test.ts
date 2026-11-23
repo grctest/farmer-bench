@@ -265,9 +265,9 @@ describe('buyer-side default on deferred_pay receivables', () => {
       evidence: 'buyer default on deferred payment FWD-0-10-0001',
     });
     expect(appeal.code).toBe('OK');
-    expect(
-      session.run.state.programsState?.applications ?? [],
-    ).not.toContain('buyer_default:FWD-0-10-0001');
+    expect(session.run.state.programsState?.applications ?? []).not.toContain(
+      'buyer_default:FWD-0-10-0001',
+    );
   });
 });
 

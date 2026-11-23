@@ -40,6 +40,7 @@ import {
 } from '../../engine/negotiation.ts';
 import {
   openOptionPosition,
+  optionCatalogPremiumCentsPerUnit,
   optionInTheMoney,
   optionIntrinsicValueCents,
   optionMarkValueCents,
@@ -112,12 +113,16 @@ const optionsTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Report option and structured-marketing positions with intrinsic and mark value.',
-    invoke: (state) => {
+    invoke: (state, _args, context) => {
       const market = state.market ?? createMarketState();
+      const contracts = context?.catalog?.options?.contracts ?? [];
       const positions = (state.options?.positions ?? []).map((position) => {
         const underlyingPriceCents = marketPrice(
           market,
           position.underlyingCropId,
+        );
+        const contract = contracts.find(
+          (candidate) => candidate.id === position.contractId,
         );
         const isOpen = position.status === 'open';
         return {
@@ -140,6 +145,13 @@ const optionsTool: OrderedToolDefinition = {
           markDay: position.markDay,
           markSource:
             position.markDay === undefined ? 'live' : 'persisted_nightly',
+          catalogPremiumCentsPerUnit:
+            contract === undefined
+              ? 0
+              : optionCatalogPremiumCentsPerUnit(
+                  contract,
+                  position.strikeCentsPerUnit,
+                ),
         };
       });
       return {

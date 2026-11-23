@@ -2,6 +2,8 @@
 
 You are improving FarmBench's state discipline by replacing in-place mutations of `FarmState` with spreads into new objects, so identity-based caching and tick-boundary invariants remain safe. The purpose is to guarantee that a snapshot taken before a phase cannot be silently changed by work done after it, which would corrupt replay, observation, and scoring.
 
+> **ANALYSIS ONLY — READ-ONLY AUDIT (no code changes yet).** This prompt is a documentation/audit task in the style of the `environmental-prompts` → `agent-environmental-readiness/` deliverables. READ the design docs and source, verify claims against the actual code, and WRITE analysis documents into `code-quality/<focus>/`. You must NOT edit, create, rename, or delete any source file, test, config, `lat.md/`, `README.md`, `CONTRIBUTING.md`, or generated file — not one line. Every instruction below that says "apply", "edit", "rewrite", "fix", "extract", "rename", "add a comment/backlink/test", or "enrich" must be interpreted as: **describe the exact proposed change in `findings-and-fixes.md`** (file, symbol, concrete fix, and evidence) so it can be implemented later. You MAY run read-only commands (`lat check`, `bun run check`, tests, CLI probes, benchmarks, greps, hashes) to gather evidence, but never modify the repository to make a check pass. Actual programming of any changes is a separate, explicit follow-up request from the operator.
+
 ## 1. Read the design docs first, and only these
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` and `CONTRIBUTING.md` in the root of the project. Focus especially on:
@@ -43,4 +45,6 @@ Do not remove or rewrite working code unless you have proven exact duplicated fu
 
 ## 6. Deliverables
 
-Create a folder named `code-quality/immutability-discipline/` in the root of the project. Within it create a `README.md` index, one document per step in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes. Apply the rewrites in place and attach `bun run check`, golden, reference-year, and invariant-test output as evidence that hashes and behavior are unchanged.
+**Analysis-only reminder:** produce documentation ONLY. Do NOT change any repository file. Every proposed fix belongs in `findings-and-fixes.md` as severity-ranked text with exact file/symbol-level detail; implementation is a later, separate request.
+
+Create a folder named `code-quality/immutability-discipline/` in the root of the project. Within it create a `README.md` index, one document per step in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes. Document the proposed rewrites in `findings-and-fixes.md` only (do NOT apply to source) and attach `bun run check`, golden, reference-year, and invariant-test output as evidence that hashes and behavior are unchanged.

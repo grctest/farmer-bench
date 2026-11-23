@@ -793,7 +793,9 @@ export function parseAnimalScope(
         },
       };
     }
-    const known = new Map((herd.individuals ?? []).map((animal) => [animal.id, animal]));
+    const known = new Map(
+      (herd.individuals ?? []).map((animal) => [animal.id, animal]),
+    );
     if (known.size > 0) {
       const missing = animalIds.filter((id) => !known.has(id));
       if (missing.length > 0) {
@@ -1214,9 +1216,9 @@ export function calveAnimals(
  * - No individuals: legacy group check only.
  * - animalIds given: scoped check (treated subset blocks with
  * WITHDRAWAL_ACTIVE; clean subset passes).
-  * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
-  * so the caller must select clean animals explicitly.
-  */
+ * - No scope but individuals carry mixed withdrawal: COHORT_MIXED_WITHDRAWAL
+ * so the caller must select clean animals explicitly.
+ */
 
 /** True when an individual record is dead (deadstock cannot be sold). */
 export function isDeadAnimal(animal: AnimalState): boolean {
@@ -1251,7 +1253,9 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
     const spent = age >= 400 || condition <= 2 || health < 70;
     return {
       cullClass: spent ? 'spent_hen' : 'prime',
-      monthsLate: spent ? Math.min(12, Math.max(0, Math.floor((age - 400) / 60))) : 0,
+      monthsLate: spent
+        ? Math.min(12, Math.max(0, Math.floor((age - 400) / 60)))
+        : 0,
       reason: spent
         ? 'spent/aged laying flock derived from age, health and condition'
         : 'young laying flock on prime schedule',
@@ -1261,7 +1265,9 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
     const lame = condition <= 2 || health < 75 || herd.disease !== undefined;
     return {
       cullClass: lame ? 'lame_ewe' : 'prime',
-      monthsLate: lame ? Math.min(12, Math.max(0, 5 - Math.floor(condition))) : 0,
+      monthsLate: lame
+        ? Math.min(12, Math.max(0, 5 - Math.floor(condition)))
+        : 0,
       reason: lame
         ? 'lame ewe derived from health, condition and disease state'
         : 'sound ewe on prime schedule',
@@ -1271,7 +1277,9 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
     herd.breeding?.status === 'open' || daysOpen > 90 || condition <= 2;
   return {
     cullClass: open ? 'open_cow' : 'prime',
-    monthsLate: open ? Math.min(12, Math.max(0, Math.floor((daysOpen - 90) / 30))) : 0,
+    monthsLate: open
+      ? Math.min(12, Math.max(0, Math.floor((daysOpen - 90) / 30)))
+      : 0,
     reason: open
       ? 'open cow derived from breeding status and days open'
       : 'bred cow on prime schedule',
@@ -1312,10 +1320,7 @@ export function saleGateForHerd(
 } {
   if (animalIds !== undefined) {
     const dead = (herd.individuals ?? [])
-      .filter(
-        (animal) =>
-          animalIds.includes(animal.id) && isDeadAnimal(animal),
-      )
+      .filter((animal) => animalIds.includes(animal.id) && isDeadAnimal(animal))
       .map((animal) => animal.id);
     if (dead.length > 0) {
       return {

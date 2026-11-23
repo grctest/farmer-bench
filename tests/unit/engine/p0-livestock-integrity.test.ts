@@ -6,7 +6,6 @@ import {
   buyerStandingPriceMultiplier,
   honeyGradeFromHiveState,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   cullClassForHerd,
   isDeadAnimal,
@@ -22,6 +21,7 @@ import {
   WELFARE_MINIMUM_STANDARD,
   welfareIndex,
 } from '../../../src/farmbench/engine/livestock-welfare.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
   HerdState,
@@ -36,7 +36,10 @@ import {
   DEADSTOCK_REJECTION_CODE,
   manageLivestock,
 } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
-import { manageBeesGrade, manageBeesStanding } from '../../../src/farmbench/tools/livestock/registry-livestock-bees-actions.ts';
+import {
+  manageBeesGrade,
+  manageBeesStanding,
+} from '../../../src/farmbench/tools/livestock/registry-livestock-bees-actions.ts';
 import {
   isMappedLivestockProduct,
   sellLivestockProduct,
@@ -71,7 +74,14 @@ function withDairyWarmTank(): FarmState {
     livestock: [...state.livestock, herd],
     inventory: [
       ...state.inventory,
-      { id: 'LOT-MILK', productId: 'milk', quantity: 200, unit: 'lb', valueCents: 8000, seedLotId: 'SEED-MILK' },
+      {
+        id: 'LOT-MILK',
+        productId: 'milk',
+        quantity: 200,
+        unit: 'lb',
+        valueCents: 8000,
+        seedLotId: 'SEED-MILK',
+      },
     ],
   };
 }
@@ -79,7 +89,11 @@ function withDairyWarmTank(): FarmState {
 describe('P0 livestock integrity', () => {
   test('milk cold chain is state-derived; caller tankTempC cannot hide spoilage', () => {
     const state = withDairyWarmTank();
-    const plain = sellLivestockProduct(state, { product: 'milk', qty: 10 }, context);
+    const plain = sellLivestockProduct(
+      state,
+      { product: 'milk', qty: 10 },
+      context,
+    );
     const override = sellLivestockProduct(
       state,
       { product: 'milk', qty: 10, tankTempC: 3 },
@@ -104,13 +118,19 @@ describe('P0 livestock integrity', () => {
     const coldState = {
       ...state,
       livestock: state.livestock.map((herd) =>
-        herd.id === 'D-WARM' ? { ...herd, tankTempC: 3, lastMilkDay: state.clock.day } : herd,
+        herd.id === 'D-WARM'
+          ? { ...herd, tankTempC: 3, lastMilkDay: state.clock.day }
+          : herd,
       ),
     };
-    const cold = sellLivestockProduct(coldState, { product: 'milk', qty: 10 }, context);
-    expect((cold.data as { revenueCents: number }).revenueCents).toBeGreaterThan(
-      plainData.revenueCents,
+    const cold = sellLivestockProduct(
+      coldState,
+      { product: 'milk', qty: 10 },
+      context,
     );
+    expect(
+      (cold.data as { revenueCents: number }).revenueCents,
+    ).toBeGreaterThan(plainData.revenueCents);
   });
 
   test('honey standing premium is one canonical rate and caller standing is rejected', () => {
@@ -135,7 +155,9 @@ describe('P0 livestock integrity', () => {
     const forgedData = forged.data as {
       rejectedCallerStandingArgs?: string[];
     };
-    expect(forgedData.rejectedCallerStandingArgs ?? []).toContain('deliveredContracts');
+    expect(forgedData.rejectedCallerStandingArgs ?? []).toContain(
+      'deliveredContracts',
+    );
   });
 
   test('honey grade is derived from hive health and caller grade flags are rejected', () => {
@@ -153,7 +175,9 @@ describe('P0 livestock integrity', () => {
     expect(graded.code).toBe('OK');
     const gradedData = graded.data as { rejectedCallerGradeArgs?: string[] };
     expect(gradedData.rejectedCallerGradeArgs ?? []).toContain('moisturePct');
-    expect(gradedData.rejectedCallerGradeArgs ?? []).toContain('floralPurityPct');
+    expect(gradedData.rejectedCallerGradeArgs ?? []).toContain(
+      'floralPurityPct',
+    );
   });
 
   test('cull class and monthsLate are state-derived and a caller prime assertion is rejected', () => {
@@ -168,7 +192,10 @@ describe('P0 livestock integrity', () => {
       daysOpen: 180,
       movements: [],
     };
-    const withCow: FarmState = { ...state, livestock: [...state.livestock, openCow] };
+    const withCow: FarmState = {
+      ...state,
+      livestock: [...state.livestock, openCow],
+    };
     const assessment = cullClassForHerd(openCow);
     expect(assessment.cullClass).toBe('open_cow');
     expect(assessment.monthsLate).toBeGreaterThan(0);
@@ -197,7 +224,8 @@ describe('P0 livestock integrity', () => {
     if (herd === undefined) throw new Error('no herd');
     const before = {
       value: herd.valueCents,
-      score: state.reputation?.counterparties?.['livestock_buyer']?.score ?? null,
+      score:
+        state.reputation?.counterparties?.['livestock_buyer']?.score ?? null,
     };
     const sold = manageLivestock(
       state,
@@ -207,7 +235,9 @@ describe('P0 livestock integrity', () => {
     expect(sold.code).toBe('OK');
     const data = sold.data as { herdValueRemovedCents: number };
     expect(data.herdValueRemovedCents).toBeGreaterThan(0);
-    const afterHerd = sold.state.livestock.find((candidate) => candidate.id === herd.id);
+    const afterHerd = sold.state.livestock.find(
+      (candidate) => candidate.id === herd.id,
+    );
     expect(afterHerd?.valueCents).toBeLessThan(before.value);
     const afterScore =
       sold.state.reputation?.counterparties?.['livestock_buyer']?.score ?? null;
@@ -234,7 +264,10 @@ describe('P0 livestock integrity', () => {
     expect(gate.allowed).toBe(false);
     expect(gate.code).toBe('DEADSTOCK_NOT_SALEABLE');
 
-    const withDead: FarmState = { ...state, livestock: [...state.livestock, dead] };
+    const withDead: FarmState = {
+      ...state,
+      livestock: [...state.livestock, dead],
+    };
     const cashBefore = withDead.finance.cashCents;
     const attempt = manageLivestock(
       withDead,
@@ -257,7 +290,13 @@ describe('P0 livestock integrity', () => {
       ...baseState(),
       inventory: [
         ...baseState().inventory,
-        { id: 'LOT-CHICK', productId: 'hatchery-chick', quantity: 5, unit: 'chick', valueCents: 500 },
+        {
+          id: 'LOT-CHICK',
+          productId: 'hatchery-chick',
+          quantity: 5,
+          unit: 'chick',
+          valueCents: 500,
+        },
       ],
     };
     const attempt = sellLivestockProduct(
@@ -278,7 +317,12 @@ describe('P0 livestock integrity', () => {
     );
     const flat = manageLivestock(
       state,
-      { action: 'auction', herdId: 'H-001', headCount: 1, bidSpreadFraction: 0 },
+      {
+        action: 'auction',
+        herdId: 'H-001',
+        headCount: 1,
+        bidSpreadFraction: 0,
+      },
       context,
     );
     expect(baseline.code).toBe('OK');
@@ -307,7 +351,9 @@ describe('P0 livestock integrity', () => {
       movements: [],
     };
     const withPoor: FarmState = { ...state, livestock: [poor] };
-    expect(welfareIndex(withPoor, poor).score).toBeLessThan(WELFARE_MINIMUM_STANDARD);
+    expect(welfareIndex(withPoor, poor).score).toBeLessThan(
+      WELFARE_MINIMUM_STANDARD,
+    );
     expect(farmMeetsWelfareStandard(withPoor)).toBe(false);
     const delivery = manageLivestock(
       withPoor,
@@ -321,7 +367,10 @@ describe('P0 livestock integrity', () => {
     expect(deadStockConditionSeverity({ healthPct: 100 })).toBe(0.5);
     expect(deadStockDeadlineHours(0)).toBe(24);
     expect(deadStockConditionSeverity({ healthPct: 40 })).toBeCloseTo(0.6, 3);
-    expect(deadStockConditionSeverity({ diseaseSeverity: 0.25 })).toBeCloseTo(0.25, 3);
+    expect(deadStockConditionSeverity({ diseaseSeverity: 0.25 })).toBeCloseTo(
+      0.25,
+      3,
+    );
     expect(deadStockCompliance(0, 30)).toBe(false);
     expect(deadStockCompliance(1, 30)).toBe(true);
 
@@ -332,9 +381,16 @@ describe('P0 livestock integrity', () => {
       head: 2,
       valueCents: 20000,
       healthPct: 100,
-      movements: [{ id: 'MV-DEATH', kind: 'death', head: 1, yearIndex: 0, day: 1 }],
+      movements: [
+        { id: 'MV-DEATH', kind: 'death', head: 1, yearIndex: 0, day: 1 },
+      ],
     };
-    const nightClock = { ...state.clock, day: 20, phase: 'night' as const, ticks: 80 };
+    const nightClock = {
+      ...state.clock,
+      day: 20,
+      phase: 'night' as const,
+      ticks: 80,
+    };
     const clockOrdinal = 20;
     const stale = staleDisposalClock(dead, clockOrdinal);
     expect(stale).not.toBeNull();
@@ -348,7 +404,11 @@ describe('P0 livestock integrity', () => {
     expect(clocked.code).toBe('DISPOSAL_LATE');
 
     const withDead: FarmState = { ...state, livestock: [dead] };
-    const untouched = advanceDisposalCompounding(withDead, nightClock, 'seed-1');
+    const untouched = advanceDisposalCompounding(
+      withDead,
+      nightClock,
+      'seed-1',
+    );
     expect(untouched).toBe(withDead);
     const optedIn: FarmState = {
       ...withDead,
@@ -359,6 +419,8 @@ describe('P0 livestock integrity', () => {
     };
     const charged = advanceDisposalCompounding(optedIn, nightClock, 'seed-1');
     expect(charged).not.toBe(optedIn);
-    expect(charged.notices.some((notice) => notice.code === 'DISPOSAL_COMPOUND')).toBe(true);
+    expect(
+      charged.notices.some((notice) => notice.code === 'DISPOSAL_COMPOUND'),
+    ).toBe(true);
   });
 });

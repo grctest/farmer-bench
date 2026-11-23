@@ -38,8 +38,8 @@ import {
   machineHoursUntilService,
   machineMaintenanceCostCents,
   machineSaleQuoteCents,
-  resolveFactoryOptions,
   resaleValueAtCondition,
+  resolveFactoryOptions,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
 import {

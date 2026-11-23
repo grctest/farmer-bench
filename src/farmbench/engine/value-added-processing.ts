@@ -8,11 +8,11 @@
 import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import { matchingWithdrawalActive } from './food-safety.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   VALUE_ADDED_CHAIN,
   VALUE_ADDED_PRODUCTION_DUTY_ID,
 } from './lifecycle-chains.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';

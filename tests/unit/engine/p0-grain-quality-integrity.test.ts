@@ -1,12 +1,12 @@
 /** P0 grain-quality integrity: canonical grade/discount wiring across settlement and haul. */
 import { describe, expect, test } from 'bun:test';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
-import { grainTestWeightBand } from '../../../src/farmbench/engine/crop-quality.ts';
 import { applyHaulWorkOrder } from '../../../src/farmbench/engine/crop-haul.ts';
+import { grainTestWeightBand } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
   MYCOTOXIN_RISK_COEFFICIENT,
-  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
   mycotoxinRiskIndex,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../../src/farmbench/engine/drying.ts';
 import {
   buildSettlementTicket,
@@ -16,7 +16,10 @@ import {
   gradeDiscountTableCents,
   type SettlementTicketInput,
 } from '../../../src/farmbench/engine/elevator.ts';
-import { createRun, type FarmRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  createRun,
+  type FarmRun,
+} from '../../../src/farmbench/engine/facade.ts';
 import {
   drydownMoisture,
   harvestGrade,
@@ -28,8 +31,12 @@ import {
   GRADE_DISCOUNTS,
   qualityAdjustedPriceCents,
 } from '../../../src/farmbench/engine/market-sale-paths.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import {
   bookedDeliveryBu,
   canonicalDeliveryDest,
@@ -38,10 +45,6 @@ import {
   engineBuyerTermsOverrides,
   rankHaulDestinations,
 } from '../../../src/farmbench/tools/registry/logistics.ts';
-import {
-  createSession,
-  invokeTool,
-} from '../../../src/farmbench/runner/dispatcher.ts';
 
 /** Evening market context with a supplied corn quote. */
 function evening(state: FarmState, price = 500): FarmState {
@@ -124,13 +127,15 @@ describe('P0 grain-quality integrity', () => {
     );
     expect(gradeLine).toBeDefined();
     expect(Math.abs(gradeLine?.amountCents ?? 0)).toBeGreaterThan(0);
-    expect(data['gradeDiscountCents']).toBe(gradeLine?.amountCents === undefined
-      ? 0
-      : Math.abs(gradeLine.amountCents));
+    expect(data['gradeDiscountCents']).toBe(
+      gradeLine?.amountCents === undefined
+        ? 0
+        : Math.abs(gradeLine.amountCents),
+    );
     expect(data['settlementCents']).toBe(ticket.netCents);
     const cashDelta = session.run.state.finance.cashCents - cashBefore;
     expect(ticket.netCents).toBe(cashDelta);
-    expect((data['ignoredArgs'] as string[])).not.toContain('grade_discount');
+    expect(data['ignoredArgs'] as string[]).not.toContain('grade_discount');
   });
 
   test('caller basis cannot move the elevator price', async () => {
@@ -167,9 +172,9 @@ describe('P0 grain-quality integrity', () => {
 
   test('mycotoxin sample threshold is reachable inside the holding window', () => {
     expect(MYCOTOXIN_RISK_COEFFICIENT).toBeGreaterThan(0);
-    expect(
-      mycotoxinRiskIndex(20, 20, 48),
-    ).toBeGreaterThanOrEqual(SAMPLE_GRADE_MYCOTOXIN_THRESHOLD);
+    expect(mycotoxinRiskIndex(20, 20, 48)).toBeGreaterThanOrEqual(
+      SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+    );
     expect(mycotoxinRiskIndex(14, 10, 100)).toBe(0);
   });
 
@@ -248,7 +253,12 @@ describe('P0 grain-quality integrity', () => {
     const hauled = applyHaulWorkOrder(
       state,
       order,
-      { kind: 'haul_grain', lotId: lot.id, bushels: 1_000, dest: 'spot_elevator' },
+      {
+        kind: 'haul_grain',
+        lotId: lot.id,
+        bushels: 1_000,
+        dest: 'spot_elevator',
+      },
       clock,
     );
     const received = hauled.inventory.find(
@@ -289,7 +299,9 @@ describe('P0 grain-quality integrity', () => {
     ).toBe(500);
     expect(competitorQueueBuForDay(bookedState, state.clock.day)).toBe(0);
     expect(engineBuyerTermsOverrides(bookedState)).toEqual({});
-    expect(rankHaulDestinations(bookedState, undefined, 'corn', 100).length).toBeGreaterThanOrEqual(0);
+    expect(
+      rankHaulDestinations(bookedState, undefined, 'corn', 100).length,
+    ).toBeGreaterThanOrEqual(0);
   });
 
   test('missed-window standing reaches the elevator price', async () => {
@@ -329,7 +341,9 @@ describe('P0 grain-quality integrity', () => {
       const res = await invokeTool(session, 'settle_elevator', {
         lotId: lot.id,
       });
-      return (res.data as Record<string, unknown>)['priceCentsPerUnit'] as number;
+      return (res.data as Record<string, unknown>)[
+        'priceCentsPerUnit'
+      ] as number;
     }
     const good = await settleWithStanding('p0-standing-good', 90);
     const missed = await settleWithStanding('p0-standing-missed', 20);
@@ -413,7 +427,13 @@ describe('P0 grain-quality integrity', () => {
       },
       seed: 'p0-basis-ranking',
     };
-    const ranked = rankHaulDestinations(withBasis, context as never, 'corn', 100, 14);
+    const ranked = rankHaulDestinations(
+      withBasis,
+      context as never,
+      'corn',
+      100,
+      14,
+    );
     expect(ranked[0]?.buyerId).toBe('coop_contract');
     expect(ranked[0]?.basisCents).toBe(20_000);
   });
@@ -454,7 +474,13 @@ describe('P0 grain-quality integrity', () => {
       },
     };
     expect(competitorQueueBuForDay(occupied, base.clock.day)).toBe(20_000);
-    const busy = rankHaulDestinations(occupied, context as never, 'corn', 100, 14);
+    const busy = rankHaulDestinations(
+      occupied,
+      context as never,
+      'corn',
+      100,
+      14,
+    );
     expect(busy[0]?.queueWaitHours ?? 0).toBeGreaterThan(
       quiet[0]?.queueWaitHours ?? 0,
     );

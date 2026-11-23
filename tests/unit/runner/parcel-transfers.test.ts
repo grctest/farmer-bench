@@ -134,7 +134,8 @@ describe('parcel buy/sell and grazing leases (Plan 29 batch 6)', () => {
       ignoredArgs: ['cost_basis_cents'],
       callerPricing: {
         status: 'ignored',
-        reason: 'caller pricing not accepted; engine quote and recorded basis used',
+        reason:
+          'caller pricing not accepted; engine quote and recorded basis used',
       },
     });
     expect(

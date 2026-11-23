@@ -1091,10 +1091,7 @@ function applyHarvestCompletion(
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
   // One realized test-weight measurement drives both the grade bands and the
   // value stored on the lot, so the graded price can be traced back to it.
-  const testWeightBand = grainTestWeightBand(
-    crop.id,
-    stand.cumulativeQuality,
-  );
+  const testWeightBand = grainTestWeightBand(crop.id, stand.cumulativeQuality);
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,
     cropId: crop.id,

@@ -11,7 +11,6 @@ import {
   accountBalanceCents,
   assertLedgerBalanced,
 } from '../../../src/farmbench/engine/ledger.ts';
-import { appraisalResaleCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionRealisedGrossCents,
@@ -22,6 +21,7 @@ import {
   resaleValueAtCondition,
   USED_MACHINE_SALE_HAIRCUT_PCT,
 } from '../../../src/farmbench/engine/machinery.ts';
+import { appraisalResaleCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   createSession,
   invokeTool,
@@ -94,8 +94,12 @@ describe('P0 machinery integrity', () => {
     };
     expect(data.bookValueCents).toBe(fullConditionValueCents(machine));
     expect(data.bookValueCents).toBeGreaterThan(0);
-    expect(data.gainCents).toBe(Math.max(0, data.proceedsCents - data.bookValueCents));
-    expect(data.lossCents).toBe(Math.max(0, data.bookValueCents - data.proceedsCents));
+    expect(data.gainCents).toBe(
+      Math.max(0, data.proceedsCents - data.bookValueCents),
+    );
+    expect(data.lossCents).toBe(
+      Math.max(0, data.bookValueCents - data.proceedsCents),
+    );
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(
       equipmentBefore - data.bookValueCents,
     );
@@ -115,7 +119,8 @@ describe('P0 machinery integrity', () => {
       purchasePriceCents: number;
     };
     const acquiredMachine = machineById(session, boughtData.machineId);
-    if (acquiredMachine === undefined) throw new Error('missing bought machine');
+    if (acquiredMachine === undefined)
+      throw new Error('missing bought machine');
     const viaBuyHelper = buyMachine(
       beforeBuy,
       acquiredMachine,
@@ -131,12 +136,9 @@ describe('P0 machinery integrity', () => {
       machineId: boughtData.machineId,
     });
     expect(sold.code).toBe('OK');
-    const viaSellHelper = sellMachine(
-      beforeSell,
-      boughtData.machineId,
-      0,
-      { cashAlreadyPosted: true },
-    );
+    const viaSellHelper = sellMachine(beforeSell, boughtData.machineId, 0, {
+      cashAlreadyPosted: true,
+    });
     expect(session.run.state.machinery.machines).toEqual(
       viaSellHelper.machinery.machines,
     );
@@ -200,7 +202,8 @@ describe('P0 machinery integrity', () => {
       machineId: machine.machineId,
     };
     expect(
-      auctionRealisedGrossCents({ ...hammerInput, engineHours: 5000 }).grossCents,
+      auctionRealisedGrossCents({ ...hammerInput, engineHours: 5000 })
+        .grossCents,
     ).toBeLessThan(
       auctionRealisedGrossCents({ ...hammerInput, engineHours: 0 }).grossCents,
     );
@@ -222,9 +225,7 @@ describe('P0 machinery integrity', () => {
       reservePriceCents: 50_000_000,
     });
     expect(listed.code).toBe('OK');
-    const listingId = (
-      listed.data as { listing: { id: string } }
-    ).listing.id;
+    const listingId = (listed.data as { listing: { id: string } }).listing.id;
     const failed = await invokeTool(session, 'settle_machine_auction', {
       listingId,
     });

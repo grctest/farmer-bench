@@ -42,6 +42,7 @@ declare module './state/types.ts' {
     readonly enableDisposalCompounding?: boolean;
   }
 }
+
 import { weatherForRunDay } from './weather.ts';
 
 /** A herd is under active management when any husbandry seam is present. */
@@ -1085,10 +1086,7 @@ export interface StaleDisposal {
 
 /** Finds undisposed dead stock past the deadline (null when clear). */
 export function staleDisposalClock(
-  herd: Pick<
-    HerdState,
-    'id' | 'movements' | 'care' | 'healthPct' | 'disease'
-  >,
+  herd: Pick<HerdState, 'id' | 'movements' | 'care' | 'healthPct' | 'disease'>,
   clockOrdinal: number,
 ): StaleDisposal | null {
   const deathOrdinals = (herd.movements ?? [])

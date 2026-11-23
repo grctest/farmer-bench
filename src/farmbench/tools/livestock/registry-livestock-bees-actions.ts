@@ -1414,9 +1414,10 @@ export function manageBeesStanding(
     overrideStanding !== undefined &&
     (complianceWorsening || deliveredEvidence) &&
     !selfDeclaredPreferred;
-  const effective = persist && overrideStanding !== undefined
-    ? overrideStanding
-    : settledStanding;
+  const effective =
+    persist && overrideStanding !== undefined
+      ? overrideStanding
+      : settledStanding;
   const apiary = persist
     ? state.apiary.map((entry) => ({
         ...entry,

@@ -273,10 +273,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             publishedQuoteCents,
             valueBasisCents: fullConditionValueCents(machine),
-            valueGainCents: repairValueGainCents(
-              machine,
-              conditionGainApplied,
-            ),
+            valueGainCents: repairValueGainCents(machine, conditionGainApplied),
             netNavCents: repairNetNavCents(
               machine,
               conditionGainApplied,

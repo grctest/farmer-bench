@@ -5,7 +5,7 @@ import {
   ecosystemEnrollmentRecordForSeason,
   verifyEcosystemCredits,
 } from '../engine/ecosystem-markets.ts';
-import { createRun, snapshot } from '../engine/facade.ts';
+import { createRun, stateHash } from '../engine/facade.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../engine/ledger.ts';
 import { machineGrounded } from '../engine/machinery.ts';
 import {
@@ -81,48 +81,42 @@ export interface SalesMechanicScenarioResult {
 }
 
 export function sanitizeCanonicalInput<T>(value: T): T {
-  const seen = new WeakSet<object>();
+  const seen = new WeakMap<object, unknown>();
   const visit = (current: unknown): unknown => {
     if (current === null || typeof current !== 'object') return current;
-    if (seen.has(current)) return current;
-    seen.add(current);
+    const cached = seen.get(current);
+    if (cached !== undefined) return cached;
     if (current instanceof Map) {
-      for (const [key, item] of [...current]) {
-        if (item === undefined) current.delete(key);
-        else current.set(key, visit(item));
+      const copy = new Map<string, unknown>();
+      seen.set(current, copy);
+      for (const [key, item] of current) {
+        if (item !== undefined) copy.set(key, visit(item));
       }
-      return current;
+      return copy;
     }
     if (current instanceof Set) {
-      for (const item of [...current]) {
-        if (item === undefined) {
-          current.delete(item);
-          continue;
-        }
-        const next = visit(item);
-        if (next !== item) {
-          current.delete(item);
-          current.add(next);
-        }
+      const copy = new Set<unknown>();
+      seen.set(current, copy);
+      for (const item of current) {
+        if (item !== undefined) copy.add(visit(item));
       }
-      return current;
+      return copy;
     }
     if (Array.isArray(current)) {
-      for (let index = 0; index < current.length; index += 1) {
-        const item = current[index];
-        current[index] = item === undefined ? null : visit(item);
-      }
-      return current;
+      const copy: unknown[] = [];
+      seen.set(current, copy);
+      for (const item of current)
+        copy.push(item === undefined ? null : visit(item));
+      return copy;
     }
-    const record = current as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      if (record[key] === undefined) delete record[key];
-      else record[key] = visit(record[key]);
+    const copy: Record<string, unknown> = {};
+    seen.set(current, copy);
+    for (const [key, item] of Object.entries(current)) {
+      if (item !== undefined) copy[key] = visit(item);
     }
-    return current;
+    return copy;
   };
-  visit(value);
-  return value;
+  return visit(value) as T;
 }
 
 // @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
@@ -879,15 +873,15 @@ export async function runScriptedFarmYears(
   if (finalHerd === undefined) {
     throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
   }
-  sanitizeCanonicalInput(session.run.state);
+  const cleanState = sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
-  const snap = snapshot(session.run);
+  const finalHash = stateHash(cleanState);
   return {
     seed,
     completedYears,
     cropYears,
     ticks: session.run.state.clock.ticks - initialTicks,
-    finalHash: snap.stateHash,
+    finalHash,
     navCents: score.terminal.total,
     score,
     harvestedCropLots,
@@ -1233,14 +1227,14 @@ export async function runSalesMechanicScenario(
   } catch {
     ledgerBalanced = false;
   }
-  sanitizeCanonicalInput(session.run.state);
+  const cleanState = sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
-  const snap = snapshot(session.run);
+  const finalHash = stateHash(cleanState);
   return {
     scenario,
     seed,
     outcome: score.outcome,
-    finalHash: snap.stateHash,
+    finalHash,
     navCents: score.terminal.total,
     openingNavCents: score.opening.total,
     terminalNavCents: score.terminal.total,

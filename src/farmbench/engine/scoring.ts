@@ -7,8 +7,8 @@
  * runner/results.ts consistent; haircut or basis changes are comparability breaks.
  */
 
-import { canonicalHash } from '../core/canonical.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
+import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {

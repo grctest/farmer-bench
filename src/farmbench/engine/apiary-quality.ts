@@ -438,7 +438,10 @@ export function buyerStandingPriceMultiplier(
   const pct = Number.isFinite(premiumPct)
     ? (premiumPct as number)
     : buyerStandingPremiumPct(band);
-  return Math.max(0.5, Math.min(1.5, Math.round((1 + pct / 100) * 1000) / 1000));
+  return Math.max(
+    0.5,
+    Math.min(1.5, Math.round((1 + pct / 100) * 1000) / 1000),
+  );
 }
 
 /** Buyer standing from contract fulfilment and residue violations. */
@@ -589,7 +592,9 @@ export function honeyGradeFromHiveState(input: {
   readonly healthPct?: number | undefined;
 }): HoneyQuality {
   const purityBase = input.honeyFloralPurityPct ?? 92;
-  const health = Number.isFinite(input.healthPct) ? (input.healthPct as number) : 100;
+  const health = Number.isFinite(input.healthPct)
+    ? (input.healthPct as number)
+    : 100;
   const healthPenalty = Math.max(0, 70 - health) * 0.2;
   return honeyGrade({
     moisturePct: input.honeyMoisturePct ?? 17.5,

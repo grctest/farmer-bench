@@ -258,7 +258,8 @@ export function dryGrainLot(
   );
   const pricePerBu = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
   const quantityBu = Math.round(estimate.outputQuantityBu);
-  const priorPaid = (lot as { dryingFeePaidCents?: unknown }).dryingFeePaidCents;
+  const priorPaid = (lot as { dryingFeePaidCents?: unknown })
+    .dryingFeePaidCents;
   const dryingFeePaidCents =
     (typeof priorPaid === 'number' && Number.isFinite(priorPaid)
       ? priorPaid
@@ -461,8 +462,7 @@ export function mycotoxinRiskIndex(
   }
   const wetness = Math.max(0, moisturePct - 14);
   const warmth = Math.max(0, grainTemperatureC - 10);
-  const index =
-    wetness * warmth * storageHours * MYCOTOXIN_RISK_COEFFICIENT;
+  const index = wetness * warmth * storageHours * MYCOTOXIN_RISK_COEFFICIENT;
   return Math.min(100, Math.max(0, index));
 }
 

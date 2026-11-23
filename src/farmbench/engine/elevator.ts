@@ -258,10 +258,7 @@ export function elevatorSettlementCents(
   discountCents?: number,
   dryingCents?: number,
 ): number {
-  if (
-    typeof quantityBuOrInput === 'object' &&
-    quantityBuOrInput !== null
-  ) {
+  if (typeof quantityBuOrInput === 'object' && quantityBuOrInput !== null) {
     return buildSettlementTicket(quantityBuOrInput).netCents;
   }
   return Math.max(

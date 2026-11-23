@@ -31,8 +31,8 @@ import {
   farmMeetsWelfareStandard,
   herdWelfare,
   transportWelfare,
-  welfareIndex,
   WELFARE_MINIMUM_STANDARD,
+  welfareIndex,
 } from '../../engine/livestock-welfare.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';

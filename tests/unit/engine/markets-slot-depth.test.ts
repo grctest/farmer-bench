@@ -256,9 +256,9 @@ describe('buyer-default appeal mirror and collection delay', () => {
       next.scheduled.some((item) => item.id === 'COLLECT-FWD-0-10-0001'),
     ).toBe(false);
     expect(BUYER_DEFAULT_COLLECTION_RECOVERY_PCT).toBe(0);
-    expect(
-      next.notices.some((n) => n.code === 'BUYER_DEFAULT_WRITE_OFF'),
-    ).toBe(true);
+    expect(next.notices.some((n) => n.code === 'BUYER_DEFAULT_WRITE_OFF')).toBe(
+      true,
+    );
     expect(next.notices.some((n) => n.code === 'COLLECTION_PENDING')).toBe(
       false,
     );
@@ -291,7 +291,9 @@ describe('buyer-default appeal mirror and collection delay', () => {
     const haircut = Math.round(5_000 * BUYER_DEFAULT_HAIRCUT_PCT);
     expect(haircut).toBe(2_500);
     // No recovery arrives on the Evening path; the haircut stays written off.
-    expect(accountBalanceCents(collected.ledger, 'cash')).toBe(cashAfterDefault);
+    expect(accountBalanceCents(collected.ledger, 'cash')).toBe(
+      cashAfterDefault,
+    );
     expect(
       collected.scheduled.some((item) => item.id === 'COLLECT-FWD-0-10-0001'),
     ).toBe(false);

@@ -1302,7 +1302,10 @@ function sellLivestock(
       cullClass = callerClass;
     }
   }
-  if (input['monthsLate'] !== undefined && callerMonthsLate < quoted.monthsLate) {
+  if (
+    input['monthsLate'] !== undefined &&
+    callerMonthsLate < quoted.monthsLate
+  ) {
     rejectedCullArgs.push('monthsLate');
   } else if (callerMonthsLate > 0) {
     monthsLate = Math.max(monthsLate, callerMonthsLate);

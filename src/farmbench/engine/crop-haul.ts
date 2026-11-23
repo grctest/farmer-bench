@@ -68,9 +68,7 @@ export function applyHaulWorkOrder(
     unit: lot.unit,
     valueCents: takeValue,
     storageStructureId: ELEVATOR_RECEIVING_STRUCTURE_ID,
-    ...(lot.moisturePct === undefined
-      ? {}
-      : { moisturePct: lot.moisturePct }),
+    ...(lot.moisturePct === undefined ? {} : { moisturePct: lot.moisturePct }),
     ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
     ...(lot.grade === undefined ? {} : { grade: lot.grade }),
     // Provenance carried through the haul so settlement can price cracked
@@ -90,8 +88,7 @@ export function applyHaulWorkOrder(
     ...((source.originStructureId ?? lot.storageStructureId) === undefined
       ? {}
       : {
-          originStructureId:
-            source.originStructureId ?? lot.storageStructureId,
+          originStructureId: source.originStructureId ?? lot.storageStructureId,
         }),
     buyerId: effectData.dest,
   };

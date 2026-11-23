@@ -7,6 +7,7 @@ import {
   AUCTION_TRANSPORT_CENTS,
   coldStartFailureRisk,
   dayOrdinal,
+  machineSaleQuoteCents,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
@@ -815,9 +816,7 @@ describe('CDL, contractor spec and auction settlement ()', () => {
     );
     expect(machine).toBeDefined();
     if (machine === undefined) throw new Error('missing machine');
-    const grossCents = Math.round(
-      machine.resaleValueCents * (machine.condition / 100) * 0.75,
-    );
+    const grossCents = machineSaleQuoteCents(machine);
     const sold = await invokeTool(session, 'sell_machine', { machineId });
     expect(sold.code).toBe('OK');
     const data = sold.data as {
