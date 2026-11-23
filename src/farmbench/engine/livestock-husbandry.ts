@@ -89,6 +89,44 @@ function clockOrdinalOf(yearIndex: number, day: number): number {
   return yearIndex * 365 + day;
 }
 
+type ProgrammeWithFootbath = NonNullable<HerdState['parasiteProgramme']> & {
+  readonly lastFootbathYearIndex?: number;
+  readonly lastFootbathDay?: number;
+};
+
+/** Resolves a resettable footbath stamp to a clock ordinal, or null if absent. */
+export function footbathOrdinalFor(herd: HerdState): number | null {
+  const programme = herd.parasiteProgramme as ProgrammeWithFootbath | undefined;
+  if (
+    programme?.lastFootbathYearIndex === undefined ||
+    programme.lastFootbathDay === undefined
+  ) {
+    return null;
+  }
+  return clockOrdinalOf(
+    programme.lastFootbathYearIndex,
+    programme.lastFootbathDay,
+  );
+}
+
+/** Newborn cohort head when tracked, else the whole herd (legacy fallback). */
+function newbornHeadFor(herd: HerdState): number {
+  const tracked = (herd as HerdState & { newbornHead?: number }).newbornHead;
+  return Number.isFinite(tracked) && (tracked as number) > 0
+    ? Math.min(herd.head, Math.floor(tracked as number))
+    : herd.head;
+}
+
+/** Writes a fresh footbath stamp; paired with the footbath husbandry action. */
+export function recordFootbath(herd: HerdState, clock: SimClock): HerdState {
+  const programme: ProgrammeWithFootbath = {
+    ...(herd.parasiteProgramme ?? {}),
+    lastFootbathYearIndex: clock.yearIndex,
+    lastFootbathDay: clock.day,
+  };
+  return { ...herd, parasiteProgramme: programme };
+}
+
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 /**
  * Nightly husbandry discipline for one herd. Every penalty is gated on the
@@ -104,7 +142,8 @@ export function herdDiscipline(
     readonly phase: string;
     readonly night: boolean;
     readonly clockOrdinal: number;
-    readonly calvedSwine: boolean;
+    readonly calved?: boolean;
+    readonly calvedSwine?: boolean;
     /** Persisted climate when available; absent in unit tests (year regime). */
     readonly climate?: FarmState['climate'];
   },
@@ -118,7 +157,14 @@ export function herdDiscipline(
     yieldMultiplier: 1,
     notices: [],
   };
-  if (!herdUnderManagement(herd)) return quiet;
+  const newborn =
+    input.calved === true ||
+    (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 7);
+  const calvedSwine = input.calvedSwine === true && herd.speciesId === 'swine';
+  // Neonatal exposure is never opt-in: an unmanaged newborn herd still
+  // suffers cold/wet and creep losses. Herds with no newborns and no
+  // management seam keep the legacy quiet path bit-for-bit.
+  if (!herdUnderManagement(herd) && !newborn && !calvedSwine) return quiet;
   // Weather is required input: unit tests without a seed fail loudly instead
   // of silently running under mild defaults.
   const resolved = weatherForRunDay({
@@ -203,7 +249,7 @@ export function herdDiscipline(
       flyWindowId: programme.flyControlWindowId ?? null,
       currentFlyWindowId: `FLY-${input.yearIndex}-${weather.tMaxC >= 27 ? 'summer' : 'off'}`,
       footbathRotationId: programme.footbathRotationId ?? null,
-      lastFootbathOrdinal: null,
+      lastFootbathOrdinal: footbathOrdinalFor(herd),
       housingCheckOrdinal:
         programme.housingCheckYearIndex !== undefined &&
         programme.housingCheckDay !== undefined
@@ -235,10 +281,11 @@ export function herdDiscipline(
       notices.push(brooder.note);
     }
   }
-  if (input.calvedSwine && herd.speciesId === 'swine') {
-    if (herd.creepZoneWarmed === false) {
-      const creep = assessCreepZone(false, 10);
-      headLost += creep.pigletLossHead;
+  if (calvedSwine) {
+    const pigletHead = newbornHeadFor(herd);
+    const creep = assessCreepZone(herd.creepZoneWarmed === true, pigletHead);
+    if (creep.code === 'CREEP_CHILLED') {
+      headLost += Math.min(pigletHead, creep.pigletLossHead);
       healthPenalty += 1;
       notices.push(creep.note);
     }
@@ -289,7 +336,7 @@ export function herdDiscipline(
   // Thermal micro-environments: shelter + dry bedding vs open + wet at the
   // same temperature. Bedding counts as dry when refreshed within 7 days
   // (the bedding husbandry task); newborns carry the loss share.
-  if (herd.shelterKind !== undefined) {
+  if (herd.shelterKind !== undefined || newborn) {
     const lastBeddingOrdinal =
       herd.care?.lastBeddingYearIndex !== undefined &&
       herd.care.lastBeddingDay !== undefined
@@ -301,10 +348,8 @@ export function herdDiscipline(
     const beddingDry =
       lastBeddingOrdinal !== null &&
       input.clockOrdinal - lastBeddingOrdinal <= 7;
-    const newborn =
-      herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 7;
     const coldWet = assessColdWetNewborn({
-      shelterKind: herd.shelterKind,
+      shelterKind: herd.shelterKind ?? 'open',
       beddingDry,
       tMinC: weather.tMinC,
       precipMm: weather.precipMm,
@@ -315,9 +360,10 @@ export function herdDiscipline(
       gainMultiplier *= coldWet.outputMultiplier;
       yieldMultiplier *= coldWet.outputMultiplier;
       if (newborn && coldWet.newbornLossShare > 0) {
-        headLost += Math.max(
-          1,
-          Math.ceil(herd.head * coldWet.newbornLossShare),
+        const cohort = newbornHeadFor(herd);
+        headLost += Math.min(
+          cohort,
+          Math.max(1, Math.ceil(cohort * coldWet.newbornLossShare)),
         );
       }
       notices.push(coldWet.note);

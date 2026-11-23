@@ -226,8 +226,8 @@ describe('crop identity and water depth', () => {
     });
     expect(high.phosphorusKgHa).toBeGreaterThan(0);
     expect(high.potassiumKgHa).toBeGreaterThan(0);
-    expect(low.phosphorusKgHa).toBe(0);
-    expect(low.potassiumKgHa).toBe(0);
+    expect(low.phosphorusKgHa).toBe(0.125);
+    expect(low.potassiumKgHa).toBe(0.832);
   });
 
   test('irrigation needs a right, respects well capacity, and costs energy', async () => {
@@ -363,7 +363,9 @@ describe('crop identity and water depth', () => {
       (source) => source.id === 'river_surface_right',
     );
     expect(bought.state.water?.wells?.[0]?.capacityLpm).toBe(
-      Math.round((river?.max_flow_lpm ?? 0) * ((river?.reliability_pct ?? 100) / 100)),
+      Math.round(
+        (river?.max_flow_lpm ?? 0) * ((river?.reliability_pct ?? 100) / 100),
+      ),
     );
     expect(bought.state.finance.cashCents).toBeLessThan(
       run.state.finance.cashCents,

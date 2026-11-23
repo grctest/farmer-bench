@@ -1,19 +1,18 @@
 /** Defines agent tools for tax forms, ARC benchmarks, and construction reviews. */
 import { errorMessage } from '../../core/errors.ts';
-
+import { CALIBRATED_TAX } from '../../engine/calibrated-finance.ts';
 import { recordConstructionReview } from '../../engine/compliance.ts';
 import {
   parseArcBaseHistoryKey,
   recordArcBenchmark,
 } from '../../engine/programs.ts';
-import { CALIBRATED_TAX } from '../../engine/calibrated-finance.ts';
 import {
   depreciationScheduleCents,
   estimatedTaxDue,
   stateDerivedTaxPosition,
   TAX_EXTENSION_PREFIX,
-  validateTaxElection,
   type TaxAssetClass,
+  validateTaxElection,
 } from '../../engine/tax.ts';
 import {
   asRecord,
@@ -101,7 +100,10 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { assetCostCents: rawAssetCost, expensingLimitCents: rawExpensingLimit },
+            data: {
+              assetCostCents: rawAssetCost,
+              expensingLimitCents: rawExpensingLimit,
+            },
           };
         }
         const rawAssetClass = input['assetClass'];

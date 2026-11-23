@@ -1,11 +1,14 @@
 /** Agent tools for event-linked feed and grazing disaster aid. */
 import {
+  aidFilingFor,
   DISASTER_AID_KINDS,
   DISASTER_AID_LAG_DAYS,
   DISASTER_AID_NOTICE_DAYS,
   DISASTER_AID_POOLS_CENTS,
   type DisasterAidKind,
   evaluateDisasterAid,
+  farmAcreageForAid,
+  REQUIRED_AID_DOCUMENTS,
 } from '../../engine/disaster-aid.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -15,12 +18,11 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
-/** Required documents by aid kind, kept in the tool layer for now. */
-const REQUIRED_DOCUMENTS: Readonly<Record<DisasterAidKind, readonly string[]>> =
-  {
-    feed: ['feed_inventory', 'loss_evidence'],
-    grazing: ['pasture_records', 'loss_evidence'],
-  };
+/** Kind-specific evidence within the canonical required-document set. */
+const KIND_DOCUMENTS: Readonly<Record<DisasterAidKind, readonly string[]>> = {
+  feed: ['feed_inventory'],
+  grazing: ['pasture_records'],
+};
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
 export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
@@ -53,6 +55,16 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             )
           : [];
         const aidKind = kind as DisasterAidKind;
+        const filing = aidFilingFor(state, eventId, state.clock.yearIndex);
+        const verifiedLossDay = filing?.lossDay ?? lossDay;
+        const verifiedAcres =
+          filing === undefined ? acres : Math.min(acres, filing.acres);
+        const verifiedDocuments = filing?.documents ?? filedDocuments;
+        const requiredDocuments = REQUIRED_AID_DOCUMENTS.filter(
+          (documentId) =>
+            documentId === 'loss_evidence' ||
+            KIND_DOCUMENTS[aidKind].includes(documentId),
+        );
         const applicationId = `${aidKind}_disaster`;
         const poolKey = applicationId;
         const poolRemaining =
@@ -65,15 +77,12 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             {
               kind: aidKind,
               eventId,
-              lossDay,
+              lossDay: verifiedLossDay,
               reportedDay,
-              acres,
-              maxAcres: state.fields.reduce(
-                (total, field) => total + field.acres,
-                0,
-              ),
-              filedDocuments,
-              requiredDocuments: REQUIRED_DOCUMENTS[aidKind],
+              acres: verifiedAcres,
+              maxAcres: farmAcreageForAid(state),
+              filedDocuments: verifiedDocuments,
+              requiredDocuments,
             },
             poolRemaining,
           );
@@ -150,7 +159,12 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             kind: aidKind,
             eventId,
-            acres,
+            acres: verifiedAcres,
+            lossDay: verifiedLossDay,
+            verifiedByFiling: filing !== undefined,
+            ...(filing === undefined
+              ? { enablingTool: 'file_disaster_aid_documents' }
+              : {}),
             paymentCents: decision.paymentCents,
             poolRemainingCents: decision.poolRemainingCents,
             dueDay,

@@ -29,8 +29,8 @@ import {
   contaminationFactor,
   inventoryPesticide,
   notifyPollinators,
-  pollinatorNoticeActive,
   PRODUCT_MODE,
+  pollinatorNoticeActive,
   registerSprayer,
   sprayEfficacyMultiplier,
 } from '../../../src/farmbench/engine/sprayer-hygiene.ts';
@@ -144,10 +144,12 @@ describe('v3 wave-3b transplants', () => {
       yearIndex: batch.readyThroughYearIndex,
       day: batch.readyThroughDay + 1,
     };
-    expect(useTransplantBatch(raised.state, field.id, batch.id, after)).toEqual({
-      ok: false,
-      code: 'TRANSPLANT_EXPIRED',
-    });
+    expect(useTransplantBatch(raised.state, field.id, batch.id, after)).toEqual(
+      {
+        ok: false,
+        code: 'TRANSPLANT_EXPIRED',
+      },
+    );
     const used = useTransplantBatch(raised.state, field.id, batch.id, {
       ...nursery.clock,
       yearIndex: batch.readyYearIndex,
@@ -157,9 +159,9 @@ describe('v3 wave-3b transplants', () => {
     if (used.ok) {
       expect(used.state.fields[0]?.transplantBonusPct).toBeGreaterThan(0);
     }
-    expect(transplantAlerts({ ...raised.state, clock: after })[0]?.severity).toBe(
-      'high',
-    );
+    expect(
+      transplantAlerts({ ...raised.state, clock: after })[0]?.severity,
+    ).toBe('high');
   });
 });
 
@@ -293,9 +295,9 @@ describe('v3 wave-3b intercropping and grazing', () => {
         herd.id === 'H-001' ? { ...herd, speciesId: 'layer' } : herd,
       ),
     };
-    expect(grazeCoverCrop(layers, 'F-001', 'H-001', 2, mature, 'v3-w3b')).toEqual(
-      { ok: false, code: 'UNSUPPORTED_SPECIES' },
-    );
+    expect(
+      grazeCoverCrop(layers, 'F-001', 'H-001', 2, mature, 'v3-w3b'),
+    ).toEqual({ ok: false, code: 'UNSUPPORTED_SPECIES' });
   });
 });
 
@@ -330,12 +332,7 @@ describe('v3 wave-3b perennial blocks', () => {
     );
     expect(TRAINING_SYSTEM_FACTORS.pergola.yieldFactor).toBeGreaterThan(1);
     const yearFour = { ...clock, yearIndex: 4, day: 200 };
-    const harvested = harvestBlock(
-      pergola.state,
-      fieldId,
-      yearFour,
-      'v3-w3b',
-    );
+    const harvested = harvestBlock(pergola.state, fieldId, yearFour, 'v3-w3b');
     expect(harvested.ok).toBe(true);
     if (!harvested.ok) throw new TypeError('harvest failed');
     expect(harvested.data['trainingSystemYieldFactor']).toBe(
@@ -419,8 +416,8 @@ describe('v3 wave-3b planting work orders', () => {
       { catalog, seed: 'v3-w3b' },
     );
     expect(result.code).not.toBe('FROST_RISK');
-    expect((result.data as { protectedBufferC?: number }).protectedBufferC).toBe(
-      4,
-    );
+    expect(
+      (result.data as { protectedBufferC?: number }).protectedBufferC,
+    ).toBe(4);
   });
 });

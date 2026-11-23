@@ -1,18 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applySprayWorkOrder } from '../../../src/farmbench/engine/crop-operations.ts';
+import { scheduleHerdWorkDay } from '../../../src/farmbench/engine/herd-work.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
-import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import { buildPostharvestLine } from '../../../src/farmbench/engine/postharvest.ts';
-import { registerSprayer } from '../../../src/farmbench/engine/sprayer-hygiene.ts';
+import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import {
-  scheduleHerdWorkDay,
-} from '../../../src/farmbench/engine/herd-work.ts';
+import { registerSprayer } from '../../../src/farmbench/engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { cropAnimalExpansionToolEntries } from '../../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 import { manageLivestockHusbandry } from '../../../src/farmbench/tools/livestock/registry-livestock-husbandry.ts';
+import { cropAnimalExpansionToolEntries } from '../../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 import { herdWorkToolEntries } from '../../../src/farmbench/tools/registry/herd-work.ts';
 import {
   createOperationWorkOrder,
@@ -41,9 +39,7 @@ describe('v3 cross-file spray notes', () => {
       ...base(),
       inventory: [sprayLot(100)],
       fields: base().fields.map((field) =>
-        field.id === 'F-001'
-          ? { ...field, distanceToWaterM: 5 }
-          : field,
+        field.id === 'F-001' ? { ...field, distanceToWaterM: 5 } : field,
       ),
     };
     const blocked = createSprayWorkOrder(
@@ -128,9 +124,9 @@ describe('v3 cross-file spray notes', () => {
       state.clock,
       'crossfile-fractional',
     );
-    expect(settled.inventory.every((lot) => Number.isSafeInteger(lot.quantity))).toBe(
-      true,
-    );
+    expect(
+      settled.inventory.every((lot) => Number.isSafeInteger(lot.quantity)),
+    ).toBe(true);
     expect(settled.inventory[0]?.quantity).toBe(12);
   });
 });
@@ -198,12 +194,16 @@ describe('v3 cross-file observation and filing notes', () => {
       clock: { ...state.clock, day: 320 },
     });
     expect(observation.tax?.filedThisYear).toBe(false);
-    expect(observation.deadlines.some((item) => item.kind === 'estimated_tax_payment' && item.enablingTool === 'pay_estimated_tax')).toBe(
-      true,
-    );
-    expect(observation.deadlines.some((item) => item.kind === 'tax_return')).toBe(
-      true,
-    );
+    expect(
+      observation.deadlines.some(
+        (item) =>
+          item.kind === 'estimated_tax_payment' &&
+          item.enablingTool === 'pay_estimated_tax',
+      ),
+    ).toBe(true);
+    expect(
+      observation.deadlines.some((item) => item.kind === 'tax_return'),
+    ).toBe(true);
   });
 
   test('perennial payback is pushed into observation', () => {
@@ -250,9 +250,13 @@ describe('v3 cross-file observation and filing notes', () => {
     const terminated: FarmState = { ...state, fields };
     const observation = buildObservation(terminated);
     expect(
-      observation.alerts.some((alert) => alert.id === 'field:F-001:cover_ready'),
+      observation.alerts.some(
+        (alert) => alert.id === 'field:F-001:cover_ready',
+      ),
     ).toBe(false);
-    const levers = visibleProfitOpportunities(terminated).map((item) => item.id);
+    const levers = visibleProfitOpportunities(terminated).map(
+      (item) => item.id,
+    );
     expect(levers).not.toContain('terminate_intercrop');
     expect(levers).not.toContain('graze_cover_crop');
   });
@@ -370,7 +374,13 @@ describe('v3 cross-file observation and filing notes', () => {
 });
 
 function scheduleDrench(state: FarmState): FarmState {
-  const result = scheduleHerdWorkDay(state, 'H-001', 'drench', state.clock.day, state.clock);
+  const result = scheduleHerdWorkDay(
+    state,
+    'H-001',
+    'drench',
+    state.clock.day,
+    state.clock,
+  );
   if (!result.ok) throw new Error('schedule failed');
   return result.state;
 }

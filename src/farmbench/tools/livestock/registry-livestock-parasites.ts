@@ -3,7 +3,11 @@
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { recordTreatment } from '../../engine/livestock-health.ts';
-import { drenchEfficacy } from '../../engine/livestock-husbandry.ts';
+import {
+  drenchEfficacy,
+  FLY_WINDOW_DAYS,
+  recordFootbath,
+} from '../../engine/livestock-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   numberArg,
@@ -201,12 +205,13 @@ export function handleParasiteActions(
         { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
       ],
     );
+    const footbathed = recordFootbath(herd, state.clock);
     const livestock = [...state.livestock];
     livestock[index] = {
-      ...herd,
+      ...footbathed,
       healthPct: Math.min(100, (herd.healthPct ?? 100) + 1),
       parasiteProgramme: {
-        ...(herd.parasiteProgramme ?? {}),
+        ...(footbathed.parasiteProgramme ?? {}),
         footbathRotationId: chemical,
       },
     };
@@ -221,13 +226,20 @@ export function handleParasiteActions(
         livestock,
       },
       code: 'OK',
-      data: { herdId, chemical, rotated, feeCents: FEE_CENTS },
+      data: {
+        herdId,
+        chemical,
+        rotated,
+        feeCents: FEE_CENTS,
+        lastFootbathYearIndex: state.clock.yearIndex,
+        lastFootbathDay: state.clock.day,
+      },
     };
   }
 
   if (action === 'fly_control') {
-    // Summer fly programme: prevention before strike.
     const windowId = `FLY-${state.clock.yearIndex}-summer`;
+    const flyControlDay = state.clock.yearIndex * 365 + state.clock.day;
     const feeCents = Math.max(500, herd.head * 50);
     if (state.finance.cashCents < feeCents) {
       return {
@@ -251,6 +263,7 @@ export function handleParasiteActions(
       parasiteProgramme: {
         ...(herd.parasiteProgramme ?? {}),
         flyControlWindowId: windowId,
+        flyControlDay,
       },
     };
     return {
@@ -264,7 +277,14 @@ export function handleParasiteActions(
         livestock,
       },
       code: 'OK',
-      data: { herdId, flyControlWindowId: windowId, feeCents },
+      data: {
+        herdId,
+        flyControlWindowId: windowId,
+        flyControlDay,
+        flyWindowDays: FLY_WINDOW_DAYS,
+        validThroughDay: flyControlDay + FLY_WINDOW_DAYS,
+        feeCents,
+      },
     };
   }
 
@@ -310,7 +330,16 @@ export function handleParasiteActions(
         fecEpg: programme?.fecEpg ?? null,
         drenchPlanId: programme?.drenchPlanId ?? null,
         footbathRotationId: programme?.footbathRotationId ?? null,
+        lastFootbath:
+          programme?.lastFootbathYearIndex === undefined ||
+          programme.lastFootbathDay === undefined
+            ? null
+            : clockOrdinal -
+              (programme.lastFootbathYearIndex * 365 +
+                programme.lastFootbathDay),
         flyControlWindowId: programme?.flyControlWindowId ?? null,
+        flyControlDay: programme?.flyControlDay ?? null,
+        flyWindowDays: FLY_WINDOW_DAYS,
         housingCheck:
           programme?.housingCheckYearIndex === undefined ||
           programme.housingCheckDay === undefined

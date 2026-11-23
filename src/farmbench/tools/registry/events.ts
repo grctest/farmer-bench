@@ -1,5 +1,19 @@
 /** Defines agent tools for inspecting active events and their effects. */
 import {
+  DEFAULT_ENABLED_EXTREME_PACK,
+  extremeAnnualProbability,
+  extremeEnabled,
+  extremeSeverityMidpoint,
+} from '../../engine/calibrated-weather.ts';
+import {
+  compoundEventFactor,
+  HEAT_DOME_MIN_DURATION_TICKS,
+  HEAT_DOME_REQUIRED_HOT_DAYS,
+  HEAT_DOME_TRIGGER_TEMP_C,
+  heatDomeArmedForYear,
+  hotDayStreak,
+} from '../../engine/events.ts';
+import {
   eventStage,
   summarizeEventBreadth,
 } from '../../engine/events-breadth.ts';
@@ -7,6 +21,11 @@ import {
   chainSeasonStage,
   LIFECYCLE_CHAINS,
 } from '../../engine/lifecycle-chains.ts';
+import {
+  activeCompoundDisasters,
+  COMPOUND_DISASTER_CAMPAIGNS,
+  compoundDisasterSchedule,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -65,6 +84,114 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             ...event,
             stage: eventStage(event, state.clock.ticks),
           })),
+        };
+      },
+    },
+  },
+  {
+    order: 5.05,
+    tool: {
+      name: 'get_extreme_outlook',
+      domain: 'events',
+      action: 'get_extreme_outlook',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Return the calibrated heat-dome trigger, return interval, enabled pack status and hot-day streak before impact. Read-only.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const eventId = stringArg(input, 'eventId') || 'heat_dome';
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const enabledPack =
+          state.climate?.enabledExtremePack ??
+          state.runConfig?.enabledExtremePack ??
+          DEFAULT_ENABLED_EXTREME_PACK;
+        const triggered = state.events.some(
+          (event) => event.eventId === 'heat_dome',
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            eventId,
+            enabled: extremeEnabled(eventId, enabledPack),
+            armedThisYear: heatDomeArmedForYear(
+              seed,
+              state.clock.yearIndex,
+              enabledPack,
+            ),
+            triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
+            requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
+            minDurationTicks: HEAT_DOME_MIN_DURATION_TICKS,
+            hotDayStreak: hotDayStreak(
+              seed,
+              state.climate,
+              state.clock.yearIndex,
+              state.clock.day,
+            ),
+            annualProbability: extremeAnnualProbability(eventId),
+            pollinationLossPerDayPct: extremeSeverityMidpoint(
+              'heat_dome',
+              'cornPollinationLossPerDay',
+            ),
+            triggered,
+            enablingTool: 'get_events',
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 5.06,
+    tool: {
+      name: 'get_disaster_campaign',
+      domain: 'events',
+      action: 'get_disaster_campaign',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Read-only.',
+      invoke: (state) => {
+        const campaign = state.runConfig?.activeDisasterCampaign;
+        if (campaign === undefined) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              active: false,
+              availableCampaigns: Object.keys(COMPOUND_DISASTER_CAMPAIGNS),
+            },
+          };
+        }
+        const schedule = compoundDisasterSchedule(
+          campaign.campaignId,
+          campaign.startDay,
+        );
+        const active = activeCompoundDisasters(
+          campaign.campaignId,
+          campaign.startDay,
+          state.clock.day,
+        );
+        const activeHazardCount =
+          state.events.filter(
+            (event) =>
+              event.startTick <= state.clock.ticks &&
+              state.clock.ticks < event.expiresAtTick,
+          ).length + active.length;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            active: true,
+            campaignId: campaign.campaignId,
+            startDay: campaign.startDay,
+            schedule,
+            activeStages: active,
+            activeHazardCount,
+            compoundFactor: compoundEventFactor(activeHazardCount),
+            enablingTool: 'respond_to_incident',
+          },
         };
       },
     },

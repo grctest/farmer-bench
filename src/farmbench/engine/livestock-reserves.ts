@@ -132,7 +132,7 @@ export function conditionDrift(input: {
   readonly feedSufficiency: number;
   readonly waterSufficiency: number;
   readonly healthPct: number;
-  readonly   thermalStress?: number;
+  readonly thermalStress?: number;
   readonly diseaseSeverity?: number;
   readonly deficiencySeverity?: number;
 }): ConditionDriftResult {

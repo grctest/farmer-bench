@@ -1,2 +1,2 @@
-v6:be354739075c38cb42aec9671d2a75695d611d0b
-{"path":"src/farmbench/tools/livestock/bees.ts","symbols":[{"name":"beesToolEntries","kind":"const","startLine":7,"endLine":23,"signature":"const beesToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.530925999999454,"hashMs":0.02834200000143028,"cacheReadMs":2.3041310000007797,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.2784690000007686}}
+v6:0aa0c83978df34a5660c9c816374e31a1991ffb7
+{"path":"src/farmbench/tools/livestock/bees.ts","symbols":[{"name":"beesToolEntries","kind":"const","startLine":14,"endLine":78,"signature":"const beesToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.6012149999987741,"hashMs":0.022325000001728768,"cacheReadMs":2.5436530000006314,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6326119999976072}}

@@ -1,0 +1,35 @@
+{
+  "registryHas": {
+    "get_action_capacity": true,
+    "plant_field": true,
+    "activate_work_order": true,
+    "get_work_orders": true,
+    "start_work_order": true
+  },
+  "providerVisible": {
+    "get_action_capacity": true,
+    "plant_field": true,
+    "activate_work_order": true
+  },
+  "plantFieldFallbackKeyCount": 479,
+  "plantFieldSchemaKeyCount": 482,
+  "keyBindingKeysPresent": {
+    "machineId": true,
+    "machine_id": true,
+    "operator": true,
+    "operatorId": true,
+    "seedUnits": true,
+    "seed_units": true,
+    "frostOverride": true,
+    "id": true
+  },
+  "plantFieldDescriptionPrefix": "Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does n",
+  "proposedActivation": {
+    "startCode": "OK",
+    "proposedStatus": "proposed",
+    "activateCode": "OK",
+    "activateOk": true,
+    "activeOrder": "active",
+    "activeMachine": "chisel_plow_12ft"
+  }
+}

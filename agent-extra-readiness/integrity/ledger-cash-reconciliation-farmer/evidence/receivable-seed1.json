@@ -1,0 +1,54 @@
+{
+  "seed": "1",
+  "steps": [
+    {
+      "event": "sign_marketing_contract",
+      "ok": true,
+      "code": null
+    },
+    {
+      "label": "after-sign",
+      "phase": "morning",
+      "day": 1,
+      "financeCashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "ledgerReceivablesCents": 0,
+      "reconciled": true,
+      "contractStatus": "open",
+      "contractReceivableCents": 0
+    },
+    {
+      "label": "with-corn-lot",
+      "phase": "morning",
+      "day": 1,
+      "financeCashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "ledgerReceivablesCents": 0,
+      "reconciled": true,
+      "contractStatus": "open",
+      "contractReceivableCents": 0
+    },
+    {
+      "label": "after-delivery(morning d3)",
+      "phase": "morning",
+      "day": 1,
+      "financeCashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "ledgerReceivablesCents": 46000,
+      "reconciled": true,
+      "contractStatus": "pending_payment",
+      "contractReceivableCents": 46000
+    },
+    {
+      "label": "after-collection(evening d10)",
+      "phase": "morning",
+      "day": 1,
+      "financeCashCents": 10046000,
+      "ledgerCashCents": 10046000,
+      "ledgerReceivablesCents": 0,
+      "reconciled": true,
+      "contractStatus": "settled",
+      "contractReceivableCents": 0
+    }
+  ]
+}

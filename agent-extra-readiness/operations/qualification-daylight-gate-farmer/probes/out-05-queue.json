@@ -1,0 +1,70 @@
+{
+  "selectionOrder": [
+    "B-P2",
+    "A-P1-old",
+    "C-P1-new"
+  ],
+  "hire": {
+    "ok": true,
+    "workerId": "W-1"
+  },
+  "liveDispatch": {
+    "endPhase": {
+      "ok": true,
+      "code": "OK"
+    },
+    "before": [
+      {
+        "id": "WO-Q-SPRAY",
+        "status": "queued",
+        "priority": 2,
+        "operatorId": null
+      },
+      {
+        "id": "WO-Q-TILL",
+        "status": "queued",
+        "priority": 1,
+        "operatorId": null
+      }
+    ],
+    "after": [
+      {
+        "id": "WO-Q-SPRAY",
+        "status": "active",
+        "priority": 2,
+        "operatorId": "W-owner"
+      },
+      {
+        "id": "WO-Q-TILL",
+        "status": "active",
+        "priority": 1,
+        "operatorId": "W-1"
+      }
+    ],
+    "notices": []
+  },
+  "ownerQualification": {
+    "spray": true,
+    "haul": true,
+    "till": true
+  },
+  "blockedHighPriority": {
+    "endPhase": {
+      "ok": true,
+      "code": "OK"
+    },
+    "sprayQualifiedOwner": false,
+    "after": [
+      {
+        "id": "WO-Q-SPRAY",
+        "status": "queued",
+        "operatorId": null
+      },
+      {
+        "id": "WO-Q-TILL",
+        "status": "active",
+        "operatorId": "W-1"
+      }
+    ]
+  }
+}

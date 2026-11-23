@@ -92,7 +92,7 @@ describe('threshold table (V1 locked, identical to legacy)', () => {
     expect(byName.get('Spray damage trigger')?.value).toContain(
       String(SPRAY_OVER_RATE_TRIGGER),
     );
-    expect(N_BURN_RATIO_TRIGGER).toBe(2.5);
+    expect(N_BURN_RATIO_TRIGGER).toBe(1.4);
     expect(N_BURN_FLOOR).toBe(0.3);
     expect(PK_BURN_RATIO_TRIGGER).toBe(10);
     expect(PK_BURN_FLOOR).toBe(0.7);
@@ -119,9 +119,9 @@ describe('half-burn fixture: 3xN half / 1x half', () => {
     const burnt = applyCropNutrientUptakeToCell(burntSoil, stand, 10);
     const clean = applyCropNutrientUptakeToCell(base, stand, 10);
     const legacyClean = applyCropNutrientUptake(base, stand, 10);
-    // Burnt half degrades via the 2.5x trigger: 1-(3-2.5)*0.2 = 0.9.
+    // Burnt half degrades via the reachable 1.4x trigger: 1-(3-1.4)*0.25 = 0.6.
     expect(burnt.nutrientQuality).toBeLessThan(clean.nutrientQuality - 0.05);
-    expect(burnt.nutrientQuality).toBeCloseTo(clean.nutrientQuality * 0.9, 6);
+    expect(burnt.nutrientQuality).toBeCloseTo(clean.nutrientQuality * 0.6, 6);
     // Clean half is within legacy tolerance (identical math, same input).
     expect(clean.nutrientQuality).toBeCloseTo(legacyClean.nutrientQuality, 9);
     expect(clean.soil.nitrogenKgHa).toBeCloseTo(

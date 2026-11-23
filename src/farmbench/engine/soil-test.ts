@@ -67,6 +67,8 @@ export interface SoilTestSamplingConditions {
   readonly daysSinceManureApplication?: number | null;
   readonly waterContentFraction?: number;
   readonly saturationFraction?: number;
+  /** Preferred, unit-consistent water-filled pore space from soil.waterMm. */
+  readonly waterFilledPoreSpace?: number;
   readonly precipitationPastSevenDaysMm?: number;
   readonly precipitationHistoryDays?: number;
 }
@@ -265,10 +267,16 @@ export function assessSoilTestSamplingConditions(
     });
   }
 
-  const waterlogged =
+  const poreSpaceFromFractions =
     conditions.waterContentFraction !== undefined &&
     conditions.saturationFraction !== undefined &&
-    conditions.waterContentFraction > 0.9 * conditions.saturationFraction;
+    conditions.saturationFraction > 0
+      ? conditions.waterContentFraction / conditions.saturationFraction
+      : undefined;
+  const waterFilledPoreSpace =
+    conditions.waterFilledPoreSpace ?? poreSpaceFromFractions;
+  const waterlogged =
+    waterFilledPoreSpace !== undefined && waterFilledPoreSpace > 0.9;
   if (waterlogged) {
     warnings.push({
       code: 'data_reliability_warning',
@@ -879,11 +887,22 @@ function validateSamplingConditions(
     );
   }
   if (
+    conditions.waterFilledPoreSpace === undefined &&
     (conditions.waterContentFraction === undefined) !==
-    (conditions.saturationFraction === undefined)
+      (conditions.saturationFraction === undefined)
   ) {
     throw new TypeError(
       'soil-test water content and saturation must be supplied together',
+    );
+  }
+  if (
+    conditions.waterFilledPoreSpace !== undefined &&
+    (!Number.isFinite(conditions.waterFilledPoreSpace) ||
+      conditions.waterFilledPoreSpace < 0 ||
+      conditions.waterFilledPoreSpace > 1)
+  ) {
+    throw new RangeError(
+      'soil-test water-filled pore space must be between 0 and 1',
     );
   }
   if (

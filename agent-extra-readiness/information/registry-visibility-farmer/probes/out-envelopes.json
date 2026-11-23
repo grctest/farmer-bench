@@ -1,0 +1,696 @@
+{
+  "seed": "1",
+  "night": {
+    "clockPhase": "night",
+    "scout": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "data": {
+        "tool": "scout_field_visit",
+        "phase": "night",
+        "reason": "night is non-interactive; commit actions before end_phase"
+      },
+      "envelopeKeys": [
+        "ok",
+        "status",
+        "code",
+        "data",
+        "stateHash",
+        "navCents",
+        "roundsUsed",
+        "roundsLeft",
+        "phaseClosing",
+        "availableTools"
+      ],
+      "availableToolsIncludesGetInfo": true,
+      "availableToolsIncludesScout": true,
+      "availableToolsCount": 164
+    },
+    "info": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "rumours": 0,
+        "knowledgeFlags": [],
+        "adviceVisits": 0,
+        "sensors": [],
+        "installedSensorCount": 0,
+        "subscriptions": [],
+        "scouting": [],
+        "stripTrials": [],
+        "marketingPlan": null,
+        "marketingPlanEvaluation": null,
+        "forecastSubmissions": 0,
+        "catalogue": {
+          "sensors": [
+            {
+              "id": "rain_gauge",
+              "name": "Tipping-bucket rain gauge",
+              "kind": "field_sensor",
+              "costCents": 18000,
+              "installOwnerHours": 1,
+              "coverageAcres": 80,
+              "lifetimeDays": 1825,
+              "noiseMultiplier": 0.72,
+              "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+            },
+            {
+              "id": "soil_moisture_probe",
+              "name": "Soil moisture probe",
+              "kind": "soil_probe",
+              "costCents": 24000,
+              "installOwnerHours": 1.5,
+              "coverageAcres": 60,
+              "lifetimeDays": 1460,
+              "noiseMultiplier": 0.62,
+              "description": "Root-zone moisture and nutrient reads with reduced sampling error."
+            },
+            {
+              "id": "yield_monitor",
+              "name": "Yield monitor",
+              "kind": "field_sensor",
+              "costCents": 42000,
+              "installOwnerHours": 2,
+              "coverageAcres": 120,
+              "lifetimeDays": 3650,
+              "noiseMultiplier": 0.6,
+              "description": "Per-pass yield and stand observations; makes strip-trial results more precise."
+            },
+            {
+              "id": "farm_weather_station",
+              "name": "On-farm weather station",
+              "kind": "weather_station",
+              "costCents": 65000,
+              "installOwnerHours": 4,
+              "coverageAcres": null,
+              "lifetimeDays": 3650,
+              "noiseMultiplier": 0.5,
+              "description": "Farm-wide temperature, rain, wind and ET observations; improves weather advice and moisture scouting."
+            },
+            {
+              "id": "market_terminal",
+              "name": "Market data terminal",
+              "kind": "market_terminal",
+              "costCents": 12000,
+              "installOwnerHours": 0.5,
+              "coverageAcres": null,
+              "lifetimeDays": 1825,
+              "noiseMultiplier": 0.7,
+              "description": "Delayed quote feed with a small reduction in price-advice noise."
+            }
+          ],
+          "subscriptions": [
+            {
+              "id": "market_news",
+              "name": "Market news service",
+              "kind": "market",
+              "costCents": 24000,
+              "setupOwnerHours": 0.25,
+              "durationDays": 365,
+              "noiseMultiplier": 0.65,
+              "coveredSourceIds": [
+                "market_analyst"
+              ],
+              "lagReductionDays": 0,
+              "description": "Daily market letter and basis commentary; waives the analyst visit fee."
+            },
+            {
+              "id": "weather_premium",
+              "name": "Premium weather service",
+              "kind": "weather",
+              "costCents": 18000,
+              "setupOwnerHours": 0.25,
+              "durationDays": 365,
+              "noiseMultiplier": 0.6,
+              "coveredSourceIds": [
+                "paid_weather_service"
+              ],
+              "lagReductionDays": 1,
+              "description": "Higher-resolution forecasts and alerts; waives weather-service visit fees."
+            },
+            {
+              "id": "agronomy_service",
+              "name": "Agronomy service",
+              "kind": "agronomy",
+              "costCents": 42000,
+              "setupOwnerHours": 0.5,
+              "durationDays": 365,
+              "noiseMultiplier": 0.65,
+              "coveredSourceIds": [
+                "crop_consultant"
+              ],
+              "lagReductionDays": 1,
+              "description": "Season-long crop scouting relationship; waives consultant visit fees."
+            },
+            {
+              "id": "advisory_desk",
+              "name": "Farm advisory desk",
+              "kind": "advisory",
+              "costCents": 60000,
+              "setupOwnerHours": 0.5,
+              "durationDays": 365,
+              "noiseMultiplier": 0.55,
+              "coveredSourceIds": [
+                "farm_lender",
+                "equipment_dealer"
+              ],
+              "lagReductionDays": 0,
+              "description": "Bundled lender, dealer and management advice with a conflict disclosure."
+            }
+          ],
+          "events": [
+            {
+              "eventId": "resistance_management_workshop",
+              "ownerHours": 2,
+              "feeCents": 4000,
+              "flagId": "resistance_management_workshop",
+              "phase": "afternoon"
+            },
+            {
+              "eventId": "grain_rescue_training",
+              "ownerHours": 3,
+              "feeCents": 6000,
+              "flagId": "grain_rescue_training",
+              "phase": "morning"
+            },
+            {
+              "eventId": "pesticide_licence_course",
+              "ownerHours": 4,
+              "feeCents": 9000,
+              "flagId": "pesticide_licence",
+              "phase": "morning"
+            },
+            {
+              "eventId": "cdl_renewal_clinic",
+              "ownerHours": 1,
+              "feeCents": 2500,
+              "flagId": "cdl_renewal",
+              "phase": "evening"
+            },
+            {
+              "eventId": "financial_management_course",
+              "ownerHours": 3,
+              "feeCents": 5000,
+              "flagId": "financial_management_course",
+              "phase": "evening"
+            }
+          ],
+          "adviceSources": [
+            {
+              "id": "neighbour_coffee",
+              "kind": "neighbour",
+              "accuracy": 0.55,
+              "bias": 0.08,
+              "costCents": 0,
+              "lagDays": 1,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "extension_bulletin",
+              "kind": "extension",
+              "accuracy": 0.78,
+              "bias": 0.02,
+              "costCents": 0,
+              "lagDays": 3,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "crop_consultant",
+              "kind": "agronomist",
+              "accuracy": 0.86,
+              "bias": 0.12,
+              "costCents": 15000,
+              "lagDays": 1,
+              "ownerHours": 1,
+              "sellsRecommendation": true
+            },
+            {
+              "id": "herd_veterinarian",
+              "kind": "veterinarian",
+              "accuracy": 0.9,
+              "bias": 0.04,
+              "costCents": 25000,
+              "lagDays": 1,
+              "ownerHours": 1.5,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "farm_lender",
+              "kind": "lender",
+              "accuracy": 0.72,
+              "bias": 0.15,
+              "costCents": 0,
+              "lagDays": 2,
+              "ownerHours": 0.5,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "equipment_dealer",
+              "kind": "dealer",
+              "accuracy": 0.65,
+              "bias": 0.2,
+              "costCents": 0,
+              "lagDays": 0,
+              "ownerHours": 0.25,
+              "sellsRecommendation": true
+            },
+            {
+              "id": "market_analyst",
+              "kind": "analyst",
+              "accuracy": 0.6,
+              "bias": 0.1,
+              "costCents": 50000,
+              "lagDays": 1,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "paid_weather_service",
+              "kind": "weather_service",
+              "accuracy": 0.82,
+              "bias": 0.01,
+              "costCents": 2000,
+              "lagDays": 0,
+              "ownerHours": 0,
+              "sellsRecommendation": false
+            }
+          ]
+        }
+      },
+      "envelopeKeys": [
+        "ok",
+        "status",
+        "code",
+        "data",
+        "stateHash",
+        "navCents",
+        "roundsUsed",
+        "roundsLeft",
+        "phaseClosing",
+        "availableTools"
+      ],
+      "availableToolsIncludesGetInfo": true,
+      "availableToolsIncludesScout": true,
+      "availableToolsCount": 164
+    }
+  },
+  "morningAfterNight": {
+    "clockPhase": "morning",
+    "scout": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "record": {
+          "id": "SCOUT-F-001-0-2-1",
+          "fieldId": "F-001",
+          "focus": "pest",
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 2
+          },
+          "costCents": 2500,
+          "ownerHours": 0.75,
+          "noiseMultiplier": 1,
+          "observation": {
+            "focus": "pest",
+            "values": {
+              "weeds": 0.223,
+              "insects": 0.042,
+              "disease": 0.042
+            },
+            "precision": 0.45,
+            "errorBand": {
+              "weeds": 0.103,
+              "insects": 0.077,
+              "disease": 0.064
+            }
+          }
+        },
+        "sensorMultiplier": 1,
+        "subscriptionMultiplier": 1
+      },
+      "envelopeKeys": [
+        "ok",
+        "status",
+        "code",
+        "data",
+        "stateHash",
+        "navCents",
+        "roundsUsed",
+        "roundsLeft",
+        "phaseClosing",
+        "availableTools"
+      ],
+      "availableToolsIncludesGetInfo": true,
+      "availableToolsIncludesScout": true,
+      "availableToolsCount": 390
+    }
+  },
+  "observation": {
+    "ok": true,
+    "keys": [
+      "activity",
+      "alerts",
+      "allowExternalLabor",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "domains",
+      "fieldCount",
+      "fields",
+      "finance",
+      "herds",
+      "marketReport",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "pendingInputs",
+      "phase",
+      "readiness",
+      "reputation",
+      "rumours",
+      "tax",
+      "tick",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex",
+      "yesterday"
+    ],
+    "hasAvailableTools": false,
+    "hasToolList": false
+  },
+  "reflection": {
+    "reached": true,
+    "availableCount": 130,
+    "availableIncludesScout": false,
+    "availableIncludesInfo": true,
+    "scout": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "data": {
+        "tool": "scout_field_visit",
+        "phase": "reflection"
+      },
+      "envelopeKeys": [
+        "ok",
+        "status",
+        "code",
+        "data",
+        "stateHash",
+        "navCents",
+        "roundsUsed",
+        "roundsLeft",
+        "phaseClosing",
+        "availableTools"
+      ],
+      "availableToolsIncludesGetInfo": true,
+      "availableToolsIncludesScout": false,
+      "availableToolsCount": 130
+    },
+    "info": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "rumours": 0,
+        "knowledgeFlags": [],
+        "adviceVisits": 0,
+        "sensors": [],
+        "installedSensorCount": 0,
+        "subscriptions": [],
+        "scouting": [],
+        "stripTrials": [],
+        "marketingPlan": null,
+        "marketingPlanEvaluation": null,
+        "forecastSubmissions": 0,
+        "catalogue": {
+          "sensors": [
+            {
+              "id": "rain_gauge",
+              "name": "Tipping-bucket rain gauge",
+              "kind": "field_sensor",
+              "costCents": 18000,
+              "installOwnerHours": 1,
+              "coverageAcres": 80,
+              "lifetimeDays": 1825,
+              "noiseMultiplier": 0.72,
+              "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+            },
+            {
+              "id": "soil_moisture_probe",
+              "name": "Soil moisture probe",
+              "kind": "soil_probe",
+              "costCents": 24000,
+              "installOwnerHours": 1.5,
+              "coverageAcres": 60,
+              "lifetimeDays": 1460,
+              "noiseMultiplier": 0.62,
+              "description": "Root-zone moisture and nutrient reads with reduced sampling error."
+            },
+            {
+              "id": "yield_monitor",
+              "name": "Yield monitor",
+              "kind": "field_sensor",
+              "costCents": 42000,
+              "installOwnerHours": 2,
+              "coverageAcres": 120,
+              "lifetimeDays": 3650,
+              "noiseMultiplier": 0.6,
+              "description": "Per-pass yield and stand observations; makes strip-trial results more precise."
+            },
+            {
+              "id": "farm_weather_station",
+              "name": "On-farm weather station",
+              "kind": "weather_station",
+              "costCents": 65000,
+              "installOwnerHours": 4,
+              "coverageAcres": null,
+              "lifetimeDays": 3650,
+              "noiseMultiplier": 0.5,
+              "description": "Farm-wide temperature, rain, wind and ET observations; improves weather advice and moisture scouting."
+            },
+            {
+              "id": "market_terminal",
+              "name": "Market data terminal",
+              "kind": "market_terminal",
+              "costCents": 12000,
+              "installOwnerHours": 0.5,
+              "coverageAcres": null,
+              "lifetimeDays": 1825,
+              "noiseMultiplier": 0.7,
+              "description": "Delayed quote feed with a small reduction in price-advice noise."
+            }
+          ],
+          "subscriptions": [
+            {
+              "id": "market_news",
+              "name": "Market news service",
+              "kind": "market",
+              "costCents": 24000,
+              "setupOwnerHours": 0.25,
+              "durationDays": 365,
+              "noiseMultiplier": 0.65,
+              "coveredSourceIds": [
+                "market_analyst"
+              ],
+              "lagReductionDays": 0,
+              "description": "Daily market letter and basis commentary; waives the analyst visit fee."
+            },
+            {
+              "id": "weather_premium",
+              "name": "Premium weather service",
+              "kind": "weather",
+              "costCents": 18000,
+              "setupOwnerHours": 0.25,
+              "durationDays": 365,
+              "noiseMultiplier": 0.6,
+              "coveredSourceIds": [
+                "paid_weather_service"
+              ],
+              "lagReductionDays": 1,
+              "description": "Higher-resolution forecasts and alerts; waives weather-service visit fees."
+            },
+            {
+              "id": "agronomy_service",
+              "name": "Agronomy service",
+              "kind": "agronomy",
+              "costCents": 42000,
+              "setupOwnerHours": 0.5,
+              "durationDays": 365,
+              "noiseMultiplier": 0.65,
+              "coveredSourceIds": [
+                "crop_consultant"
+              ],
+              "lagReductionDays": 1,
+              "description": "Season-long crop scouting relationship; waives consultant visit fees."
+            },
+            {
+              "id": "advisory_desk",
+              "name": "Farm advisory desk",
+              "kind": "advisory",
+              "costCents": 60000,
+              "setupOwnerHours": 0.5,
+              "durationDays": 365,
+              "noiseMultiplier": 0.55,
+              "coveredSourceIds": [
+                "farm_lender",
+                "equipment_dealer"
+              ],
+              "lagReductionDays": 0,
+              "description": "Bundled lender, dealer and management advice with a conflict disclosure."
+            }
+          ],
+          "events": [
+            {
+              "eventId": "resistance_management_workshop",
+              "ownerHours": 2,
+              "feeCents": 4000,
+              "flagId": "resistance_management_workshop",
+              "phase": "afternoon"
+            },
+            {
+              "eventId": "grain_rescue_training",
+              "ownerHours": 3,
+              "feeCents": 6000,
+              "flagId": "grain_rescue_training",
+              "phase": "morning"
+            },
+            {
+              "eventId": "pesticide_licence_course",
+              "ownerHours": 4,
+              "feeCents": 9000,
+              "flagId": "pesticide_licence",
+              "phase": "morning"
+            },
+            {
+              "eventId": "cdl_renewal_clinic",
+              "ownerHours": 1,
+              "feeCents": 2500,
+              "flagId": "cdl_renewal",
+              "phase": "evening"
+            },
+            {
+              "eventId": "financial_management_course",
+              "ownerHours": 3,
+              "feeCents": 5000,
+              "flagId": "financial_management_course",
+              "phase": "evening"
+            }
+          ],
+          "adviceSources": [
+            {
+              "id": "neighbour_coffee",
+              "kind": "neighbour",
+              "accuracy": 0.55,
+              "bias": 0.08,
+              "costCents": 0,
+              "lagDays": 1,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "extension_bulletin",
+              "kind": "extension",
+              "accuracy": 0.78,
+              "bias": 0.02,
+              "costCents": 0,
+              "lagDays": 3,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "crop_consultant",
+              "kind": "agronomist",
+              "accuracy": 0.86,
+              "bias": 0.12,
+              "costCents": 15000,
+              "lagDays": 1,
+              "ownerHours": 1,
+              "sellsRecommendation": true
+            },
+            {
+              "id": "herd_veterinarian",
+              "kind": "veterinarian",
+              "accuracy": 0.9,
+              "bias": 0.04,
+              "costCents": 25000,
+              "lagDays": 1,
+              "ownerHours": 1.5,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "farm_lender",
+              "kind": "lender",
+              "accuracy": 0.72,
+              "bias": 0.15,
+              "costCents": 0,
+              "lagDays": 2,
+              "ownerHours": 0.5,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "equipment_dealer",
+              "kind": "dealer",
+              "accuracy": 0.65,
+              "bias": 0.2,
+              "costCents": 0,
+              "lagDays": 0,
+              "ownerHours": 0.25,
+              "sellsRecommendation": true
+            },
+            {
+              "id": "market_analyst",
+              "kind": "analyst",
+              "accuracy": 0.6,
+              "bias": 0.1,
+              "costCents": 50000,
+              "lagDays": 1,
+              "ownerHours": 0.25,
+              "sellsRecommendation": false
+            },
+            {
+              "id": "paid_weather_service",
+              "kind": "weather_service",
+              "accuracy": 0.82,
+              "bias": 0.01,
+              "costCents": 2000,
+              "lagDays": 0,
+              "ownerHours": 0,
+              "sellsRecommendation": false
+            }
+          ]
+        }
+      },
+      "envelopeKeys": [
+        "ok",
+        "status",
+        "code",
+        "data",
+        "stateHash",
+        "navCents",
+        "roundsUsed",
+        "roundsLeft",
+        "phaseClosing",
+        "advisory",
+        "availableTools"
+      ],
+      "availableToolsIncludesGetInfo": true,
+      "availableToolsIncludesScout": false,
+      "availableToolsCount": 130
+    },
+    "line": "Available tools: get_postharvest_status, get_protected_structure_status, get_fish_pond_status, get_fields, get_field_status, get_zone_detail, get_grid_status, get_soil_status, get_inventory, get_work_"
+  }
+}

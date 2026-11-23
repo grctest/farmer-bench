@@ -1,0 +1,9 @@
+{
+  "seed": "1",
+  "infoNetworkRumoursValue": 0,
+  "infoNetworkRumoursType": "number",
+  "observationRumoursType": "array",
+  "observationRumoursCount": 7,
+  "flagsAfter8Phases": ["grain_rescue_training"],
+  "infoNetworkFlagsAfter8Phases": ["grain_rescue_training"]
+}

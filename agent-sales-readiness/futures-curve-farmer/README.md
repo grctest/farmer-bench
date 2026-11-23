@@ -1,0 +1,39 @@
+# Futures-curve farmer — agentic readiness audit
+
+This folder audits whether an agent playing **one narrow sales lens** — read a futures term structure, compare near and deferred contracts, and roll a carry position for a better realized price — can run a full 365-day season through FarmBench's public tool surface. The persona never runs agronomy or livestock; an expiry-dependent futures price is the whole edge. Every documented mechanic is treated as suspect until a live caller and a real cash, receivable, NAV or buyer-standing effect are found.
+
+## Scope and method
+
+- Grounded in `README.md` plus the non-test `lat.md` docs, especially [[lat.md/marketing-channels]], [[lat.md/validity]], [[lat.md/catalog-domains]], [[lat.md/events-markets#Markets and prices]], [[lat.md/events-markets#Contracts and futures]], [[lat.md/tool-catalog]], [[lat.md/tool-domains]], [[lat.md/agent-readiness]], [[lat.md/simulation]] and [[lat.md/validity-evidence#Baselines]]. No `lat.md/tests/**`, `.cache/**`, `plans/**` or `deferred/**` docs were read.
+- Opened every section-4 symbol in source and traced callers across `src/` and `tests/`: `buy_futures`, `FuturesPosition`, `CONTRACT_FEE_BANDS`, `futuresSettlementEntries`, `buildObservation`, the `input-schema-fallbacks.*` pair, plus every helper the named docs cite on the futures/settlement path (`marketPrice`, `createMarketState`, `stepMarketPrices`, `enforceFuturesMaintenance`, `forwardOfferPriceCents`, `contractRollOutcome`, the band-midpoint fee helpers, `visibleProfitOpportunities`, `scoreFarmRun`).
+- One fixed-seed `--seed 1` dispatcher probe was attempted. Unlike the brief's expected `EIO reading ...` failure, the probe **ran successfully** on `node_modules/.bin/bun`; its observed result is recorded honestly in [F-11](findings-and-fixes.md) and Stage 8. No live model provider was invoked. Remaining evidence is source-verified plus the committed `docs/reference/scripted-year-baseline.json`.
+
+## Verdict
+
+**Not agent-ready.** The futures *plumbing* is real — `buy_futures` posts an 8% margin to cash, `close_position` and nightly liquidation post balanced P&L through `futuresSettlementEntries`, and `FuturesPosition` even stores an `expiryDay`/`expiryYearIndex` — but the curve the persona depends on does not exist. `buy_futures` sets `entryPriceCents = marketPrice(market, marketCrop)` (`src/farmbench/tools/registry/markets.ts:1194`), which is the current single spot number (`src/farmbench/engine/markets.ts:325-327`); `close_position` marks the exit at that same spot function (`:1313-1314`). The stored expiry is read by **no** pricing, settlement, deadline, alert or invariant code, `CONTRACT_FEE_BANDS` explicitly excludes exchange-traded futures, and the only "roll" tool is a forward-contract roll. No term structure, carry or expiry convergence can reach cash, receivables, NAV or buyer standing, and no shipped driver opens a futures position at all.
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | `get_market_offers` and `get_profit_levers` expose spot + a flat forward premium and the `buy_futures` lever; no expiry, curve or position/deadline view. |
+| 2. Entry price | [stage-2-entry-price.md](stage-2-entry-price.md) | **Confirmed seam:** `buy_futures` prices every entry at current spot; `deliveryDay` is stored but ignored for price. |
+| 3. Position fields | [stage-3-position-fields.md](stage-3-position-fields.md) | `FuturesPosition` carries expiry, but no curve, settlement, alert or invariant reads it; no expiry convergence. |
+| 4. Deferred quote | [stage-4-deferred-quote.md](stage-4-deferred-quote.md) | **No term structure exists:** one spot path per crop; forward offer is spot × 1.045 regardless of delivery day. |
+| 5. Fee bands | [stage-5-fee-bands.md](stage-5-fee-bands.md) | `CONTRACT_FEE_BANDS` are forward-family only and exclude futures; three documented band helpers are test-only. |
+| 6. Roll/carry | [stage-6-roll-carry.md](stage-6-roll-carry.md) | No futures roll; the only roll tool rolls forward contracts with a caller-supplied fee. |
+| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | Works: no caller price arg exists and the engine `marketPrice` is used; spot-sale paths also reject caller marks. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Ledger settlement is real, but no curve/carry value reaches NAV; no futures-aware driver; all reference seeds lose money. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-11 with exact file/symbol fixes and fix order. |
+
+## Cross-cutting facts
+
+- Four phases × 365 days = 1460 ticks per year (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`); [[lat.md/simulation#Phase clock]]. The single `bun run farmbench run --driver scripted_farm_year --seed 1` probe reported `ticks: 1460`.
+- `buy_futures` (`src/farmbench/tools/registry/markets.ts:1183`) is registered once via `marketsToolEntries` (`src/farmbench/tools/registry.ts:63,143`; [[lat.md/tool-domains#Registry groups]]), phase `M/A/E`, and takes an engine quote, not a caller price: `entryPrice = marketPrice(market, marketCrop)` at `:1194`, with `deliveryDay` parsed at `:1227` and written to the position at `:1243-1247`.
+- `marketPrice` (`src/farmbench/engine/markets.ts:325-327`) is `state.pricesCents[marketCrop(crop)] ?? 0` — a single scalar per commodity. The only time-shape in the engine is `seasonalMarketFactor` (`:226-250`) driving the *spot path* in `stepMarketPrices` (`:253-322`), not a quoted curve by expiry.
+- `FuturesPosition` (`src/farmbench/engine/markets.ts:33-42`) stores `expiryDay`/`expiryYearIndex`; the only writer is `registry/markets.ts:1240-1252`. A repo-wide search finds no reader: not in `close_position`, not in `enforceFuturesMaintenance` (`market-system.ts:758-812`), not in `buildObservation` deadlines (`observe.ts:1711-1737`, contracts only), and not in `assertStateInvariants` (`state/invariants.ts:1051-1155`, contracts only). [[lat.md/events-markets#Contracts and futures]]
+- `CONTRACT_FEE_BANDS` (`src/farmbench/engine/calibrated-finance.ts:37-45`) is documented as central-Iowa *elevator forward-family* bands; its own comment says "exchange-traded options and futures are out of scope" (`:31-36`). [[lat.md/marketing-channels#Forward contracts and collections]]
+- Margin/P&L do post real ledger entries: `buy_futures` debits `margin` / credits `cash` (`registry/markets.ts:1253-1277`), `futuresSettlementEntries` (`market-system.ts:709-751`) builds the balanced release, and `enforceFuturesMaintenance` is wired into the nightly market system (`market-system.ts:184-188` via `systems.ts#createStandardSystems`). [[lat.md/events-markets#Contracts and futures]]
+- `get_market_offers` (`src/farmbench/tools/registry/observe.ts:1321-1371`) exposes `spotPriceCents` and `forwardPriceCents = forwardOfferPriceCents(spotPriceCents)` (`:1351`), where `forwardOfferPriceCents` is `spot × (10 000 + FORWARD_PREMIUM_BPS)/10 000` with `FORWARD_PREMIUM_BPS = 450` (`marketing-contracts.ts:38,153-166`) — a flat 4.5% with no delivery-day dimension.
+- NAV has no futures/margin bucket (`scoring.ts#scoreFarmRun:436`, raw buckets at `:205-238`); `margin` is a ledger asset (`ledger.ts:57`) that is not added to NAV, so only realized cash P&L can ever move the score.
+- Committed evidence: `docs/reference/scripted-year-baseline.json:16-44` records seed 1/2/3 profit cents −5,634,594 / −5,100,325 / −4,928,778, `profitable:false` on all three; [[lat.md/validity-evidence#Baselines]]. The scripted driver never calls `buy_futures` or `close_position` (`src/farmbench/runner/scripted.ts`), so no curve or carry value can appear in that artifact.

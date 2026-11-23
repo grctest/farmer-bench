@@ -49,6 +49,79 @@ export function wetSpringRetention(
   );
 }
 
+/** One day's observed precipitation, used to derive application-window rain. */
+export interface DailyPrecipObservation {
+  readonly day: number;
+  readonly precipMm: number;
+}
+
+/**
+ * Total precipitation in the `windowDays` days strictly before `day`.
+ * Gives the settlement path a real rain source instead of a hardcoded zero.
+ */
+export function precipMmBeforeDay(
+  history: readonly DailyPrecipObservation[],
+  day: number,
+  windowDays = 7,
+): number {
+  if (!Number.isFinite(day) || day < 1) {
+    throw new RangeError('application day must be positive and finite');
+  }
+  if (!Number.isSafeInteger(windowDays) || windowDays < 0) {
+    throw new RangeError('window days must be a non-negative safe integer');
+  }
+  let total = 0;
+  for (const observation of history) {
+    if (
+      observation.day < day &&
+      observation.day > day - windowDays - 1 &&
+      Number.isFinite(observation.precipMm) &&
+      observation.precipMm > 0
+    ) {
+      total += observation.precipMm;
+    }
+  }
+  return Math.round(total * 1000) / 1000;
+}
+
+/** Wet-spring retention driven by observed spring rain rather than a constant. */
+export function wetSpringRetentionFromHistory(
+  application: NitrogenApplication,
+  history: readonly DailyPrecipObservation[],
+  windowDays = 90,
+): number {
+  return wetSpringRetention(
+    application,
+    precipMmBeforeDay(history, application.applicationDay, windowDays),
+  );
+}
+
+/**
+ * Urea incorporation outcome with rain derived from the field weather history.
+ * An explicit `rainMmBeforeIncorporation` still wins when supplied.
+ */
+export function ureaIncorporationEfficacyFromHistory(input: {
+  readonly form: NitrogenForm | string;
+  readonly incorporationPlanned: boolean;
+  readonly history: readonly DailyPrecipObservation[];
+  readonly applicationDay: number;
+  readonly rainMmBeforeIncorporation?: number;
+  readonly windowDays?: number;
+}): UreaIncorporationOutcome {
+  const rain =
+    input.rainMmBeforeIncorporation ??
+    precipMmBeforeDay(
+      input.history,
+      input.applicationDay,
+      input.windowDays ?? 7,
+    );
+  return ureaIncorporationEfficacy({
+    form: input.form,
+    incorporationPlanned: input.incorporationPlanned,
+    rainMmBeforeIncorporation: rain,
+  });
+}
+
 /** Nitrate-credit half-life decay for carryover nitrogen. */
 export function nitrateCreditDecay(
   initialLbNPerAcre: number,

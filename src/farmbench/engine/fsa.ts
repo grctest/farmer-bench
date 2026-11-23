@@ -44,7 +44,8 @@ export interface FsaPaymentReadout {
 /**
  * Computes the FSA ARC/PLC readout from farm state with the same evidence,
  * calibrated reference prices and netting used by the Day-215 settlement pass.
- * A spot check is strictly opt-in; filed/planted/variance stay as a summary.
+ * A filed/planted variance blocks payment unconditionally; the missing-report
+ * gate stays opt-in.
  */
 export function fsaPaymentReadout(
   state: FarmState,
@@ -72,11 +73,7 @@ export function fsaPaymentReadout(
     0;
   const spot = marketPrice(state.market ?? createMarketState(), crop) ?? 0;
   const filed = filedAcreageFor(applications, state.clock.yearIndex, crop);
-  const evidence = fsaPlantedAcresForCrop(
-    state,
-    crop,
-    state.clock.yearIndex,
-  );
+  const evidence = fsaPlantedAcresForCrop(state, crop, state.clock.yearIndex);
   const benchmark =
     state.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
   let verification: ReturnType<typeof acreageSpotCheck> | null = null;
@@ -104,15 +101,11 @@ export function fsaPaymentReadout(
     verification,
     code: 'OK',
   };
+  if (verification !== null && !verification.passed) {
+    return { ...summary, code: FSA_SPOT_CHECK_CODE };
+  }
   if (input.spotCheck === true && filed === null) {
     return { ...summary, code: 'ACREAGE_REPORT_MISSING' };
-  }
-  if (
-    input.spotCheck === true &&
-    verification !== null &&
-    !verification.passed
-  ) {
-    return { ...summary, code: FSA_SPOT_CHECK_CODE };
   }
   if (!enrolled || !(baseAcres > 0) || !(referenceCents > 0)) {
     return summary;

@@ -106,6 +106,42 @@ export const BASE_PEST_COUNT = 4;
 /** Paid labour and materials for one barn hygiene round. */
 export const BARN_HYGIENE_COST_CENTS = 1_200;
 
+/**
+ * Provisional dead-stock disposal economics. Rendering and composting remove
+ * attractants and disease source; burial is the unmanaged baseline. The old
+ * table inverted both effects and priced every method at zero.
+ */
+export const DISPOSAL_METHODS: Readonly<
+  Record<
+    'render' | 'compost' | 'bury',
+    {
+      readonly label: string;
+      readonly costCents: number;
+      readonly predationFactor: number;
+      readonly diseaseFactor: number;
+    }
+  >
+> = {
+  render: {
+    label: 'Rendering / haul-away',
+    costCents: 1_800,
+    predationFactor: 0.85,
+    diseaseFactor: 0.75,
+  },
+  compost: {
+    label: 'On-farm composting',
+    costCents: 400,
+    predationFactor: 0.9,
+    diseaseFactor: 0.85,
+  },
+  bury: {
+    label: 'Burial',
+    costCents: 600,
+    predationFactor: 1,
+    diseaseFactor: 1,
+  },
+};
+
 /** Result of a predation or hygiene action. */
 export type PredationResult =
   | {
@@ -241,11 +277,50 @@ export function predationRisk(
   for (const control of controls) {
     reduction = 1 - (1 - reduction) * (1 - controlEfficacy(control, clock));
   }
-  const carcasses = herd.predation?.disposalMethod === 'compost' ? 1.1 : 1;
+  const method = herd.predation?.disposalMethod;
+  const carcasses =
+    method === undefined ? 1 : DISPOSAL_METHODS[method].predationFactor;
   return {
     predatorId: chosen,
     probability: Math.min(0.2, risk * (1 - reduction) * carcasses),
   };
+}
+
+/** Agent-visible seasonal predation risk for one herd. */
+export interface PredationRiskView {
+  readonly herdId: string;
+  readonly predatorId: PredatorId;
+  readonly nightlyRiskPct: number;
+  readonly peakDay: number;
+  readonly daysToPeak: number;
+  readonly controls: readonly {
+    readonly controlId: string;
+    readonly efficacyPct: number;
+  }[];
+}
+
+/** Publishes the previously internal-only risk band to tools and observation. */
+export function predationRiskView(
+  state: FarmState,
+  seed: string,
+): readonly PredationRiskView[] {
+  return state.livestock
+    .filter((herd) => herd.predation !== undefined)
+    .map((herd) => {
+      const risk = predationRisk(seed, herd, state.clock);
+      const profile = PREDATOR_PROFILES[risk.predatorId];
+      return {
+        herdId: herd.id,
+        predatorId: risk.predatorId,
+        nightlyRiskPct: Math.round(risk.probability * 1000) / 10,
+        peakDay: profile.peakDay,
+        daysToPeak: profile.peakDay - state.clock.day,
+        controls: (herd.predation?.controls ?? []).map((control) => ({
+          controlId: control.controlId,
+          efficacyPct: Math.round(controlEfficacy(control, state.clock) * 100),
+        })),
+      };
+    });
 }
 
 /** Installs a priced control; lethal control requires a permit. */
@@ -310,10 +385,21 @@ export function chooseDisposalMethod(
   if (!['render', 'compost', 'bury'].includes(method)) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
+  const profile = DISPOSAL_METHODS[method];
+  if (state.finance.cashCents < profile.costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const paid = pay(
+    state,
+    state.clock,
+    profile.costCents,
+    `Dead-stock disposal: ${method}`,
+    'veterinary',
+  );
   return {
     ok: true,
-    state: withPredation(state, herdId, { ...current, disposalMethod: method }),
-    data: { id: method, costCents: 0 },
+    state: withPredation(paid, herdId, { ...current, disposalMethod: method }),
+    data: { id: method, costCents: profile.costCents },
   };
 }
 
@@ -478,10 +564,12 @@ export function predationIntroductionMultiplier(herd: HerdState): number {
   if (current === undefined) return 1;
   const bedding = current.beddingConditionPct ?? 90;
   const pests = current.pestCount ?? 0;
-  const carcass = current.disposalMethod === 'bury' ? 0.1 : 0;
+  const method = current.disposalMethod;
+  const carcass =
+    method === undefined ? 1 : DISPOSAL_METHODS[method].diseaseFactor;
   return (
     Math.round(
-      (1 + Math.max(0, 90 - bedding) / 300 + pests * 0.01 + carcass) * 1000,
+      (1 + Math.max(0, 90 - bedding) / 300 + pests * 0.01) * carcass * 1000,
     ) / 1000
   );
 }
@@ -492,12 +580,14 @@ export function predationAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly requires?: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    requires?: string;
   }[] = [];
   for (const herd of state.livestock) {
     const current = herd.predation;
@@ -511,6 +601,7 @@ export function predationAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Bedding condition low on ${herd.id}`,
         severity: 'medium',
+        requires: 'manage_predation action=hygiene',
       });
     }
     if ((current.pestCount ?? 0) >= 5) {
@@ -519,7 +610,20 @@ export function predationAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Pest count high on ${herd.id}`,
         severity: 'medium',
+        requires: 'manage_predation action=hygiene',
       });
+    }
+    if (current.lastHygieneDay !== undefined) {
+      const overdue = state.clock.day - current.lastHygieneDay - 14;
+      if (overdue > 0) {
+        alerts.push({
+          id: `predation:hygiene-overdue:${herd.id}`,
+          kind: 'event',
+          message: `Barn hygiene ${overdue} days overdue on ${herd.id}`,
+          severity: 'medium',
+          requires: 'manage_predation action=hygiene',
+        });
+      }
     }
     for (const event of current.events.slice(-3)) {
       if (event.kind === 'kill') {
@@ -528,6 +632,16 @@ export function predationAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `Livestock killed by ${event.predatorId} on ${herd.id}`,
           severity: 'high',
+          requires: 'manage_predation action=install controlId=electric_fence',
+        });
+      }
+      if (event.kind === 'injury') {
+        alerts.push({
+          id: `predation:injury:${event.id}`,
+          kind: 'event',
+          message: `Livestock injured by ${event.predatorId} on ${herd.id}`,
+          severity: 'medium',
+          requires: 'manage_livestock action=treat',
         });
       }
     }

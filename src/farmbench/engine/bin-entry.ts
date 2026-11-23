@@ -2,7 +2,7 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
-import { mycotoxinRiskIndex } from './drying.ts';
+import { binEntryAllowed, mycotoxinRiskIndex } from './drying.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -28,21 +28,145 @@ export const MAX_BIN_ENTRIES = 40;
 
 /** Risk index above which an allowed entry carries a dust/fire loss. */
 export const BIN_DUST_FIRE_LOSS_THRESHOLD = 60;
+/** Risk index above which an entry is advisory-only (no loss yet). */
+const BIN_DUST_FIRE_ADVISORY_THRESHOLD = 40;
 
 /** Share of lot value lost when an entry proceeds above the dust/fire threshold. */
 export const BIN_DUST_FIRE_LOSS_SHARE = 0.1;
+/** Share of lot bushels actually destroyed by a dust/fire event. */
+const BIN_DUST_FIRE_QUANTITY_LOSS_SHARE = 0.02;
 
-/** Computes dust/fire risk for a lot from moisture, temperature and wet hours. */
+/**
+ * Computes dust/fire risk for a lot from moisture, temperature, wet hours and
+ * ambient humidity. Humid air raises the mold/dust loading; very dry air lowers
+ * it. The mycotoxin curve remains the shared underlying moisture/temperature
+ * response so the advisory and loss gates never disagree.
+ */
 export function binDustFireRisk(
   lot: FarmState['inventory'][number] | undefined,
   grainTemperatureC: number,
+  relativeHumidityPct = 50,
 ): number {
   if (lot === undefined) return 0;
-  return mycotoxinRiskIndex(
+  const base = mycotoxinRiskIndex(
     lot.moisturePct ?? 14,
     grainTemperatureC,
     lot.wetHoldingHours ?? 0,
   );
+  const humidityFactor =
+    relativeHumidityPct >= 70 ? 1.15 : relativeHumidityPct < 40 ? 0.9 : 1;
+  return Math.min(100, Math.round(base * humidityFactor * 100) / 100);
+}
+
+/** Shared consequence-bearing entry path used by every `enter_bin` caller. */
+export function performBinEntry(
+  state: FarmState,
+  input: Readonly<Record<string, unknown>>,
+  air: {
+    readonly airTemperatureC: number;
+    readonly relativeHumidityPct: number;
+  },
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly code: 'OK' | 'ENTRY_DENIED' | 'UNKNOWN_LOT';
+  readonly data: Readonly<Record<string, unknown>>;
+} {
+  const lotId = typeof input['lotId'] === 'string' ? input['lotId'] : '';
+  const oxygenPct = input['oxygenPct'];
+  const gate = binEntryAllowed(
+    typeof oxygenPct === 'number' && Number.isFinite(oxygenPct)
+      ? oxygenPct
+      : 21,
+    input['crustedGrain'] === true,
+    input['harnessUsed'] === true,
+    input['standbyObserver'] === true,
+  );
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  const risk =
+    lot === undefined
+      ? 0
+      : binDustFireRisk(
+          lot,
+          lot.grainTemperatureC ?? air.airTemperatureC,
+          lot.grainHumidityPct ?? air.relativeHumidityPct,
+        );
+  const next = recordBinEntry(
+    state,
+    {
+      lotId,
+      allowed: gate.allowed,
+      reasons: gate.reasons,
+      dustFireRiskIndex: risk,
+    },
+    clock,
+  );
+  return {
+    state: next,
+    code: gate.allowed ? 'OK' : 'ENTRY_DENIED',
+    data:
+      lotId.length === 0
+        ? { allowed: gate.allowed, reasons: [...gate.reasons] }
+        : {
+            lotId,
+            allowed: gate.allowed,
+            reasons: [...gate.reasons],
+            dustFireRiskIndex: risk,
+            recorded:
+              next.extendedSystems?.binEntries?.some(
+                (entry) => entry.lotId === lotId && entry.day === clock.day,
+              ) === true,
+          },
+  };
+}
+
+/** Read-only pre-entry safety view for one lot. */
+export function binSafetyStatus(
+  lot: FarmState['inventory'][number] | undefined,
+  grainTemperatureC: number,
+  relativeHumidityPct = 50,
+): {
+  readonly lotId: string | null;
+  readonly binDustFireRisk: number;
+  readonly advisory: boolean;
+  readonly lossRisk: boolean;
+  readonly moisturePct: number | null;
+  readonly grainTemperatureC: number;
+  readonly relativeHumidityPct: number;
+  readonly wetHoldingHours: number;
+  readonly wetHoldingLimitHours: number | null;
+  readonly grade: string | null;
+  readonly enablingTool: string;
+} {
+  if (lot === undefined) {
+    return {
+      lotId: null,
+      binDustFireRisk: 0,
+      advisory: false,
+      lossRisk: false,
+      moisturePct: null,
+      grainTemperatureC,
+      relativeHumidityPct,
+      wetHoldingHours: 0,
+      wetHoldingLimitHours: null,
+      grade: null,
+      enablingTool: 'manage_storage',
+    };
+  }
+  const risk = binDustFireRisk(lot, grainTemperatureC, relativeHumidityPct);
+  return {
+    lotId: lot.id,
+    binDustFireRisk: risk,
+    advisory: risk > BIN_DUST_FIRE_ADVISORY_THRESHOLD,
+    lossRisk: risk > BIN_DUST_FIRE_LOSS_THRESHOLD,
+    moisturePct: lot.moisturePct ?? null,
+    grainTemperatureC,
+    relativeHumidityPct,
+    wetHoldingHours: lot.wetHoldingHours ?? 0,
+    wetHoldingLimitHours: lot.wetHoldingLimitHours ?? null,
+    grade: lot.grade ?? null,
+    enablingTool: 'bin_entry',
+  };
 }
 
 /** Records an entry and applies a dust/fire consequence when risk is high. */
@@ -91,7 +215,11 @@ export function recordBinEntry(
     return next;
   }
   const lossCents = Math.round(lot.valueCents * BIN_DUST_FIRE_LOSS_SHARE);
-  if (lossCents <= 0) return next;
+  const quantityLoss = Math.min(
+    lot.quantity,
+    Math.round(lot.quantity * BIN_DUST_FIRE_QUANTITY_LOSS_SHARE),
+  );
+  if (lossCents <= 0 && quantityLoss <= 0) return next;
   const ledger = postLedgerEntry(
     next.ledger,
     clock,
@@ -108,6 +236,7 @@ export function recordBinEntry(
       candidate.id === lot.id
         ? {
             ...candidate,
+            quantity: Math.max(0, candidate.quantity - quantityLoss),
             valueCents: candidate.valueCents - lossCents,
             grade: 'smoke_damaged',
           }

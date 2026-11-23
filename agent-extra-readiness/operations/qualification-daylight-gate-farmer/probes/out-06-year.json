@@ -1,0 +1,34 @@
+{
+  "wiring": {
+    "canonicalOrderHasScheduler": true,
+    "standardSystemNamesHasScheduler": true
+  },
+  "firstOrder": {
+    "createCode": "OK",
+    "activateCode": "OK",
+    "id": "WO-001",
+    "operator": "W-owner"
+  },
+  "year": {
+    "daysAdvanced": 365,
+    "endFail": null,
+    "finalClock": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "finalStateHash": "579ce5841a169bfe8d9b7d0de15943e757bb4805347f5700200cf506de3d8671",
+    "workOrders": [
+      {
+        "id": "WO-001",
+        "operation": "till",
+        "status": "complete",
+        "operatorId": null
+      }
+    ],
+    "completedCount": 1,
+    "daylightAtEnd": 10.99,
+    "gatingNotices": []
+  }
+}

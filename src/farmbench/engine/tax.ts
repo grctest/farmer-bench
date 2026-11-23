@@ -1,8 +1,8 @@
 /** Calculates farm tax liabilities and payment amounts from accounting inputs. */
 import {
-  CALIBRATED_TAX,
   agAssessmentCentsPerAcre,
   bonusDepreciationPct,
+  CALIBRATED_TAX,
   isQualifiedFarmer,
   macrsLifeYears,
   prepaidInputCapCents,

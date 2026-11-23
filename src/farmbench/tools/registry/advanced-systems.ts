@@ -1,7 +1,5 @@
 /** Advanced-systems tool entries: negotiation, options, ecosystem markets and supply shocks. */
 import { errorMessage } from '../../core/errors.ts';
-
-import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
   competitorArenaSummary,
   publicCompetitorRows,
@@ -10,11 +8,13 @@ import {
   type ContractorService,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
+import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
+  ecosystemFieldPracticeEligible,
   ecosystemNavCents,
-  verifyEcosystemCredits,
+  verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -60,6 +60,7 @@ import {
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
+import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
 
 /** Upper bound used when a subject has no engine mark and the caller supplies a fallback price. */
 const MAX_NEGOTIATION_FAIR_PRICE_CENTS = 1_000_000;
@@ -72,28 +73,6 @@ const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'spraying',
   'hauling',
 ];
-
-/** Redacts hidden reservation prices before any session reaches the agent. */
-function publicNegotiationSessions(state: FarmState, sessionId?: string) {
-  return (state.negotiation?.sessions ?? [])
-    .filter((session) => sessionId === undefined || session.id === sessionId)
-    .map((session) => ({
-      id: session.id,
-      counterpartyId: session.counterpartyId,
-      counterpartyKind: session.counterpartyKind,
-      subjectKind: session.subjectKind,
-      subjectId: session.subjectId,
-      status: session.status,
-      openedYearIndex: session.openedYearIndex,
-      openedDay: session.openedDay,
-      expiresYearIndex: session.expiresYearIndex,
-      expiresDay: session.expiresDay,
-      maxRounds: session.maxRounds,
-      relationshipScore: session.relationshipScore,
-      offers: session.offers,
-      agreedPriceCents: negotiationAgreedPriceCents(session),
-    }));
-}
 
 const negotiationTool: OrderedToolDefinition = {
   order: 109,
@@ -1250,6 +1229,33 @@ const enrollEcosystemTool: OrderedToolDefinition = {
       if (program === undefined) {
         return { state, code: 'UNKNOWN_PROGRAM', data: { programId } };
       }
+      const fieldId = stringArg(input, 'fieldId');
+      if (fieldId.length === 0) {
+        return { state, code: 'FIELD_REQUIRED', data: { programId } };
+      }
+      const practice = stringArg(input, 'practice');
+      const acres = numberArg(input, 'acres', 0);
+      const loggedActions = Array.isArray(input['loggedActions'])
+        ? (input['loggedActions'] as unknown[]).filter(
+            (action): action is string => typeof action === 'string',
+          )
+        : [];
+      const eligibility = ecosystemFieldPracticeEligible(state, {
+        fieldId,
+        acres,
+        practice,
+        loggedActions,
+      });
+      const fieldReasons = eligibility.reasons.filter((reason) =>
+        ['no_field', 'unknown_field'].includes(reason),
+      );
+      if (fieldReasons.length > 0) {
+        return {
+          state,
+          code: 'FIELD_PRACTICE_INELIGIBLE',
+          data: { fieldId, reasons: eligibility.reasons },
+        };
+      }
       const records = state.ecosystemMarkets?.records ?? [];
       const recordId =
         stringArg(input, 'recordId') ||
@@ -1259,12 +1265,10 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         record = ecosystemEnrollmentRecord({
           id: recordId,
           program,
-          ...(stringArg(input, 'fieldId').length === 0
-            ? {}
-            : { fieldId: stringArg(input, 'fieldId') }),
+          fieldId,
           cropId: stringArg(input, 'cropId'),
-          practice: stringArg(input, 'practice'),
-          acres: numberArg(input, 'acres', 0),
+          practice,
+          acres,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
           ...(input['measurementUncertaintyPct'] === undefined
@@ -1327,7 +1331,11 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           },
         },
         code: 'OK',
-        data: { record, feeCents },
+        data: {
+          record,
+          feeCents,
+          ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
+        },
       };
     },
   },
@@ -1361,39 +1369,22 @@ const verifyEcosystemTool: OrderedToolDefinition = {
           data: { programId: record.programId },
         };
       }
-      const verified = verifyEcosystemCredits({
+      const fieldId = stringArg(input, 'fieldId') || record.fieldId || '';
+      const loggedActions = Array.isArray(input['loggedActions'])
+        ? (input['loggedActions'] as unknown[]).filter(
+            (action): action is string => typeof action === 'string',
+          )
+        : [];
+      const outcome = verifyEcosystemCreditsFromState(state, {
         record,
         program,
-        yearIndex: state.clock.yearIndex,
-        day: state.clock.day,
-        practiceVerified: input['practiceVerified'] !== false,
-        ...(() => {
-          const fieldId = stringArg(input, 'fieldId');
-          const loggedActions = Array.isArray(input['loggedActions'])
-            ? (input['loggedActions'] as unknown[]).filter(
-                (action): action is string => typeof action === 'string',
-              )
-            : [];
-          return fieldId.length > 0 && loggedActions.length > 0
-            ? {
-                evidence: {
-                  fieldId,
-                  loggedActions,
-                  practice: stringArg(input, 'practice') || record.practice,
-                },
-              }
-            : {};
-        })(),
-        ...(input['measurementUncertaintyPct'] === undefined
-          ? {}
-          : {
-              measurementUncertaintyPct: numberArg(
-                input,
-                'measurementUncertaintyPct',
-                0,
-              ),
-            }),
+        evidence: {
+          fieldId,
+          loggedActions,
+          practice: stringArg(input, 'practice') || record.practice,
+        },
       });
+      const verified = outcome.record;
       return {
         state: {
           ...state,
@@ -1406,8 +1397,15 @@ const verifyEcosystemTool: OrderedToolDefinition = {
             lastUpdateDay: state.clock.day,
           },
         },
-        code: verified.status === 'verified' ? 'OK' : 'REJECTED',
-        data: { record: verified },
+        code:
+          outcome.accepted && verified.status === 'verified'
+            ? 'OK'
+            : 'REJECTED',
+        data: {
+          record: verified,
+          accepted: outcome.accepted,
+          reasons: outcome.reasons,
+        },
       };
     },
   },

@@ -64,8 +64,10 @@ export function delegationQuality(state: FarmState): number {
     if (task.reviewState === 'reviewed_ok') {
       points += task.reviewSource === 'auto' ? 0.6 : 1;
     } else if (task.reviewState === 'reviewed_bad') points += 0.1;
-    else if (task.status === 'failed' || task.status === 'refused') points += 0.3;
-    else if (task.status === 'verified' || task.status === 'done') points += 0.6;
+    else if (task.status === 'failed' || task.status === 'refused')
+      points += 0.3;
+    else if (task.status === 'verified' || task.status === 'done')
+      points += 0.6;
   }
   return Math.round((points / tasks.length) * 100) / 100;
 }

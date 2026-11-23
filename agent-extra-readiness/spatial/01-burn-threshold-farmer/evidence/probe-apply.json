@@ -1,0 +1,53 @@
+{
+  "control": {
+    "rate": 421.7,
+    "before": {
+      "fieldSoilN": 99.15826831221828,
+      "zoneSoilN": 95,
+      "gridNLayerMean": 99.18895000410669,
+      "qDay": 1,
+      "burnIfGridN": 1,
+      "burnIfZoneN": 1
+    },
+    "after": {
+      "fieldSoilN": 192.5386694450317,
+      "zoneSoilN": 95,
+      "gridNLayerMean": 192.5693441979679,
+      "qDay": 1,
+      "burnIfGridN": 1,
+      "burnIfZoneN": 1
+    },
+    "order": null,
+    "applicationLogs": 0
+  },
+  "orderInput": {
+    "ok": true,
+    "code": "OK"
+  },
+  "fertilize": {
+    "rate": 421.7,
+    "before": {
+      "fieldSoilN": 99.15826831221828,
+      "zoneSoilN": 95,
+      "gridNLayerMean": 99.18895000410669,
+      "qDay": 1,
+      "burnIfGridN": 1,
+      "burnIfZoneN": 1
+    },
+    "after": {
+      "fieldSoilN": 195.13838989185575,
+      "zoneSoilN": 95,
+      "gridNLayerMean": 195.1690756432804,
+      "qDay": 1,
+      "burnIfGridN": 1,
+      "burnIfZoneN": 1
+    },
+    "order": {
+      "start": {
+        "ok": false,
+        "code": "PHASE_NOT_ALLOWED"
+      }
+    },
+    "applicationLogs": 0
+  }
+}

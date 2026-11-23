@@ -15,6 +15,7 @@ import {
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
+import { fileOperationsLog } from '../../../src/farmbench/engine/operations-log.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   activeSupplyShocks,
@@ -247,15 +248,15 @@ describe('ecosystem action-tool execution', () => {
         fieldId: 'F-001',
         cropId: 'corn',
         practice: 'cover_crop',
-        acres: 50,
+        acres: 40,
         measurementUncertaintyPct: 10,
       },
       context,
     );
     expect(enrolled.code).toBe('OK');
-    expect(enrolled.data).toMatchObject({ feeCents: 17_500 });
+    expect(enrolled.data).toMatchObject({ feeCents: 14_000 });
     expect(enrolled.state.finance.cashCents).toBe(
-      run.state.finance.cashCents - 17_500,
+      run.state.finance.cashCents - 14_000,
     );
     assertLedgerBalanced(enrolled.state.ledger);
     const recordId = (
@@ -264,19 +265,38 @@ describe('ecosystem action-tool execution', () => {
         | undefined
     )?.id;
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
+    const logged = fileOperationsLog(enrolled.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!logged.ok) throw new TypeError('failed to file evidence');
     const verified = tool(
       'verify_ecosystem_credits',
-      enrolled.state,
-      { recordId, practiceVerified: true, measurementUncertaintyPct: 10 },
+      logged.state,
+      {
+        recordId,
+        fieldId: 'F-001',
+        loggedActions: ['plant'],
+        practice: 'cover_crop',
+      },
       context,
     );
     expect(verified.code).toBe('OK');
     expect(verified.data).toMatchObject({
       record: expect.objectContaining({
         status: 'verified',
-        creditsIssued: 78.75,
+        creditsIssued: 12.6,
       }),
     });
+    expect(
+      tool(
+        'verify_ecosystem_credits',
+        enrolled.state,
+        { recordId, fieldId: 'F-001', loggedActions: ['plant'] },
+        context,
+      ).code,
+    ).toBe('REJECTED');
     const settled = tool(
       'settle_ecosystem_credits',
       verified.state,
@@ -284,9 +304,9 @@ describe('ecosystem action-tool execution', () => {
       context,
     );
     expect(settled.code).toBe('OK');
-    expect(settled.data).toMatchObject({ paymentCents: 141_750 });
+    expect(settled.data).toMatchObject({ paymentCents: 22_680 });
     expect(settled.state.finance.cashCents).toBe(
-      verified.state.finance.cashCents + 141_750,
+      verified.state.finance.cashCents + 22_680,
     );
     assertLedgerBalanced(settled.state.ledger);
     expect(
@@ -299,6 +319,7 @@ describe('ecosystem action-tool execution', () => {
         run.state,
         {
           programId: 'eco-carbon-cover',
+          fieldId: 'F-001',
           cropId: 'corn',
           practice: 'tillage',
           acres: 10,

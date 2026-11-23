@@ -31,7 +31,6 @@ import {
   isHealthTaskKind,
   MAX_HEALTH_TASKS_PER_HERD,
 } from '../herd-health-programme.ts';
-import { assertTillageSystem } from '../tillage-policy.ts';
 import { isImageryProductId, MAX_IMAGERY_ORDERS } from '../imagery.ts';
 import { isIntercropId, MAX_GRAZING_RECORDS } from '../intercropping.ts';
 import {
@@ -67,6 +66,7 @@ import {
   MAX_STORAGE_RECORDS,
   productMode,
 } from '../sprayer-hygiene.ts';
+import { assertTillageSystem } from '../tillage-policy.ts';
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
 import {
   isProcessingLineId,

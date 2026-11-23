@@ -1,0 +1,30 @@
+# Stage 8 — Settlement and evidence
+
+Over a fixed-seed 365-day year the agent needs proof that custom-hire value actually lands in cash, receivables, NAV or buyer standing, and that it is not cosmetic. **Cash and NAV are real; receivables do not exist for this path; buyer standing remains inert; and there is no custom-hire-specific driver or seed artifact.** The seed-1 probe proves the cash posting directly, and the committed reference year includes off-farm income only through the caller-price path that stage 2 flags.
+
+## What works
+
+- Settlement is a real, balanced ledger posting: `postLedgerEntry` (`finance.ts:2003-2008`) with cash debit/credit from `netCents`, expense debits and a `custom_work` income credit (`:1930-2002`), followed by `state.finance.cashCents = accountBalanceCents(ledger,'cash')` (`:2009-2015`). The probe's first call moved cash 10,000,000 → 10,006,000. [[lat.md/enterprise-economics#Ancillary income]]
+- Cash is a scored NAV bucket: `collectRawSums` includes `cash: state.finance.cashCents` (`src/farmbench/engine/scoring.ts:326-372`) and `assembleNav` folds raw buckets into the terminal NAV breakdown (`:400-473`). So recorded custom-work net income is not display-only. [[lat.md/validity-evidence#Baselines]]
+- The season clock runs 1,460 ticks (4 phases × 365 days) through a canonical system order (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`, `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`), and the nightly finance pass emits an `ANCILLARY_INCOME` notice when the seam exists (`finance/compliance-night.ts:238-252`). [[lat.md/simulation#Tick ordering]]
+- The shipped reference year does exercise the tool: `src/farmbench/runner/scripted.ts:25,540-544` calls `record_ancillary_income` each day with `rateCents: 8500, units: 1, ownerHours: 1`, tolerating only `CAPACITY_EXCEEDED`. `docs/reference/scripted-year-baseline.json` records completed years with opening/terminal NAVs 21,134,000 → 21,374,167 / 22,534,425 / 22,895,889 (`:18-19,29-30,39-40`). [[lat.md/validity-evidence#Baselines]]
+
+## What is broken or missing for an AI agent
+
+- **No receivables leg.** Custom work settles immediately to cash; there is no account-receivable entry, no due date and no collection sweep for ancillary income. A "book now, collect later" custom job cannot be modelled, so the persona's late-liability/standing strategy has no counterpart in the receivables system ([[lat.md/marketing-channels#Forward contracts and collections]] uses `settleDueCollections` for forward grain only).
+- **F-09 — the baseline depends on the caller-price seam and has no offer-first evidence.** `scripted.ts:540-544` never calls `post_custom_offer`, so its 8,500-cent daily off-farm rate is accepted through the F-01 fallback. The artifact is reproducibility evidence, not proof that the published offer gate works over a season; no cash delta, phase-cap trace or standing trace for custom work is published. [[lat.md/validity-evidence#Baselines]]
+- **F-03 — no standing evidence.** Neither the probe nor the baseline shows a buyer-standing/NAV effect from a late job: the reference driver never sets `daysLate`/`clientId`, and the probe's post-cap late call recorded no hit (stage 5/6). [[lat.md/community-welfare#Counterparty reputation]]
+- **F-12 — baseline prose drift.** [[lat.md/validity-evidence#Baselines]] says the shipped script "is profitable on one of the three seeds", while `docs/reference/scripted-year-baseline.json:21,31,41` marks all three `profitable:true`. A later remediation note in the same doc explains why an earlier regeneration lost profitability, so the prose is internally inconsistent with the committed artifact.
+- **F-08 — the exploit check does not drive the real tool.** `ancillary_ghost` is evaluated from a fabricated `{revenueCents:300000, debitCents:320000}` input (`src/farmbench/validity/exploits.ts:414-417,522-525`), so the zero-profit margin gate cannot catch caller-priced or cap-exhausted custom work. [[lat.md/validity#Exploits, metamorphic, and counterfactual]]
+- **No full-season probe of the custom-hire loop.** The single seed-1 probe covered a few tool calls, not 365 days; the only full-year artifact is the grain script. No `scripted_custom_hire_year` scenario or committed JSON records the value landing in cash/NAV/standing with offers, caps and late jobs exercised. [[lat.md/agent-readiness#Sales and valuation prompts]]
+
+## How to fix
+
+1. Add a typed custom-work receivable (due day, client, promised/units) with a nightly collection sweep that posts cash and applies `customWorkLateLiabilityCents` when the due window is missed, so late work has a real receivable consequence.
+2. Add `scripted_custom_hire_year`: post offers, settle inside caps across phases, deliberately run one job late against a real neighbour, and commit a fixed-seed artifact with cash deltas, `recordedThisPhaseCents`, `settledOffers`, reputation/standing scores and NAV.
+3. Make the `ancillary_ghost` exploit bot drive `post_custom_offer` → `record_ancillary_income` through the dispatcher so the zero-profit gate covers F-01/F-02.
+4. Reconcile [[lat.md/validity-evidence#Baselines]] prose with the committed artifact, and keep the artifact authoritative.
+
+## Evidence
+
+Source-verified: `src/farmbench/tools/registry/finance.ts:1930-2015`; `src/farmbench/engine/scoring.ts:326-372,400-473`; `src/farmbench/engine/clock.ts#PHASE_WINDOWS`; `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`; `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`; `src/farmbench/engine/finance/compliance-night.ts:238-252`; `src/farmbench/runner/scripted.ts:25,540-544`; `src/farmbench/validity/exploits.ts:414-417,522-525`; `docs/reference/scripted-year-baseline.json:18-21,29-31,39-41`; `lat.md/validity-evidence.md:11`. Seed-1 probe (ran, brief's EIO not reproduced): cash 10,000,000 → 10,006,000 on one capped job; no full-season standings or receivables were observed and none is claimed. [[lat.md/simulation#Phase clock]]

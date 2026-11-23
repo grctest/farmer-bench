@@ -20,8 +20,8 @@ import {
 } from '../coop-system.ts';
 import {
   applyOverdraftDistress,
-  creditRatingFromApplications,
   creditRateSpreadPct,
+  creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
 } from '../credit.ts';
 import { recordDetectedExploits } from '../evidence.ts';

@@ -16,7 +16,13 @@ const catalog = await loadCatalogBundle();
 describe('calibrated forage weather in the apiary tick', () => {
   test('light rain no longer grounds every forager', () => {
     const seed = 'forage-cal-2';
-    const day = 220;
+    const day =
+      Array.from({ length: 181 }, (_, index) => 60 + index).find(
+        (candidate) => {
+          const rain = dailyWeather(seed, candidate).precipMm;
+          return rain > 0 && rain <= 5;
+        },
+      ) ?? 220;
     const wx = dailyWeather(seed, day);
     // Light rain: the old rain-only proxy grounded the colony outright.
     expect(wx.precipMm).toBeGreaterThan(0);
@@ -68,7 +74,10 @@ describe('calibrated forage weather in the apiary tick', () => {
 
   test('driving rain still grounds the colony', () => {
     const seed = 'forage-cal-test';
-    const day = 100;
+    const day =
+      Array.from({ length: 181 }, (_, index) => 60 + index).find(
+        (candidate) => dailyWeather(seed, candidate).precipMm > 5,
+      ) ?? 100;
     const wx = dailyWeather(seed, day);
     expect(wx.precipMm).toBeGreaterThan(5);
     expect(

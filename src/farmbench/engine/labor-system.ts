@@ -2,8 +2,8 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
-import { resignationRisk } from './crew-morale.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
+import { resignationRisk } from './crew-morale.ts';
 import { advanceDelegationNight } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
 import { advanceForageNight } from './forage.ts';
@@ -48,6 +48,7 @@ import {
   safetyIncidentRate,
 } from './safety-system.ts';
 import type { FarmState } from './state/types.ts';
+import { rollWorkerReliabilityNight } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
@@ -63,7 +64,6 @@ import {
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
-import { rollWorkerReliabilityNight } from './task-assignments.ts';
 import { advanceWorkWindowNight } from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 

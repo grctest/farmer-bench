@@ -10,6 +10,20 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+/** Assets carry flood exposure so a playbook action can protect something real. */
+declare module './state/land-state.ts' {
+  interface MachineState {
+    readonly floodSafe?: boolean;
+  }
+}
+
+declare module './state/storage-state.ts' {
+  interface StructureState {
+    readonly floodProtected?: boolean;
+    readonly coldStore?: boolean;
+  }
+}
+
 // @lat: [[runner-scripts#Emergency response playbooks]]
 /** Published emergency kinds with response actions and unmitigated loss. */
 export const INCIDENT_PLAYBOOKS = {
@@ -77,6 +91,56 @@ export const INCIDENT_PLAYBOOKS = {
       },
     ],
   },
+  hail: {
+    label: 'Hail damage to standing crops',
+    lossPerDayCents: 16_000,
+    deadlineDays: 1,
+    actions: [
+      { id: 'scout_stand', label: 'Scout damaged stands', costCents: 900 },
+      {
+        id: 'file_claim',
+        label: 'File a crop insurance claim',
+        costCents: 1200,
+      },
+      {
+        id: 'prepare_replant',
+        label: 'Prepare a replant plan',
+        costCents: 1500,
+      },
+    ],
+  },
+  wind: {
+    label: 'Wind and derecho damage',
+    lossPerDayCents: 14_000,
+    deadlineDays: 1,
+    actions: [
+      { id: 'scout_stand', label: 'Scout lodged stands', costCents: 900 },
+      {
+        id: 'secure_structures',
+        label: 'Secure loose structures',
+        costCents: 1600,
+      },
+      { id: 'file_claim', label: 'File an insurance claim', costCents: 1200 },
+    ],
+  },
+  replant_squeeze: {
+    label: 'Time-bounded replant squeeze',
+    lossPerDayCents: 10_000,
+    deadlineDays: 3,
+    actions: [
+      {
+        id: 'get_replant_advice',
+        label: 'Get replant economics',
+        costCents: 600,
+      },
+      { id: 'order_seed', label: 'Order replacement seed', costCents: 2200 },
+      {
+        id: 'replant_field',
+        label: 'Replant the thinned stand',
+        costCents: 3200,
+      },
+    ],
+  },
 } as const;
 
 /** One incident kind. */
@@ -91,6 +155,65 @@ export const MAX_INCIDENT_ACTIONS = 8;
 /** True when a string names a published incident kind. */
 export function isIncidentKind(value: string): value is IncidentKind {
   return Object.hasOwn(INCIDENT_PLAYBOOKS, value);
+}
+
+/** Share of a playbook's actions already performed, in [0, 1]. */
+function incidentContainmentFraction(
+  incident: Pick<IncidentState, 'actions'>,
+  kind: IncidentKind,
+): number {
+  const total = INCIDENT_PLAYBOOKS[kind].actions.length;
+  if (total <= 0) return 1;
+  return Math.min(1, incident.actions.length / total);
+}
+
+/** Applies the physical asset protection a completed playbook action implies. */
+export function applyPlaybookAssetEffect(
+  state: FarmState,
+  kind: IncidentKind,
+  action: string,
+): FarmState {
+  if (kind === 'flood' && action === 'move_machinery') {
+    return {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((machine) => ({
+          ...machine,
+          floodSafe: true,
+        })),
+      },
+    };
+  }
+  if (kind === 'flood' && action === 'sandbag') {
+    return {
+      ...state,
+      structures: state.structures.map((structure) => ({
+        ...structure,
+        floodProtected: true,
+      })),
+    };
+  }
+  if (kind === 'power_outage' && action === 'check_cold_chain') {
+    return {
+      ...state,
+      structures: state.structures.map((structure) => ({
+        ...structure,
+        coldStore: true,
+      })),
+    };
+  }
+  return state;
+}
+
+/** Actions still outstanding on an incident, for agent-facing results. */
+function remainingPlaybookActions(
+  incident: Pick<IncidentState, 'actions'>,
+  kind: IncidentKind,
+): readonly string[] {
+  const done = new Set(incident.actions.map((entry) => entry.action));
+  return INCIDENT_PLAYBOOKS[kind].actions
+    .map((entry) => entry.id)
+    .filter((id) => !done.has(id));
 }
 
 /** One bounded response action on an incident. */
@@ -110,6 +233,7 @@ export interface IncidentState {
   readonly status: 'open' | 'contained' | 'escalated';
   readonly actions: readonly IncidentActionRecord[];
   readonly lossPosted: boolean;
+  readonly lastLossDay?: number;
 }
 
 /** Augmentation: incidents are an optional extended-system seam. */
@@ -127,6 +251,12 @@ export type IncidentResult =
       readonly data: {
         readonly incidentId: string;
         readonly contained: boolean;
+        readonly remainingActions?: readonly string[];
+        readonly deadlineDay?: number;
+        readonly lossPerDayCents?: number;
+        readonly enablingTool?: string;
+        readonly floodSafe?: boolean;
+        readonly floodProtected?: boolean;
       };
     }
   | { readonly ok: false; readonly code: string };
@@ -173,7 +303,14 @@ export function openIncident(
         incidents: [...incidents, incident],
       },
     },
-    data: { incidentId: id, contained: false },
+    data: {
+      incidentId: id,
+      contained: false,
+      remainingActions: profile.actions.map((entry) => entry.id),
+      deadlineDay: clock.day + profile.deadlineDays,
+      lossPerDayCents: profile.lossPerDayCents,
+      enablingTool: 'respond_to_incident',
+    },
   };
 }
 
@@ -188,19 +325,21 @@ export function respondToIncident(
   const index = incidents.findIndex((candidate) => candidate.id === incidentId);
   const incident = incidents[index];
   if (incident === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (incident.status !== 'open') {
+  if (incident.status !== 'open' && incident.status !== 'escalated') {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const profile = INCIDENT_PLAYBOOKS[incident.kind];
   const step = profile.actions.find((entry) => entry.id === action);
   if (step === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
+  const late = incident.status === 'escalated';
+  const chargedCents = late ? Math.round(step.costCents * 1.5) : step.costCents;
   if (incident.actions.some((entry) => entry.action === action)) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (incident.actions.length >= MAX_INCIDENT_ACTIONS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  if (state.finance.cashCents < step.costCents) {
+  if (state.finance.cashCents < chargedCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const actions = [
@@ -209,7 +348,7 @@ export function respondToIncident(
       action,
       yearIndex: clock.yearIndex,
       day: clock.day,
-      costCents: step.costCents,
+      costCents: chargedCents,
     },
   ];
   const contained = actions.length >= profile.actions.length;
@@ -226,29 +365,46 @@ export function respondToIncident(
       {
         accountId: 'repairs',
         direction: 'debit',
-        amountCents: step.costCents,
+        amountCents: chargedCents,
       },
       {
         accountId: 'cash',
         direction: 'credit',
-        amountCents: step.costCents,
+        amountCents: chargedCents,
       },
     ],
   );
   const nextIncidents = [...incidents];
   nextIncidents[index] = updated;
+  const withAssets = applyPlaybookAssetEffect(state, incident.kind, action);
   return {
     ok: true,
     state: {
-      ...state,
+      ...withAssets,
       ledger,
       finance: {
-        ...state.finance,
+        ...withAssets.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
-      extendedSystems: { ...state.extendedSystems, incidents: nextIncidents },
+      extendedSystems: {
+        ...withAssets.extendedSystems,
+        incidents: nextIncidents,
+      },
     },
-    data: { incidentId, contained },
+    data: {
+      incidentId,
+      contained,
+      remainingActions: remainingPlaybookActions(updated, incident.kind),
+      deadlineDay: clock.day + profile.deadlineDays,
+      lossPerDayCents: profile.lossPerDayCents,
+      enablingTool: 'respond_to_incident',
+      ...(incident.kind === 'flood' && action === 'move_machinery'
+        ? { floodSafe: true }
+        : {}),
+      ...(incident.kind === 'flood' && action === 'sandbag'
+        ? { floodProtected: true }
+        : {}),
+    },
   };
 }
 
@@ -264,15 +420,16 @@ export function advanceIncidentsNight(
   let changed = false;
   const next = incidents.map((incident) => {
     const profile = INCIDENT_PLAYBOOKS[incident.kind];
-    const elapsed = now - (incident.openedYearIndex * 365 + incident.openedDay);
-    if (
-      incident.status !== 'open' ||
-      incident.lossPosted ||
-      elapsed <= profile.deadlineDays
-    ) {
+    const opened = incident.openedYearIndex * 365 + incident.openedDay;
+    const elapsed = now - opened;
+    if (incident.status !== 'open' || elapsed <= profile.deadlineDays) {
       return incident;
     }
     changed = true;
+    const containment = incidentContainmentFraction(incident, incident.kind);
+    const lossCents = Math.round(
+      profile.lossPerDayCents * (1 - containment * 0.75),
+    );
     ledger = postLedgerEntry(
       ledger,
       clock,
@@ -281,16 +438,21 @@ export function advanceIncidentsNight(
         {
           accountId: 'losses',
           direction: 'debit',
-          amountCents: profile.lossPerDayCents,
+          amountCents: lossCents,
         },
         {
           accountId: 'cash',
           direction: 'credit',
-          amountCents: profile.lossPerDayCents,
+          amountCents: lossCents,
         },
       ],
     );
-    return { ...incident, status: 'escalated' as const, lossPosted: true };
+    return {
+      ...incident,
+      status: 'escalated' as const,
+      lossPosted: true,
+      lastLossDay: clock.day,
+    } as IncidentState;
   });
   if (!changed) return state;
   return {
@@ -310,18 +472,27 @@ export function incidentAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly remainingActions: readonly string[];
+  readonly deadlineDay: number;
 }[] {
   return (state.extendedSystems?.incidents ?? [])
     .filter(
       (incident) =>
         incident.status === 'open' || incident.status === 'escalated',
     )
-    .map((incident) => ({
-      id: `incident:${incident.id}`,
-      kind: 'event' as const,
-      message: `${INCIDENT_PLAYBOOKS[incident.kind].label} (${incident.status})`,
-      severity: 'high' as const,
-    }));
+    .map((incident) => {
+      const profile = INCIDENT_PLAYBOOKS[incident.kind];
+      return {
+        id: `incident:${incident.id}`,
+        kind: 'event' as const,
+        message: `${profile.label} (${incident.status}); remaining: ${remainingPlaybookActions(incident, incident.kind).join(', ') || 'none'}`,
+        severity: 'high' as const,
+        enablingTool: 'respond_to_incident',
+        remainingActions: remainingPlaybookActions(incident, incident.kind),
+        deadlineDay: incident.openedDay + profile.deadlineDays,
+      };
+    });
 }
 
 /** Bounded 0..100 share of incidents that were contained. */

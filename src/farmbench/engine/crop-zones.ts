@@ -32,7 +32,13 @@ import {
   type InventoryLot,
 } from './harvest.ts';
 import {
+  diseaseInfectionPressure,
+  leafWetnessHours,
+  PEST_PROFILES,
+} from './pests.ts';
+import {
   advanceCropStandTick,
+  type CropStand,
   createCropStand,
   type DailyQualityInputs,
   gddForDay,
@@ -40,12 +46,24 @@ import {
 import type { ZoneState } from './state/realism-contracts.ts';
 import type { FarmState } from './state/types.ts';
 import {
+  calibratedPlantingCropForCrop,
+  calibratedPlantingSoilTempGate,
+  crustingEmergenceLossFraction,
+  FLOWERING_HEAT_RULES,
   plantingDateYieldFactor,
   populationYieldFactor,
-  replantFeasible,
+  REPLANT_TRIGGERS,
+  replantEconomics,
+  replantTriggered,
   soilTemperatureGate,
   timingSlopeForCrop,
 } from './timing-curves.ts';
+import {
+  type DailyWeather,
+  type FieldWeatherProfile,
+  fieldLocationFromId,
+  NEUTRAL_RELATIVE_HUMIDITY_PCT,
+} from './weather.ts';
 import { biologicalYield, yieldPotential } from './yield.ts';
 
 /**
@@ -299,11 +317,14 @@ export function validateZonePlant(
     return { error: 'VALIDATION_ERROR', detail: 'soil temperature invalid' };
   }
   const timingCrop = timingSlopeForCrop(input.cropId);
+  const calibratedCrop = calibratedPlantingCropForCrop(input.cropId);
   const warnings: string[] = [];
-  if (
-    timingCrop !== null &&
-    !soilTemperatureGate(timingCrop.crop, input.soilTempC)
-  ) {
+  const seedbedTooCold =
+    calibratedCrop !== null
+      ? !calibratedPlantingSoilTempGate(calibratedCrop, input.soilTempC)
+      : timingCrop !== null &&
+        !soilTemperatureGate(timingCrop.crop, input.soilTempC);
+  if (seedbedTooCold) {
     warnings.push(`cold_seedbed:${input.soilTempC.toFixed(1)}C`);
   }
   if (
@@ -414,6 +435,7 @@ export function plantZone(
     gddTarget,
     plantingDay: input.day,
     plantingYear: input.yearIndex,
+    ...(input.cropId === 'winter_wheat' ? { vernalizationIncluded: true } : {}),
     populationFactor,
     seedQuality,
     soilClassMultiplier: 1,
@@ -620,10 +642,15 @@ export function canReplantZone(
   if (!Number.isFinite(gddTarget) || gddTarget <= 0) {
     throw new RangeError('GDD target must be positive');
   }
-  return replantFeasible({
+  return replantEconomics({
     remainingSeasonGdd: remainingSeasonGdd(currentDay, frostDay, avgGddPerDay),
     cropGddToMaturity: gddTarget,
-  });
+    expectedYieldPerAcre: 1,
+    survivingStandFraction: 0,
+    replantYieldFraction: 1,
+    priceCentsPerUnit: 1,
+    replantCostCentsPerAcre: 0,
+  }).feasible;
 }
 
 /**
@@ -1053,8 +1080,11 @@ export function describeManagementZoneSeam(
     const prescriptions = (field.prescriptions ?? []).map((prescription) => ({
       ...prescription,
     }));
-    const source: 'zones' | 'managementZones' =
-      zones.some((zone) => zone.source === 'zones') ? 'zones' : 'managementZones';
+    const source: 'zones' | 'managementZones' = zones.some(
+      (zone) => zone.source === 'zones',
+    )
+      ? 'zones'
+      : 'managementZones';
     return {
       fieldId: field.id,
       fieldAcres: field.acres,
@@ -1069,4 +1099,253 @@ export function describeManagementZoneSeam(
     };
   });
   return { fields };
+}
+
+/** Severity of the active event with the given id, if any. */
+export function activeEventSeverity(
+  events: FarmState['events'] | undefined,
+  eventId: string,
+  tick: number,
+): 'low' | 'medium' | 'high' | undefined {
+  const active = (events ?? []).find(
+    (event) =>
+      event.eventId === eventId &&
+      event.startTick <= tick &&
+      tick < event.expiresAtTick,
+  );
+  const severity = active?.severity;
+  return severity === 'low' || severity === 'medium' || severity === 'high'
+    ? severity
+    : undefined;
+}
+
+/** Regional hail intensity band from an active event's severity. */
+export const HAIL_EVENT_INTENSITY: Readonly<Record<string, number>> = {
+  low: 0.45,
+  medium: 0.7,
+  high: 1,
+};
+
+/** Water-filled pore space from stored water, defensively clamped to 0..1. */
+export function dynamicWaterFilledPoreSpace(soil: {
+  readonly waterMm: number;
+  readonly saturation: number;
+}): number {
+  const capacityMm = Math.max(
+    1,
+    (Number.isFinite(soil.saturation) ? soil.saturation : 0.463) * 1000,
+  );
+  const water = Number.isFinite(soil.waterMm) ? Math.max(0, soil.waterMm) : 0;
+  return Math.max(0, Math.min(1, water / capacityMm));
+}
+
+/** Per-field weather profile seam; absent profiles stay neutral. */
+export function microclimateForField(
+  field: FarmState['fields'][number],
+): FieldWeatherProfile {
+  const explicit = (
+    field as FarmState['fields'][number] & {
+      readonly microclimate?: FieldWeatherProfile;
+    }
+  ).microclimate;
+  return explicit ?? { locationM: fieldLocationFromId(field.id) };
+}
+
+/** Calibrated flowering-heat crop group and target stage for a catalog id. */
+export function floweringHeatGroup(
+  cropId: string,
+):
+  | { readonly crop: keyof typeof FLOWERING_HEAT_RULES; readonly stage: string }
+  | undefined {
+  if (cropId === 'corn' || cropId === 'corn_early') {
+    return { crop: 'corn', stage: FLOWERING_HEAT_RULES.corn.stage };
+  }
+  if (cropId === 'soybean') {
+    return { crop: 'soybean', stage: FLOWERING_HEAT_RULES.soybean.stage };
+  }
+  if (
+    cropId === 'winter_wheat' ||
+    cropId === 'barley' ||
+    cropId === 'oats' ||
+    cropId === 'spring_wheat'
+  ) {
+    return {
+      crop: 'small_grain',
+      stage: FLOWERING_HEAT_RULES.small_grain.stage,
+    };
+  }
+  return undefined;
+}
+
+/** Target emerged population for the replant trigger, when one is published. */
+function replantTargetPlantsPerAcre(cropId: string): number | undefined {
+  const trigger = (
+    REPLANT_TRIGGERS as Readonly<
+      Record<string, { targetPlantsPerAcre: number }>
+    >
+  )[cropId];
+  return trigger?.targetPlantsPerAcre;
+}
+
+/** Crop ids with a published population replant trigger. */
+function hasReplantTrigger(cropId: string): boolean {
+  return Object.hasOwn(REPLANT_TRIGGERS, cropId);
+}
+
+/** Crop-stand telemetry written by the agronomy tick. */
+export type CropStandTelemetry = Partial<
+  Pick<
+    CropStand,
+    | 'emergedPlantsPerAcre'
+    | 'targetPlantsPerAcre'
+    | 'crustLossPct'
+    | 'crustRain48hMm'
+    | 'replantRecommended'
+    | 'floweringHotDays'
+    | 'infectionPressure'
+    | 'leafWetnessHours'
+    | 'hailDamagePct'
+    | 'frostDamagePct'
+    | 'waterStressKyStage'
+    | 'etDeficitFactor'
+    | 'soilLostKgHa'
+  >
+>;
+
+/** Writes defined telemetry fields onto a field's stand without touching others. */
+export function withStandTelemetry(
+  field: FarmState['fields'][number],
+  patch: CropStandTelemetry,
+): FarmState['fields'][number] {
+  const defined = (
+    Object.keys(patch) as readonly (keyof CropStandTelemetry)[]
+  ).filter((key) => patch[key] !== undefined);
+  if (defined.length === 0 || field.cropStand === undefined) return field;
+  const standPatch: Record<string, unknown> = {};
+  for (const key of defined) standPatch[key] = patch[key];
+  return { ...field, cropStand: { ...field.cropStand, ...standPatch } };
+}
+
+/** Weather-driven crop stresses computed once per field tick. */
+export interface CropWeatherStress {
+  readonly crustRain48hMm: number;
+  readonly crustLossFraction: number;
+  readonly emergedPlants: number | undefined;
+  readonly replantTarget: number | undefined;
+  readonly crustEmergenceFactor: number;
+  readonly replantRecommended: boolean;
+  readonly leafWetnessHoursValue: number;
+  readonly infectionPressure: number;
+  readonly recentFungicide: boolean;
+}
+
+/** Computes crusting/replant, leaf-wetness infection and fungicide coverage. */
+export function cropWeatherStress(input: {
+  readonly field: FarmState['fields'][number];
+  readonly weather: DailyWeather;
+  readonly drought: boolean;
+  readonly workOrders: FarmState['workOrders'];
+  readonly ticks: number;
+}): CropWeatherStress {
+  const { field, weather, drought, workOrders, ticks } = input;
+  const stand = field.cropStand;
+  const crustRain48hMm = Math.max(
+    0,
+    (stand?.crustRain48hMm ?? 0) * 0.875 + (drought ? 0 : weather.precipMm / 4),
+  );
+  const preEmergence =
+    stand !== undefined &&
+    (stand.stage === 'planted' || stand.stage === 'emergence');
+  const crustLossFraction =
+    preEmergence && stand?.crustLossPct === undefined
+      ? crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)
+      : 0;
+  const replantTarget =
+    stand === undefined
+      ? undefined
+      : (stand.targetPlantsPerAcre ?? replantTargetPlantsPerAcre(stand.cropId));
+  const priorEmerged =
+    stand === undefined || replantTarget === undefined
+      ? undefined
+      : (stand.emergedPlantsPerAcre ?? replantTarget * stand.populationFactor);
+  const emergedPlants =
+    priorEmerged !== undefined && crustLossFraction > 0
+      ? Math.max(0, priorEmerged * (1 - crustLossFraction))
+      : priorEmerged;
+  const crustEmergenceFactor =
+    priorEmerged !== undefined && priorEmerged > 0
+      ? Math.max(0.35, (emergedPlants ?? 0) / priorEmerged)
+      : 1;
+  const replantRecommended =
+    stand !== undefined &&
+    emergedPlants !== undefined &&
+    hasReplantTrigger(stand.cropId)
+      ? replantTriggered(
+          stand.cropId as keyof typeof REPLANT_TRIGGERS,
+          emergedPlants,
+          janDayOfYearFromRunDay(stand.plantingDay),
+        )
+      : false;
+  const leafWetnessHoursValue =
+    stand === undefined
+      ? 0
+      : leafWetnessHours({
+          precipMm: drought ? 0 : weather.precipMm,
+          tMinC: weather.tMinC,
+          tMaxC: weather.tMaxC,
+          humidityPct:
+            weather.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT,
+        });
+  const diseaseProfile =
+    stand === undefined
+      ? undefined
+      : Object.values(PEST_PROFILES).find(
+          (profile) =>
+            profile.kind === 'disease' &&
+            profile.cropIds?.includes(stand.cropId) &&
+            (profile.susceptibleStages === undefined ||
+              profile.susceptibleStages.includes(stand.stage)),
+        );
+  const recentFungicide = sprayedRecently(workOrders, field.id, ticks);
+  const infectionPressure =
+    diseaseProfile === undefined || stand === undefined
+      ? 0
+      : diseaseInfectionPressure({
+          profile: diseaseProfile,
+          degreeDays: stand.gddAccrued,
+          leafWetnessHours: leafWetnessHoursValue,
+          inoculum: Math.min(
+            1,
+            (field.fieldHistory ?? []).filter(
+              (record) => record.cropId === stand.cropId,
+            ).length / 3,
+          ),
+        }) * (recentFungicide ? 0.3 : 1);
+  return {
+    crustRain48hMm,
+    crustLossFraction,
+    emergedPlants,
+    replantTarget,
+    crustEmergenceFactor,
+    replantRecommended,
+    leafWetnessHoursValue,
+    infectionPressure,
+    recentFungicide,
+  };
+}
+
+/** True when a spray completed on this field within the last 21 days. */
+function sprayedRecently(
+  workOrders: FarmState['workOrders'],
+  fieldId: string,
+  ticks: number,
+): boolean {
+  return workOrders.some(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.operation === 'spray' &&
+      order.status === 'complete' &&
+      (order.lastProgressTick === null ||
+        ticks - (order.lastProgressTick ?? ticks) <= 21 * 4),
+  );
 }

@@ -6,10 +6,11 @@ import {
   CALIBRATION_WORKER_HOURS,
 } from '../../engine/calibration.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
   dayOrdinal,
+  daysUntilFreezingSeason,
   defaultFuelCapacityL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
@@ -17,6 +18,10 @@ import {
   fuelDeliveryCostCents,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
+import {
+  MACHINE_LAY_UP_COST_CENTS,
+  MACHINE_LAY_UP_NOTICE,
+} from '../../engine/machinery-system.ts';
 import {
   asRecord,
   numberArg,
@@ -223,14 +228,21 @@ export const refuelToolEntry: OrderedToolDefinition = {
         defaultFuelCapacityL();
       const tankBefore = machine.fuelTankL ?? 0;
       const space = capacity - tankBefore;
-      if (space <= 0) {
+      // A winter-grade request may swap the existing load even when the tank
+      // is full: the pumped litres replace summer diesel so cold starts are
+      // protected, leaving the tank at its current (full) level. Summer fuel
+      // still fails closed with TANK_FULL when there is no room to top up.
+      const winterSwap = grade === 'winter' && space <= 0;
+      if (space <= 0 && !winterSwap) {
         return {
           state,
           code: 'TANK_FULL',
           data: { machineId, fuelTankL: tankBefore, capacity },
         };
       }
-      const fill = Math.min(litres, space);
+      const fill = winterSwap
+        ? Math.min(litres, capacity)
+        : Math.min(litres, space);
       if (source === 'pump') {
         const costCents =
           fill * (DIESEL_PRICE_CENTS_PER_L + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
@@ -265,7 +277,9 @@ export const refuelToolEntry: OrderedToolDefinition = {
         machines[index] = {
           ...machine,
           fuelCapacityL: capacity,
-          fuelTankL: Math.round((tankBefore + fill) * 100) / 100,
+          fuelTankL:
+            Math.round((winterSwap ? tankBefore : tankBefore + fill) * 100) /
+            100,
           winterDiesel: grade === 'winter',
         };
         return {
@@ -336,8 +350,13 @@ export const refuelToolEntry: OrderedToolDefinition = {
               ? {
                   ...candidate,
                   fuelCapacityL: capacity,
-                  fuelTankL: Math.round((tankBefore + fromYard) * 100) / 100,
-                  ...(fromYard > 0 ? { winterDiesel: grade === 'winter' } : {}),
+                  fuelTankL:
+                    Math.round(
+                      (winterSwap ? tankBefore : tankBefore + fromYard) * 100,
+                    ) / 100,
+                  ...(fromYard > 0 || winterSwap
+                    ? { winterDiesel: grade === 'winter' }
+                    : {}),
                 }
               : candidate,
           ),
@@ -617,3 +636,111 @@ function consumeDiesel(
   }
   return { inventory: next, consumedValueCents };
 }
+
+/** Authoritative winter lay-up setter: posts the storage cost and stamps the protective seam. */
+export const layUpToolEntry: OrderedToolDefinition = {
+  order: 72.8,
+  tool: {
+    name: 'lay_up_machine',
+    domain: 'machinery',
+    action: 'lay_up_machine',
+    phase: 'M/A/E',
+    description:
+      'Fog and store one machine for the winter. Posts the storage-prep cost and stamps laidUp for this crop year so overnight cold-soak cannot damage it.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        machineId: { type: 'string' },
+      },
+    },
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const machineId = stringArgAny(input, 'machineId', 'machine_id');
+      const index = state.machinery.machines.findIndex(
+        (machine) => machine.machineId === machineId,
+      );
+      if (index < 0) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      const machine = state.machinery.machines[index];
+      if (machine === undefined) {
+        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+      }
+      if (
+        machine.laidUp === true &&
+        machine.layUpYearIndex === state.clock.yearIndex
+      ) {
+        return {
+          state,
+          code: 'ALREADY_LAID_UP',
+          data: { machineId, layUpYearIndex: machine.layUpYearIndex },
+        };
+      }
+      if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: MACHINE_LAY_UP_COST_CENTS },
+        };
+      }
+      const ledger = postLedgerEntry(
+        state.ledger,
+        state.clock,
+        `Winter lay-up ${machineId}`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: MACHINE_LAY_UP_COST_CENTS,
+          },
+        ],
+      );
+      const machines = [...state.machinery.machines];
+      machines[index] = {
+        ...machine,
+        laidUp: true,
+        layUpRequested: true,
+        layUpYearIndex: state.clock.yearIndex,
+        layUpDay: state.clock.day,
+      };
+      return {
+        state: {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          machinery: { machines },
+          notices: [
+            ...state.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-LAY-UP-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
+                state.notices,
+              ),
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: MACHINE_LAY_UP_NOTICE,
+              message: `Machine ${machineId} stored for winter (${MACHINE_LAY_UP_COST_CENTS} cents)`,
+            },
+          ],
+        },
+        code: 'OK',
+        data: {
+          machineId,
+          costCents: MACHINE_LAY_UP_COST_CENTS,
+          layUpDay: state.clock.day,
+          daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
+        },
+      };
+    },
+  },
+};

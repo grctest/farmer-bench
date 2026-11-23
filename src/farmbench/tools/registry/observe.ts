@@ -37,6 +37,7 @@ import {
 import { buildObservation } from '../../engine/observe.ts';
 import { reputationReport } from '../../engine/reputation.ts';
 import { SAFETY_CERTIFICATIONS } from '../../engine/safety.ts';
+import { environmentalQualityBreakdown } from '../../engine/scoring.ts';
 import {
   limeStaleStatus,
   soilClassYieldMultiplier,
@@ -229,15 +230,19 @@ function financialReportTool(state: FarmState, args: unknown) {
     fromAbsoluteDay = Math.max(0, toAbsoluteDay - days + 1);
   }
 
+  const report = buildFinancialReport(state, {
+    fromAbsoluteDay,
+    toAbsoluteDay,
+    ...(category === undefined ? {} : { category }),
+    ...(monthly ? { monthly: true } : {}),
+  });
   return {
     state,
     code: 'OK',
-    data: buildFinancialReport(state, {
-      fromAbsoluteDay,
-      toAbsoluteDay,
-      ...(category === undefined ? {} : { category }),
-      ...(monthly ? { monthly: true } : {}),
-    }),
+    data: {
+      ...report,
+      environmentalQuality: environmentalQualityBreakdown(state),
+    },
   };
 }
 
@@ -261,6 +266,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ...(context?.includeYesterday === undefined
               ? {}
               : { includeYesterday: context.includeYesterday }),
+            ...(context?.seed === undefined ? {} : { seed: context.seed }),
           }),
           // Seeded rumour draws with the published reliability bands.
           rumours: seededBriefingRumours(

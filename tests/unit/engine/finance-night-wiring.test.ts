@@ -267,15 +267,14 @@ describe('tax underpayment penalty at Night', () => {
     const run = await createRun({ seed: 'underpayment-tool' });
     const withIncome = {
       ...run.state,
-      ledger: postLedgerEntry(
-        run.state.ledger,
-        run.state.clock,
-        'crop sale',
-        [
-          { accountId: 'crop_sales', direction: 'credit', amountCents: 1_000_000 },
-          { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
-        ],
-      ),
+      ledger: postLedgerEntry(run.state.ledger, run.state.clock, 'crop sale', [
+        {
+          accountId: 'crop_sales',
+          direction: 'credit',
+          amountCents: 1_000_000,
+        },
+        { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
+      ]),
     };
     const filed = invokeFinance(withIncome, 'file_tax_return', {
       incomeCents: 1_000_000,

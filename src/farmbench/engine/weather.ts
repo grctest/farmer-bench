@@ -4,7 +4,10 @@ import type {
   ClimateRegimeDefinition,
 } from '../catalog/schemas.ts';
 
-import { calendarDateFromRunDay } from '../core/calendar.ts';
+import {
+  calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
+} from '../core/calendar.ts';
 
 export {
   convectiveRainCorrelation,
@@ -12,12 +15,40 @@ export {
   WET_DRY_MARKOV,
 } from './calibrated-weather.ts';
 
-import { compareCodeUnits } from '../core/canonical.ts';
-import { normal, uniform } from '../core/rng.ts';
+import { bernoulli, normal, uniform } from '../core/rng.ts';
+import {
+  AMES_ANCHOR,
+  amesSolarAnchorGapMm,
+  coherentRegimeSequence,
+  convectiveRainCorrelation,
+  DEFAULT_ENABLED_EXTREME_PACK,
+  gammaPrecipMm,
+  isWhiplashSequence,
+  type MeteorologicalSeason,
+  meteorologicalSeasonForMonth,
+  precipitationBandForMonth,
+  precipitationGammaMeanMm,
+  type WeatherRegime,
+  wetDayStationaryProbability,
+  wetProbability,
+} from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
-import type { ClimateRegimeState, ClimateState } from './state/types.ts';
+import type {
+  ClimateRegimeState,
+  ClimateState,
+  FieldState,
+} from './state/types.ts';
 import type { TickSystem } from './tick.ts';
-import { FROST_TENDER_CROPS } from './water-rights.ts';
+import { enableWorkWindows } from './work-windows.ts';
+
+/** Tender crop ids for frost gates, mirroring the water-rights tender list. */
+const FROST_TENDER_CROPS: readonly string[] = [
+  'pumpkin',
+  'dry_bean',
+  'potato',
+  'corn_early',
+  'sugar_beet',
+];
 
 // @lat: [[weather#Weather and climate#Daily weather]]
 /** Structured daily weather exchanged between weather callers. */
@@ -38,10 +69,62 @@ export interface DailyWeather {
    * fallback (`NEUTRAL_RELATIVE_HUMIDITY_PCT`).
    */
   readonly relativeHumidityPct: number;
+  /** True when the calibrated wet/dry Markov chain puts this day in a wet spell. */
+  readonly isWetDay?: boolean;
+  /** Previous day's wet/dry state from the Markov chain. */
+  readonly previousDayWet?: boolean;
+  /** Consecutive wet days ending today (0 on a dry day). */
+  readonly wetStreakDays?: number;
+  /** Consecutive dry days ending today (0 on a wet day). */
+  readonly dryStreakDays?: number;
+  /** Meteorological season used for the day's wet/dry transition. */
+  readonly meteorologicalSeason?: MeteorologicalSeason;
+  /** Calibrated probability that the following day is wet. */
+  readonly pWetTomorrow?: number;
+  /** Convective-cell intensity (0..1) sampled for this day's spatial rain. */
+  readonly convectiveCellIntensity?: number;
 }
 
 /** Neutral relative humidity (%) used when a weather day carries no RH reading. */
 export const NEUTRAL_RELATIVE_HUMIDITY_PCT = 65;
+
+/** Microclimate profile persisted on a field, authored by scenario/tool owners. */
+declare module './state/types.ts' {
+  interface FieldState {
+    readonly microclimate?: FieldWeatherProfile;
+    readonly rainMmLast24h?: number;
+    readonly rainMmLast48h?: number;
+    readonly seasonPrecipMm?: number;
+  }
+}
+
+/** Advances a field's realized-rain accumulators by one day of field rain. */
+export function nextFieldRainAccumulator(
+  field: FieldState,
+  precipMm: number,
+): {
+  readonly rainMmLast24h: number;
+  readonly rainMmLast48h: number;
+  readonly seasonPrecipMm: number;
+} {
+  if (!Number.isFinite(precipMm) || precipMm < 0) {
+    throw new RangeError('field precipitation must be finite and non-negative');
+  }
+  return {
+    rainMmLast24h: Math.round(precipMm * 10) / 10,
+    rainMmLast48h:
+      Math.round(((field.rainMmLast24h ?? 0) + precipMm) * 10) / 10,
+    seasonPrecipMm:
+      Math.round(((field.seasonPrecipMm ?? 0) + precipMm) * 10) / 10,
+  };
+}
+
+/** Enabled calibrated extreme ids, persisted by run config owners. */
+declare module './state/advanced-systems-state.ts' {
+  interface ClimateState {
+    readonly enabledExtremePack?: readonly string[];
+  }
+}
 
 // @lat: [[weather#Weather and climate#Forecasts]]
 /** Structured forecast interval exchanged between weather callers. */
@@ -89,14 +172,131 @@ const MONTHLY_NORMALS: readonly {
 ];
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const RAIN_INTENSITY_MEAN = 1.28;
-const RAIN_SCORE_THRESHOLD = 0.2533471031357997;
 const TEMPERATURE_PERSISTENCE = 0.65;
 const TEMPERATURE_PERSISTENCE_DAYS = 5;
+const WET_STATE_CACHE_LIMIT = 64;
+const HEAT_SPIKE_PROBABILITY = 0.05;
+const MAX_DAILY_PRECIP_MM = 150;
+const CONVECTIVE_WIND_THRESHOLD_MS = 8;
 
 /** Maps a crop-year day to its corresponding weather month. */
 export function weatherMonthForRunDay(day: number): number {
   return calendarDateFromRunDay(day).month;
+}
+
+/** One day's resolved calibrated wet/dry Markov state. */
+interface DailyWetState {
+  readonly wet: boolean;
+  readonly previousDayWet: boolean;
+  readonly wetStreakDays: number;
+  readonly dryStreakDays: number;
+  readonly season: MeteorologicalSeason;
+  readonly pWetTomorrow: number;
+}
+
+const WET_STATE_CACHE = new Map<string, readonly DailyWetState[]>();
+
+/**
+ * Cheap deterministic keystream for the wet/dry chain, anchored to one draw on
+ * the isolated `weather` stream. The Markov chain needs one uniform per day
+ * and walking 365 days per call with a full hash each time is too slow for the
+ * calibration sweeps; a splitmix32 keystream keeps the chain seeded and replay
+ * stable without touching the canonical per-day draws other domains use.
+ */
+function wetChainUniforms(seed: string): readonly number[] {
+  let state =
+    Math.floor(uniform(seed, 'weather', 0, 'wet-chain-anchor', 0) * 2 ** 32) >>>
+    0;
+  const values: number[] = [];
+  for (let day = 0; day < DAYS_PER_CROP_YEAR; day += 1) {
+    state = (state + 0x9e37_79b9) >>> 0;
+    let z = state;
+    z = Math.imul(z ^ (z >>> 16), 0x21f0_aaad);
+    z = Math.imul(z ^ (z >>> 15), 0x735a_2d97);
+    values.push(((z ^ (z >>> 15)) >>> 0) / 2 ** 32);
+  }
+  return values;
+}
+
+/**
+ * Resolves the whole season's two-state wet/dry chain for a seed. The chain is
+ * seeded on the isolated `weather` stream with its own phase, so existing
+ * temperature/inventory draws stay bit-identical. Memoized because each day's
+ * state depends on every prior day and the season is at most 365 days long.
+ */
+function dailyWetStatesForSeed(seed: string): readonly DailyWetState[] {
+  const cached = WET_STATE_CACHE.get(seed);
+  if (cached !== undefined) return cached;
+  const uniforms = wetChainUniforms(seed);
+  const states: DailyWetState[] = [];
+  let previousDayWet = false;
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+    const season = meteorologicalSeasonForMonth(weatherMonthForRunDay(day));
+    const pWet = wetProbability(season, previousDayWet);
+    const wet = (uniforms[day - 1] ?? 0) < pWet;
+    const prior = states[day - 2];
+    states.push({
+      wet,
+      previousDayWet,
+      wetStreakDays: wet && prior?.wet ? prior.wetStreakDays + 1 : wet ? 1 : 0,
+      dryStreakDays:
+        !wet && prior !== undefined && !prior.wet
+          ? prior.dryStreakDays + 1
+          : !wet
+            ? 1
+            : 0,
+      season,
+      pWetTomorrow: wetProbability(season, wet),
+    });
+    previousDayWet = wet;
+  }
+  if (WET_STATE_CACHE.size >= WET_STATE_CACHE_LIMIT) {
+    const oldest = WET_STATE_CACHE.keys().next();
+    if (!oldest.done) WET_STATE_CACHE.delete(oldest.value);
+  }
+  WET_STATE_CACHE.set(seed, states);
+  return states;
+}
+
+/** Resolves one day's calibrated Markov state. */
+export function wetStateForDay(seed: string, day: number): DailyWetState {
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError('day must be between 1 and 365');
+  }
+  const state = dailyWetStatesForSeed(seed)[day - 1];
+  if (state === undefined) throw new RangeError('invalid day');
+  return state;
+}
+
+/** One day's convective-cell centroid/intensity on the shared weather stream. */
+function convectiveCellForDay(
+  seed: string,
+  day: number,
+): {
+  readonly xM: number;
+  readonly yM: number;
+  readonly intensity: number;
+} {
+  const xM =
+    (uniform(seed, 'weather', day, 'convective-cell', 0) - 0.5) * 10_000;
+  const yM =
+    (uniform(seed, 'weather', day, 'convective-cell', 1) - 0.5) * 10_000;
+  const intensity = uniform(seed, 'weather', day, 'convective-cell', 2);
+  return { xM, yM, intensity };
+}
+
+/** Mean clear-sky sine envelope, 8 + 12 * mean(sin) over a 365-day year. */
+const CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI;
+/** Expected cloud attenuation folded into the anchor-normalized solar path. */
+const CLOUD_FACTOR_MEAN = 0.86;
+
+/** Clear-sky solar envelope scaled to the Ames annual radiation anchor. */
+function clearSkySolarMj(day: number): number {
+  const raw = 8 + 12 * Math.sin((day / DAYS_PER_CROP_YEAR) * Math.PI);
+  return Math.max(
+    2,
+    raw * (AMES_ANCHOR.solarMjPerM2PerDay / CLEAR_SKY_SOLAR_MEAN_MJ),
+  );
 }
 
 /** Generates the daily weather path; pure function of (seed, day). */
@@ -105,46 +305,86 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
     throw new RangeError('day must be between 1 and 365');
   }
   const month = weatherMonthForRunDay(day);
-  const normal = MONTHLY_NORMALS[month - 1];
+  const monthlyNormal = MONTHLY_NORMALS[month - 1];
   const daysInMonth = DAYS_IN_MONTH[month - 1];
-  if (normal === undefined || daysInMonth === undefined) {
+  if (monthlyNormal === undefined || daysInMonth === undefined) {
     throw new RangeError('invalid month');
   }
   const u1 = uniform(seed, 'weather', day, 'day', 0);
-  const u2 = uniform(seed, 'weather', day, 'day', 1);
   const u3 = uniform(seed, 'weather', day, 'day', 2);
   const u4 = uniform(seed, 'weather', day, 'day', 3);
-  const tMean = (normal.tMin + normal.tMax) / 2;
+  const tMean = (monthlyNormal.tMin + monthlyNormal.tMax) / 2;
   const commonTemperatureOffset = persistentTemperatureOffset(seed, day, u4);
-  const tMaxC = normal.tMax + commonTemperatureOffset + (u1 - 0.5) * 2;
-  const tMinC = normal.tMin + commonTemperatureOffset + (u3 - 0.5) * 2;
-  const isWet =
-    persistentNormal(seed, day, 'rain-occurrence') > RAIN_SCORE_THRESHOLD;
-  const rainIntensity = isWet
-    ? (4 * (0.6 + 0.4 * u2)) / RAIN_INTENSITY_MEAN
+  const tMaxC = monthlyNormal.tMax + commonTemperatureOffset + (u1 - 0.5) * 2;
+  const tMinC = monthlyNormal.tMin + commonTemperatureOffset + (u3 - 0.5) * 2;
+  const wetState = wetStateForDay(seed, day);
+  const band = precipitationBandForMonth(month);
+  const bandExpectedMm =
+    wetDayStationaryProbability(wetState.season) *
+    precipitationGammaMeanMm(band);
+  const amountScale =
+    bandExpectedMm === 0
+      ? 1
+      : Math.max(
+          0.2,
+          Math.min(3, monthlyNormal.precip / daysInMonth / bandExpectedMm),
+        );
+  const precipMm = wetState.wet
+    ? Math.min(
+        MAX_DAILY_PRECIP_MM,
+        Math.round(gammaPrecipMm(band, seed, day) * amountScale * 10) / 10,
+      )
     : 0;
-  const precipMm = (normal.precip / daysInMonth) * rainIntensity;
   const et0Mm = Math.max(0.5, (tMean + 10) / 5 + 0.5 * u1);
-  const solarMj = Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
-  const windMs = 2 + 3 * uniform(seed, 'weather', day, 'day', 4);
+  const cloudFactor =
+    1 -
+    0.45 * Math.min(1, precipMm / 12) -
+    0.15 * uniform(seed, 'weather', day, 'solar-cloud', 0);
+  const solarMj = Math.max(
+    2,
+    Math.round(
+      ((clearSkySolarMj(day) * cloudFactor) / CLOUD_FACTOR_MEAN) * 10,
+    ) / 10,
+  );
+  const cell = convectiveCellForDay(seed, day);
+  const convectiveGust =
+    wetState.wet && cell.intensity > 0.55
+      ? 1 + (cell.intensity - 0.55) * 14
+      : 0;
+  const windMs =
+    Math.round(
+      Math.max(
+        0,
+        2 + 3 * uniform(seed, 'weather', day, 'day', 4) + convectiveGust,
+      ) * 10,
+    ) / 10;
   const windDirectionDeg = Math.round(
     uniform(seed, 'weather', day, 'day', 5) * 360,
   );
-  return {
+  const result: DailyWeather = {
     day,
     tMinC: Math.round(tMinC * 10) / 10,
     tMaxC: Math.round(tMaxC * 10) / 10,
-    precipMm: Math.round(precipMm * 10) / 10,
+    precipMm,
     et0Mm: Math.round(et0Mm * 10) / 10,
-    solarMj: Math.round(solarMj * 10) / 10,
-    windMs: Math.round(windMs * 10) / 10,
+    solarMj,
+    windMs,
     windDirectionDeg,
     relativeHumidityPct: relativeHumidityForDay(seed, day, {
       tMinC,
       tMaxC,
       precipMm,
     }),
+    isWetDay: wetState.wet,
+    previousDayWet: wetState.previousDayWet,
+    wetStreakDays: wetState.wetStreakDays,
+    dryStreakDays: wetState.dryStreakDays,
+    meteorologicalSeason: wetState.season,
+    pWetTomorrow: Math.round(wetState.pWetTomorrow * 1000) / 1000,
+    convectiveCellIntensity: Math.round(cell.intensity * 1000) / 1000,
   };
+  validateDailyWeather(result);
+  return result;
 }
 
 /**
@@ -363,7 +603,17 @@ export function fieldWeather(
   }
   const temperatureNoiseDraw = uniform(seed, 'weather', day, fieldId, 0);
   const tempOffset = (temperatureNoiseDraw - 0.5) * 2;
-  let precipFactor = 0.8 + 0.4 * uniform(seed, 'weather', day, fieldId, 1);
+  const location = profile?.locationM ?? fieldLocationFromId(fieldId);
+  const cell = convectiveCellForDay(seed, day);
+  const distanceKm =
+    Math.hypot(location.xM - cell.xM, location.yM - cell.yM) / 1000;
+  const correlation = convectiveRainCorrelation(distanceKm);
+  const convectiveShare =
+    weather.isWetDay === true ? (weather.convectiveCellIntensity ?? 0.5) : 0;
+  const stratiformShare = 1 - convectiveShare;
+  const residual = 0.9 + 0.2 * uniform(seed, 'weather', day, fieldId, 1);
+  let precipFactor =
+    stratiformShare * residual + convectiveShare * (0.2 + 1.6 * correlation);
   let tMinC = weather.tMinC + tempOffset;
   let tMaxC = weather.tMaxC + tempOffset;
   if (profile !== undefined) {
@@ -393,11 +643,51 @@ export function fieldWeather(
   };
 }
 
+/** Resolves a field's persisted microclimate profile with neutral defaults. */
+export function fieldWeatherProfileForField(
+  field: FieldState,
+): FieldWeatherProfile {
+  const explicit = field.microclimate;
+  return {
+    relativeElevationM: explicit?.relativeElevationM ?? 0,
+    frostPocketOffsetC: explicit?.frostPocketOffsetC ?? 0,
+    drydownRatePctPerDay: explicit?.drydownRatePctPerDay ?? 0,
+    hailRiskMultiplier: explicit?.hailRiskMultiplier ?? 1,
+    locationM: explicit?.locationM ?? fieldLocationFromId(field.id),
+  };
+}
+
+/** Composes the live regime-aware regional weather with field-local effects. */
+export function weatherForField(input: {
+  readonly seed: string;
+  readonly climate?: ClimateState | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly fieldId: string;
+  readonly profile?: FieldWeatherProfile | undefined;
+  readonly climateCatalog?: ClimateCatalog | undefined;
+}): DailyWeather {
+  const regional = weatherForRunDay({
+    seed: input.seed,
+    climate: input.climate,
+    yearIndex: input.yearIndex,
+    day: input.day,
+    climateCatalog: input.climateCatalog,
+  });
+  return fieldWeather(
+    regional,
+    input.seed,
+    input.fieldId,
+    input.day,
+    input.profile,
+  );
+}
+
 // @lat: [[weather#Weather and climate#Climate regimes]]
 /**
- * Deterministic climate regime for a crop year. Year zero stays neutral so the
- * shipped baseline scenario and replay goldens are unchanged; later years draw
- * persistent drought, wet, heat or cool spells from the weather stream.
+ * Deterministic climate regime for a crop year. Every year — including the
+ * scored year zero — draws a catalog-backed regime from the weather stream so
+ * `get_climate` reports a real outlook and regime-gated physics can fire.
  */
 export function climateRegimeForYear(
   seed: string,
@@ -407,7 +697,6 @@ export function climateRegimeForYear(
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('year index must be a non-negative safe integer');
   }
-  if (yearIndex === 0) return 'neutral';
   const draw = uniform(seed, 'weather', yearIndex, 'climate-regime', 0);
   if (catalog !== undefined) {
     let cumulative = 0;
@@ -426,7 +715,23 @@ export function climateRegimeForYear(
   return 'neutral';
 }
 
-/** Returns the regime sequence for a multi-year run (mostly neutral anchors). */
+/** Maps a catalog climate regime onto the calibrated wet/normal/dry labels. */
+function climateToWeatherRegime(
+  regime: ClimateRegime | 'variable',
+): WeatherRegime {
+  if (regime === 'drought') return 'dry';
+  if (regime === 'wet') return 'wet';
+  return 'normal';
+}
+
+/** Maps a coherent wet/normal/dry label back onto a climate regime. */
+function weatherToClimateRegime(regime: WeatherRegime): ClimateRegime {
+  if (regime === 'dry') return 'drought';
+  if (regime === 'wet') return 'wet';
+  return 'neutral';
+}
+
+/** Returns a whiplash-suppressed regime sequence for a multi-year run. */
 export function climateRegimeSequence(
   seed: string,
   years: number,
@@ -435,11 +740,18 @@ export function climateRegimeSequence(
   if (!Number.isSafeInteger(years) || years < 0) {
     throw new RangeError('years must be a non-negative safe integer');
   }
-  const out: ClimateRegime[] = [];
+  const raw: ClimateRegime[] = [];
   for (let yearIndex = 0; yearIndex < years; yearIndex += 1) {
-    out.push(climateRegimeForYear(seed, yearIndex, catalog));
+    raw.push(climateRegimeForYear(seed, yearIndex, catalog));
   }
-  return out;
+  const labels = raw.map(climateToWeatherRegime);
+  const coherent = coherentRegimeSequence(labels);
+  return raw.map((regime, index) => {
+    const resolved = coherent[index];
+    return resolved === undefined || resolved === labels[index]
+      ? regime
+      : weatherToClimateRegime(resolved);
+  });
 }
 
 /** Duration bands and weather shifts for each deterministic regime. */
@@ -547,9 +859,9 @@ function climateRegimeStateForYear(
 }
 
 /**
- * Advances persisted multi-year climate state. Year zero stays absent so the
- * canonical opening state and opening hashes are unchanged; from year one the
- * regime is written once and rolled into bounded history when it expires.
+ * Advances persisted climate state. The scored year zero receives a real
+ * catalog-backed regime; successors are whiplash-suppressed and rolled into
+ * bounded history when they expire.
  */
 export function advanceClimateState(
   climate: ClimateState | undefined,
@@ -565,17 +877,35 @@ export function advanceClimateState(
       (active.endsYearIndex === clock.yearIndex && active.endsDay < clock.day)
     );
   if (activeStillRunning) return climate;
-  if (clock.yearIndex === 0 && active === undefined) return climate;
-  const nextRegime = climateRegimeStateForYear(seed, clock.yearIndex, catalog);
   const history =
     active === undefined
       ? (climate?.history ?? [])
       : [...(climate?.history ?? []), active].slice(-12);
+  const candidate = climateRegimeStateForYear(seed, clock.yearIndex, catalog);
+  const recentLabels = history
+    .slice(-2)
+    .map((record) => climateToWeatherRegime(record.kind));
+  const nextRegime = isWhiplashSequence([
+    ...recentLabels,
+    climateToWeatherRegime(candidate.kind),
+  ])
+    ? {
+        ...candidate,
+        kind: 'neutral' as const,
+        regimeId: 'climate-neutral',
+        precipitationMultiplier: 1,
+        temperatureDeltaC: 0,
+        growingSeasonShiftDays: 0,
+      }
+    : candidate;
   return {
     regime: nextRegime,
     ...(history.length === 0 ? {} : { history }),
     lastUpdateYearIndex: clock.yearIndex,
     lastUpdateDay: clock.day,
+    ...(climate?.enabledExtremePack === undefined
+      ? {}
+      : { enabledExtremePack: climate.enabledExtremePack }),
   };
 }
 
@@ -587,20 +917,41 @@ export function advanceClimateState(
  * the scheduler asserts invariants — keeps an expired regime from reaching
  * the scheduler on the tick that crosses a regime boundary.
  */
-export function createClimateSystem(catalog?: ClimateCatalog): TickSystem {
+export function createClimateSystem(
+  catalog?: ClimateCatalog,
+  options?: {
+    readonly workWindows?: boolean;
+    readonly enabledExtremePack?: readonly string[];
+  },
+): TickSystem {
   return {
     name: 'climate',
     run: (state, context) => {
       const seed =
         typeof context.seed === 'string' ? context.seed : 'farmbench';
+      let next = state;
+      if (
+        options?.workWindows !== false &&
+        next.extendedSystems?.workWindow === undefined
+      ) {
+        next = enableWorkWindows(next, seed);
+      }
+      const pack =
+        options?.enabledExtremePack ??
+        next.runConfig?.enabledExtremePack ??
+        DEFAULT_ENABLED_EXTREME_PACK;
       const climate = advanceClimateState(
-        state.climate,
-        state.clock,
+        next.climate === undefined
+          ? { enabledExtremePack: pack }
+          : next.climate.enabledExtremePack === undefined
+            ? { ...next.climate, enabledExtremePack: pack }
+            : next.climate,
+        next.clock,
         seed,
         catalog,
       );
-      if (climate === undefined || climate === state.climate) return state;
-      return { ...state, climate };
+      if (climate === undefined || climate === next.climate) return next;
+      return { ...next, climate };
     },
   };
 }
@@ -609,45 +960,83 @@ export function createClimateSystem(catalog?: ClimateCatalog): TickSystem {
 export function applyClimateRegime(
   weather: DailyWeather,
   regime: ClimateRegime,
+  seed?: string,
 ): DailyWeather {
   let tMinC = weather.tMinC;
   let tMaxC = weather.tMaxC;
   let precipMm = weather.precipMm;
   let et0Mm = weather.et0Mm;
+  let solarMj = weather.solarMj;
+  let windMs = weather.windMs;
   switch (regime) {
     case 'drought':
       tMinC += 0.5;
       tMaxC += 2;
       precipMm *= 0.35;
       et0Mm *= 1.25;
+      solarMj *= 1.15;
+      windMs *= 1.05;
       break;
     case 'wet':
       tMinC += 0.5;
       tMaxC -= 1;
       precipMm *= 1.45;
       et0Mm *= 0.9;
+      solarMj *= 0.7;
+      windMs *= 1.2;
       break;
     case 'heat':
       tMinC += 2;
       tMaxC += 4;
       precipMm *= 0.8;
       et0Mm *= 1.3;
+      solarMj *= 1.1;
       break;
     case 'cool':
       tMinC -= 2;
       tMaxC -= 3;
       precipMm *= 1.1;
       et0Mm *= 0.85;
+      solarMj *= 0.85;
+      windMs *= 1.15;
       break;
     case 'neutral':
       break;
   }
+  const resolvedSeed = seed ?? 'farmbench';
+  const month = weatherMonthForRunDay(weather.day);
+  const heatSpikeActive =
+    month >= 6 &&
+    month <= 8 &&
+    bernoulli(
+      HEAT_SPIKE_PROBABILITY,
+      resolvedSeed,
+      'weather',
+      weather.day,
+      'heat-spike',
+      0,
+    );
+  const heatSpikeC = heatSpikeActive
+    ? 5 + 4 * uniform(resolvedSeed, 'weather', weather.day, 'heat-spike', 1)
+    : 0;
+  tMaxC += heatSpikeC;
+  tMinC += heatSpikeC * 0.4;
   return {
     ...weather,
     tMinC: Math.round(tMinC * 10) / 10,
     tMaxC: Math.round(tMaxC * 10) / 10,
     precipMm: Math.max(0, Math.round(precipMm * 10) / 10),
     et0Mm: Math.max(0.1, Math.round(et0Mm * 10) / 10),
+    solarMj: Math.max(1, Math.round(solarMj * 10) / 10),
+    windMs: Math.max(0, Math.round(windMs * 10) / 10),
+    relativeHumidityPct:
+      seed === undefined
+        ? weather.relativeHumidityPct
+        : relativeHumidityForDay(seed, weather.day, {
+            tMinC,
+            tMaxC,
+            precipMm,
+          }),
   };
 }
 
@@ -663,7 +1052,7 @@ export interface FrostHarvestGate {
  * Forecast-aware harvest frost gate for tender crops (helper
  * only). Lifting frost-damaged tubers/beans/pods into the bin discounts the
  * grade instead of killing a stand, so the gate warns with an explicit
- * override and a bounded quality risk rather than blocking the pass. Shares
+ * override and a bounded quality risk rather than blocking the pass. Uses
  * the planting gate's tender list and 2 C trigger. Wiring into harvest
  * creation belongs to the harvest owner (seam request).
  */
@@ -899,23 +1288,6 @@ function persistentTemperatureOffset(
   return weightedOffset / Math.sqrt(weightSquared);
 }
 
-/** Samples a stable normal value for the requested simulation coordinates. */
-function persistentNormal(seed: string, day: number, phase: string): number {
-  let weightedValue = 0;
-  let weightSquared = 0;
-  let weight = 1;
-  for (
-    let offset = 0;
-    offset < TEMPERATURE_PERSISTENCE_DAYS && day - offset >= 1;
-    offset += 1
-  ) {
-    weightedValue += weight * normal(seed, 'weather', day - offset, phase, 0);
-    weightSquared += weight ** 2;
-    weight *= TEMPERATURE_PERSISTENCE;
-  }
-  return weightedValue / Math.sqrt(weightSquared);
-}
-
 /**
  * Applies a persisted multi-year climate regime record to one day of weather.
  * Missing fields default to neutral so partial regime records are safe.
@@ -927,21 +1299,52 @@ export function applyClimateRegimeState(
     readonly temperatureDeltaC?: number;
     readonly growingSeasonShiftDays?: number;
     readonly severity?: number;
+    readonly solarMultiplier?: number;
+    readonly windMultiplier?: number;
   },
+  seed?: string,
 ): DailyWeather {
   const precipMultiplier = Math.max(0, regime.precipitationMultiplier ?? 1);
   const tempDelta = Math.max(-15, Math.min(15, regime.temperatureDeltaC ?? 0));
   const severity = Math.max(0, Math.min(1, regime.severity ?? 1));
   const appliedDelta = tempDelta * severity;
   const appliedPrecip = 1 + (precipMultiplier - 1) * severity;
+  const appliedSolar = 1 + ((regime.solarMultiplier ?? 1) - 1) * severity;
+  const appliedWind = 1 + ((regime.windMultiplier ?? 1) - 1) * severity;
+  const resolvedSeed = seed ?? 'farmbench';
+  const month = weatherMonthForRunDay(weather.day);
+  const heatSpikeActive =
+    month >= 6 &&
+    month <= 8 &&
+    bernoulli(
+      HEAT_SPIKE_PROBABILITY,
+      resolvedSeed,
+      'weather',
+      weather.day,
+      'heat-spike',
+      0,
+    );
+  const heatSpikeC = heatSpikeActive
+    ? 5 + 4 * uniform(resolvedSeed, 'weather', weather.day, 'heat-spike', 1)
+    : 0;
+  const tMinC = weather.tMinC + appliedDelta * 0.5 + heatSpikeC * 0.4;
+  const tMaxC = weather.tMaxC + appliedDelta + heatSpikeC;
+  const precipMm = weather.precipMm * appliedPrecip;
   return {
     ...weather,
-    tMinC: Math.round((weather.tMinC + appliedDelta * 0.5) * 10) / 10,
-    tMaxC: Math.round((weather.tMaxC + appliedDelta) * 10) / 10,
-    precipMm: Math.max(
-      0,
-      Math.round(weather.precipMm * appliedPrecip * 10) / 10,
-    ),
+    tMinC: Math.round(tMinC * 10) / 10,
+    tMaxC: Math.round(tMaxC * 10) / 10,
+    precipMm: Math.max(0, Math.round(precipMm * 10) / 10),
+    solarMj: Math.max(1, Math.round(weather.solarMj * appliedSolar * 10) / 10),
+    windMs: Math.max(0, Math.round(weather.windMs * appliedWind * 10) / 10),
+    relativeHumidityPct:
+      seed === undefined
+        ? weather.relativeHumidityPct
+        : relativeHumidityForDay(seed, weather.day, {
+            tMinC,
+            tMaxC,
+            precipMm,
+          }),
   };
 }
 
@@ -955,157 +1358,72 @@ export function applyClimateRegimeState(
  */
 export function weatherForRunDay(input: {
   readonly seed: string;
-  readonly climate: ClimateState | undefined;
+  readonly climate?: ClimateState | undefined;
   readonly yearIndex: number;
   readonly day: number;
+  readonly climateCatalog?: ClimateCatalog | undefined;
 }): DailyWeather {
   const regional = dailyWeather(input.seed, input.day);
   const regime = input.climate?.regime;
-  if (regime === undefined) {
-    return applyClimateRegime(
-      regional,
-      climateRegimeForYear(input.seed, input.yearIndex),
-    );
-  }
-  return applyClimateRegimeState(regional, regime);
+  const applied =
+    regime === undefined
+      ? applyClimateRegime(
+          regional,
+          climateRegimeForYear(
+            input.seed,
+            input.yearIndex,
+            input.climateCatalog,
+          ),
+          input.seed,
+        )
+      : applyClimateRegimeState(
+          regional,
+          { ...regime, ...REGIME_SOLAR_WIND[regime.kind] },
+          input.seed,
+        );
+  const stormGust =
+    applied.precipMm >= 20
+      ? Math.max(
+          applied.windMs,
+          CONVECTIVE_WIND_THRESHOLD_MS +
+            4 * uniform(input.seed, 'weather', input.day, 'storm-gust', 0),
+        )
+      : applied.windMs;
+  return {
+    ...applied,
+    windMs: Math.round(stormGust * 10) / 10,
+  };
 }
 
-/** Shock types that can be stacked into a compound disaster campaign. */
-export type CompoundDisasterKind =
-  | 'derecho'
-  | 'flood'
-  | 'drought'
-  | 'heat_wave'
-  | 'power_outage'
-  | 'price_spike'
-  | 'fuel_shortage';
-
-/** One scheduled shock in a compound campaign. */
-export interface CompoundDisasterStep {
-  readonly kind: CompoundDisasterKind;
-  /** Days after campaign start when the shock lands. */
-  readonly offsetDays: number;
-  readonly durationDays: number;
-  /** Severity 0..1. */
-  readonly severity: number;
-  readonly note?: string;
-}
-
-/** A scripted multi-event crisis with phased recovery pressure. */
-export interface CompoundDisasterCampaign {
-  readonly id: string;
-  readonly name: string;
-  readonly steps: readonly CompoundDisasterStep[];
-}
-
-/** Built-in compound disaster campaigns, all provisional magnitudes. */
-export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
-  Record<string, CompoundDisasterCampaign>
+/** Regime-specific clear-sky and wind multipliers aligned with the shape table. */
+const REGIME_SOLAR_WIND: Readonly<
+  Record<
+    ClimateRegime | 'variable',
+    { readonly solarMultiplier: number; readonly windMultiplier: number }
+  >
 > = {
-  derecho_recovery: {
-    id: 'derecho_recovery',
-    name: 'Derecho, outage and market spike',
-    steps: [
-      {
-        kind: 'derecho',
-        offsetDays: 0,
-        durationDays: 1,
-        severity: 0.9,
-        note: 'wind and hail flatten crops and damage structures',
-      },
-      {
-        kind: 'power_outage',
-        offsetDays: 0,
-        durationDays: 3,
-        severity: 0.8,
-        note: 'grain fans, wells and shop tools lose power',
-      },
-      {
-        kind: 'flood',
-        offsetDays: 1,
-        durationDays: 2,
-        severity: 0.7,
-        note: 'debris and field flooding stall cleanup',
-      },
-      {
-        kind: 'price_spike',
-        offsetDays: 2,
-        durationDays: 7,
-        severity: 0.6,
-        note: 'scarcity bids up grain and inputs',
-      },
-    ],
-  },
-  wet_spring_chain: {
-    id: 'wet_spring_chain',
-    name: 'Wet spring, flood and replant squeeze',
-    steps: [
-      {
-        kind: 'flood',
-        offsetDays: 0,
-        durationDays: 4,
-        severity: 0.75,
-      },
-      {
-        kind: 'fuel_shortage',
-        offsetDays: 2,
-        durationDays: 5,
-        severity: 0.4,
-      },
-      {
-        kind: 'power_outage',
-        offsetDays: 3,
-        durationDays: 3,
-        severity: 0.6,
-        note: 'storm damage keeps the well pump and dryer dark',
-      },
-    ],
-  },
+  neutral: { solarMultiplier: 1, windMultiplier: 1 },
+  drought: { solarMultiplier: 1.15, windMultiplier: 1.05 },
+  wet: { solarMultiplier: 0.7, windMultiplier: 1.2 },
+  heat: { solarMultiplier: 1.1, windMultiplier: 0.9 },
+  cool: { solarMultiplier: 0.85, windMultiplier: 1.15 },
+  variable: { solarMultiplier: 1, windMultiplier: 1 },
 };
 
-/** Resolves a campaign's chronological shock windows from a start day. */
-export function compoundDisasterSchedule(
-  campaignId: string,
-  startDay = 1,
-): readonly {
-  readonly kind: CompoundDisasterKind;
-  readonly startDay: number;
-  readonly endDay: number;
-  readonly severity: number;
-  readonly note?: string;
-}[] {
-  if (!Number.isInteger(startDay) || startDay < 1 || startDay > 365) {
-    throw new RangeError('campaign start day must be an integer within 1-365');
+/** Gap between a run's mean daily solar and the Ames calibration anchor. */
+export function amesSolarAnchorGapForRun(seed: string): number {
+  let total = 0;
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+    total += dailyWeather(seed, day).solarMj;
   }
-  const campaign = COMPOUND_DISASTER_CAMPAIGNS[campaignId];
-  if (campaign === undefined) {
-    throw new RangeError(`unknown compound disaster campaign: ${campaignId}`);
-  }
-  return campaign.steps
-    .map((step) => ({
-      kind: step.kind,
-      startDay: startDay + step.offsetDays,
-      endDay: startDay + step.offsetDays + step.durationDays - 1,
-      severity: Math.max(0, Math.min(1, step.severity)),
-      ...(step.note === undefined ? {} : { note: step.note }),
-    }))
-    .sort(
-      (left, right) =>
-        left.startDay - right.startDay ||
-        compareCodeUnits(left.kind, right.kind),
-    );
+  return amesSolarAnchorGapMm(total / DAYS_PER_CROP_YEAR);
 }
 
-/** Shocks active on a given crop-year day. */
-export function activeCompoundDisasters(
-  campaignId: string,
-  startDay: number,
-  day: number,
-): ReturnType<typeof compoundDisasterSchedule> {
-  if (!Number.isInteger(day) || day < 1 || day > 365) {
-    throw new RangeError('day must be an integer within 1-365');
-  }
-  return compoundDisasterSchedule(campaignId, startDay).filter(
-    (step) => day >= step.startDay && day <= step.endDay,
-  );
-}
+export {
+  activeCompoundDisasters,
+  COMPOUND_DISASTER_CAMPAIGNS,
+  type CompoundDisasterCampaign,
+  type CompoundDisasterKind,
+  type CompoundDisasterStep,
+  compoundDisasterSchedule,
+} from './weather-compound-disasters.ts';

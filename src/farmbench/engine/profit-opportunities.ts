@@ -344,7 +344,9 @@ function opportunityAvailable(
       );
     case 'graze_cover_crop':
       return (
-        state.fields.some((field) => coverTerminationReady(field, state.clock)) &&
+        state.fields.some((field) =>
+          coverTerminationReady(field, state.clock),
+        ) &&
         state.livestock.some((herd) => RUMINANT_SPECIES.has(herd.speciesId))
       );
     case 'protected_structure':
@@ -444,7 +446,8 @@ function opportunityRelevance(
         ? 30
         : 0;
     case 'land_enterprise':
-      return (state.extendedSystems?.landEnterprises?.enrollments.length ?? 0) > 0
+      return (state.extendedSystems?.landEnterprises?.enrollments.length ?? 0) >
+        0
         ? 25
         : 0;
     case 'tax':

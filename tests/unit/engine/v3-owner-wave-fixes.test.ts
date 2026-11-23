@@ -3,23 +3,26 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { beneficialFieldFactor } from '../../../src/farmbench/engine/beneficials.ts';
 import { describeManagementZoneSeam } from '../../../src/farmbench/engine/crop-zones.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { raiseSecurityAlarm } from '../../../src/farmbench/engine/farm-security.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  DEFAULT_TILE_SYSTEM,
+  dailyTileDrainageMm,
+  drainageTrafficabilityGain,
+  effectiveDrainageCoefficientMmPerDay,
+  type FieldDrainage,
+  tileBlowoutProbability,
+} from '../../../src/farmbench/engine/tile-drainage.ts';
 import {
   controlledDrainageRetention,
   setDrainageBlocked,
 } from '../../../src/farmbench/engine/water-operations.ts';
 import {
-  dailyTileDrainageMm,
-  DEFAULT_TILE_SYSTEM,
-  drainageTrafficabilityGain,
-  effectiveDrainageCoefficientMmPerDay,
-  tileBlowoutProbability,
-  type FieldDrainage,
-} from '../../../src/farmbench/engine/tile-drainage.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatcher.ts';
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -81,7 +84,10 @@ describe('v3 owner-wave regression', () => {
 
   test('controlled outlets throttle drainage and blowout risk; blocked outlet is settable', () => {
     const free = drainage({ outletControl: 'free', outletSetDay: 1 });
-    const controlled = drainage({ outletControl: 'controlled', outletSetDay: 1 });
+    const controlled = drainage({
+      outletControl: 'controlled',
+      outletSetDay: 1,
+    });
     expect(effectiveDrainageCoefficientMmPerDay(free)).toBeGreaterThan(
       effectiveDrainageCoefficientMmPerDay(controlled),
     );
@@ -93,7 +99,12 @@ describe('v3 owner-wave regression', () => {
     );
     expect(controlledDrainageRetention(controlled, 20)).toBeGreaterThan(0);
     expect(
-      tileBlowoutProbability({ rainMm: 40, slopePct: 2, outletControl: 'controlled', outletSetDay: 1 }),
+      tileBlowoutProbability({
+        rainMm: 40,
+        slopePct: 2,
+        outletControl: 'controlled',
+        outletSetDay: 1,
+      }),
     ).toBeGreaterThan(tileBlowoutProbability({ rainMm: 40, slopePct: 2 }));
     const base = buildStartingState(catalog);
     const field = base.fields[0];
@@ -127,7 +138,9 @@ describe('v3 owner-wave regression', () => {
     };
     expect(
       beneficialFieldFactor(fieldWithRelease, base.clock, 'corn_rootworm'),
-    ).toBeLessThan(beneficialFieldFactor(fieldWithRelease, base.clock, 'gray_leaf_spot'));
+    ).toBeLessThan(
+      beneficialFieldFactor(fieldWithRelease, base.clock, 'gray_leaf_spot'),
+    );
   });
 
   test('fresh observation surfaces information-domain opportunities', () => {
@@ -157,7 +170,12 @@ describe('v3 owner-wave regression', () => {
     const first = raiseSecurityAlarm(base, 'F-001', base.clock, 'v3-ids');
     expect(first.ok).toBe(true);
     if (!first.ok) throw new TypeError('first alarm failed');
-    const second = raiseSecurityAlarm(first.state, 'F-001', base.clock, 'v3-ids');
+    const second = raiseSecurityAlarm(
+      first.state,
+      'F-001',
+      base.clock,
+      'v3-ids',
+    );
     expect(second.ok).toBe(true);
     if (!second.ok) throw new TypeError('second alarm failed');
     expect(second.data?.id).not.toBe(first.data?.id);

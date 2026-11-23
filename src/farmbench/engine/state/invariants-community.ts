@@ -48,8 +48,7 @@ export function assertCommunity(state: FarmState): void {
           neighbour.lastInteractionYearIndex < 0)) ||
       (neighbour.lastInteractionDay !== undefined &&
         (!Number.isSafeInteger(neighbour.lastInteractionDay) ||
-          neighbour.lastInteractionDay < 1 ||
-          neighbour.lastInteractionDay > 365))
+          neighbour.lastInteractionDay < 1))
     ) {
       throw new TypeError(`neighbour ${neighbour.id} is invalid`);
     }

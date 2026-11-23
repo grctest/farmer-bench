@@ -13,6 +13,15 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
+import {
+  COOL_TANK_COST_CENTS,
+  COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+  COOLER_SERVICE_COST_CENTS,
+  coolerForHerd,
+  type HerdCoolerState,
+  TANK_TEMP_TARGET_C,
+  tankDumpShare,
+} from '../../engine/dairy-operations.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -34,6 +43,7 @@ import {
   arrivalStandstill,
   disposalClock,
   LATE_DISPOSAL_FINE_CENTS,
+  recordFootbath,
   SHEAR_HEAT_RELIEF_MONTHS,
   shearingYield,
 } from '../../engine/livestock-husbandry.ts';
@@ -1200,6 +1210,159 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             ...(rehomeScope.tag === undefined ? {} : { tag: rehomeScope.tag }),
           },
         };
+      },
+    },
+  },
+  {
+    order: 94.4,
+    tool: {
+      name: 'dip_footbath',
+      domain: 'livestock',
+      action: 'dip_footbath',
+      phase: 'M/A/E',
+      description:
+        'Paid ruminant footbath. Writes a resettable stamp that clears the wet-weather lameness penalty for 21 days; without a recent bath sheep, beef and dairy herds take a nightly lameness health penalty.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd = state.livestock.find(
+          (candidate) => candidate.id === herdId,
+        );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const feeCents = 1_000;
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: feeCents },
+          };
+        }
+        const paid = payCost(
+          state,
+          `Footbath: ${herdId}`,
+          feeCents,
+          'veterinary',
+        );
+        return {
+          state: {
+            ...paid,
+            livestock: paid.livestock.map((candidate) =>
+              candidate.id === herdId
+                ? recordFootbath(candidate, state.clock)
+                : candidate,
+            ),
+          },
+          code: 'OK',
+          data: { herdId, costCents: feeCents },
+        };
+      },
+    },
+  },
+  {
+    order: 94.5,
+    tool: {
+      name: 'manage_dairy',
+      domain: 'livestock',
+      action: 'manage_dairy',
+      phase: 'M/A/E',
+      description:
+        'Bulk-tank cold chain: action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid restoration of cooling capacity), action=get_dairy_status (tank temperature, cooler capacity, graded dump share). Ambient heat warms the tank every tick unless the cooler removes it.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const action = stringArgAny(input, 'action', 'verb');
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd = state.livestock.find(
+          (candidate) =>
+            candidate.id === herdId && candidate.speciesId === 'dairy_cow',
+        );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        const cooler = coolerForHerd(
+          herd as HerdState & { cooler?: HerdCoolerState },
+        );
+        const tankTempC = herd.tankTempC ?? TANK_TEMP_TARGET_C;
+        if (action === 'cool_tank') {
+          if (state.finance.cashCents < COOL_TANK_COST_CENTS) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { requiredCents: COOL_TANK_COST_CENTS },
+            };
+          }
+          const paid = payCost(
+            state,
+            `Emergency tank cool-down: ${herdId}`,
+            COOL_TANK_COST_CENTS,
+            'utilities',
+          );
+          return {
+            state: {
+              ...paid,
+              livestock: paid.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? { ...candidate, tankTempC: TANK_TEMP_TARGET_C }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              herdId,
+              costCents: COOL_TANK_COST_CENTS,
+              tankTempC: TANK_TEMP_TARGET_C,
+            },
+          };
+        }
+        if (action === 'service_cooler') {
+          if (state.finance.cashCents < COOLER_SERVICE_COST_CENTS) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { requiredCents: COOLER_SERVICE_COST_CENTS },
+            };
+          }
+          const paid = payCost(
+            state,
+            `Bulk-tank cooler service: ${herdId}`,
+            COOLER_SERVICE_COST_CENTS,
+            'repairs',
+          );
+          return {
+            state: {
+              ...paid,
+              livestock: paid.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? {
+                      ...candidate,
+                      cooler: {
+                        capacityCPerTick: COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+                        working: true,
+                        lastServiceYearIndex: state.clock.yearIndex,
+                        lastServiceDay: state.clock.day,
+                      },
+                    }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: { herdId, costCents: COOLER_SERVICE_COST_CENTS },
+          };
+        }
+        if (action === 'get_dairy_status') {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              herdId,
+              tankTempC,
+              cooler,
+              dumpShare: tankDumpShare(tankTempC),
+            },
+          };
+        }
+        return { state, code: 'VALIDATION_ERROR', data: { action } };
       },
     },
   },

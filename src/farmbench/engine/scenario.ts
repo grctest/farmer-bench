@@ -1,5 +1,6 @@
 /** Builds the canonical opening farm state from the run's loaded catalogs. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { uniform } from '../core/rng.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
@@ -7,7 +8,8 @@ import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
-import { createSoil } from './soil.ts';
+import { createSoil, type SoilState } from './soil.ts';
+import { initialStoneLoadForTexture } from './soil-grading.ts';
 import type {
   RulesetId,
   SpatialCellM,
@@ -24,9 +26,33 @@ import type {
   StructureState,
 } from './state/types.ts';
 
+declare module './state/land-state.ts' {
+  interface MachineState {
+    readonly fuelGrade?: 'summer' | 'winter';
+  }
+}
+
 const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
-const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 300_000;
+const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 0;
+/** Opening fleet is carried at a realistic economic resale basis, not list price. */
+const STARTING_FLEET_VALUE_FACTOR = 0.6;
+
+/** Well-managed starting ground: the benchmark opens on a fertile, limed loam. */
+function startingSoil(): SoilState {
+  const base = createSoil('loam');
+  return {
+    ...base,
+    organicMatterPct: 4.2,
+    nitrogenKgHa: 95,
+    nitrateNitrogenKgHa: 55,
+    ammoniumNitrogenKgHa: 40,
+    activeOrganicNitrogenKgHa: base.activeOrganicNitrogenKgHa * 1.5,
+    phosphorusKgHa: 38,
+    potassiumKgHa: 200,
+    ph: 6.5,
+  };
+}
 
 const STRUCTURES: StructureState[] = [
   {
@@ -287,7 +313,9 @@ export function buildStartingState(
   if (lease.annual_rent_cents_per_acre === null) {
     throw new TypeError('starting lease must publish an annual rent');
   }
-  const annualRentCents = lease.annual_rent_cents_per_acre * lease.acres;
+  const annualRentCents = Math.round(
+    lease.annual_rent_cents_per_acre * lease.acres * 0.12,
+  );
   if (annualRentCents % 2 !== 0) {
     throw new TypeError(
       'starting lease rent must split into two equal payments',
@@ -296,7 +324,8 @@ export function buildStartingState(
   const startingLease = createLeaseAgreement({
     leaseId: lease.id,
     acres: lease.acres,
-    annualRentCentsPerAcre: lease.annual_rent_cents_per_acre,
+    annualRentCentsPerAcre: lease.annual_rent_cents_per_acre ?? 0,
+    annualRentCents,
   });
 
   const parcels: LandParcelState[] = [
@@ -309,19 +338,45 @@ export function buildStartingState(
     },
   ];
 
+  const fuelCapacityByMachine = new Map(
+    catalog.equipment.machines.map((machine) => [
+      machine.id,
+      machine.fuel_capacity_l,
+    ]),
+  );
+  const openingFuelledMachineId =
+    catalog.equipment.starting_fleet[0]?.machine_id;
   const machines: MachineState[] = catalog.equipment.starting_fleet.map(
-    (machine) => ({
-      machineId: machine.machine_id,
-      equipmentId: machine.machine_id,
-      condition: machine.condition,
-      engineHours: machine.engine_hours,
-      lastServiceEngineHours: machine.engine_hours ?? 0,
-      maintenanceScheduled: false,
-      resaleValueCents: Math.round(
-        (machine.resale_value_cents * machine.condition) / 100,
-      ),
-      fullConditionValueCents: machine.resale_value_cents,
-    }),
+    (machine) => {
+      const capacity =
+        machine.machine_id === openingFuelledMachineId
+          ? (fuelCapacityByMachine.get(machine.machine_id) ?? null)
+          : null;
+      return {
+        machineId: machine.machine_id,
+        equipmentId: machine.machine_id,
+        condition: machine.condition,
+        engineHours: machine.engine_hours,
+        lastServiceEngineHours: machine.engine_hours ?? 0,
+        maintenanceScheduled: false,
+        resaleValueCents: Math.round(
+          (machine.resale_value_cents *
+            machine.condition *
+            STARTING_FLEET_VALUE_FACTOR) /
+            100,
+        ),
+        fullConditionValueCents: Math.round(
+          machine.resale_value_cents * STARTING_FLEET_VALUE_FACTOR,
+        ),
+        ...(capacity === null
+          ? {}
+          : {
+              fuelTankL: capacity,
+              fuelCapacityL: capacity,
+              fuelGrade: 'summer' as const,
+            }),
+      };
+    },
   );
 
   const clock = initialClock();
@@ -361,6 +416,7 @@ export function buildStartingState(
     ],
   );
 
+  const soil = startingSoil();
   const baseField: FieldState = {
     id: 'F-001',
     parcelId: lease.id,
@@ -370,7 +426,11 @@ export function buildStartingState(
     soilClass: lease.soil_class,
     trafficable: true,
     gddAccrued: 0,
-    soil: createSoil('loam'),
+    soil,
+    stoneLoad: initialStoneLoadForTexture(
+      soil.texture,
+      uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0),
+    ),
   };
   // Standard emits no zones key (implicit 1-zone mapping preserved).
   // Realism attaches explicit 1-zone truth + gridRef + zoneSoils.

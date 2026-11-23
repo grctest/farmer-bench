@@ -60,6 +60,7 @@ import {
   type SoilState,
   type SoilUpdate,
   updateSoil,
+  waterFilledPoreSpace,
   waterStress,
 } from './soil.ts';
 import {
@@ -72,11 +73,11 @@ import { waterloggingStressFactor } from './yield.ts';
 
 // @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /** N burn trigger: soil N above this multiple of total N demand scorches. */
-export const N_BURN_RATIO_TRIGGER = 2.5;
+export const N_BURN_RATIO_TRIGGER = 1.4;
 /** N burn floor: quality never burns below this via N alone. */
 export const N_BURN_FLOOR = 0.3;
 /** N burn slope per unit of excess ratio above the trigger. */
-export const N_BURN_SLOPE = 0.2;
+export const N_BURN_SLOPE = 0.25;
 /** P/K burn trigger multiple of total demand (legacy provisional). */
 export const PK_BURN_RATIO_TRIGGER = 10;
 /** P/K burn floor (lighter than N). */
@@ -214,6 +215,8 @@ export interface ZoneApplicationLogEntry {
   readonly reiUntilTick?: number;
   readonly moa?: string;
   readonly depositLPerAcre?: number;
+  readonly driftLossFactor?: number;
+  readonly downwindDepositLPerAcre?: number;
 }
 
 /** Six accumulators sampled per tick, closed to q_day at Night. */
@@ -448,6 +451,20 @@ export function waterloggingFactorForCell(
   return drainedWaterloggingFactor(saturation, drainage);
 }
 
+/**
+ * Live per-cell waterlogging from the cell's dynamic water-filled pore space
+ * (plus any transient ponding), routed through the same tile relief curve.
+ * This replaces the static saturation constant at the realism gate.
+ */
+export function waterloggingFactorForSoilCell(
+  soil: SoilState,
+  drainage?: FieldDrainage,
+  pondedWaterMm = 0,
+): number {
+  const wfps = waterFilledPoreSpace(soil, pondedWaterMm);
+  return waterloggingFactorForCell(wfps, drainage);
+}
+
 /** Per-cell water stress (0 = no stress), same helper as the field path. */
 export function waterStressForCell(soil: SoilState): number {
   return waterStress(soil);
@@ -524,6 +541,65 @@ export function applyFertilizerToZones(
 }
 
 /* ---------------- Spray per cell/zone ----------------------------------- */
+
+/** Structured wind-driven drift transport for one spray pass. */
+export interface SprayDriftTransport {
+  readonly driftLossFactor: number;
+  readonly downwindDepositLPerAcre: number;
+  readonly driftRisk: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Drift transport from the live wind speed rather than a caller-supplied
+ * constant. Higher wind and boom height increase off-target loss; distance to
+ * a sensitive receptor increases exposure but reduces delivered downwind load.
+ * Feeds the per-cell deposit and the neighbour-drift complaint seam.
+ */
+export function sprayDriftTransport(input: {
+  readonly windMs: number;
+  readonly rateLPerAcre: number;
+  readonly distanceToSensitiveM?: number;
+  readonly boomHeightM?: number;
+  readonly dropletDriftProne?: boolean;
+}): SprayDriftTransport {
+  if (!Number.isFinite(input.windMs) || input.windMs < 0) {
+    throw new RangeError('wind speed must be finite and non-negative');
+  }
+  if (!Number.isFinite(input.rateLPerAcre) || input.rateLPerAcre < 0) {
+    throw new RangeError('spray rate must be finite and non-negative');
+  }
+  const windShare = Math.max(0, Math.min(0.65, (input.windMs - 3) / 12));
+  const height = Math.max(
+    0.8,
+    1 + Math.max(0, (input.boomHeightM ?? 0.5) - 0.5) * 0.4,
+  );
+  const prone = input.dropletDriftProne === true ? 1.25 : 1;
+  const distance = Math.max(
+    0,
+    input.distanceToSensitiveM === undefined
+      ? 1
+      : 1 / (1 + Math.max(0, input.distanceToSensitiveM) / 25),
+  );
+  const driftLossFactor = Math.max(
+    0,
+    Math.min(0.75, windShare * height * prone * (0.4 + 0.6 * distance)),
+  );
+  const warnings: string[] = [];
+  if (input.windMs > 8) {
+    warnings.push('spray_stop:wind_above_8_ms_drift_risk');
+  }
+  if (input.distanceToSensitiveM !== undefined && distance > 0.5) {
+    warnings.push('spray_setback:sensitive_receptor_downwind');
+  }
+  return {
+    driftLossFactor: Math.round(driftLossFactor * 1000) / 1000,
+    downwindDepositLPerAcre:
+      Math.round(input.rateLPerAcre * driftLossFactor * 1000) / 1000,
+    driftRisk: Math.round(driftLossFactor * distance * 1000) / 1000,
+    warnings,
+  };
+}
 
 /**
  * Deposit raster value: rate × calibration × setup × drift retention.
@@ -700,6 +776,15 @@ export function applySprayToZones(
   const targets = new Set(input.targetZoneIds);
   const setupFactor = sprayerCoverageFactor({});
   const scoutingFactor = scoutingEfficacyFactor(input.scouted ?? true);
+  const driftTransport =
+    input.driftLossFactor === undefined && input.windMs !== undefined
+      ? sprayDriftTransport({
+          windMs: input.windMs,
+          rateLPerAcre: input.rateLPerAcre,
+        })
+      : null;
+  const driftLossFactor =
+    input.driftLossFactor ?? driftTransport?.driftLossFactor;
   const next = zones.map((zone) => {
     if (!targets.has(zone.id)) return zone;
     const outcome = sprayOutcomeForCell({
@@ -709,9 +794,7 @@ export function applySprayToZones(
         ? {}
         : { calibrationErrorPct: input.calibrationErrorPct }),
       setupFactor,
-      ...(input.driftLossFactor === undefined
-        ? {}
-        : { driftLossFactor: input.driftLossFactor }),
+      ...(driftLossFactor === undefined ? {} : { driftLossFactor }),
       seedbank: zone.weedSeedbank ?? 0.15,
       cropId: input.cropId ?? 'corn',
       ...(input.tool === undefined ? {} : { tool: input.tool }),
@@ -761,9 +844,7 @@ export function applySprayToZones(
         ? {}
         : { calibrationErrorPct: input.calibrationErrorPct }),
       setupFactor,
-      ...(input.driftLossFactor === undefined
-        ? {}
-        : { driftLossFactor: input.driftLossFactor }),
+      ...(driftLossFactor === undefined ? {} : { driftLossFactor }),
     });
     void zone;
     return {
@@ -785,6 +866,12 @@ export function applySprayToZones(
         : { reiUntilTick: reiUntilTickFromHours(input.day * 4, 12) }),
       moa: moaForProduct(input.productId),
       depositLPerAcre: Math.round(deposit * 1000) / 1000,
+      ...(driftTransport === null
+        ? {}
+        : {
+            driftLossFactor: driftTransport.driftLossFactor,
+            downwindDepositLPerAcre: driftTransport.downwindDepositLPerAcre,
+          }),
     };
   });
   return { zones: next, log };

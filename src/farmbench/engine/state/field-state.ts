@@ -12,6 +12,7 @@ import type {
   ZonePlot,
 } from '../spatial-nutrients-spray-health.ts';
 import type { FieldDrainage } from '../tile-drainage.ts';
+import type { FieldWeatherProfile } from '../weather.ts';
 import type {
   LimeIncorporationState,
   ProteinInputState,
@@ -191,6 +192,12 @@ export interface FieldState {
   /** Last digestate application, for bounded reporting. */
   readonly lastDigestateDay?: number;
   readonly lastDigestateYearIndex?: number;
+  /** Per-field microclimate profile; absent fields keep neutral weather. */
+  readonly microclimate?: FieldWeatherProfile;
+  /** Realized field rain over the last one and two days, and the season. */
+  readonly rainMmLast24h?: number;
+  readonly rainMmLast48h?: number;
+  readonly seasonPrecipMm?: number;
 }
 
 /** Published whole-field tillage strategies. */

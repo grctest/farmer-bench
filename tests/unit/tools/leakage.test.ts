@@ -256,7 +256,10 @@ describe('observation leakage', () => {
 
     const observation = buildObservation({ ...run.state, events });
 
-    expect(observation.alerts).toHaveLength(20);
+    expect(
+      observation.alerts.filter((alert) => alert.id.startsWith('event:')),
+    ).toHaveLength(20);
+    expect(observation.alerts.length).toBeGreaterThanOrEqual(20);
     expect(observation.activity.events).toHaveLength(20);
   });
 });

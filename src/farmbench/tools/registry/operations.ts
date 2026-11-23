@@ -478,7 +478,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
-        if (lotId.length === 0 || lot === undefined) {
+        if (lotId.length > 0 && lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
         }
         const grainTemperatureC =

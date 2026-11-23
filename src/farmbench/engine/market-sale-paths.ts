@@ -126,7 +126,9 @@ export function settledLotPriceCents(
         ? price
         : Math.max(
             1,
-            Math.round(price * reputationPriceMultiplier(input.counterpartyScore)),
+            Math.round(
+              price * reputationPriceMultiplier(input.counterpartyScore),
+            ),
           );
     const penalty = input.deliveryMissPenaltyCents ?? 0;
     const perUnitPenalty =

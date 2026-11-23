@@ -1,0 +1,32 @@
+{
+  "envelope": {
+    "code": "QUEUED",
+    "status": "queued",
+    "dataWorkOrderStatus": "queued",
+    "dataQueuedReason": "MACHINE_BUSY",
+    "phaseClosed": {
+      "reason": "round_budget_exhausted",
+      "nextPhase": "afternoon"
+    },
+    "roundsUsed": 5,
+    "stateHash": "e7e281d16ce0fd4c4a403acd4629a83cb781546476a993d4dc7002647282bb50"
+  },
+  "persisted": {
+    "stateHash": "e7e281d16ce0fd4c4a403acd4629a83cb781546476a993d4dc7002647282bb50",
+    "status": "active",
+    "machineId": "chisel_plow_12ft",
+    "operatorId": "W-1",
+    "pausedReason": null,
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "ticks": 1
+    }
+  },
+  "mismatch": {
+    "envelopeSaysQueued": true,
+    "persistedIsActive": true,
+    "stateHashMatches": true
+  }
+}

@@ -540,8 +540,10 @@ describe('§B acceptance: half-field burn diverges in-tick', () => {
     }
     // Tick a full second day under the burn: day 1 mixed clean/burnt
     // accumulators (alloc precedes the burn), day 2 is pure burn, so the
-    // asserted Night close carries the undiluted per-cell mechanism.
+    // asserted Night close carries the undiluted per-cell mechanism. Mark the
+    // chunks explicitly so the burn is evaluated even on a dry second day.
     for (let tickIndex = 0; tickIndex < 7; tickIndex += 1) {
+      if (tickIndex === 3) entry.dirty.markAll();
       current = runTick(current, tickSystems(), { seed: SEED });
     }
     const stats = lastGridTickStats();

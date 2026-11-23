@@ -10,6 +10,7 @@
 import {
   checkRotation,
   grazePaddock,
+  paddockWaterShare,
   restPaddock as restGrazingPaddock,
 } from '../../engine/grazing.ts';
 import {
@@ -19,6 +20,7 @@ import {
   HOUSING_FULL,
   type PaddockState as HousingPaddockState,
   type HousingState,
+  herdHousingSeams,
   housingOccupancy,
   isFenceDown,
   isHousingKind,
@@ -29,6 +31,7 @@ import {
   FAILED_BARN_CAPACITY_LOSS_HEAD,
   failedInfrastructureCount,
 } from '../../engine/infrastructure-assets.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -39,6 +42,12 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+type WaterPaddock = HousingPaddockState & { readonly waterHeated?: boolean };
+
+function waterHeatedOf(paddock: HousingPaddockState): boolean {
+  return (paddock as WaterPaddock).waterHeated === true;
+}
 
 function grazingPaddockFor(paddock: HousingPaddockState) {
   return {
@@ -51,7 +60,7 @@ function grazingPaddockFor(paddock: HousingPaddockState) {
     residualCm: paddock.residualCm ?? 12,
     parasiteLoad: paddock.parasiteLoad ?? 0,
     fenceOk: paddock.fenceOk ?? true,
-    waterHeated: false,
+    waterHeated: waterHeatedOf(paddock),
   };
 }
 
@@ -279,13 +288,31 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
       },
     };
   }
+  const seams = herdHousingSeams(
+    housing.kind,
+    (input['heated'] as boolean | undefined) === true ||
+      (input['waterHeated'] as boolean | undefined) === true,
+  );
   const livestock = state.livestock.map((herd, index) =>
-    index === found.index ? { ...herd, housingId: housing.id } : herd,
+    index === found.index
+      ? {
+          ...herd,
+          housingId: housing.id,
+          housing: seams.housing,
+          shelterKind: seams.shelterKind,
+        }
+      : herd,
   );
   return {
     state: { ...state, livestock },
     code: 'OK',
-    data: { herdId, housingId: housing.id, head: found.herd.head },
+    data: {
+      herdId,
+      housingId: housing.id,
+      head: found.herd.head,
+      housing: seams.housing,
+      shelterKind: seams.shelterKind,
+    },
   };
 }
 
@@ -394,13 +421,17 @@ function invokeRotatePasture(
     };
   }
   const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
-  const graze = grazePaddock(grazingDestination, {
-    head: found.herd.head,
-    auPerHead,
-    dailyForageKgPerAu:
-      dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
-    days: 1,
-  });
+  const graze = grazePaddock(
+    grazingDestination,
+    {
+      head: found.herd.head,
+      auPerHead,
+      dailyForageKgPerAu:
+        dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
+      days: 1,
+    },
+    { tMinC, waterHeated: waterHeatedOf(destination) },
+  );
   const grazed: HousingPaddockState = {
     ...destination,
     restDays: graze.paddock.restDays,
@@ -435,6 +466,10 @@ function invokeRotatePasture(
       forageKgHa: grazed.forageKgHa,
       intakeKg: graze.intakeKg,
       overgrazed: graze.overgrazed,
+      drinkableWaterShare: paddockWaterShare({
+        tMinC,
+        waterHeated: waterHeatedOf(destination),
+      }),
     },
   };
 }
@@ -457,7 +492,16 @@ function invokeCheckRotation(
     ? {
         state,
         code: 'OK',
-        data: { paddockId, canRotate: true, restDays: paddock.restDays },
+        data: {
+          paddockId,
+          canRotate: true,
+          restDays: paddock.restDays,
+          waterHeated: waterHeatedOf(paddock),
+          drinkableWaterShare: paddockWaterShare({
+            tMinC,
+            waterHeated: waterHeatedOf(paddock),
+          }),
+        },
       }
     : {
         state,
@@ -493,13 +537,17 @@ function invokeGrazePaddock(
   }
   const days = numberArg(input, 'days', 1);
   const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
-  const graze = grazePaddock(grazingPaddockFor(paddock), {
-    head: found.herd.head,
-    auPerHead,
-    dailyForageKgPerAu:
-      dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
-    days: Number.isSafeInteger(days) && days > 0 ? days : 1,
-  });
+  const graze = grazePaddock(
+    grazingPaddockFor(paddock),
+    {
+      head: found.herd.head,
+      auPerHead,
+      dailyForageKgPerAu:
+        dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
+      days: Number.isSafeInteger(days) && days > 0 ? days : 1,
+    },
+    { tMinC, waterHeated: waterHeatedOf(paddock) },
+  );
   const paddocks = [...(state.paddocks ?? [])];
   paddocks[paddockIndex] = {
     ...paddock,
@@ -518,6 +566,88 @@ function invokeGrazePaddock(
       demandKg: graze.demandKg,
       overgrazed: graze.overgrazed,
     },
+  };
+}
+
+/** Priced paddock-water heater: makes the rotation heater escape reachable. */
+function invokeHeatPaddockWater(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  const index = (state.paddocks ?? []).findIndex(
+    (paddock) => paddock.id === paddockId,
+  );
+  if (index < 0 || paddockId.length === 0) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const costCents = 2_500;
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { requiredCents: costCents },
+    };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Paddock trough heater: ${paddockId}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  const paddocks = (state.paddocks ?? []).map((paddock, candidateIndex) =>
+    candidateIndex === index
+      ? ({ ...paddock, waterHeated: true } as HousingPaddockState)
+      : paddock,
+  );
+  return {
+    state: {
+      ...state,
+      paddocks,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    code: 'OK',
+    data: { paddockId, costCents, waterHeated: true },
+  };
+}
+
+/** Assigns real pasture acres to a field so grazing/regrowth paths can run. */
+function invokeAssignPasture(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const acres = numberArg(
+    input,
+    'acres',
+    numberArg(input, 'pastureAcres', numberArg(input, 'pasture_acres', 0)),
+  );
+  if (!Number.isFinite(acres) || acres < 0 || acres > 100_000) {
+    return { state, code: 'VALIDATION_ERROR', data: { fieldId, acres } };
+  }
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+  }
+  const forageKgHa = field.forageKgHa ?? (acres > 0 ? 1_200 : 0);
+  const fields = state.fields.map((candidate) =>
+    candidate.id === fieldId
+      ? { ...candidate, pastureAcres: acres, forageKgHa }
+      : candidate,
+  );
+  return {
+    state: { ...state, fields },
+    code: 'OK',
+    data: { fieldId, pastureAcres: acres, forageKgHa },
   };
 }
 
@@ -606,6 +736,30 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Graze a paddock with one herd for one or more days; gates on fence, water and rest, depletes forage and reports overgrazing.',
       invoke: (state, args) => invokeGrazePaddock(state, args),
+    },
+  },
+  {
+    order: 81.9,
+    tool: {
+      name: 'heat_paddock_water',
+      domain: 'livestock',
+      action: 'heat_paddock_water',
+      phase: 'M/A/E',
+      description:
+        'Pay for a paddock trough heater so hard-frozen water stays drinkable and the rotation water-freeze gate passes.',
+      invoke: (state, args) => invokeHeatPaddockWater(state, args),
+    },
+  },
+  {
+    order: 82,
+    tool: {
+      name: 'assign_pasture',
+      domain: 'livestock',
+      action: 'assign_pasture',
+      phase: 'M/A/E',
+      description:
+        'Assign pasture acres to a field (and seed standing forage) so nightly regrowth, grazing debit and stocking pressure actually run.',
+      invoke: (state, args) => invokeAssignPasture(state, args),
     },
   },
 ];

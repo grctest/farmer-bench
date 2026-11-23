@@ -1,5 +1,6 @@
 /** Models pest pressure, crop risk, and the effects of pest-control actions. */
 import { resistanceFactorAfterSpray } from './application-constraints.ts';
+import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 export interface PestPressure {
   readonly weeds: number;
   readonly insects: number;
@@ -246,7 +247,7 @@ export function leafWetnessHours(input: {
     throw new RangeError('humidity must be between 0 and 100');
   }
   const rainHours = Math.min(24, input.precipMm * 2.5);
-  const humidity = (input.humidityPct ?? 65) / 100;
+  const humidity = (input.humidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT) / 100;
   const dewGap = Math.max(0, 12 - input.tMinC);
   const dewHours = Math.min(10, dewGap * humidity * 1.5);
   return Math.max(0, Math.min(24, Math.max(rainHours, dewHours)));
@@ -430,6 +431,7 @@ export function pestDailyGrowth(input: {
   readonly tMaxC: number;
   readonly precipMm: number;
   readonly susceptibleStage: boolean;
+  readonly humidityPct?: number | undefined;
   readonly rotationPressure?: number;
   readonly daysPlanted?: number;
 }): number {
@@ -455,6 +457,9 @@ export function pestDailyGrowth(input: {
               precipMm: input.precipMm,
               tMinC: input.tMinC,
               tMaxC: input.tMaxC,
+              ...(input.humidityPct === undefined
+                ? {}
+                : { humidityPct: input.humidityPct }),
             }) -
               (input.profile.leafWetnessThresholdHours ?? 12) * 0.5) /
               Math.max(1, input.profile.leafWetnessThresholdHours ?? 12),

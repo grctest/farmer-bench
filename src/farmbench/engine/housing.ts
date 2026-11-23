@@ -37,6 +37,32 @@ export const HOUSING_KINDS: readonly HousingKind[] = [
   'pen',
 ];
 
+/** Reconciled herd seams derived from a housing facility kind. */
+export interface HerdHousingSeams {
+  /** Ration heating / fox-raid seam ('confined' | 'range'). */
+  readonly housing: 'confined' | 'range';
+  /** Thermal-relief and cold-wet seam ('open' | 'windbreak' | 'shelter' | 'barn'). */
+  readonly shelterKind: 'open' | 'windbreak' | 'shelter' | 'barn';
+}
+
+/**
+ * One reconciled view of the three previously disconnected housing seams:
+ * moving stock into a barn now changes ration heating, wind/cold relief and
+ * fox-raid exposure together. `heated` marks a barn/paddock with a paid heater.
+ */
+export function herdHousingSeams(
+  kind: HousingKind,
+  heated = false,
+): HerdHousingSeams {
+  if (kind === 'freerange' || kind === 'pasture') {
+    return { housing: 'range', shelterKind: heated ? 'shelter' : 'open' };
+  }
+  if (kind === 'pen') {
+    return { housing: 'confined', shelterKind: heated ? 'barn' : 'windbreak' };
+  }
+  return { housing: 'confined', shelterKind: 'barn' };
+}
+
 /** Error codes owned by the housing tools. */
 export const HOUSING_FULL = 'HOUSING_FULL';
 /** Shared fence down constant used across housing calculations. */

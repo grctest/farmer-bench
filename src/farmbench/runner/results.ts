@@ -88,6 +88,7 @@ const NavBreakdownSchema = Type.Object(
     automationAssets: Type.Optional(MoneySchema),
     sensors: Type.Optional(MoneySchema),
     waterRights: Type.Optional(MoneySchema),
+    environmentalQuality: Type.Optional(MoneySchema),
     termLoanDebt: MoneySchema,
     debt: MoneySchema,
     obligations: MoneySchema,
@@ -1274,7 +1275,8 @@ function validateNavBreakdown(
     (breakdown.coopEquity ?? 0) +
     (breakdown.automationAssets ?? 0) +
     (breakdown.sensors ?? 0) +
-    (breakdown.waterRights ?? 0) -
+    (breakdown.waterRights ?? 0) +
+    (breakdown.environmentalQuality ?? 0) -
     breakdown.debt -
     breakdown.obligations;
   if (

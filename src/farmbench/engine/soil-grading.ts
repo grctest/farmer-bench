@@ -95,10 +95,13 @@ export function compactionUplift(input: {
   readonly tyrePressureKpa?: number;
   readonly trafficLaneId?: string;
   readonly saturation: number;
+  /** Live dynamic water-filled pore space; falls back to static saturation. */
+  readonly waterFilledPoreSpace?: number;
 }): number {
   const weightKg = Math.max(0, Math.min(20_000, input.implementWeightKg ?? 0));
   const pressureKpa = input.tyrePressureKpa ?? 0;
-  const wet = input.saturation > 0.85;
+  const wetness = input.waterFilledPoreSpace ?? input.saturation;
+  const wet = wetness > 0.85;
   const weightTerm = Math.min(1, weightKg / 20_000) * (wet ? 0.1 : 0.03);
   const pressureTerm =
     pressureKpa <= 0
@@ -113,6 +116,57 @@ export function compactionUplift(input: {
       ? base * 0.5
       : base;
   return Math.max(0, Math.min(0.25, Math.round(confined * 10_000) / 10_000));
+}
+
+/**
+ * Yield drag from field compaction. Compaction is written by tillage/planting
+ * work and now reaches the quality fold: a badly smeared field loses up to 25%.
+ */
+export function compactionYieldFactor(compaction: number): number {
+  if (!Number.isFinite(compaction)) {
+    throw new RangeError('compaction must be finite');
+  }
+  return Math.max(0.75, 1 - Math.max(0, Math.min(1, compaction)) * 0.6);
+}
+
+/** Relative stone risk by texture for the seeded opening load. */
+const STONE_RISK_BY_TEXTURE: Readonly<Record<string, number>> = {
+  sand: 0.9,
+  sandy_loam: 0.7,
+  loam: 0.45,
+  silt_loam: 0.5,
+  clay_loam: 0.35,
+  clay: 0.2,
+};
+
+/**
+ * Derives the bounded 0..3 field stone load from texture and one seeded draw.
+ * Gives the stone dockage/damage/stone_pick tree a real production source
+ * without changing any catalog file.
+ */
+export function initialStoneLoadForTexture(
+  texture: string,
+  seededDraw01 = 0.5,
+): number {
+  if (!Number.isFinite(seededDraw01) || seededDraw01 < 0 || seededDraw01 >= 1) {
+    throw new RangeError('stone draw must be in [0, 1)');
+  }
+  const risk = STONE_RISK_BY_TEXTURE[texture.trim()] ?? 0.45;
+  return Math.max(
+    0,
+    Math.min(3, Math.floor((risk * 0.6 + seededDraw01 * 0.4) * 4)),
+  );
+}
+
+/** Settlement quality factor for a stony field (root crops pay the full dockage). */
+export function stoneQualityFactor(
+  stoneLoad: number | undefined,
+  cropId?: string,
+): number {
+  const dockage = stoneBruiseDockagePct(stoneLoad);
+  const sensitivity =
+    cropId !== undefined && STONE_SENSITIVE_CROPS.has(cropId) ? 1.5 : 1;
+  return Math.max(0.7, 1 - dockage * sensitivity);
 }
 
 /** Root crops whose lifters and buyers punish stony seedbeds. */
@@ -135,6 +189,8 @@ export function stoneDamageProbability(stoneLoad: number | undefined): number {
 
 /** Seasons before lime without a re-test goes stale (provisional). */
 export const LIME_STALE_SEASONS = 3;
+/** Absolute-day equivalent of the staleness window, reachable in a 365-day run. */
+export const LIME_STALE_DAYS = LIME_STALE_SEASONS * 365;
 
 /** Structured lime staleness input exchanged between soil grading callers. */
 export interface LimeStalenessInput {
@@ -145,6 +201,8 @@ export interface LimeStalenessInput {
   readonly lastSoilTestDay?: number;
   readonly clockYearIndex: number;
   readonly clockDay: number;
+  /** Absolute-day staleness override; defaults to LIME_STALE_DAYS. */
+  readonly staleAfterDays?: number;
 }
 
 /** Structured lime staleness exchanged between soil grading callers. */
@@ -170,17 +228,18 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
   );
   const appliedOrdinal = appliedYear * 365 + appliedDay;
   const clockOrdinal = input.clockYearIndex * 365 + input.clockDay;
+  const daysSinceApplication = Math.max(0, clockOrdinal - appliedOrdinal);
+  const staleAfterDays = input.staleAfterDays ?? LIME_STALE_DAYS;
+  const pastWindow =
+    daysSinceApplication >= staleAfterDays ||
+    seasonsSinceApplication >= LIME_STALE_SEASONS;
   const hasRetest =
     input.lastSoilTestYearIndex !== undefined &&
     input.lastSoilTestDay !== undefined &&
     input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay >
       appliedOrdinal &&
     input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay <= clockOrdinal;
-  if (
-    input.status === undefined ||
-    input.status === 'none' ||
-    seasonsSinceApplication < LIME_STALE_SEASONS
-  ) {
+  if (input.status === undefined || input.status === 'none' || !pastWindow) {
     return {
       stale: false,
       ceilingDragRetained: false,
@@ -205,4 +264,34 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
     seasonsSinceApplication,
     reason: 'lime_applied_three_seasons_ago_without_retest',
   };
+}
+
+/** Yield drag retained when stale lime's pH correction is no longer trusted. */
+export function limeStalenessYieldFactor(staleness: LimeStaleness): number {
+  return staleness.ceilingDragRetained ? 0.97 : 1;
+}
+
+/** Structured grading quality input exchanged between settlement callers. */
+export interface SoilGradingQualityInput {
+  readonly soilClass: string | undefined;
+  readonly compaction: number;
+  readonly stoneLoad: number | undefined;
+  readonly cropId?: string;
+  readonly lime?: LimeStaleness;
+}
+
+/**
+ * One bounded factor combining the parcel class ceiling, the compaction drag,
+ * the stone dockage and retained stale-lime drag. Additive to the existing
+ * per-effect settlement paths; gives each grading lever a yield consequence.
+ */
+export function soilGradingQualityFactor(
+  input: SoilGradingQualityInput,
+): number {
+  return (
+    soilClassYieldMultiplier(input.soilClass) *
+    compactionYieldFactor(input.compaction) *
+    stoneQualityFactor(input.stoneLoad, input.cropId) *
+    (input.lime === undefined ? 1 : limeStalenessYieldFactor(input.lime))
+  );
 }

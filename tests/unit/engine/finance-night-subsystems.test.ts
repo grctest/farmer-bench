@@ -42,14 +42,14 @@ describe('finance night subsystems', () => {
 
   test('household draw deducts the nightly share of the monthly draw', async () => {
     const run = await createRun({ seed: 'finance-household' });
-    const expected = Math.round(
-      run.state.finance.householdDrawCentsPerMonth / 30,
-    );
+    const state = {
+      ...run.state,
+      finance: { ...run.state.finance, householdDrawCentsPerMonth: 300_000 },
+    };
+    const expected = Math.round(state.finance.householdDrawCentsPerMonth / 30);
     expect(expected).toBeGreaterThan(0);
-    const after = householdDrawNight(run.state, nightCtx(run.state, 12));
-    expect(run.state.finance.cashCents - after.finance.cashCents).toBe(
-      expected,
-    );
+    const after = householdDrawNight(state, nightCtx(state, 12));
+    expect(state.finance.cashCents - after.finance.cashCents).toBe(expected);
   });
 
   test('payroll and off-day settlement are strict no-ops without dues', async () => {

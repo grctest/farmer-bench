@@ -984,8 +984,8 @@ describe('todo v3 contracts', () => {
       },
       listModels: () =>
         Promise.resolve([
-          { id: 'model-a', contextTokens: 1_000_000, supportsTools: true },
-          { id: 'model-b', contextTokens: 1_000_000, supportsTools: true },
+          { id: 'model-a', contextTokens: 2_000_000, supportsTools: true },
+          { id: 'model-b', contextTokens: 2_000_000, supportsTools: true },
         ]),
       preflight: () =>
         Promise.resolve({ ok: true, provider: 'limited', message: 'ok' }),

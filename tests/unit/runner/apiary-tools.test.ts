@@ -2,6 +2,15 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  calibratedVarroaEfficacy,
+  calibratedVarroaTreatmentCentsPerHive,
+} from '../../../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  apiaryWithdrawalActive,
+  lotHoldActive,
+  residueTestRequired,
+} from '../../../src/farmbench/engine/food-safety.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   manageBees,
@@ -231,6 +240,8 @@ describe('apiary tools', () => {
     expect(treated.code).toBe('OK');
     expect(treated.data).toMatchObject({
       treatmentCostCents: 800,
+      calibratedTreatmentCostCents: calibratedVarroaTreatmentCentsPerHive(),
+      calibratedEfficacyPct: Math.round(calibratedVarroaEfficacy() * 100),
       treatmentDays: 42,
       withdrawalDays: 56,
       discardedHoneyKg: 2,
@@ -268,7 +279,21 @@ describe('apiary tools', () => {
         immediateKnockdownApplied: false,
       },
       honeyWithdrawalUntilTick: initial.clock.ticks + 56 * 4,
+      forcedTreatmentPenalty: 5,
+      calibratedTreatmentEfficacyPct: Math.round(
+        calibratedVarroaEfficacy() * 100,
+      ),
     });
+    expect(
+      apiaryWithdrawalActive(treated.state.apiary, initial.clock.ticks),
+    ).toBe(true);
+    expect(
+      (
+        treated.state.apiarySeams?.find((seam) => seam.colonyId === 'B-001') as
+          | { forcedTreatmentPenalty?: number }
+          | undefined
+      )?.forcedTreatmentPenalty,
+    ).toBe(5);
     expect(treated.state.inventory[0]).toMatchObject({
       quantity: 0,
       valueCents: 0,
@@ -506,6 +531,223 @@ describe('apiary tools', () => {
     );
     expect(repeat.code).toBe('VALIDATION_ERROR');
     expect(repeat.state.apiary[0]?.placement).toBe('near_bloom');
+  });
+
+  test('grades honey from persisted smoke and storage state and stamps a lot hold', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const evening = {
+      ...established.state.clock,
+      phase: 'evening' as const,
+      ticks: 10,
+    };
+    const tainted = manageBees(
+      {
+        ...established.state,
+        clock: evening,
+        apiary: established.state.apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, honeyKg: 1.5 },
+          smokeTaintPct: 30,
+          honeyMoisturePct: 19,
+          honeyFloralPurityPct: 85,
+          storageTempC: 32,
+          storageHumidityPct: 80,
+          storageDays: 120,
+          honeyWithdrawalUntilTick: 8,
+        })),
+      },
+      { action: 'harvest' },
+      { catalog },
+    );
+    expect(tainted.code).toBe('OK');
+    expect(tainted.data).toMatchObject({
+      honeyGrade: 'processing',
+      lotHoldUntilTick: 8,
+    });
+    expect(residueTestRequired('honey_extracted')).toBe(true);
+    const honeyLot =
+      tainted.state.inventory.find(
+        (lot) => lot.productId === 'honey_extracted',
+      ) ?? {};
+    expect(lotHoldActive(honeyLot, 7)).toBe(true);
+    expect(lotHoldActive(honeyLot, 9)).toBe(false);
+    const clean = manageBees(
+      {
+        ...established.state,
+        clock: evening,
+        apiary: established.state.apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, honeyKg: 1.5 },
+          honeyMoisturePct: 17.5,
+          honeyFloralPurityPct: 92,
+          smokeTaintPct: 0,
+          storageTempC: 15,
+          storageHumidityPct: 55,
+          storageDays: 0,
+        })),
+      },
+      { action: 'harvest' },
+      { catalog },
+    );
+    expect(clean.code).toBe('OK');
+    expect(clean.data).toMatchObject({ honeyGrade: 'A' });
+    expect((tainted.data as { valueCents: number }).valueCents).toBeLessThan(
+      (clean.data as { valueCents: number }).valueCents,
+    );
+  });
+
+  test('persists storage-derived grade onto honey lots with no carryover cost', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const harvested = manageBees(
+      {
+        ...established.state,
+        clock: { ...established.state.clock, phase: 'evening' as const },
+        apiary: established.state.apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, honeyKg: 1.5 },
+        })),
+      },
+      { action: 'harvest' },
+      { catalog },
+    );
+    const before = harvested.state.inventory.find(
+      (lot) => lot.productId === 'honey_extracted',
+    );
+    expect(before?.grade).toBe('A');
+    const stored = manageBees(
+      harvested.state,
+      {
+        action: 'storage',
+        moisturePct: 21,
+        tempC: 34,
+        humidityPct: 80,
+        days: 90,
+      },
+      { catalog },
+    );
+    expect(stored.code).toBe('OK');
+    expect(stored.data).toMatchObject({
+      storedGrade: 'processing',
+      keepable: false,
+      revaluedLots: 1,
+    });
+    const after = stored.state.inventory.find(
+      (lot) => lot.productId === 'honey_extracted',
+    );
+    expect(after?.grade).toBe('processing');
+    expect(after?.valueCents ?? 0).toBeLessThan(before?.valueCents ?? 0);
+    expect(stored.state.apiary[0]?.storedGrade).toBe('processing');
+  });
+
+  test('forage report uses run weather and seam-linked crop bloom', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const field = established.state.fields[0];
+    if (field === undefined) throw new Error('no field');
+    const flowering = {
+      ...established.state,
+      clock: { ...established.state.clock, day: 1 },
+      fields: established.state.fields.map((candidate, index) =>
+        index === 0
+          ? {
+              ...candidate,
+              cropStand: {
+                ...(candidate.cropStand ?? {}),
+                cropId: 'pumpkin',
+                stage: 'flowering',
+                gddAccrued: 100,
+                gddTarget: 100,
+                baseTempC: 10,
+              } as NonNullable<typeof candidate.cropStand>,
+            }
+          : candidate,
+      ),
+      apiarySeams: [{ colonyId: 'B-001', fieldId: field.id }],
+    };
+    const bloomed = manageBees(
+      flowering,
+      { action: 'forage' },
+      { catalog, seed: 'apiary-seed' },
+    );
+    expect(bloomed.code).toBe('OK');
+    expect(bloomed.data).toMatchObject({
+      blooming: true,
+      bloomFieldIds: [field.id],
+      floraBasis: 'seam field bloom',
+    });
+    const vegetative = manageBees(
+      {
+        ...flowering,
+        fields: flowering.fields.map((candidate, index) =>
+          index === 0
+            ? {
+                ...candidate,
+                cropStand: {
+                  ...(candidate.cropStand ?? {}),
+                  stage: 'vegetative',
+                  gddAccrued: 10,
+                } as NonNullable<typeof candidate.cropStand>,
+              }
+            : candidate,
+        ),
+      },
+      { action: 'forage' },
+      { catalog, seed: 'apiary-seed' },
+    );
+    expect(vegetative.data).toMatchObject({ blooming: false });
+  });
+
+  test('prices placement geography and clears a hazardous site kind on reposition', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const placed = manageBees(
+      established.state,
+      {
+        action: 'place',
+        colonyId: 'B-001',
+        site: 'near_bloom',
+        distanceToBloomKm: 2,
+      },
+      { catalog },
+    );
+    expect(placed.code).toBe('OK');
+    expect(placed.data).toMatchObject({
+      geographyFactor: 0.6,
+      placementFactor: 0.69,
+    });
+    const hazardous = {
+      ...placed.state,
+      apiarySeams: [{ colonyId: 'B-001', siteKind: 'stock_route' as const }],
+    };
+    const moved = manageBees(
+      hazardous,
+      { action: 'reposition', colonyId: 'B-001', site: 'yard' },
+      { catalog },
+    );
+    expect(moved.code).toBe('OK');
+    expect(moved.data).toMatchObject({ siteKind: 'yard' });
+    expect(
+      moved.state.apiarySeams?.find((seam) => seam.colonyId === 'B-001')
+        ?.siteKind,
+    ).toBe('yard');
   });
 });
 

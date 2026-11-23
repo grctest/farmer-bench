@@ -214,7 +214,10 @@ export function frostKillFactor(
   }
   if (minTempC >= hardinessC) return 1;
   const gap = hardinessC - minTempC;
-  const slope = hardened ? 12 : 6;
+  // Tender tissue is killed by a hard frost near −3 °C; hardened winter tissue
+  // tolerates a much deeper freeze. The graded ramp reaches zero at slope °C
+  // below the threshold.
+  const slope = hardened ? 12 : 3;
   return Math.max(0, 1 - gap / slope);
 }
 

@@ -53,6 +53,8 @@ export interface CropNutrientUptakeResult {
   readonly soil: SoilState;
   readonly nutrientQuality: number;
   readonly soilUptakeKgHa: CropNutrientAmounts;
+  /** Evidence status of the provisional uptake/sufficiency magnitudes. */
+  readonly calibration?: ReturnType<typeof nutrientCalibrationHooks>;
 }
 
 /** Structured crop nutrient settlement exchanged between crop nutrients callers. */
@@ -217,14 +219,18 @@ export function applyCropNutrientUptake(
       nutrient === 'nitrogen'
         ? Math.max(0, soil.organicMatterPct - 3) * 0.125
         : 0;
-    const available =
-      (nutrient === 'nitrogen'
+    const pool =
+      nutrient === 'nitrogen'
         ? soil.nitrogenKgHa
         : nutrient === 'phosphorus'
           ? soil.phosphorusKgHa
-          : soil.potassiumKgHa) + mineralized;
+          : soil.potassiumKgHa;
+    const available = pool + mineralized;
     const uptake = Math.min(soilDemand, available);
-    soilUptake[nutrient] = uptake;
+    // Mineralized N is credited to demand but is not yet in the soil pool, so
+    // the actual pool debit must be capped at what the pool can supply.
+    const soilDebit = Math.min(uptake, pool);
+    soilUptake[nutrient] = soilDebit;
     sufficiency[nutrient] = nutrientSufficiency(uptake + fixation, potential);
   }
 
@@ -276,6 +282,7 @@ export function applyCropNutrientUptake(
       phosphorusKgHa: soilUptake.phosphorus,
       potassiumKgHa: soilUptake.potassium,
     },
+    calibration: nutrientCalibrationHooks(),
   };
 }
 

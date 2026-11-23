@@ -1,0 +1,249 @@
+/** Per-field weather, tile-hazard, and soil-water settlement for the agronomy tick. */
+
+import { uniform } from '../core/rng.ts';
+import { planOperation } from './physics.ts';
+import {
+  createWorkOrder,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
+import {
+  applyNutrientFlux,
+  phosphorusPotassiumRunoffKgHa,
+  updateSoilWithFlux,
+} from './soil.ts';
+import type { FarmState, NoticeState } from './state/types.ts';
+import type { TickSystemContext } from './tick.ts';
+import {
+  applyTileBlowout,
+  stormTileBlowoutProbability,
+} from './tile-drainage.ts';
+import { tillagePolicySettlement } from './tillage-policy.ts';
+import { controlledDrainageRetention } from './water-operations.ts';
+import {
+  burstPipeOutcome,
+  hasIrrigationSystem,
+  winterisationStatus,
+} from './water-rights.ts';
+import {
+  fieldWeather,
+  fieldWeatherProfileForField,
+  type weatherForRunDay,
+} from './weather.ts';
+
+/** Prefix of the agronomy per-field settlement that derives weather and soil state. */
+export function settleFieldWeatherAndSoil(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly weather: ReturnType<typeof weatherForRunDay>;
+  readonly seed: string;
+  readonly context: TickSystemContext;
+  readonly drought: boolean;
+  readonly frost: boolean;
+  readonly notices: NoticeState[];
+  readonly repairOrders: WorkOrderState[];
+  readonly burstRepairs: { readonly fieldId: string }[];
+  readonly nextWorkOrderNumber: number;
+}) {
+  const {
+    state,
+    field,
+    weather,
+    seed,
+    context,
+    drought,
+    frost,
+    notices,
+    repairOrders,
+    burstRepairs,
+  } = input;
+  let { nextWorkOrderNumber } = input;
+  const microclimate = fieldWeatherProfileForField(field);
+  const localWeather = fieldWeather(
+    weather,
+    seed,
+    field.id,
+    context.completedClock.day,
+    microclimate,
+  );
+  const frostKillMinC = frost
+    ? Math.min(localWeather.tMinC, -2)
+    : localWeather.tMinC;
+  const fieldAirTemp = frost
+    ? Math.min(-2, (localWeather.tMinC + localWeather.tMaxC) / 2)
+    : (localWeather.tMinC + localWeather.tMaxC) / 2;
+  const managedField =
+    field.cropStand !== undefined ||
+    field.residueKgHa !== undefined ||
+    field.erosionLossKgHa !== undefined;
+  const settledTillage = tillagePolicySettlement(field);
+  const slopePct = field.soilClass.startsWith('C')
+    ? 6
+    : field.soilClass.startsWith('B')
+      ? 3
+      : 1;
+  let drainage = field.drainage;
+  if (
+    drainage?.tileInstalled === true &&
+    drainage.tile !== null &&
+    drainage.tileBlowout !== true
+  ) {
+    const repairPending =
+      state.workOrders.some(
+        (order) =>
+          order.fieldId === field.id &&
+          order.effectData?.kind === 'repair_tile' &&
+          !['complete', 'cancelled', 'failed'].includes(order.status),
+      ) || repairOrders.some((order) => order.fieldId === field.id);
+    if (!repairPending) {
+      const probability = stormTileBlowoutProbability({
+        rainMm: drought ? 0 : localWeather.precipMm,
+        windMs: localWeather.windMs,
+        slopePct,
+        tileCondition: drainage.tileCondition ?? 1,
+        outletBlocked: drainage.outletBlocked === true,
+      });
+      const roll = uniform(
+        seed,
+        'weather',
+        context.completedClock.yearIndex * 365 + context.completedClock.day,
+        `tile-blowout:${field.id}`,
+        0,
+      );
+      if (probability > 0 && roll < probability) {
+        const blown = applyTileBlowout(drainage);
+        drainage = blown.field;
+        const noticeId = `NOTICE-TILE-BLOWOUT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
+        if (
+          !state.notices.some((notice) => notice.id === noticeId) &&
+          !notices.some((notice) => notice.id === noticeId)
+        ) {
+          notices.push({
+            id: noticeId,
+            day: context.completedClock.day,
+            yearIndex: context.completedClock.yearIndex,
+            phase: context.completedClock.phase,
+            code: 'TILE_BLOWOUT',
+            message: `Storm blew out tile on ${field.id}; repair work queued`,
+          });
+        }
+        const repairPlan = planOperation(
+          {
+            acres: field.acres,
+            widthM: field.widthM,
+            lengthM: field.lengthM,
+          },
+          {
+            implementWidthM: 6,
+            speedKmh: 6,
+            baseEfficiency: 0.8,
+          },
+        );
+        repairOrders.push(
+          createWorkOrder({
+            id: `WO-${String(nextWorkOrderNumber++).padStart(3, '0')}`,
+            operation: 'construct',
+            fieldId: field.id,
+            acres: field.acres,
+            plan: repairPlan,
+            createdTick: context.completedClock.ticks,
+            effectData: {
+              kind: 'repair_tile',
+              repairCostCents: blown.repairCostCents,
+            },
+          }),
+        );
+      }
+    }
+  }
+  if (
+    context.completedClock.phase === 'night' &&
+    hasIrrigationSystem({
+      ...(state.water === undefined ? {} : { water: state.water }),
+      fieldId: field.id,
+      ...(field.pivotUniformityPct === undefined
+        ? {}
+        : { pivotUniformityPct: field.pivotUniformityPct }),
+    })
+  ) {
+    const winterStatus = winterisationStatus({
+      ...(field.winterisedYearIndex === undefined
+        ? {}
+        : { winterisedYearIndex: field.winterisedYearIndex }),
+      ...(field.winterisedDay === undefined
+        ? {}
+        : { winterisedDay: field.winterisedDay }),
+      yearIndex: context.completedClock.yearIndex,
+      day: context.completedClock.day,
+    });
+    const burst = burstPipeOutcome({
+      winterised: winterStatus.winterised,
+      overdue: winterStatus.overdue,
+      coldSnap: frost || localWeather.tMinC < 0,
+    });
+    const noticeId = `NOTICE-BURST-PIPE-${field.id}-${context.completedClock.yearIndex}`;
+    if (
+      burst.failed &&
+      !state.notices.some((notice) => notice.id === noticeId) &&
+      !notices.some((notice) => notice.id === noticeId)
+    ) {
+      burstRepairs.push({ fieldId: field.id });
+      notices.push({
+        id: noticeId,
+        day: context.completedClock.day,
+        yearIndex: context.completedClock.yearIndex,
+        phase: context.completedClock.phase,
+        code: 'BURST_PIPE',
+        message: `Unwinterised irrigation on ${field.id} burst in the freeze; emergency repair posted`,
+      });
+    }
+  }
+  const coverPct =
+    (field.cropStand === undefined ? 0.1 : 0.6) +
+    Math.min(0.2, (settledTillage.residueKgHa ?? 0) / 20000);
+  const soilWeatherFlux = updateSoilWithFlux(field.soil, {
+    precipMm: drought ? 0 : localWeather.precipMm / 4,
+    et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
+    airTempC: fieldAirTemp,
+    drainageRetentionFactor: controlledDrainageRetention(
+      field.drainage,
+      context.completedClock.day,
+    ),
+  });
+  const soilAfterWeather = soilWeatherFlux.soil;
+  const runoffDepthMm = Math.max(
+    drought ? 0 : localWeather.precipMm / 4,
+    soilWeatherFlux.waterFlux.runoffMm,
+  );
+  const runoff = managedField
+    ? phosphorusPotassiumRunoffKgHa({
+        phosphorusKgHa: soilAfterWeather.phosphorusKgHa,
+        potassiumKgHa: soilAfterWeather.potassiumKgHa,
+        precipMm: runoffDepthMm,
+        slopePct,
+        coverPct,
+      })
+    : { phosphorusKgHa: 0, potassiumKgHa: 0 };
+  const soilAfterRunoff =
+    runoff.phosphorusKgHa > 0 || runoff.potassiumKgHa > 0
+      ? applyNutrientFlux(soilAfterWeather, {
+          applied: {},
+          cropUptake: {},
+          losses: runoff,
+        })
+      : soilAfterWeather;
+  return {
+    microclimate,
+    localWeather,
+    frostKillMinC,
+    fieldAirTemp,
+    managedField,
+    settledTillage,
+    slopePct,
+    drainage,
+    coverPct,
+    soilWeatherFlux,
+    soilAfterRunoff,
+    runoffDepthMm,
+    nextWorkOrderNumber,
+  };
+}

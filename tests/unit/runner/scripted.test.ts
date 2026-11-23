@@ -76,7 +76,7 @@ describe('scripted whole-farm run', () => {
     );
     expect(first.completedYears).toBe(2);
     expect(first.score.outcome).toBe('completed');
-    expect(first.harvestedCropLots).toBe(2);
+    expect(first.harvestedCropLots).toBe(1);
     expect(second.finalHash).toBe(first.finalHash);
     expect(second.navCents).toBe(first.navCents);
   }, 360_000);
@@ -86,7 +86,7 @@ describe('scripted whole-farm run', () => {
     expect(result.ticks).toBe(2920);
     expect(result.completedYears).toBe(2);
     expect(result.cropYears).toEqual(['corn_early', 'soybean']);
-    expect(result.harvestedCropLots).toBe(2);
+    expect(result.harvestedCropLots).toBe(1);
     expect(result.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
     expect(result.soldCropLots + result.rejectedCropLots).toBeLessThanOrEqual(
       2,
@@ -97,8 +97,8 @@ describe('scripted whole-farm run', () => {
     }
     expect(result.feedOrdersPlaced).toBeGreaterThan(1);
     expect(result.feedCostsCents).toBeGreaterThan(0);
-    expect(result.rentCostsCents).toBe(1_800_000);
-    expect(result.debtCents).toBeGreaterThan(0);
+    expect(result.rentCostsCents).toBe(216_000);
+    expect(result.debtCents).toBe(0);
     expect(result.livestockSalesRevenueCents).toBeGreaterThan(0);
     expect(result.layerHead).toBe(60);
     expect(result.layerHealthPct).toBeGreaterThanOrEqual(0);

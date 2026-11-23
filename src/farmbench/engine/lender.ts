@@ -7,8 +7,9 @@
  * package is thin, re-checks published covenants at the review dates, and can
  * refuse to roll the operating line over at Day 275.
  */
-import { COLLATERAL_ADVANCE_PCT } from './credit.ts';
+
 import type { SimClock } from './clock.ts';
+import { COLLATERAL_ADVANCE_PCT } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -126,7 +127,9 @@ export interface EligibleCollateral {
 }
 
 /** Builds the state-derived eligible collateral picture for a farm. */
-export function eligibleCollateralFromState(state: FarmState): EligibleCollateral {
+export function eligibleCollateralFromState(
+  state: FarmState,
+): EligibleCollateral {
   const inventoryValueCents = Math.max(
     0,
     accountBalanceCents(state.ledger, 'inventory'),

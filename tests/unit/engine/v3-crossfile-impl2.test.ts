@@ -1,25 +1,28 @@
 /** v3 cross-file regressions: shop, workforce, security and direct-sale pricing. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  isValidSecuritySite,
+  raiseSecurityAlarm,
+} from '../../../src/farmbench/engine/farm-security.ts';
+import { jobSatisfaction } from '../../../src/farmbench/engine/labour-management.ts';
 import {
   fullConditionValueCents,
   repairQuoteCents,
 } from '../../../src/farmbench/engine/machinery.ts';
-import { completeRepairJob, openRepairJob } from '../../../src/farmbench/engine/shop.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  completeRepairJob,
+  openRepairJob,
+} from '../../../src/farmbench/engine/shop.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   attemptCertification,
   CERT_EXAM_COST_CENTS,
   CERT_RETRY_COOLDOWN_DAYS,
   WORKER_SPECIALTIES,
 } from '../../../src/farmbench/engine/workforce.ts';
-import {
-  isValidSecuritySite,
-  raiseSecurityAlarm,
-} from '../../../src/farmbench/engine/farm-security.ts';
-import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
-import { jobSatisfaction } from '../../../src/farmbench/engine/labour-management.ts';
 import { marketChannelsToolEntries } from '../../../src/farmbench/tools/registry/market-channels.ts';
 
 const catalog = await loadCatalogBundle();

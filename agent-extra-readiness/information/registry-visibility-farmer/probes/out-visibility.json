@@ -1,0 +1,323 @@
+{
+  "seed": "1",
+  "phases": {
+    "morning": {
+      "clockPhase": "morning",
+      "registryDecl": [
+        {
+          "name": "get_info_network",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        },
+        {
+          "name": "scout_field_visit",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        }
+      ],
+      "counts": {
+        "registry": 403,
+        "availableState": 390,
+        "availableSession": 390,
+        "providerVisible": 403,
+        "nativeSchemas": 390,
+        "listedText": 200
+      },
+      "visibility": {
+        "get_info_network": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        },
+        "scout_field_visit": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        }
+      },
+      "invocations": {
+        "get_info_network": {
+          "ok": true,
+          "dataKeys": [
+            "rumours",
+            "knowledgeFlags",
+            "adviceVisits",
+            "sensors",
+            "installedSensorCount",
+            "subscriptions",
+            "scouting",
+            "stripTrials",
+            "marketingPlan",
+            "marketingPlanEvaluation",
+            "forecastSubmissions",
+            "catalogue"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        },
+        "scout_field_visit": {
+          "ok": true,
+          "dataKeys": [
+            "record",
+            "sensorMultiplier",
+            "subscriptionMultiplier"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        }
+      }
+    },
+    "afternoon": {
+      "clockPhase": "afternoon",
+      "registryDecl": [
+        {
+          "name": "get_info_network",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        },
+        {
+          "name": "scout_field_visit",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        }
+      ],
+      "counts": {
+        "registry": 403,
+        "availableState": 390,
+        "availableSession": 390,
+        "providerVisible": 403,
+        "nativeSchemas": 390,
+        "listedText": 200
+      },
+      "visibility": {
+        "get_info_network": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        },
+        "scout_field_visit": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        }
+      },
+      "invocations": {
+        "get_info_network": {
+          "ok": true,
+          "dataKeys": [
+            "rumours",
+            "knowledgeFlags",
+            "adviceVisits",
+            "sensors",
+            "installedSensorCount",
+            "subscriptions",
+            "scouting",
+            "stripTrials",
+            "marketingPlan",
+            "marketingPlanEvaluation",
+            "forecastSubmissions",
+            "catalogue"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        },
+        "scout_field_visit": {
+          "ok": true,
+          "dataKeys": [
+            "record",
+            "sensorMultiplier",
+            "subscriptionMultiplier"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        }
+      }
+    },
+    "evening": {
+      "clockPhase": "evening",
+      "registryDecl": [
+        {
+          "name": "get_info_network",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        },
+        {
+          "name": "scout_field_visit",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        }
+      ],
+      "counts": {
+        "registry": 403,
+        "availableState": 392,
+        "availableSession": 392,
+        "providerVisible": 403,
+        "nativeSchemas": 392,
+        "listedText": 200
+      },
+      "visibility": {
+        "get_info_network": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        },
+        "scout_field_visit": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": false
+        }
+      },
+      "invocations": {
+        "get_info_network": {
+          "ok": true,
+          "dataKeys": [
+            "rumours",
+            "knowledgeFlags",
+            "adviceVisits",
+            "sensors",
+            "installedSensorCount",
+            "subscriptions",
+            "scouting",
+            "stripTrials",
+            "marketingPlan",
+            "marketingPlanEvaluation",
+            "forecastSubmissions",
+            "catalogue"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        },
+        "scout_field_visit": {
+          "ok": true,
+          "dataKeys": [
+            "record",
+            "sensorMultiplier",
+            "subscriptionMultiplier"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        }
+      }
+    },
+    "night": {
+      "clockPhase": "night",
+      "registryDecl": [
+        {
+          "name": "get_info_network",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        },
+        {
+          "name": "scout_field_visit",
+          "declared": true,
+          "phase": "*",
+          "placeholder": null,
+          "availablePredicate": false,
+          "prerequisite": null
+        }
+      ],
+      "counts": {
+        "registry": 403,
+        "availableState": 164,
+        "availableSession": 164,
+        "providerVisible": 403,
+        "nativeSchemas": 164,
+        "listedText": 164
+      },
+      "visibility": {
+        "get_info_network": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": true
+        },
+        "scout_field_visit": {
+          "availableState": true,
+          "availableSession": true,
+          "providerVisible": true,
+          "nativeSchema": true,
+          "inTextLine": true
+        }
+      },
+      "invocations": {
+        "get_info_network": {
+          "ok": true,
+          "dataKeys": [
+            "rumours",
+            "knowledgeFlags",
+            "adviceVisits",
+            "sensors",
+            "installedSensorCount",
+            "subscriptions",
+            "scouting",
+            "stripTrials",
+            "marketingPlan",
+            "marketingPlanEvaluation",
+            "forecastSubmissions",
+            "catalogue"
+          ],
+          "code": null,
+          "reason": null,
+          "lockedUntilPhase": null
+        },
+        "scout_field_visit": {
+          "ok": false,
+          "dataKeys": [
+            "tool",
+            "phase",
+            "reason"
+          ],
+          "code": null,
+          "reason": "night is non-interactive; commit actions before end_phase",
+          "lockedUntilPhase": null
+        }
+      }
+    }
+  },
+  "canonicalProbe": {
+    "UNKNOWN_TOOL": "NOT_FOUND",
+    "NOT_FOUND": "NOT_FOUND",
+    "INSUFFICIENT_FUNDS": "INSUFFICIENT_CASH",
+    "canonicalToolCodeIsResultCodeNormalizer": true
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "seed": "1",
+  "openingReserveHoursPerDay": 1.36,
+  "result": {
+    "outcome": "completed",
+    "profitCents": 240167,
+    "terminalNavCents": 21374167,
+    "ticks": 1460,
+    "completedYears": 1,
+    "finalHash": "b5ec822f7f158b1ed41bf81a88461396f5da99689bbe68bcd128d7d9ebb74245"
+  },
+  "reserveNoticeCodes": [
+    "OVERHEAD_RESERVE",
+    "RESERVE_BIND",
+    "PHASE_CAPACITY_RESERVE",
+    "CAPACITY_RESERVE"
+  ],
+  "note": "A settled year is produced; reserve-adjusted hours are reported by get_action_capacity but no reserve-deduction occurs on the default tick dispatch path (see out-reserve-binding.json), so settled work is not constrained by the published reserve."
+}

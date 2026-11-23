@@ -21,7 +21,10 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
-function derivedFec(state: FarmState, sessionId: string): {
+function derivedFec(
+  state: FarmState,
+  sessionId: string,
+): {
   readonly fecEpg: number;
   readonly daysSinceFec: number;
 } | null {
@@ -55,8 +58,9 @@ function derivedFec(state: FarmState, sessionId: string): {
         task.lastDoneYearIndex !== undefined &&
         task.lastDoneDay !== undefined,
     )
-    .sort((left, right) =>
-      (right.lastDoneYearIndex ?? 0) * 365 +
+    .sort(
+      (left, right) =>
+        (right.lastDoneYearIndex ?? 0) * 365 +
         (right.lastDoneDay ?? 0) -
         ((left.lastDoneYearIndex ?? 0) * 365 + (left.lastDoneDay ?? 0)),
     )[0];

@@ -12,9 +12,9 @@ import {
   recordBlockYield,
   removeBlock,
   sellPerennialFruitLot,
-  thinFruit,
   TRAINING_SYSTEM_FACTORS,
   type TrainingSystem,
+  thinFruit,
 } from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {

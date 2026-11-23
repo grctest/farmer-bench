@@ -91,7 +91,10 @@ export const TRAINING_SYSTEMS = [
 
 /** Published yield and establishment-cost effects of each training system. */
 export const TRAINING_SYSTEM_FACTORS: Readonly<
-  Record<TrainingSystem, { readonly yieldFactor: number; readonly costFactor: number }>
+  Record<
+    TrainingSystem,
+    { readonly yieldFactor: number; readonly costFactor: number }
+  >
 > = {
   open_center: { yieldFactor: 1, costFactor: 1 },
   vertical_shoot: { yieldFactor: 1.08, costFactor: 1.05 },
@@ -401,12 +404,15 @@ export function harvestBlock(
   }
   const qualityFactor = perennialBlockFactor(field, clock, seed);
   const yieldFactor =
-    TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem]?.yieldFactor ??
-    1;
+    TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem]
+      ?.yieldFactor ?? 1;
   const quantityLb = Math.max(
     1,
     Math.round(
-      field.acres * profile.yieldLbPerAcreAtBearing * qualityFactor * yieldFactor,
+      field.acres *
+        profile.yieldLbPerAcreAtBearing *
+        qualityFactor *
+        yieldFactor,
     ),
   );
   const grade =

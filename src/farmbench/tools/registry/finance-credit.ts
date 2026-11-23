@@ -143,12 +143,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         if (input['farmPlanFiled'] !== undefined) {
           ignoredArgs.push('farmPlanFiled');
         }
-        const cashFlowProjectionFiled =
-          applications.some(
-            (entry) =>
-              entry.startsWith(`${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`) ||
-              entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
-          );
+        const cashFlowProjectionFiled = applications.some(
+          (entry) =>
+            entry.startsWith(
+              `${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`,
+            ) || entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
+        );
         const farmPlanFiled =
           (state.extendedSystems?.farmPlan?.plans?.length ?? 0) > 0 ||
           applications.some(
@@ -173,10 +173,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           supplierId.length > 0 ? supplierId : undefined,
         );
         const navCents = Math.max(0, computeNav(state).total);
-        const currentLiabilitiesCents = Math.max(
-          1,
-          state.finance.debtCents,
-        );
+        const currentLiabilitiesCents = Math.max(1, state.finance.debtCents);
         const debtToAsset =
           navCents > 0 ? state.finance.debtCents / navCents : 1;
         const workingCapitalRatio =

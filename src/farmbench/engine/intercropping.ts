@@ -12,8 +12,8 @@ import type { SimClock } from './clock.ts';
 import {
   checkRotation,
   grazePaddock,
-  type PaddockState,
   PADDOCK_REST_DAYS_REQUIRED,
+  type PaddockState,
   RESIDUAL_AFTER_GRAZE_CM,
   RESIDUAL_MIN_CM,
   restPaddockGrowth,
@@ -188,9 +188,8 @@ export function plantIntercrop(
 /** Builds the rotational-grazing paddock view of a companion field. */
 function coverPaddockFor(field: FieldState, clock: SimClock): PaddockState {
   const forageKgHa = field.forageKgHa ?? 0;
-  const profile = INTERCROP_PROFILES[
-    field.intercrop?.companionId as IntercropId
-  ];
+  const profile =
+    INTERCROP_PROFILES[field.intercrop?.companionId as IntercropId];
   const ceilingMax =
     field.coverGrazingPaddock?.forageCeilingMaxKgHa ??
     Math.max(1, profile?.forageKgHa ?? forageKgHa);
@@ -201,8 +200,7 @@ function coverPaddockFor(field: FieldState, clock: SimClock): PaddockState {
     forageCeilingMaxKgHa: ceilingMax,
     forageCeilingKgHa:
       field.coverGrazingPaddock?.forageCeilingKgHa ?? ceilingMax,
-    restDays:
-      field.coverGrazingPaddock?.restDays ?? PADDOCK_REST_DAYS_REQUIRED,
+    restDays: field.coverGrazingPaddock?.restDays ?? PADDOCK_REST_DAYS_REQUIRED,
     residualCm:
       field.coverGrazingPaddock?.residualCm ?? RESIDUAL_AFTER_GRAZE_CM,
     parasiteLoad: field.coverGrazingPaddock?.parasiteLoad ?? 0,
@@ -327,11 +325,10 @@ export function grazeCoverCrop(
     ...herd,
     feedReserveKg:
       Math.round(((herd.feedReserveKg ?? 0) + addedFeedKg) * 100) / 100,
-    feedReserveValueCents:
-      Math.round(
-        (herd.feedReserveValueCents ?? 0) +
-          addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
-      ),
+    feedReserveValueCents: Math.round(
+      (herd.feedReserveValueCents ?? 0) +
+        addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    ),
     manureKg:
       Math.round(((herd.manureKg ?? 0) + manureKgHa * areaHa) * 100) / 100,
   };
@@ -349,8 +346,7 @@ export function grazeCoverCrop(
       fieldId,
       costCents,
       forageConsumedKgHa: record.forageConsumedKgHa,
-      feedValueCents:
-        Math.round(addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG),
+      feedValueCents: Math.round(addedFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG),
       overgrazed: graze.overgrazed,
       parasiteLoad: record.parasiteLoad,
     },

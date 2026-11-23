@@ -1,0 +1,105 @@
+{
+  "hire": {
+    "ok": true,
+    "workerId": "W-1"
+  },
+  "machineUsed": "utility_tractor_75",
+  "tillCreate": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "id": "WO-001",
+      "operation": "till",
+      "fieldId": "F-001",
+      "acres": 10,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": null,
+      "operatorId": null,
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 0,
+      "status": "proposed",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": null,
+      "lastProgressTick": null,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null
+    }
+  },
+  "tillQualifiedDirect": true,
+  "tillActivate": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "id": "WO-001",
+      "operation": "till",
+      "fieldId": "F-001",
+      "acres": 10,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": "utility_tractor_75",
+      "operatorId": "W-1",
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 0,
+      "status": "active",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": 0,
+      "lastProgressTick": 0,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null
+    }
+  },
+  "tillOrderAfter": {
+    "id": "WO-001",
+    "status": "active",
+    "operatorId": "W-1",
+    "machineId": "utility_tractor_75"
+  },
+  "spray": {
+    "qualifiedDirect": false,
+    "activate": {
+      "ok": false,
+      "code": "NOT_CERTIFIED",
+      "data": {
+        "operatorId": "W-1",
+        "required": "sprayer_applicator"
+      }
+    }
+  },
+  "haul": {
+    "qualifiedDirect": false,
+    "activate": {
+      "ok": false,
+      "code": "INSUFFICIENT_SKILL",
+      "data": {
+        "operatorId": "W-1",
+        "skill": 0.3
+      }
+    }
+  },
+  "authority": {
+    "workerSpendLimitCents": null,
+    "delegate": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "orderId": "WO-DELEG",
+        "workerId": "W-1",
+        "managerId": "W-owner"
+      }
+    },
+    "operatorQualifiedDirect": true
+  }
+}

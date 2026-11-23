@@ -156,7 +156,8 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               fieldId,
               sourceId,
-              reason: 'well capacity would regress; buy a higher-flow source or omit allowCapacityRegression:false',
+              reason:
+                'well capacity would regress; buy a higher-flow source or omit allowCapacityRegression:false',
               priorCapacityLpm,
               capacityLpm,
               enablingArg: 'allowCapacityRegression',

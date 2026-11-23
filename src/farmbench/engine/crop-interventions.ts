@@ -23,6 +23,7 @@ import {
 import {
   dailyWeather,
   driftDepositionFactor,
+  driftSetbackDistanceM,
   fieldLocationFromId,
   fieldWeather,
 } from './weather.ts';
@@ -219,6 +220,7 @@ export function applySprayDriftComplaints(
   effectData: SprayEffect,
   completedClock: SimClock,
   seed: string | undefined,
+  driftMultiplier = 1,
 ): FarmState {
   if (seed === undefined || (state.neighbours ?? []).length === 0) return state;
   const appliedAt =
@@ -231,7 +233,12 @@ export function applySprayDriftComplaints(
     field.id,
     appliedAt.day,
   );
-  const bufferM = CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ?? 0;
+  // Wind widens the no-spray setback, so drift exposure and complaints grow
+  // on gusty days instead of using a static label buffer.
+  const bufferM = driftSetbackDistanceM({
+    baseBufferM: CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ?? 0,
+    windMs: weather.windMs,
+  });
   const sourceM = fieldLocationFromId(field.id);
   // Spray-guard cover: a same-day spray_guard
   // assignment halves the drift-complaint odds at this call site only.
@@ -274,7 +281,9 @@ export function applySprayDriftComplaints(
       `drift:${order.id}:${neighbour.id}`,
       0,
     );
-    if (roll > Math.min(1, factor * 1.5 * driftCover)) continue;
+    if (roll > Math.min(1, factor * 1.5 * driftCover * driftMultiplier)) {
+      continue;
+    }
     const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
     if (notices.some((notice) => notice.id === noticeId)) continue;
     next = recordNeighbourComplaint(next, neighbour.id, completedClock);

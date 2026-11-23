@@ -100,9 +100,7 @@ export function husbandryProcedureScore(
   records: readonly HusbandryProcedureRecord[] | undefined,
   day: number,
 ): number {
-  const recent = (records ?? []).filter(
-    (record) => day - record.day <= 365,
-  );
+  const recent = (records ?? []).filter((record) => day - record.day <= 365);
   const clean = recent.filter((record) => !record.complication).length;
   const complications = recent.length - clean;
   const raw = 0.5 + clean * 0.05 - complications * 0.12;
@@ -223,7 +221,9 @@ export function applyRoutineProcedure(
   livestock[index] = {
     ...herd,
     procedures: [...kept, record],
-    ...(treatment === undefined ? {} : { treatments: [...(herd.treatments ?? []), treatment] }),
+    ...(treatment === undefined
+      ? {}
+      : { treatments: [...(herd.treatments ?? []), treatment] }),
     healthPct: Math.max(
       0,
       Math.min(

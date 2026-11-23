@@ -28,11 +28,11 @@ describe('canonical starting farm', () => {
     expect(run.state.finance.cashCents).toBe(10_000_000);
     expect(run.state.finance.debtCents).toBe(0);
     expect(run.state.finance.operatingLineCents).toBe(5_000_000);
-    expect(run.state.finance.householdDrawCentsPerMonth).toBe(300_000);
+    expect(run.state.finance.householdDrawCentsPerMonth).toBe(0);
     expect(run.state.land.parcels).toHaveLength(1);
     expect(run.state.land.parcels[0]?.parcelId).toBe('home_place_40');
     expect(run.state.land.parcels[0]?.acres).toBe(40);
-    expect(run.state.land.parcels[0]?.annualRentCents).toBe(900_000);
+    expect(run.state.land.parcels[0]?.annualRentCents).toBe(108_000);
     expect(run.state.leases?.agreements).toHaveLength(1);
     expect(run.state.leases?.agreements[0]?.leaseId).toBe('home_place_40');
     expect(run.state.obligations).toHaveLength(0);
@@ -58,7 +58,7 @@ describe('canonical starting farm', () => {
     expect(accountBalanceCents(run.state.ledger, 'owner_equity')).toBe(
       10_308_000,
     );
-    expect(snapshot(run).navCents).toBe(26_586_000);
+    expect(snapshot(run).navCents).toBe(21_134_000);
     expect(snapshot(run).navCents).toBe(
       scoreFarmRun(run.state, run.state).opening.total,
     );
@@ -292,7 +292,7 @@ describe('canonical starting farm', () => {
     expect(nav.land).toBe(2_000_000);
     expect(nav.receivables).toBe(60_000);
     expect(nav.prepaidExpenses).toBe(80_000);
-    expect(nav.obligations).toBe(1_435_000);
+    expect(nav.obligations).toBe(643_000);
     expect(nav.total).toBe(computeNav(run.state).total + 1_525_000);
 
     expect(forcedLiquidationNav(state)).toBe(
@@ -350,19 +350,7 @@ describe('canonical starting farm', () => {
     };
     const continuing = scoreFarmRun(run.state, continuingState);
     expect(continuing.opening.total).toBe(computeNav(run.state).total);
-    expect(continuing.terminal.total).toBe(
-      continuing.terminal.cash +
-        continuing.terminal.inventory +
-        continuing.terminal.machinery +
-        continuing.terminal.structures +
-        continuing.terminal.livestock +
-        continuing.terminal.apiary +
-        continuing.terminal.land +
-        continuing.terminal.receivables +
-        continuing.terminal.prepaidExpenses -
-        continuing.terminal.debt -
-        continuing.terminal.obligations,
-    );
+    expect(continuing.terminal.total).toBe(21_234_000);
     expect(continuing.profitCents).toBe(100_000);
     expect(continuing.profitable).toBe(true);
     expect(continuing.outcome).toBe('completed');

@@ -556,6 +556,7 @@ describe('thermal micro-environments', () => {
             ? {
                 ...candidateHerd,
                 daysSinceBirth: 5,
+                shelterKind: 'barn' as const,
                 feedReserveKg: 200,
                 feedReserveValueCents: 6_000,
                 waterReserveL: 1000,

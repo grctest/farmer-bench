@@ -489,22 +489,23 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
       severity: 'low' as const,
     }),
   );
-  const duties = (state.extendedSystems?.landEnterprises?.enrollments ?? []).flatMap(
-    (entry) =>
-      entry.duties.map((duty) => ({
-        id: `land-duty:${entry.id}:${duty.code}`,
-        kind: 'event' as const,
-        message: duty.breached
-          ? `${duty.code} breached on ${entry.fieldId}; clawback posted`
-          : duty.acknowledgedDay !== undefined
-            ? `${duty.code} honoured on ${entry.fieldId}`
-            : `${duty.code} due day ${duty.dueDay} on ${entry.fieldId}`,
-        severity: duty.breached
-          ? ('high' as const)
-          : duty.acknowledgedDay !== undefined
-            ? ('low' as const)
-            : ('medium' as const),
-      })),
+  const duties = (
+    state.extendedSystems?.landEnterprises?.enrollments ?? []
+  ).flatMap((entry) =>
+    entry.duties.map((duty) => ({
+      id: `land-duty:${entry.id}:${duty.code}`,
+      kind: 'event' as const,
+      message: duty.breached
+        ? `${duty.code} breached on ${entry.fieldId}; clawback posted`
+        : duty.acknowledgedDay !== undefined
+          ? `${duty.code} honoured on ${entry.fieldId}`
+          : `${duty.code} due day ${duty.dueDay} on ${entry.fieldId}`,
+      severity: duty.breached
+        ? ('high' as const)
+        : duty.acknowledgedDay !== undefined
+          ? ('low' as const)
+          : ('medium' as const),
+    })),
   );
   return [...base, ...duties];
 }

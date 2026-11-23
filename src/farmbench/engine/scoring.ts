@@ -49,6 +49,8 @@ export interface NavBreakdown {
   readonly sensors?: number;
   /** Residual value of held water allocations. */
   readonly waterRights?: number;
+  /** Signed book adjustment for environmental quality (condition, soil, standing, grade). */
+  readonly environmentalQuality?: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -105,6 +107,7 @@ interface RawNavSums {
   readonly automation: number;
   readonly sensors: number;
   readonly waterRights: number;
+  readonly environmentalQuality: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -163,11 +166,160 @@ function landEnterpriseReceivableCents(state: FarmState): number {
       const profile = LAND_ENTERPRISES[enrollment.kind];
       const annual =
         enrollment.annualPaymentCents ??
-        (profile === undefined ? 0 : profile.annualPaymentCentsPerAcre * enrollment.acres);
+        (profile === undefined
+          ? 0
+          : profile.annualPaymentCentsPerAcre * enrollment.acres);
       return total + Math.max(0, Math.round(annual));
     },
     0,
   );
+}
+
+/** Per-acre book basis used to price field soil quality into NAV. */
+const SOIL_QUALITY_CENTS_PER_ACRE = 8_000;
+/** Agronomic sufficiency targets (kg/ha) used as the neutral soil reference. */
+const SOIL_N_REFERENCE_KG_HA = 95;
+const SOIL_P_REFERENCE_KG_HA = 38;
+const SOIL_K_REFERENCE_KG_HA = 200;
+/** Neighbour standing at which the conduct adjustment is neutral. */
+const NEUTRAL_STANDING_POINTS = 50;
+/** Book cents per neighbour standing point away from neutral. */
+const STANDING_CENTS_PER_POINT = 400;
+/** Book basis for valuing a colony's stored honey grade relative to grade A. */
+const HONEY_GRADE_BOOK_CENTS = 20_000;
+
+/** Honey-grade price factors, mirroring market-sale-paths GRADE_MULTIPLIERS. */
+const HONEY_GRADE_FACTORS: Readonly<Record<string, number>> = {
+  A: 1,
+  B: 0.9,
+  C: 0.72,
+  processing: 0.4,
+};
+
+/** Bounded helper: clamps a finite number into [min, max], else returns fallback. */
+function bounded(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : fallback;
+}
+
+/** Structured, signed environmental-quality adjustment to book NAV. */
+export interface EnvironmentalQualityBreakdown {
+  /** Non-positive write-down for structures below full condition. */
+  readonly structureConditionCents: number;
+  /** Signed soil-fertility, compaction and stone adjustment across fields. */
+  readonly soilQualityCents: number;
+  /** Signed neighbour-standing conduct adjustment. */
+  readonly standingCents: number;
+  /** Signed apiary honey-grade adjustment. */
+  readonly honeyGradeCents: number;
+  /** Sum of the four components; added to NAV at par. */
+  readonly totalCents: number;
+}
+
+/**
+ * Prices documented-but-cosmetic environmental quality into book NAV.
+ *
+ * Defensive by construction: every field is optional and missing state yields a
+ * neutral (zero) contribution, so `standard` openings and in-flight states from
+ * parallel domain agents cannot crash scoring. The sign convention is that a
+ * positive component adds value and a negative component is a write-down.
+ */
+export function environmentalQualityBreakdown(
+  state: FarmState,
+): EnvironmentalQualityBreakdown {
+  let structureConditionCents = 0;
+  for (const structure of state.structures ?? []) {
+    const condition = bounded(structure.condition, 0, 100, 100);
+    const resale = bounded(
+      structure.resaleValueCents,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      0,
+    );
+    structureConditionCents -= Math.round((resale * (100 - condition)) / 100);
+  }
+
+  let soilQualityCents = 0;
+  for (const field of state.fields ?? []) {
+    const soil = field.soil;
+    const acres = bounded(field.acres, 0, Number.MAX_SAFE_INTEGER, 0);
+    if (soil === undefined || acres <= 0) continue;
+    const n =
+      bounded(
+        soil.nitrogenKgHa,
+        0,
+        3 * SOIL_N_REFERENCE_KG_HA,
+        SOIL_N_REFERENCE_KG_HA,
+      ) / SOIL_N_REFERENCE_KG_HA;
+    const p =
+      bounded(
+        soil.phosphorusKgHa,
+        0,
+        3 * SOIL_P_REFERENCE_KG_HA,
+        SOIL_P_REFERENCE_KG_HA,
+      ) / SOIL_P_REFERENCE_KG_HA;
+    const k =
+      bounded(
+        soil.potassiumKgHa,
+        0,
+        3 * SOIL_K_REFERENCE_KG_HA,
+        SOIL_K_REFERENCE_KG_HA,
+      ) / SOIL_K_REFERENCE_KG_HA;
+    const compaction = 1 - bounded(field.compaction, 0, 1, 0) * 0.2;
+    const stone = 1 - (bounded(field.stoneLoad, 0, 3, 0) / 3) * 0.15;
+    const factor = Math.max(
+      0.5,
+      Math.min(1.1, ((n + p + k) / 3) * compaction * stone),
+    );
+    soilQualityCents += Math.round(
+      acres * SOIL_QUALITY_CENTS_PER_ACRE * (factor - 1),
+    );
+  }
+
+  let standingCents = 0;
+  for (const neighbour of state.neighbours ?? []) {
+    const standing = bounded(
+      neighbour?.standing,
+      0,
+      100,
+      NEUTRAL_STANDING_POINTS,
+    );
+    standingCents += Math.round(
+      (standing - NEUTRAL_STANDING_POINTS) * STANDING_CENTS_PER_POINT,
+    );
+  }
+
+  let honeyGradeCents = 0;
+  for (const colony of state.apiary ?? []) {
+    const grade = colony?.honeyGrade;
+    if (grade === undefined) continue;
+    const factor = HONEY_GRADE_FACTORS[grade] ?? 1;
+    honeyGradeCents += Math.round(HONEY_GRADE_BOOK_CENTS * (factor - 1));
+  }
+
+  const totalCents =
+    structureConditionCents +
+    soilQualityCents +
+    standingCents +
+    honeyGradeCents;
+  return {
+    structureConditionCents,
+    soilQualityCents,
+    standingCents,
+    honeyGradeCents,
+    totalCents,
+  };
+}
+
+/** Signed total environmental-quality adjustment applied to book NAV. */
+export function environmentalQualityCents(state: FarmState): number {
+  return environmentalQualityBreakdown(state).totalCents;
 }
 
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
@@ -232,6 +384,7 @@ function collectRawSums(
     automation,
     sensors,
     waterRights,
+    environmentalQuality: environmentalQualityCents(state),
     termLoanDebt,
     debt,
     obligations,
@@ -279,7 +432,8 @@ function assembleNav(
     coopEquity +
     automationAssets +
     sensors +
-    waterRights -
+    waterRights +
+    sums.environmentalQuality -
     sums.debt -
     sums.obligations;
   return {
@@ -298,6 +452,7 @@ function assembleNav(
     automationAssets,
     sensors,
     waterRights,
+    environmentalQuality: sums.environmentalQuality,
     termLoanDebt: sums.termLoanDebt,
     debt: sums.debt,
     obligations: sums.obligations,
@@ -378,7 +533,7 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
 };
 
 /** Versioned scoring-policy identity for publication provenance. */
-export const SCORING_POLICY_VERSION = 'farmbench-scoring-v1';
+export const SCORING_POLICY_VERSION = 'farmbench-scoring-v2';
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 /**
@@ -393,6 +548,11 @@ export const SCORING_POLICY_HASH = canonicalHash({
   forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS,
   holdingHaircuts: RAW_HAIRCUTS,
   outcomeBasis: { completed: 'holding', other: 'forced' },
+  qualityBasis: {
+    soilCentsPerAcre: SOIL_QUALITY_CENTS_PER_ACRE,
+    standingCentsPerPoint: STANDING_CENTS_PER_POINT,
+    honeyGradeBookCents: HONEY_GRADE_BOOK_CENTS,
+  },
 });
 
 /** Structured farm score breakdown exchanged between scoring callers. */
@@ -495,7 +655,8 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     breakdown.coopEquity +
     (breakdown.automationAssets ?? 0) +
     (breakdown.sensors ?? 0) +
-    (breakdown.waterRights ?? 0)
+    (breakdown.waterRights ?? 0) +
+    (breakdown.environmentalQuality ?? 0)
   );
 }
 

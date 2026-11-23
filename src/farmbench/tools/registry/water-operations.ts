@@ -73,13 +73,31 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
           case 'heater': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
             const result = installTroughHeater(state, herdId, state.clock);
-            return result.ok
-              ? { state: result.state, code: 'OK' as const, data: { herdId } }
-              : {
-                  state: result.state,
-                  code: result.code,
-                  data: { herdId, ...result.data },
-                };
+            if (!result.ok) {
+              return {
+                state: result.state,
+                code: result.code,
+                data: { herdId, ...result.data },
+              };
+            }
+            const livestock = result.state.livestock.map((herd) =>
+              herd.id === herdId
+                ? {
+                    ...herd,
+                    waterQuality: {
+                      ...(herd.waterQuality ?? {}),
+                      qualityScore: herd.waterQuality?.qualityScore ?? 1,
+                      heated: true,
+                      frozenFraction: 0,
+                    },
+                  }
+                : herd,
+            );
+            return {
+              state: { ...result.state, livestock },
+              code: 'OK' as const,
+              data: { herdId, heated: true, frozenFraction: 0 },
+            };
           }
           case 'pivot': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');

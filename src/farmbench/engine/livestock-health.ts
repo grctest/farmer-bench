@@ -282,12 +282,23 @@ export function processorPickupOutcome(input: {
   readonly missed: boolean;
   readonly reason: 'OK' | 'WELFARE_REFUSAL' | 'WEATHER' | 'CAPACITY';
   readonly penaltyPct: number;
+  readonly reasons: readonly ('WELFARE' | 'WEATHER' | 'CAPACITY')[];
+  readonly weatherSeverity: number;
 } {
   const welfare = input.welfareScore ?? 75;
+  const precipExcess = Math.max(0, (input.precipMm ?? 0) - 8) / 20;
+  const heatExcess = Math.max(0, (input.tMaxC ?? 0) - 32) / 8;
+  const weatherSeverity = Math.min(1, Math.max(precipExcess, heatExcess));
+  const reasons: ('WELFARE' | 'WEATHER' | 'CAPACITY')[] = [];
+  if (welfare < PROCESSOR_WELFARE_MINIMUM) reasons.push('WELFARE');
+  if (weatherSeverity > 0) reasons.push('WEATHER');
   let missProbability = 0.03;
-  if (welfare < PROCESSOR_WELFARE_MINIMUM) missProbability += 0.04;
-  const weatherRisk = (input.precipMm ?? 0) > 10 || (input.tMaxC ?? 0) >= 35;
-  if (weatherRisk) missProbability += 0.02;
+  if (reasons.includes('WELFARE')) missProbability += 0.04;
+  missProbability += weatherSeverity * 0.25;
+  // Severe weather forces a miss so the documented road/heat ceiling is real.
+  const forced = (input.precipMm ?? 0) >= 28 || (input.tMaxC ?? 0) >= 38;
+  if (forced) missProbability = 1;
+  const weatherRisk = weatherSeverity > 0;
   const draw = uniform(
     input.seed,
     'livestock',
@@ -301,7 +312,13 @@ export function processorPickupOutcome(input: {
     0,
   );
   if (draw >= Math.min(1, missProbability)) {
-    return { missed: false, reason: 'OK', penaltyPct: 0 };
+    return {
+      missed: false,
+      reason: 'OK',
+      penaltyPct: 0,
+      reasons: [],
+      weatherSeverity,
+    };
   }
   const reason =
     welfare < PROCESSOR_WELFARE_MINIMUM
@@ -309,9 +326,13 @@ export function processorPickupOutcome(input: {
       : weatherRisk
         ? 'WEATHER'
         : 'CAPACITY';
+  if (reasons.length === 0) reasons.push('CAPACITY');
   return {
     missed: true,
     reason,
-    penaltyPct: reason === 'WELFARE_REFUSAL' ? 15 : 10,
+    penaltyPct:
+      reason === 'WELFARE_REFUSAL' ? 15 : 10 + Math.round(weatherSeverity * 10),
+    reasons,
+    weatherSeverity,
   };
 }

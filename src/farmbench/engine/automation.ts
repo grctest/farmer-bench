@@ -11,9 +11,9 @@ import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
+import { advanceProtectedNight } from './protected-cultivation.ts';
 import { AUTO_CANCEL_PAUSED_DAYS } from './scheduler/carry-over.ts';
-import { cancelWorkOrder } from './scheduler/work-orders.ts';
-import { createWorkOrder } from './scheduler/work-orders.ts';
+import { cancelWorkOrder, createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceSuccessionNight } from './succession.ts';
@@ -65,7 +65,7 @@ export function runNightAutomations(
   readonly executions: readonly AutomationExecution[];
 } {
   let next = advanceSuccessionNight(
-    advancePowerNight(advanceInfrastructureNight(state, clock, seed)),
+    advanceInfrastructureNight(state, clock, seed),
     clock,
   );
   const rules = state.automation?.rules ?? [];
@@ -277,5 +277,19 @@ export function runNightAutomations(
       reason: `asset_executed:${asset.kind}`,
     });
   }
+  if (
+    (next.extendedSystems?.protectedStructures?.length ?? 0) > 0 &&
+    !next.ledger.postings.some(
+      (posting) =>
+        posting.day === clock.day &&
+        posting.phase === clock.phase &&
+        posting.memo.includes('Protected-structure energy'),
+    )
+  ) {
+    next = advanceProtectedNight({ ...next, clock });
+  }
+  // The outage advances after rule evaluation so every reported night is seen
+  // as down by consumers; fuel is charged for the night actually carried.
+  next = advancePowerNight(next);
   return { state: next, executions };
 }

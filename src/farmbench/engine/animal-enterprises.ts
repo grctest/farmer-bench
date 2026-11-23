@@ -702,7 +702,8 @@ export function sellFish(
     const index = inventory.findIndex((entry) => entry.id === lot.id);
     const take = Math.min(remaining, lot.quantity);
     remaining -= take;
-    const perLb = lot.quantity > 0 ? lot.valueCents / lot.quantity : FISH_CENTS_PER_LB;
+    const perLb =
+      lot.quantity > 0 ? lot.valueCents / lot.quantity : FISH_CENTS_PER_LB;
     revenueCents += Math.max(0, Math.round(perLb * take));
     if (take >= lot.quantity) inventory.splice(index, 1);
     else {

@@ -1,0 +1,27 @@
+# Stage 3 — Published discount helpers
+
+The central suspicion is confirmed: `moistureDiscountCents` is **dead code** — published in [[lat.md/crops#Yield and harvest]] as the helper that "prices wet grain", imported only by unit and property tests, and never called by the dispatcher, settlement, or any engine system. Wet grain is nevertheless heavily penalised in cash, but by a different set of live mechanics (shrink, drying fee, grade table and mycotoxin downgrade). This stage is the documentation-to-reality break in the persona's tech tree.
+
+## What works
+
+- The wet-grain discount is *economically* represented, just elsewhere. `GRADE_DISCOUNTS` in `src/farmbench/engine/market-sale-paths.ts:22-37` assigns `high moisture` a 0.12 haircut and `sample` 0.15; `qualityAdjustedPriceCents` (`:61-69`) applies it to the market quote. `settledLotPriceCents` (`:109-192`) uses that grade-adjusted quote as a floor for the lot's settled value, and its `premiumSignalled` guard (`:162-183`) prevents a stale book value or caller mark from minting money above it. [[lat.md/enterprise-economics#Chains and sale paths]]
+- The elevator adds two further live wet-grain charges: `elevatorScaleShrink` (`src/farmbench/engine/elevator.ts:204-243`, corn 1.3–1.4% per point over 15% from `src/farmbench/catalog/data/grain-handling.json:16-17`) reduces paid bushels, and `elevatorDryingFeeCents` (`elevator.ts:162-201`, 4–8¢/bu/point midpoint 6) is deducted from cash. Both are called on live sale paths (Stage 5).
+- Mycotoxin suspicion downgrades the effective grade to `sample` on both sale tools (`tools/registry/markets.ts:428-436`, `tools/registry/logistics.ts:716-724`), so warm, wet, long-held lots take the 15% haircut rather than the 12% one.
+- `moistureDiscountCents` is at least well-specified and tested: `tests/unit/engine/harvest.test.ts:26-29` asserts a 2%/point discount above 15.5% (1000¢ → 20¢ at 16.5%), and `tests/property/engine/harvest.test.ts:56-58` asserts monotonicity. It is a correct calculator that nobody uses.
+
+## What is broken or missing for an AI agent
+
+- **F-01 — zero live callers.** `moistureDiscountCents` is defined at `src/farmbench/engine/harvest.ts:101-126`. A full Grep across `src/` finds only the definition; the importers are `tests/unit/engine/harvest.test.ts:8,27-28,56,64` and `tests/property/engine/harvest.test.ts:7,56,58,68`. It is not re-exported by `public/engine.ts`, `public/engine-production.ts` or `public/engine-markets.ts`. No dispatcher route, work-order settlement, night system or ticket calls it. An agent following [[lat.md/crops#Yield and harvest]] would price a 20%-moisture lot at a 9% discount (4.5 points × 2%) when the live path instead applies `high moisture` −12% plus ~4.7% shrink plus ~21¢/bu drying.
+- **F-02 — the published 15.5% standard is not the live gate.** `moistureDiscountCents` defaults to `standardMoisturePct = 15.5` (`harvest.ts:104`), but the catalog drying gates are 15% (corn), 13% (soybean), 13.5% (wheat), 13% (oats/barley) and 14% (`grain-handling.json:14,36,58,80,102,124`). `harvestGrade` also uses 15.5% (`harvest.ts:83`), but the *live* lot grade usually comes from `quality.grade` / malting / disease first (`crop-completion.ts:1090-1101`). Two different moisture standards are published as if one were load-bearing.
+- **The dead helper is not even reachable as a quote.** There is no `get_moisture_discount` / `get_wet_grain_quote` tool, and `settle_elevator` returns its computed ticket only *after* the state-mutating sale (Stage 6). The agent cannot call the documented discount helper through the public surface to compare routes before committing.
+- **The same defect applies to `drydownMoisture`** (`harvest.ts:56-77`, Stage 2): both functions named together in [[lat.md/crops#Yield and harvest]] as the harvest/moisture pricing pair have no production caller.
+
+## How to fix
+
+- Make one of the two paths authoritative. Preferred: delete `moistureDiscountCents` and correct [[lat.md/crops#Yield and harvest]] to state that wet-grain value is realised by `gradeDiscountFromPriceCents` + `elevatorScaleShrink` + `elevatorDryingFeeCents` on the live sale tools; remove or rewrite the unit/property tests accordingly so they test the live path.
+- If the 2%/point rule is intended to be load-bearing, wire it into `settledLotPriceCents` (`market-sale-paths.ts:109-192`) as an explicit moisture input from the lot, ensure it does not double-apply with the `high moisture` grade haircut, and add a seeded test proving a wet lot's cash differs by exactly the documented discount.
+- Publish a read-only `get_wet_grain_quote` tool that takes `lotId` and returns the engine-derived shrink bushels, drying fee, grade haircut and net price using the *same* helpers the sale tools call, so the agent can compare dry-versus-wet before the mutation.
+
+## Evidence
+
+Caller traces: `src/farmbench/engine/harvest.ts:101-126` (definition); `tests/unit/engine/harvest.test.ts:8,26-29,56,64`; `tests/property/engine/harvest.test.ts:7,56-58,68`; no `src/` caller and no public-barrel re-export (`src/farmbench/public/engine.ts`, `engine-production.ts`, `engine-markets.ts`). Live substitutes: `src/farmbench/engine/market-sale-paths.ts:22-37,61-69,109-192`; `src/farmbench/engine/elevator.ts:162-201,204-243`; `src/farmbench/engine/marketing-contracts.ts:751-787`; `src/farmbench/catalog/data/grain-handling.json:14-17`. [[lat.md/crops#Yield and harvest]] [[lat.md/enterprise-economics#Chains and sale paths]]. Probe note as in README.

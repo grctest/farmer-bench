@@ -437,8 +437,7 @@ export const RELIABILITY_EWMA_WEIGHT = 0.2;
 export function rollWorkerReliabilityNight(state: FarmState): FarmState {
   const seams = state.workerSeams ?? [];
   if (seams.length === 0) return state;
-  const completions =
-    state.extendedSystems?.standingDuties?.completions ?? [];
+  const completions = state.extendedSystems?.standingDuties?.completions ?? [];
   const today = completions.filter(
     (entry) =>
       entry.yearIndex === state.clock.yearIndex &&
@@ -829,11 +828,11 @@ export function planChore(input: {
         skill:
           Math.round(input.worker.skill * (input.skillFactor ?? 1) * 1000) /
           1000,
-         reliability: reliabilityScoreFor(input.state, input.worker.id),
-         supervised,
-         vague,
-         specialtyFactor: specialtySkillFactor(seam, input.kind),
-         ...(seam?.performanceScore === undefined
+        reliability: reliabilityScoreFor(input.state, input.worker.id),
+        supervised,
+        vague,
+        specialtyFactor: specialtySkillFactor(seam, input.kind),
+        ...(seam?.performanceScore === undefined
           ? {}
           : { performance: seam.performanceScore }),
       }),

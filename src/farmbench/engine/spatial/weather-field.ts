@@ -8,10 +8,9 @@
  * `(seed, weather, day, grid/<field>/chunk/<chunk>, cellSalt)` — worker
  * count and scheduling can never change a cell's weather.
  *
- * @intentional-unwired: POST hardening — deterministic cell deltas/swaths
- * are reserved for the realism_v1 grid tick and not yet consumed by any tick
- * or tool. Wiring them in would be a feature; tracked as deferred work in
- * the POST close-out (realism/bench/POST-close-out.md).
+ * `cellWeatherInputs` is the live helper used by the realism_v1 grid tick to
+ * convert a day-level weather slice into per-cell simulation inputs; the
+ * swath/drift masks feed cell hail and spray exposure through the same path.
  */
 import { uniform } from '../../core/rng.ts';
 import type { GridRef } from './grid.ts';

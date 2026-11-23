@@ -38,6 +38,7 @@ import {
   ASSIST_FEES_CENTS,
   conceptionProbability,
   dystociaRisk,
+  heatFertilityFactor,
   nitrogenServiceFee,
   SEMEN_FEES_CENTS,
 } from '../../engine/livestock-ration.ts';
@@ -48,6 +49,7 @@ import {
   ROUTINE_PROCEDURES,
 } from '../../engine/routine-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -371,6 +373,14 @@ function breedLivestock(
   } | null = null;
   let ledger = state.ledger;
   let finance = state.finance;
+  const seedValue =
+    typeof context?.seed === 'string' ? context.seed : 'farmbench';
+  const tMaxC = weatherForRunDay({
+    seed: seedValue,
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  }).tMaxC;
   if (method === 'ai') {
     const semenSku = stringArg(input, 'semenSku') || 'standard';
     const heatDetection = stringArg(input, 'heatDetection') || 'observed';
@@ -378,6 +388,7 @@ function breedLivestock(
       semenSku,
       heatDetection,
       nitrogenTankLevelPct: tankLevel,
+      tMaxC,
     });
     const feeCents =
       SEMEN_FEES_CENTS[conception.semenSku] ?? SEMEN_FEES_CENTS.standard;
@@ -407,8 +418,6 @@ function breedLivestock(
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     };
-    const seedValue =
-      typeof context?.seed === 'string' ? context.seed : 'farmbench';
     const draw = uniform(
       seedValue,
       'livestock',
@@ -452,8 +461,38 @@ function breedLivestock(
           heatDetection,
           nitrogenTankLevelPct: usedTank,
           conceptionProbability: conception.probability,
+          tMaxC,
           feeCents,
           note: 'heat missed or straws dead: fee spent, herd still open',
+        },
+      };
+    }
+  }
+  const naturalHeatFactor = heatFertilityFactor(tMaxC);
+  if (method === 'natural' && naturalHeatFactor < 1) {
+    const draw = uniform(
+      seedValue,
+      'livestock',
+      state.clock.day,
+      rngPhaseCoordinate(
+        state.clock.yearIndex,
+        state.clock.phase,
+        'natural_conception',
+        herd.id,
+      ),
+      0,
+    );
+    if (draw >= naturalHeatFactor) {
+      return {
+        state,
+        code: 'CONCEPTION_FAILED',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          method: 'natural',
+          tMaxC,
+          heatFertilityFactor: naturalHeatFactor,
+          note: 'heat suppressed natural service: herd still open',
         },
       };
     }
@@ -723,6 +762,7 @@ function assistBirthLivestock(
       head: calfLost ? herd.head : herd.head + 1,
       healthPct: Math.max(0, (herd.healthPct ?? 100) - damHealthPenalty),
       daysSinceBirth: 0,
+      ...(calfLost ? {} : { newbornHead: 1 }),
       breeding: {
         status: 'open' as const,
         daysBred: 0,
@@ -963,10 +1003,7 @@ function treatLivestock(
       : precision.doseAssessment === 'over_dose'
         ? Math.ceil(labelRule.defaultWithdrawalTicks * 1.5)
         : labelRule.defaultWithdrawalTicks;
-  if (
-    requestedWithdrawal >= 0 &&
-    requestedWithdrawal < labelWithdrawalTicks
-  ) {
+  if (requestedWithdrawal >= 0 && requestedWithdrawal < labelWithdrawalTicks) {
     return {
       state,
       code: 'WITHDRAWAL_TOO_SHORT',
@@ -1387,6 +1424,7 @@ function parturitionLivestock(
       ...herd,
       head: herd.head + litter,
       daysSinceBirth: 0,
+      newbornHead: litter,
       breeding: { status: 'open', daysBred: 0, species: breeding.species },
       ...(herd.speciesId === 'dairy_cow'
         ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }

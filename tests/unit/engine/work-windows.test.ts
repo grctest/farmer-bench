@@ -35,6 +35,12 @@ describe('weather work windows', () => {
     expect(workWindowForDay(SEED, 0, 100).smokeIndex).toBeLessThanOrEqual(100);
   });
 
+  test('flags vary by year index for the same seed and day', () => {
+    expect(workWindowForDay(SEED, 0, 100)).not.toEqual(
+      workWindowForDay(SEED, 1, 100),
+    );
+  });
+
   test('absent seam yields open windows without reasons', async () => {
     const state = await base();
     const windows = assessWorkWindow(state, true);
@@ -50,7 +56,8 @@ describe('weather work windows', () => {
       state.clock,
       SEED,
     );
-    expect(next.extendedSystems?.workWindow?.today.day).toBe(state.clock.day);
+    const expectedDay = state.clock.day === 365 ? 1 : state.clock.day + 1;
+    expect(next.extendedSystems?.workWindow?.today.day).toBe(expectedDay);
     expect(next).not.toBe(state);
     const windows = assessWorkWindow(next, true);
     expect(['open', 'marginal', 'closed']).toContain(windows.spray.status);

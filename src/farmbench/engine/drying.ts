@@ -2,6 +2,10 @@
 import type { SimClock } from './clock.ts';
 import { grainGradeAfterDrying } from './crop-quality.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  DEFAULT_GRADE_DISCOUNT,
+  GRADE_DISCOUNTS,
+} from './market-sale-paths.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -195,6 +199,21 @@ export function openAirExposureLossBu(
     throw new RangeError('exposure loss exceeds the safe integer range');
   }
   return Math.max(0, lost);
+}
+
+/** Maximum airflow a single aeration call may apply, in hours (one fan-day). */
+export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
+
+/** Provisional hourly wet-bin spoilage rate used when a lot is aerated out of the wet window. */
+export const WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001;
+
+/** Share of reference price retained at a grade, used to reprice aerated lots. */
+function gradeValueRetention(grade: string | null | undefined): number {
+  const discount =
+    typeof grade === 'string'
+      ? (GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT)
+      : DEFAULT_GRADE_DISCOUNT;
+  return 1 - discount;
 }
 
 /** Shared open air spoilage bu constant used across drying calculations. */
@@ -604,7 +623,6 @@ export function aerateGrainLot(
     input.airTemperatureC > 60 ||
     !Number.isFinite(input.airflowHours) ||
     input.airflowHours <= 0 ||
-    input.airflowHours > 168 ||
     !Number.isFinite(input.exchangeRatePerHour) ||
     input.exchangeRatePerHour < 0 ||
     input.exchangeRatePerHour > 1 ||
@@ -615,6 +633,10 @@ export function aerateGrainLot(
   ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
+  const airflowHours = Math.min(
+    AERATION_MAX_AIRFLOW_HOURS_PER_CALL,
+    input.airflowHours,
+  );
   const relativeHumidityPct = input.relativeHumidityPct ?? 50;
   const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
     input.airTemperatureC,
@@ -625,13 +647,11 @@ export function aerateGrainLot(
       aeratedMoisturePct(
         lot.moisturePct,
         equilibriumMoisturePct,
-        input.airflowHours,
+        airflowHours,
         input.exchangeRatePerHour,
       ) * 10,
     ) / 10;
-  const fanCostCents = Math.round(
-    input.airflowHours * input.fanCostCentsPerHour,
-  );
+  const fanCostCents = Math.round(airflowHours * input.fanCostCentsPerHour);
   if (state.finance.cashCents < fanCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -644,6 +664,26 @@ export function aerateGrainLot(
       { accountId: 'cash', direction: 'credit', amountCents: fanCostCents },
     ],
   );
+  const aeratedGrade = grainGradeAfterDrying(lot.grade, moisturePct);
+  const quantity =
+    moisturePct < lot.moisturePct && lot.moisturePct < 100
+      ? Math.round(
+          (lot.quantity * (100 - lot.moisturePct)) / (100 - moisturePct),
+        )
+      : lot.quantity;
+  const retentionRatio =
+    gradeValueRetention(aeratedGrade) / gradeValueRetention(lot.grade);
+  const valueCents = Math.round(
+    (lot.valueCents / Math.max(1, lot.quantity)) * quantity * retentionRatio,
+  );
+  const spoilageAvoidedBu =
+    lot.moisturePct > 14 && moisturePct <= 14
+      ? wetBinSpoilageBu(
+          lot.quantity,
+          airflowHours,
+          WET_BIN_SPOILAGE_RATE_PER_HOUR,
+        )
+      : 0;
   return {
     ok: true,
     state: {
@@ -652,8 +692,10 @@ export function aerateGrainLot(
         candidate.id === lot.id
           ? {
               ...candidate,
+              quantity,
+              valueCents,
               moisturePct,
-              grade: grainGradeAfterDrying(candidate.grade, moisturePct),
+              grade: aeratedGrade ?? lot.grade ?? null,
             }
           : candidate,
       ),
@@ -670,8 +712,11 @@ export function aerateGrainLot(
       equilibriumMoisturePct,
       relativeHumidityPct,
       airTemperatureC: input.airTemperatureC,
-      airflowHours: input.airflowHours,
+      airflowHours,
       fanCostCents,
+      quantity,
+      valueCents,
+      spoilageAvoidedBu,
     },
   };
 }

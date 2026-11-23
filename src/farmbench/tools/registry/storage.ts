@@ -1,8 +1,8 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
+import { performBinEntry } from '../../engine/bin-entry.ts';
 import { grainGradeAfterDrying } from '../../engine/crop-quality.ts';
 import {
   aerateGrainLot,
-  binEntryAllowed,
   type DryerState,
   dryGrainLot,
   estimateDrying,
@@ -23,11 +23,18 @@ import {
   BIN_PREP_EMPTY_FRACTION,
   BIN_PREP_OWNER_HOURS,
   binMixingDecision,
+  isRootWeightUnit,
+  rootOccupancyCwt,
+  rootQuantityCwt,
+  rootQuantityFromCwt,
+  storageAirForDay,
   storageCapacityAvailable,
   storedQuantityByUnit,
   storedQuantityInStructure,
   transferGrainLot,
+  withAerationMetadata,
 } from '../../engine/storage-logistics.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -35,6 +42,7 @@ import {
   stringArg,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { assertBinEntryInput, dryingHeatShare } from './infrastructure.ts';
 import { haulDistanceKm, rankHaulDestinations } from './logistics.ts';
 
 /** Provisional single-shift dryer operating window (hours) per dry_batch call. */
@@ -42,32 +50,32 @@ const PROVISIONAL_DRYER_AVAILABLE_HOURS = 10;
 
 const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
 
-/** Published weight conversions for root-capacity structures. */
-const CWT_PER_TONNE = 22.046226;
-const CWT_PER_SHORT_TON = 20;
-
-/** True when a lot/structure unit is a root-crop weight unit. */
-function isRootWeightUnit(unit: string): boolean {
-  return unit === 'cwt' || unit === 't' || unit === 'short_ton';
-}
-
-/** Occupied hundredweight in one structure, excluding an in-flight lot. */
-function rootOccupancyCwt(
-  inventory: readonly {
-    readonly id: string;
-    readonly quantity: number;
-    readonly unit: string;
-    readonly storageStructureId?: string;
-  }[],
-  structureId: string,
-  excludeLotId: string,
-): number {
-  return inventory
-    .filter(
-      (lot) =>
-        lot.id !== excludeLotId && lot.storageStructureId === structureId,
-    )
-    .reduce((sum, lot) => sum + rootQuantityCwt(lot.quantity, lot.unit), 0);
+/** Defensive daily weather read used by the storage/aeration controls. */
+function storageWeather(
+  state: FarmState,
+  seed: string | undefined,
+):
+  | {
+      readonly tMinC: number;
+      readonly tMaxC: number;
+      readonly relativeHumidityPct: number;
+    }
+  | undefined {
+  try {
+    const weather = weatherForRunDay({
+      seed: seed ?? 'farmbench',
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    return {
+      tMinC: weather.tMinC,
+      tMaxC: weather.tMaxC,
+      relativeHumidityPct: weather.relativeHumidityPct,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Finds a root-capacity structure with room, or proposes a new one. */
@@ -100,20 +108,6 @@ function findOrCreateRootStructure(
     },
     created: true,
   };
-}
-
-/** Converts a root weight quantity to hundredweight for capacity checks. */
-function rootQuantityCwt(quantity: number, unit: string): number {
-  if (unit === 't') return quantity * CWT_PER_TONNE;
-  if (unit === 'short_ton') return quantity * CWT_PER_SHORT_TON;
-  return quantity;
-}
-
-/** Converts hundredweight back into the structure's own capacity unit. */
-function rootQuantityFromCwt(cwt: number, unit: string): number {
-  if (unit === 't') return cwt / CWT_PER_TONNE;
-  if (unit === 'short_ton') return cwt / CWT_PER_SHORT_TON;
-  return cwt;
 }
 
 /** Provisional dryer fuel use (litres per bushel per moisture point). */
@@ -384,42 +378,16 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (action === 'enter_bin') {
-          const oxygen = input['oxygenPct'];
-          const crusted = input['crustedGrain'];
-          const harness = input['harnessUsed'];
-          const observer = input['standbyObserver'];
-          if (typeof oxygen !== 'number' || !Number.isFinite(oxygen)) {
-            throw new RangeError('oxygenPct must be a finite number');
-          }
-          if (typeof crusted !== 'boolean') {
-            throw new RangeError('crustedGrain must be a boolean');
-          }
-          if (typeof harness !== 'boolean') {
-            throw new RangeError('harnessUsed must be a boolean');
-          }
-          if (typeof observer !== 'boolean') {
-            throw new RangeError('standbyObserver must be a boolean');
-          }
-          const gate = binEntryAllowed(oxygen, crusted, harness, observer);
-          if (!gate.allowed) {
-            return {
-              state,
-              code: 'ENTRY_DENIED',
-              data: {
-                action,
-                allowed: false,
-                reasons: [...gate.reasons],
-              },
-            };
-          }
+          assertBinEntryInput(input);
+          const air = storageAirForDay(
+            {},
+            storageWeather(state, context?.seed),
+          );
+          const result = performBinEntry(state, input, air, state.clock);
           return {
-            state,
-            code: 'OK',
-            data: {
-              action,
-              allowed: true,
-              reasons: [] as readonly string[],
-            },
+            state: result.state,
+            code: result.code,
+            data: { action, ...result.data },
           };
         }
         if (action === 'dry_batch' || action === 'dry') {
@@ -480,6 +448,23 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 dried.lot.moisturePct ?? targetMoisturePct,
               ),
             };
+            const dryingTempC = numberArg(input, 'dryingTempC', 60);
+            const heatShare = dryingHeatShare(
+              input,
+              moisturePct,
+              availableHours,
+            );
+            const gradedLot =
+              heatShare > 0
+                ? {
+                    ...driedLot,
+                    valueCents: Math.round(
+                      driedLot.valueCents * (1 - heatShare),
+                    ),
+                    grade: 'heat_damaged',
+                    heatDamageShare: heatShare,
+                  }
+                : driedLot;
             if (
               dried.costCents > 0 &&
               state.finance.cashCents < dried.costCents
@@ -517,7 +502,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               state: {
                 ...state,
                 inventory: state.inventory.map((candidate) =>
-                  candidate.id === lotId ? driedLot : candidate,
+                  candidate.id === lotId ? gradedLot : candidate,
                 ),
                 finance: {
                   ...state.finance,
@@ -537,6 +522,8 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                 overflowBu: plan.overflowBu,
                 capacityBuPerHour: dryer.capacityBuPerHour,
                 availableHours,
+                dryingTempC,
+                heatDamageShare: heatShare,
               },
             };
           }
@@ -638,23 +625,32 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (action === 'aerate') {
+          const air = storageAirForDay(
+            input,
+            storageWeather(state, context?.seed),
+          );
           const result = aerateGrainLot(
             state,
             {
               lotId: stringArg(input, 'lotId'),
-              airTemperatureC: numberArg(input, 'airTemperatureC', 20),
+              airTemperatureC: air.airTemperatureC,
               airflowHours: numberArg(input, 'airflowHours', 24),
               exchangeRatePerHour: numberArg(input, 'exchangeRatePerHour', 0.1),
               fanCostCentsPerHour: AERATION_FAN_COST_CENTS_PER_HOUR,
-              relativeHumidityPct: numberArg(input, 'relativeHumidityPct', 50),
+              relativeHumidityPct: air.relativeHumidityPct,
             },
             state.clock,
           );
           return result.ok
             ? {
-                state: result.state,
+                state: withAerationMetadata(
+                  result.state,
+                  stringArg(input, 'lotId'),
+                  air,
+                  Number(result.data['equilibriumMoisturePct'] ?? 13),
+                ),
                 code: 'OK',
-                data: { action, ...result.data },
+                data: { action, airSource: air.source, ...result.data },
               }
             : { state, code: result.code, data: {} };
         }

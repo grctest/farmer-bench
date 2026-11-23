@@ -10,44 +10,40 @@ import {
   creditProcessingLagDays,
   supplierHoldOnRecord,
 } from '../../../src/farmbench/engine/credit.ts';
-import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
 import { borrowOperatingLine } from '../../../src/farmbench/engine/finance.ts';
-import { grainGradeAfterAging } from '../../../src/farmbench/engine/markets.ts';
+import {
+  finishedGoodSaleBlock,
+  residueTestRequired,
+  traceabilityComplete,
+} from '../../../src/farmbench/engine/food-safety.ts';
+import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
+import {
+  allDuties,
+  VALUE_ADDED_CHAIN,
+} from '../../../src/farmbench/engine/lifecycle-chains.ts';
+import { settledLotPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
 import {
   deliveryMissKey,
   deliveryMissPenaltyCents,
 } from '../../../src/farmbench/engine/market-system.ts';
-import {
-  settledLotPriceCents,
-} from '../../../src/farmbench/engine/market-sale-paths.ts';
-import {
-  nonCropRateForAsset,
-} from '../../../src/farmbench/engine/non-crop-insurance.ts';
+import { grainGradeAfterAging } from '../../../src/farmbench/engine/markets.ts';
+import { nonCropRateForAsset } from '../../../src/farmbench/engine/non-crop-insurance.ts';
 import {
   acreageReportKey,
   arcPaymentCents,
   FSA_SPOT_CHECK_CODE,
   plcPaymentCents,
   programDocFiledKey,
-  programDocumentClosureStatus,
   programDocsClosedKey,
+  programDocumentClosureStatus,
 } from '../../../src/farmbench/engine/programs.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   TAX_BASIS_PREFIX,
-  validateTaxElection,
   taxElectionState,
+  validateTaxElection,
 } from '../../../src/farmbench/engine/tax.ts';
-import {
-  allDuties,
-  VALUE_ADDED_CHAIN,
-} from '../../../src/farmbench/engine/lifecycle-chains.ts';
-import {
-  finishedGoodSaleBlock,
-  residueTestRequired,
-  traceabilityComplete,
-} from '../../../src/farmbench/engine/food-safety.ts';
 import { financeCreditToolEntries } from '../../../src/farmbench/tools/registry/finance-credit.ts';
 import { programsToolEntries } from '../../../src/farmbench/tools/registry/programs.ts';
 
@@ -280,7 +276,13 @@ describe('v3: market, grade and traceability wiring', () => {
         traceable: false,
       }),
     ).toBe('TRACEABILITY_INCOMPLETE');
-    const lot = { id: 'LOT-1', productId: 'corn', quantity: 1, unit: 'bu', valueCents: 100 };
+    const lot = {
+      id: 'LOT-1',
+      productId: 'corn',
+      quantity: 1,
+      unit: 'bu',
+      valueCents: 100,
+    };
     expect(traceabilityComplete(lot)).toBe(false);
     expect(traceabilityComplete({ ...lot, seedLotId: 'SEED-1' })).toBe(true);
   });

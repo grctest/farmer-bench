@@ -1,0 +1,40 @@
+# Malting barley settlement farmer — agentic readiness audit
+
+This folder audits one narrow sales lens: whether **protein, moisture and germination specs actually decide contract versus feed price** for malting barley, end to end through FarmBench's public tool surface over a 365-day season. The persona manages nitrogen rate/timing to hold the 9–12.5% protein band, reads the graded lot, claims the malting contract when in spec and accepts the feed fallback when out of spec, and checks the premium in posted cash. It does not grow other grains or contract generic corn. The audit is source-verified plus a single fixed-seed probe and committed artifacts; no live model provider was invoked.
+
+## Scope and method
+
+- Grounded in root `README.md` and the non-test `lat.md` docs named by the prompt and brief: [[lat.md/marketing-channels]], [[lat.md/crops#Crop quality and rotation memory]], [[lat.md/catalog-domains]], [[lat.md/validity]], [[lat.md/validity-evidence]], [[lat.md/events-markets#Markets and prices]], [[lat.md/tool-catalog]], [[lat.md/tool-domains]], [[lat.md/agent-readiness]], [[lat.md/simulation]], plus [[lat.md/compliance-trade#Specialty contracts and identity preservation]], [[lat.md/enterprise-economics#Chains and sale paths]], [[lat.md/architecture]], [[lat.md/tools#Observations]] and [[lat.md/state-seams]].
+- Traced every section-4 symbol (`maltingBarleySettlementCents`, `maltingContractClaimStatus`, `maltingBarleyQuality`, `MALTING_PREMIUM_CENTS_PER_BU`, `MALTING_FEED_DISCOUNT_CENTS_PER_BU`, `buildObservation`, `input-schema-fallbacks.*`) to its real definition and **all** callers across `src/` and `tests/`, then followed dispatcher routes, work-order binding, nitrogen→protein recording, cash/reputation/NAV settlement and simulation systems.
+- Runtime probe: one `bun run farmbench run --driver scripted_farm_year --seed 1` completed (no EIO on this attempt); a preceding `--driver malting_contract_year --seed 1` was rejected by CLI validation. The accepted driver grew `corn_early`, so it is not malting evidence. Anticipated EIO unreproducibility is recorded honestly as an Info finding, not fabricated. Profit context uses `docs/reference/scripted-year-baseline.json`.
+
+## Verdict
+
+**Partly agent-ready.** Unlike the suspected dead seam, the malting premium/discount path is genuinely live: `maltingBarleySettlementCents` (`src/farmbench/engine/specialty-contracts.ts:312-333`) is called by both `settle_specialty_contract` and `settle_elevator`, `MALTING_PREMIUM_CENTS_PER_BU`/`MALTING_FEED_DISCOUNT_CENTS_PER_BU` (`src/farmbench/engine/market-sale-paths.ts:194-196`) are added to and subtracted from the engine price, caller price marks are ignored, and the premium lands in `cash`, `crop_sales` and NAV. However, the specialty claim path never reads the harvested lot's `grade` or `cumulativeQuality` (`src/farmbench/tools/registry/markets-specialty.ts:843-863`), so a low-quality feed-graded lot with in-band protein can be re-labelled `malting` and paid the premium; when a lot has no harvest report the agent may supply its own protein/moisture/germination (`:846-860`, exercised by `tests/unit/runner/protection-harvest-dispatcher.test.ts:593-628`); and a caller-supplied negative `discountCents` is subtracted without a clamp (`:914`). No seeded 365-day run or driver exercises malting, and the specialty settlement never records buyer standing. The mechanic is real and settles cash, but it is neither fully state-derived nor end-to-end evidenced.
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Inventory/field/contract reads work; no pre-sale protein or malting-acceptance readout. |
+| 2. Quality | [stage-2-quality.md](stage-2-quality.md) | `maltingBarleyQuality` is live from N state, but the specialty claim bypasses its quality factor. |
+| 3. Premium constants | [stage-3-premium-constants.md](stage-3-premium-constants.md) | 150¢ premium / 40¢ discount reach cash via two tools; `sell_spot` omits them. |
+| 4. Settlement | [stage-4-settlement.md](stage-4-settlement.md) | Contract-vs-feed price is real, but caller `discountCents` is an unclamped price term. |
+| 5. Claim status | [stage-5-claim-status.md](stage-5-claim-status.md) | Missing-spec rejection is readable and actionable; reason drives price, not just notice. |
+| 6. Rotation memory | [stage-6-rotation-memory.md](stage-6-rotation-memory.md) | N timing and rotation quality persist into stands/lots, but not into an observable malting readout. |
+| 7. Probe | [stage-7-probe.md](stage-7-probe.md) | Seed-1 CLI probe completed on corn; malting driver rejected; no in/out-of-spec cash delta measured. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Cash/NAV verified; no buyer standing, no malting reference year, stale docs. |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) | F-01…F-10, severity-ranked, with exact file/symbol fixes. |
+
+## Cross-cutting facts
+
+- Four phases × 365 days = 1460 ticks per year (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`); the live probe reported `ticks: 1460`. [[lat.md/simulation#Phase clock]]
+- Malting quality is computed in `maltingBarleyQuality` (`src/farmbench/engine/crop-quality.ts:665-703`) from protein, moisture, germination **and** `cumulativeQuality >= 0.75`; the settlement claim helper `maltingContractClaimStatus` (`src/farmbench/engine/specialty-contracts.ts:270-309`) checks only the first three. [[lat.md/crops#Crop quality and rotation memory]]
+- Nitrogen work orders write `field.proteinInputs` with rate, growth stage and soil N (`src/farmbench/engine/crop-operations.ts:261-280`); harvest turns it into `harvestReport.proteinPct`/`germinationPct` and a `malting`/`feed` grade (`src/farmbench/engine/crop-completion.ts:916-943,1104-1137`).
+- `MALTING_PREMIUM_CENTS_PER_BU = 150` and `MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40` are defined at `src/farmbench/engine/market-sale-paths.ts:194-196`; grade haircuts `malting: 0` / `feed: 0.12` are at `:22-37`. [[lat.md/events-markets#Markets and prices]]
+- Live malting callers: `src/farmbench/tools/registry/markets-specialty.ts:910-916` (settlement + cash) and `src/farmbench/tools/registry/logistics.ts:812-825` (price written into `sellSpotLot`); `public/engine.ts:620` and `public/engine-finance.ts:243` are re-exports only. [[lat.md/tool-catalog#Markets and logistics]]
+- `postSpecialtySettlement` posts `cash`/`crop_sales` and updates `finance.cashCents` (`markets-specialty.ts:1051-1086`); NAV reads `state.finance.cashCents` (`src/farmbench/engine/scoring.ts:372`). Receivables are not used by this path; `sellSpotLot` supports them (`src/farmbench/engine/markets.ts:386`).
+- Buyer reputation is recorded by `sell_spot`/`settle_elevator` (`markets.ts:539-543`, `logistics.ts:894-898`) but **not** by `postSpecialtySettlement`; `recordSaleReputation` is `src/farmbench/engine/reputation.ts:153-161`. [[lat.md/community-welfare]]
+- The malting lifecycle driver is a read-only coverage probe (`src/farmbench/runner/lifecycle-drivers.ts:149-154,1007-1014`) and is not accepted by `farmbench run`; the CLI accepted only `noop_loop`, `scripted_farm_year`, `ai`.
+- Committed `docs/reference/scripted-year-baseline.json:14-44` records seeds 1/2/3 profitable (+395,967 / +1,481,078 / +1,820,325 cents) with `allFields: true` (`scripts/reference-year-common.ts:38-46`), while `scripts/check-reference-year.ts:7-8` now enforces a 1-cent floor; prose in [[lat.md/validity-evidence#Baselines]] and [[lat.md/agent-readiness#V3 scenario sweep (current implemented state)]] still says no floor is enforced.
+- Probe evidence (this run): seed 1, `scripted_farm_year`, `outcome: completed`, `profitCents: -959587`, `navCents: 20174413`, `finalHash: 81e93bfb922eb51b05885a468b0dcabedf27d3670b9c8fa742cafe1f395fa080`, `harvestedCropLots: 1`, `soldCropLots: 1`, `cropSaleRevenueCents: 671688`, `cropYears: ["corn_early"]`.

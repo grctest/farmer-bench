@@ -1,2 +1,2 @@
-v6:e3334a53d1407dccba66f3b9fa90b68c6521c479
-{"path":"src/farmbench/tools/registry/herd-work.ts","symbols":[{"name":"herdWorkToolEntries","kind":"const","startLine":25,"endLine":132,"signature":"const herdWorkToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.79917899999964,"hashMs":0.03390199999921606,"cacheReadMs":2.4199589999989257,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8616170000004786}}
+v6:07e4a5063f1565da3ac0656101678a4a169acbe8
+{"path":"src/farmbench/tools/registry/herd-work.ts","symbols":[{"name":"derivedFec","kind":"function","startLine":24,"endLine":75,"signature":"function derivedFec("},{"name":"herdWorkToolEntries","kind":"const","startLine":78,"endLine":192,"signature":"const herdWorkToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.8562289999972563,"hashMs":0.035482999999658205,"cacheReadMs":2.9909680000018852,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.1950660000002244}}

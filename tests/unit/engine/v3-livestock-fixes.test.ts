@@ -1,45 +1,47 @@
 /** Regression coverage for locally implemented v3 livestock fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import type { GeneticsRecordState } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
-import type { HerdState } from '../../../src/farmbench/engine/state/types.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
-  appendGeneticsRecord,
-  normalizeGeneticsBirthDate,
-  purchaseBirthDate,
-  saleGateForHerd,
-} from '../../../src/farmbench/engine/livestock-cohorts.ts';
-import {
-  colostrumMortalityInputs,
-  deficiencySeverity,
-  giveColostrum,
-  recordHerdBirth,
-} from '../../../src/farmbench/engine/livestock-nutrition.ts';
-import {
-  conditionDrift,
-  dailyMortality,
-  reserveCoverageDaysForHerd,
-  reserveQualityReport,
-} from '../../../src/farmbench/engine/livestock-reserves.ts';
-import { recordTreatment } from '../../../src/farmbench/engine/livestock-health.ts';
-import { HEAT_DETECTION } from '../../../src/farmbench/engine/livestock-ration.ts';
+  careForFishPond,
+  FISH_GRADE_MULTIPLIER,
+  POND_CARE_COST_CENTS,
+} from '../../../src/farmbench/engine/animal-enterprises.ts';
 import {
   herdWorkFor,
   runDrenchDecision,
   scheduleHerdWorkDay,
 } from '../../../src/farmbench/engine/herd-work.ts';
 import {
+  appendGeneticsRecord,
+  normalizeGeneticsBirthDate,
+  purchaseBirthDate,
+  saleGateForHerd,
+} from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import { recordTreatment } from '../../../src/farmbench/engine/livestock-health.ts';
+import {
+  colostrumMortalityInputs,
+  deficiencySeverity,
+  giveColostrum,
+  recordHerdBirth,
+} from '../../../src/farmbench/engine/livestock-nutrition.ts';
+import { HEAT_DETECTION } from '../../../src/farmbench/engine/livestock-ration.ts';
+import {
+  conditionDrift,
+  dailyMortality,
+  reserveCoverageDaysForHerd,
+  reserveQualityReport,
+} from '../../../src/farmbench/engine/livestock-reserves.ts';
+import {
   applyRoutineProcedure,
   husbandryProcedureScore,
 } from '../../../src/farmbench/engine/routine-husbandry.ts';
-import {
-  careForFishPond,
-  FISH_GRADE_MULTIPLIER,
-  POND_CARE_COST_CENTS,
-} from '../../../src/farmbench/engine/animal-enterprises.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { GeneticsRecordState } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type {
+  FarmState,
+  HerdState,
+} from '../../../src/farmbench/engine/state/types.ts';
 
 const SEED = 'v3-livestock-fixes';
 
@@ -172,11 +174,7 @@ describe('v3 livestock fixes', () => {
       clock,
       4,
     );
-    const fed = giveColostrum(
-      born,
-      { calves: 40, litresPerCalf: 2 },
-      clock,
-    );
+    const fed = giveColostrum(born, { calves: 40, litresPerCalf: 2 }, clock);
     expect(fed.allowed).toBe(true);
     expect(fed.fedCalves).toBe(2);
     expect(fed.missedCalves).toBe(0);
@@ -265,7 +263,14 @@ describe('v3 livestock fixes', () => {
 
   test('treatment ids are unique within a tick', () => {
     const first = recordTreatment('H-1', 'ivermectin', 100, 56, undefined, 'a');
-    const second = recordTreatment('H-1', 'ivermectin', 100, 56, undefined, 'b');
+    const second = recordTreatment(
+      'H-1',
+      'ivermectin',
+      100,
+      56,
+      undefined,
+      'b',
+    );
     expect(first.id).not.toBe(second.id);
   });
 
@@ -303,9 +308,9 @@ describe('v3 livestock fixes', () => {
     } as unknown as HerdState;
     expect(saleGateForHerd(herd, [], 0).code).toBe('QUARANTINE_BLOCK');
     const clean = {
-        ...herd,
-        disease: undefined,
-      } as unknown as HerdState;
+      ...herd,
+      disease: undefined,
+    } as unknown as HerdState;
     const movements = [{ kind: 'purchase', yearIndex: 0, day: 1 }];
     const blocked = saleGateForHerd(clean, [], 0, undefined, {
       movements,
@@ -326,7 +331,9 @@ describe('v3 livestock fixes', () => {
   });
 
   test('pond care is priced and fish grades carry distinct values', async () => {
-    expect((FISH_GRADE_MULTIPLIER['A'] ?? 0)).toBeGreaterThan((FISH_GRADE_MULTIPLIER['C'] ?? 0));
+    expect(FISH_GRADE_MULTIPLIER['A'] ?? 0).toBeGreaterThan(
+      FISH_GRADE_MULTIPLIER['C'] ?? 0,
+    );
     const state = await base();
     const pond = {
       id: 'POND-1',

@@ -7,6 +7,7 @@
  * opening state because its catalog values match the frozen start.
  */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { DEFAULT_ENABLED_EXTREME_PACK } from './calibrated-weather.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type {
   DifficultyTier,
@@ -29,6 +30,15 @@ export interface RunConfigSelection {
   readonly observability?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
   readonly profileIds?: readonly string[];
+  /** Calibrated extreme ids to arm; defaults to every calibrated extreme. */
+  readonly enabledExtremePack?: readonly string[];
+}
+
+/** Calibrated extreme pack persisted on run config for every ruleset. */
+declare module './state/advanced-systems-state.ts' {
+  interface RunConfigState {
+    readonly enabledExtremePack?: readonly string[];
+  }
 }
 
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
@@ -235,6 +245,8 @@ export function resolveRunConfig(
       ? {}
       : { perturbationProfile: selection.perturbationProfile }),
     profileIds,
+    enabledExtremePack:
+      selection.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
     // The run-config invariant bounds the stored multiplier to [0, 1]. Higher
     // tier multipliers are derived from `difficulty` by the event system.
     ...(shockMultiplier <= 1
@@ -328,11 +340,19 @@ export function applyRunConfigToState(
               : parcel,
           ),
         };
+  const climate =
+    config.enabledExtremePack === undefined
+      ? state.climate
+      : {
+          ...state.climate,
+          enabledExtremePack: config.enabledExtremePack,
+        };
   return {
     ...state,
     finance: { ...state.finance, cashCents: targetCash },
     ledger,
     land,
+    ...(climate === undefined ? {} : { climate }),
     runConfig: config,
   };
 }

@@ -8,6 +8,11 @@ export {
   survivorsAfterDays,
 } from './calibrated-livestock.ts';
 
+import {
+  droughtForageFactor,
+  isPastureGrowingSeason,
+  winterRationForHousing,
+} from './grazing.ts';
 import { pastureGrowthKgHa } from './housing-grazing.ts';
 import {
   type LivestockDetail,
@@ -83,6 +88,8 @@ export interface LivestockUpdate {
   readonly waterAvailability?: number;
   /** Thermal/disease stress 0..1 used by condition drift. Defaults to 0. */
   readonly stressLoad?: number;
+  /** Active husbandry/thermal health penalty; suppresses recovery while > 0. */
+  readonly healthPenalty?: number;
 }
 
 /** Age of the group in days since inception. */
@@ -244,9 +251,15 @@ export function updateLivestock(
               (feedConsumedKg / group.feedReserveKg),
           )
       : 0;
+  // Recovery is debt-aware: while an active husbandry/thermal penalty is
+  // being applied the +0.25/tick healing is suppressed, otherwise four
+  // ticks/day of recovery erased every documented monthly penalty.
+  const recovering = (update.healthPenalty ?? 0) <= 0 && !starved;
   let healthPct = starved
     ? Math.max(0, group.healthPct - 2.5)
-    : Math.min(100, group.healthPct + 0.25);
+    : recovering
+      ? Math.min(100, group.healthPct + 0.25)
+      : group.healthPct;
   let conditionScore = group.conditionScore;
   if (conditionScore !== undefined) {
     const drift = conditionDrift({
@@ -339,19 +352,21 @@ export function createLivestockSystem(
       });
       const night = context.completedClock.phase === 'night';
       let ledger = state.ledger;
-      // Coop bedding draw for litter species (provisional 0.5 kg/head/day).
+      // Bedding draw for every housed species. The winter peak comes from
+      // winterRationForHousing().beddingKgPerHeadDay (1.5x the 0.5 kg/day
+      // baseline), so buying extra straw in winter changes a real demand.
       // Lots are consumed farm-wide once per tick; a nightly shortfall costs
       // health and raises a notice instead of blocking.
-      const BEDDING_KG_PER_HEAD_DAY = 0.5;
-      const beddingNeedKg = state.livestock
-        .filter(
-          (herd) => herd.speciesId === 'layer' || herd.speciesId === 'broiler',
-        )
-        .reduce(
-          (total, herd) =>
-            total + Math.ceil((herd.head * BEDDING_KG_PER_HEAD_DAY) / 4),
-          0,
-        );
+      const beddingNeedKg = state.livestock.reduce((total, herd) => {
+        if (herd.head <= 0) return total;
+        const ration = winterRationForHousing({
+          speciesId: herd.speciesId,
+          housing: herd.housing ?? 'confined',
+          cropYearDay: context.completedClock.day,
+          tMinC: runWx.tMinC,
+        });
+        return total + Math.ceil((herd.head * ration.beddingKgPerHeadDay) / 4);
+      }, 0);
       let beddingShort = false;
       let inventory = state.inventory;
       let fields = state.fields;
@@ -373,6 +388,7 @@ export function createLivestockSystem(
                       runWx.precipMm,
                       field.soil.nitrogenKgHa,
                       stage,
+                      droughtForageFactor(drought),
                     ),
                 ),
               }
@@ -421,8 +437,10 @@ export function createLivestockSystem(
           day: context.completedClock.day,
           yearIndex: context.completedClock.yearIndex,
           phase: context.completedClock.phase,
-          code: 'BEDDING_SHORT',
-          message: 'Coop bedding ran short; flock health is slipping',
+          code: isPastureGrowingSeason(context.completedClock.day)
+            ? 'BEDDING_SHORT'
+            : 'WINTER_BEDDING_SHORT',
+          message: 'Bedding ran short; housed stock health is slipping',
         });
       }
       const GROWTH_RATIO = CALIBRATED_GROWTH_RATIO;
@@ -454,6 +472,8 @@ export function createLivestockSystem(
         livestockCoverFactor,
         livestockDetail,
         seed,
+        heatedTroughs:
+          state.extendedSystems?.waterOps?.heatedTroughs?.slice() ?? [],
         growthRatio: GROWTH_RATIO,
         startWeightKg: START_WEIGHT_KG,
         capWeightKg: CAP_WEIGHT_KG,
@@ -604,9 +624,11 @@ export function createLivestockSystem(
 export {
   auctionPriceCents,
   bodyConditionScore,
+  COLD_DANGER_WINDCHILL_C,
   coldStressIndex,
   contractQualityGrade,
   feedHazard,
+  HEAT_DANGER_THI,
   heatStressIndex,
   lactationYieldPct,
   milkPriceCents,

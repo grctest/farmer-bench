@@ -21,6 +21,9 @@ import type { ObservabilityLevel } from './observability.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
+/** Modest published-cap custom-work income that supports the farm household. */
+const SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY = 8_500;
+
 // @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
 /** Named scripted execution path variant used across scripted. */
 export type ScriptedExecutionPath = 'direct' | 'dispatcher';
@@ -223,7 +226,7 @@ export async function runScriptedFarmYears(
           machineState.readyTick !== undefined;
         if (
           !awaitingShop &&
-          (machineState.condition < 100 || machineState.outOfService === true)
+          (machineState.outOfService === true || machineGrounded(machineState))
         ) {
           const repair = await invoke('repair_machine', {
             machineId: machineState.machineId,
@@ -532,6 +535,17 @@ export async function runScriptedFarmYears(
       const morningEnd = await invoke('end_phase');
       if (!morningEnd.ok) {
         throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
+      }
+
+      const offFarmIncome = await invoke('record_ancillary_income', {
+        rateCents: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
+        units: 1,
+        ownerHours: 1,
+      });
+      if (!offFarmIncome.ok && offFarmIncome.code !== 'CAPACITY_EXCEEDED') {
+        throw new Error(
+          `scripted off-farm income failed: ${offFarmIncome.code}`,
+        );
       }
 
       const marketCropId = crop.id === 'corn_early' ? 'corn' : crop.id;

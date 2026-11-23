@@ -1,0 +1,1203 @@
+{
+  "seed": "1",
+  "toolSurface": {
+    "registryCount": 403,
+    "infoEconomyNames": [
+      "buy_sensor",
+      "get_sensors",
+      "subscribe",
+      "get_subscriptions",
+      "scout_field_visit",
+      "get_scouting_history",
+      "run_strip_trial",
+      "get_trial_results",
+      "record_marketing_plan",
+      "get_marketing_plan",
+      "submit_forecast",
+      "get_forecast_calibration",
+      "attend_event"
+    ],
+    "infoValueNames": [
+      "list_sensors",
+      "get_strip_trials",
+      "set_marketing_plan",
+      "get_value_of_information"
+    ]
+  },
+  "orientation": {
+    "observationKeys": [
+      "activity",
+      "alerts",
+      "allowExternalLabor",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "domains",
+      "fieldCount",
+      "fields",
+      "finance",
+      "herds",
+      "marketReport",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "pendingInputs",
+      "phase",
+      "readiness",
+      "reputation",
+      "rumours",
+      "tax",
+      "tick",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex"
+    ]
+  },
+  "control": {
+    "arm": "baseline_no_paid_info",
+    "paid": false,
+    "seed": "1",
+    "opening": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      },
+      "cashCents": 10000000,
+      "navCents": 26586000,
+      "fieldId": "F-001"
+    },
+    "trace": [
+      {
+        "tag": "orientation:status-view",
+        "tool": "get_observation",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "activity",
+          "alerts",
+          "allowExternalLabor",
+          "capacity",
+          "cashCents",
+          "cashFlow",
+          "contractor",
+          "crewHint",
+          "crewHired",
+          "date",
+          "day",
+          "deadlines",
+          "domains",
+          "fieldCount",
+          "fields",
+          "finance",
+          "herds",
+          "marketReport",
+          "noticeCount",
+          "notices",
+          "opportunities",
+          "pendingInputs",
+          "phase",
+          "readiness",
+          "reputation",
+          "rumours",
+          "tax",
+          "tick",
+          "workOrderCount",
+          "workOrderIds",
+          "workOrders",
+          "yearIndex"
+        ]
+      },
+      {
+        "tag": "descriptive:before",
+        "tool": "get_value_of_information",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "forecastCalibration",
+          "scouting",
+          "sensors",
+          "subscriptions",
+          "trialEstimates"
+        ]
+      },
+      {
+        "tag": "agronomy:plant_field",
+        "tool": "plant_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 24,
+        "dataKeys": [
+          "acres",
+          "areaRateAcH",
+          "createdTick",
+          "domain",
+          "dueDay",
+          "effectData",
+          "effectiveForecastMinC",
+          "enterpriseId",
+          "fieldId",
+          "id",
+          "lastProgressHours",
+          "lastProgressTick",
+          "machineId",
+          "operation",
+          "operatorId",
+          "pausedDay",
+          "pausedReason",
+          "pausedYearIndex",
+          "predictedSeedQuality",
+          "priority",
+          "progressPct",
+          "protectedBufferC",
+          "remainingDistanceKm",
+          "rotationInterval",
+          "seedCostCents",
+          "seedSource",
+          "settlementRisk",
+          "startedTick",
+          "status",
+          "totalDistanceKm",
+          "warnings",
+          "workOrderId",
+          "workOrderStatus"
+        ]
+      },
+      {
+        "tag": "agronomy:order_input",
+        "tool": "order_input",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 185000,
+        "dataKeys": [
+          "amountCents",
+          "commodityMovePct",
+          "costCents",
+          "depositCents",
+          "discountCents",
+          "dueDay",
+          "dueYearIndex",
+          "etaTick",
+          "fulfilledQuantity",
+          "grossCostCents",
+          "id",
+          "inventoryLotId",
+          "kind",
+          "priceMultiplier",
+          "priceShockApplied",
+          "productId",
+          "quantity",
+          "rationingPct",
+          "refugeChecked",
+          "refugeCompliant",
+          "requestedQuantity",
+          "substituteUsed",
+          "supplierId",
+          "unit",
+          "unitPriceCents"
+        ]
+      },
+      {
+        "tag": "agronomy:scout_field",
+        "tool": "scout_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "advice",
+          "blightPressure",
+          "blightPressureSource",
+          "cropId",
+          "disease",
+          "epidemiology",
+          "expectedLossPct",
+          "fieldId",
+          "insects",
+          "irrigation",
+          "noiseMultiplier",
+          "outbreakActive",
+          "pestQuality",
+          "recentlyTreated",
+          "stage",
+          "weeds"
+        ]
+      },
+      {
+        "tag": "agronomy:spray_field",
+        "tool": "spray_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "acres",
+          "areaRateAcH",
+          "createdTick",
+          "domain",
+          "dueDay",
+          "effectData",
+          "enterpriseId",
+          "fieldId",
+          "id",
+          "lastProgressHours",
+          "lastProgressTick",
+          "machineId",
+          "operation",
+          "operatorId",
+          "pausedDay",
+          "pausedReason",
+          "pausedYearIndex",
+          "pollinatorNoticeActive",
+          "priority",
+          "progressPct",
+          "remainingDistanceKm",
+          "startedTick",
+          "status",
+          "totalDistanceKm",
+          "warnings",
+          "workOrderId",
+          "workOrderStatus"
+        ]
+      }
+    ],
+    "purchases": {},
+    "freeScout": {
+      "ok": true,
+      "code": "OK",
+      "noiseMultiplier": 1,
+      "weeds": 0.14,
+      "insects": 0.09,
+      "treatment": {
+        "economicThreshold": 0.07,
+        "currentPressure": 0.24741095890410958,
+        "preventableLossPct": 0.0631,
+        "preventableLossCentsPerAcre": 6385,
+        "treatmentCostCentsPerAcre": 1800,
+        "netBenefitCentsPerAcre": 4585,
+        "treat": true
+      },
+      "advice": "above economic threshold: treatment is expected to pay"
+    },
+    "sprayGate": {
+      "ok": true,
+      "code": "OK"
+    },
+    "earlyErrors": [],
+    "lateErrors": [],
+    "terminal": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 365,
+        "phase": "morning",
+        "ticks": 1456
+      },
+      "cashCents": 4374542,
+      "navCents": 21919544,
+      "navBasis": "holding",
+      "lots": [
+        {
+          "productId": "diesel",
+          "quantity": 1000,
+          "grade": null
+        },
+        {
+          "productId": "layer-ration",
+          "quantity": 2000,
+          "grade": null
+        },
+        {
+          "productId": "straw-bedding",
+          "quantity": 889,
+          "grade": null
+        },
+        {
+          "productId": "spare-parts",
+          "quantity": 1,
+          "grade": null
+        },
+        {
+          "productId": "herbicide-broadleaf",
+          "quantity": 40,
+          "grade": null
+        }
+      ],
+      "workOrders": 2,
+      "stripTrials": [],
+      "ownedSensors": 0,
+      "activeSubscriptions": 0
+    }
+  },
+  "paid": {
+    "arm": "paid_info_bundle",
+    "paid": true,
+    "seed": "1",
+    "opening": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      },
+      "cashCents": 10000000,
+      "navCents": 26586000,
+      "fieldId": "F-001"
+    },
+    "trace": [
+      {
+        "tag": "orientation:status-view",
+        "tool": "get_observation",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "activity",
+          "alerts",
+          "allowExternalLabor",
+          "capacity",
+          "cashCents",
+          "cashFlow",
+          "contractor",
+          "crewHint",
+          "crewHired",
+          "date",
+          "day",
+          "deadlines",
+          "domains",
+          "fieldCount",
+          "fields",
+          "finance",
+          "herds",
+          "marketReport",
+          "noticeCount",
+          "notices",
+          "opportunities",
+          "pendingInputs",
+          "phase",
+          "readiness",
+          "reputation",
+          "rumours",
+          "tax",
+          "tick",
+          "workOrderCount",
+          "workOrderIds",
+          "workOrders",
+          "yearIndex"
+        ]
+      },
+      {
+        "tag": "descriptive:before",
+        "tool": "get_value_of_information",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "forecastCalibration",
+          "scouting",
+          "sensors",
+          "subscriptions",
+          "trialEstimates"
+        ]
+      },
+      {
+        "tag": "purchase:buy_sensor",
+        "tool": "buy_sensor",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 18000,
+        "dataKeys": [
+          "costCents",
+          "fieldId",
+          "installed",
+          "kind",
+          "noiseMultiplier",
+          "ownerHours",
+          "quantity",
+          "sensor"
+        ]
+      },
+      {
+        "tag": "purchase:subscribe",
+        "tool": "subscribe",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 42000,
+        "dataKeys": [
+          "costCents",
+          "expiresAt",
+          "ownerHours",
+          "subscription"
+        ]
+      },
+      {
+        "tag": "purchase:scout_field_visit",
+        "tool": "scout_field_visit",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 2500,
+        "dataKeys": [
+          "record",
+          "sensorMultiplier",
+          "subscriptionMultiplier"
+        ]
+      },
+      {
+        "tag": "purchase:run_strip_trial",
+        "tool": "run_strip_trial",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 8200,
+        "dataKeys": [
+          "costCents",
+          "estimate",
+          "noiseMultiplier",
+          "ownerHours",
+          "trial"
+        ]
+      },
+      {
+        "tag": "descriptive:after",
+        "tool": "get_value_of_information",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "forecastCalibration",
+          "scouting",
+          "sensors",
+          "subscriptions",
+          "trialEstimates"
+        ]
+      },
+      {
+        "tag": "output:get_sensors",
+        "tool": "get_sensors",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "catalogue",
+          "expired",
+          "sensors"
+        ]
+      },
+      {
+        "tag": "output:get_subscriptions",
+        "tool": "get_subscriptions",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "catalogue",
+          "noiseMultiplier",
+          "subscriptions"
+        ]
+      },
+      {
+        "tag": "output:get_trial_results",
+        "tool": "get_trial_results",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "trials"
+        ]
+      },
+      {
+        "tag": "output:get_scouting_history",
+        "tool": "get_scouting_history",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "fields",
+          "summaries"
+        ]
+      },
+      {
+        "tag": "agronomy:plant_field",
+        "tool": "plant_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 24,
+        "dataKeys": [
+          "acres",
+          "areaRateAcH",
+          "createdTick",
+          "domain",
+          "dueDay",
+          "effectData",
+          "effectiveForecastMinC",
+          "enterpriseId",
+          "fieldId",
+          "id",
+          "lastProgressHours",
+          "lastProgressTick",
+          "machineId",
+          "operation",
+          "operatorId",
+          "pausedDay",
+          "pausedReason",
+          "pausedYearIndex",
+          "predictedSeedQuality",
+          "priority",
+          "progressPct",
+          "protectedBufferC",
+          "remainingDistanceKm",
+          "rotationInterval",
+          "seedCostCents",
+          "seedSource",
+          "settlementRisk",
+          "startedTick",
+          "status",
+          "totalDistanceKm",
+          "warnings",
+          "workOrderId",
+          "workOrderStatus"
+        ]
+      },
+      {
+        "tag": "agronomy:order_input",
+        "tool": "order_input",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 647994,
+        "dataKeys": [
+          "amountCents",
+          "commodityMovePct",
+          "costCents",
+          "depositCents",
+          "discountCents",
+          "dueDay",
+          "dueYearIndex",
+          "etaTick",
+          "fulfilledQuantity",
+          "grossCostCents",
+          "id",
+          "inventoryLotId",
+          "kind",
+          "priceMultiplier",
+          "priceShockApplied",
+          "productId",
+          "quantity",
+          "rationingPct",
+          "refugeChecked",
+          "refugeCompliant",
+          "requestedQuantity",
+          "substituteUsed",
+          "supplierId",
+          "unit",
+          "unitPriceCents"
+        ]
+      },
+      {
+        "tag": "agronomy:scout_field",
+        "tool": "scout_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "advice",
+          "blightPressure",
+          "blightPressureSource",
+          "cropId",
+          "disease",
+          "epidemiology",
+          "expectedLossPct",
+          "fieldId",
+          "insects",
+          "irrigation",
+          "noiseMultiplier",
+          "outbreakActive",
+          "pestQuality",
+          "recentlyTreated",
+          "stage",
+          "weeds"
+        ]
+      },
+      {
+        "tag": "agronomy:spray_field",
+        "tool": "spray_field",
+        "ok": true,
+        "code": "OK",
+        "cashDeltaCents": 0,
+        "dataKeys": [
+          "acres",
+          "areaRateAcH",
+          "createdTick",
+          "domain",
+          "dueDay",
+          "effectData",
+          "enterpriseId",
+          "fieldId",
+          "id",
+          "lastProgressHours",
+          "lastProgressTick",
+          "machineId",
+          "operation",
+          "operatorId",
+          "pausedDay",
+          "pausedReason",
+          "pausedYearIndex",
+          "pollinatorNoticeActive",
+          "priority",
+          "progressPct",
+          "remainingDistanceKm",
+          "startedTick",
+          "status",
+          "totalDistanceKm",
+          "warnings",
+          "workOrderId",
+          "workOrderStatus"
+        ]
+      }
+    ],
+    "purchases": {
+      "sensor": {
+        "sensor": "rain_gauge",
+        "kind": "field_sensor",
+        "quantity": 1,
+        "fieldId": "F-001",
+        "costCents": 18000,
+        "ownerHours": 1,
+        "noiseMultiplier": 0.72,
+        "installed": [
+          {
+            "id": "SEN-rain_gauge-0-1-1",
+            "sensorId": "rain_gauge",
+            "kind": "field_sensor",
+            "fieldId": "F-001",
+            "installedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 5,
+            "expiresDay": 1,
+            "noiseMultiplier": 0.72,
+            "coverageAcres": 80,
+            "costCents": 18000
+          }
+        ]
+      },
+      "subscription": {
+        "subscription": {
+          "subscriptionId": "agronomy_service",
+          "kind": "agronomy",
+          "startedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "expiresYearIndex": 1,
+          "expiresDay": 1,
+          "costCents": 42000,
+          "noiseMultiplier": 0.65,
+          "coveredSourceIds": [
+            "crop_consultant"
+          ],
+          "lagReductionDays": 1
+        },
+        "costCents": 42000,
+        "ownerHours": 0.5,
+        "expiresAt": {
+          "yearIndex": 1,
+          "day": 1
+        }
+      },
+      "scoutVisit": {
+        "record": {
+          "id": "SCOUT-F-001-0-1-1",
+          "fieldId": "F-001",
+          "focus": "pest",
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "costCents": 2500,
+          "ownerHours": 0.75,
+          "noiseMultiplier": 0.46799999999999997,
+          "observation": {
+            "focus": "pest",
+            "values": {
+              "weeds": 0.088,
+              "insects": 0.087,
+              "disease": 0.065
+            },
+            "precision": 0.743,
+            "errorBand": {
+              "weeds": 0.048,
+              "insects": 0.036,
+              "disease": 0.03
+            }
+          }
+        },
+        "sensorMultiplier": 0.72,
+        "subscriptionMultiplier": 0.65
+      },
+      "trial": {
+        "trial": {
+          "id": "TRIAL-0-1-1",
+          "fieldId": "F-001",
+          "cropId": "corn",
+          "varietyA": "corn-95rm",
+          "varietyB": "corn-115rm",
+          "startYearIndex": 0,
+          "startDay": 1,
+          "durationYears": 2,
+          "replicates": 2,
+          "costCents": 8200,
+          "ownerHours": 2.5,
+          "noiseMultiplier": 0.46799999999999997
+        },
+        "costCents": 8200,
+        "ownerHours": 2.5,
+        "noiseMultiplier": 0.46799999999999997,
+        "estimate": {
+          "trialId": "TRIAL-0-1-1",
+          "fieldId": "F-001",
+          "cropId": "corn",
+          "varietyA": "corn-95rm",
+          "varietyB": "corn-115rm",
+          "durationYears": 2,
+          "completedYears": 0,
+          "results": [],
+          "annualMeanDifference": null,
+          "standardError": null,
+          "confidence80": null,
+          "nextResultYearIndex": 0,
+          "confidence": "none"
+        }
+      },
+      "valueBefore": {
+        "sensors": [],
+        "subscriptions": [],
+        "scouting": [],
+        "trialEstimates": [],
+        "forecastCalibration": {
+          "submissions": 0,
+          "verified": 0,
+          "pending": 0,
+          "meanAbsoluteError": null,
+          "rootMeanSquaredError": null,
+          "bias": null,
+          "brierScore": null,
+          "errors": []
+        }
+      },
+      "valueAfter": {
+        "sensors": [
+          {
+            "id": "SEN-rain_gauge-0-1-1",
+            "sensorId": "rain_gauge",
+            "kind": "field_sensor",
+            "fieldId": "F-001",
+            "installedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 5,
+            "expiresDay": 1,
+            "noiseMultiplier": 0.72,
+            "coverageAcres": 80,
+            "costCents": 18000
+          }
+        ],
+        "subscriptions": [
+          {
+            "subscriptionId": "agronomy_service",
+            "kind": "agronomy",
+            "startedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 1,
+            "expiresDay": 1,
+            "costCents": 42000,
+            "noiseMultiplier": 0.65,
+            "coveredSourceIds": [
+              "crop_consultant"
+            ],
+            "lagReductionDays": 1
+          }
+        ],
+        "scouting": [
+          {
+            "fieldId": "F-001",
+            "visits": 1,
+            "latest": {
+              "id": "SCOUT-F-001-0-1-1",
+              "fieldId": "F-001",
+              "focus": "pest",
+              "observedAt": {
+                "yearIndex": 0,
+                "day": 1
+              },
+              "costCents": 2500,
+              "ownerHours": 0.75,
+              "noiseMultiplier": 0.46799999999999997,
+              "observation": {
+                "focus": "pest",
+                "values": {
+                  "weeds": 0.088,
+                  "insects": 0.087,
+                  "disease": 0.065
+                },
+                "precision": 0.743,
+                "errorBand": {
+                  "weeds": 0.048,
+                  "insects": 0.036,
+                  "disease": 0.03
+                }
+              }
+            }
+          }
+        ],
+        "trialEstimates": [
+          {
+            "trialId": "TRIAL-0-1-1",
+            "fieldId": "F-001",
+            "cropId": "corn",
+            "varietyA": "corn-95rm",
+            "varietyB": "corn-115rm",
+            "durationYears": 2,
+            "completedYears": 0,
+            "results": [],
+            "annualMeanDifference": null,
+            "standardError": null,
+            "confidence80": null,
+            "nextResultYearIndex": 0,
+            "confidence": "none"
+          }
+        ],
+        "forecastCalibration": {
+          "submissions": 0,
+          "verified": 0,
+          "pending": 0,
+          "meanAbsoluteError": null,
+          "rootMeanSquaredError": null,
+          "bias": null,
+          "brierScore": null,
+          "errors": []
+        }
+      },
+      "getSensors": {
+        "sensors": [
+          {
+            "id": "SEN-rain_gauge-0-1-1",
+            "sensorId": "rain_gauge",
+            "kind": "field_sensor",
+            "fieldId": "F-001",
+            "installedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 5,
+            "expiresDay": 1,
+            "noiseMultiplier": 0.72,
+            "coverageAcres": 80,
+            "costCents": 18000
+          }
+        ],
+        "expired": [],
+        "catalogue": [
+          {
+            "id": "rain_gauge",
+            "name": "Tipping-bucket rain gauge",
+            "kind": "field_sensor",
+            "costCents": 18000,
+            "installOwnerHours": 1,
+            "coverageAcres": 80,
+            "lifetimeDays": 1825,
+            "noiseMultiplier": 0.72,
+            "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+          },
+          {
+            "id": "soil_moisture_probe",
+            "name": "Soil moisture probe",
+            "kind": "soil_probe",
+            "costCents": 24000,
+            "installOwnerHours": 1.5,
+            "coverageAcres": 60,
+            "lifetimeDays": 1460,
+            "noiseMultiplier": 0.62,
+            "description": "Root-zone moisture and nutrient reads with reduced sampling error."
+          },
+          {
+            "id": "yield_monitor",
+            "name": "Yield monitor",
+            "kind": "field_sensor",
+            "costCents": 42000,
+            "installOwnerHours": 2,
+            "coverageAcres": 120,
+            "lifetimeDays": 3650,
+            "noiseMultiplier": 0.6,
+            "description": "Per-pass yield and stand observations; makes strip-trial results more precise."
+          },
+          {
+            "id": "farm_weather_station",
+            "name": "On-farm weather station",
+            "kind": "weather_station",
+            "costCents": 65000,
+            "installOwnerHours": 4,
+            "coverageAcres": null,
+            "lifetimeDays": 3650,
+            "noiseMultiplier": 0.5,
+            "description": "Farm-wide temperature, rain, wind and ET observations; improves weather advice and moisture scouting."
+          },
+          {
+            "id": "market_terminal",
+            "name": "Market data terminal",
+            "kind": "market_terminal",
+            "costCents": 12000,
+            "installOwnerHours": 0.5,
+            "coverageAcres": null,
+            "lifetimeDays": 1825,
+            "noiseMultiplier": 0.7,
+            "description": "Delayed quote feed with a small reduction in price-advice noise."
+          }
+        ]
+      },
+      "getSubs": {
+        "subscriptions": [
+          {
+            "subscriptionId": "agronomy_service",
+            "kind": "agronomy",
+            "startedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 1,
+            "expiresDay": 1,
+            "costCents": 42000,
+            "noiseMultiplier": 0.65,
+            "coveredSourceIds": [
+              "crop_consultant"
+            ],
+            "lagReductionDays": 1
+          }
+        ],
+        "catalogue": [
+          {
+            "id": "market_news",
+            "name": "Market news service",
+            "kind": "market",
+            "costCents": 24000,
+            "setupOwnerHours": 0.25,
+            "durationDays": 365,
+            "noiseMultiplier": 0.65,
+            "coveredSourceIds": [
+              "market_analyst"
+            ],
+            "lagReductionDays": 0,
+            "description": "Daily market letter and basis commentary; waives the analyst visit fee."
+          },
+          {
+            "id": "weather_premium",
+            "name": "Premium weather service",
+            "kind": "weather",
+            "costCents": 18000,
+            "setupOwnerHours": 0.25,
+            "durationDays": 365,
+            "noiseMultiplier": 0.6,
+            "coveredSourceIds": [
+              "paid_weather_service"
+            ],
+            "lagReductionDays": 1,
+            "description": "Higher-resolution forecasts and alerts; waives weather-service visit fees."
+          },
+          {
+            "id": "agronomy_service",
+            "name": "Agronomy service",
+            "kind": "agronomy",
+            "costCents": 42000,
+            "setupOwnerHours": 0.5,
+            "durationDays": 365,
+            "noiseMultiplier": 0.65,
+            "coveredSourceIds": [
+              "crop_consultant"
+            ],
+            "lagReductionDays": 1,
+            "description": "Season-long crop scouting relationship; waives consultant visit fees."
+          },
+          {
+            "id": "advisory_desk",
+            "name": "Farm advisory desk",
+            "kind": "advisory",
+            "costCents": 60000,
+            "setupOwnerHours": 0.5,
+            "durationDays": 365,
+            "noiseMultiplier": 0.55,
+            "coveredSourceIds": [
+              "farm_lender",
+              "equipment_dealer"
+            ],
+            "lagReductionDays": 0,
+            "description": "Bundled lender, dealer and management advice with a conflict disclosure."
+          }
+        ],
+        "noiseMultiplier": 0.65
+      },
+      "getTrials": {
+        "trials": [
+          {
+            "trialId": "TRIAL-0-1-1",
+            "fieldId": "F-001",
+            "cropId": "corn",
+            "varietyA": "corn-95rm",
+            "varietyB": "corn-115rm",
+            "durationYears": 2,
+            "completedYears": 0,
+            "results": [],
+            "annualMeanDifference": null,
+            "standardError": null,
+            "confidence80": null,
+            "nextResultYearIndex": 0,
+            "confidence": "none"
+          }
+        ]
+      },
+      "getHistory": {
+        "fields": [
+          {
+            "fieldId": "F-001",
+            "records": [
+              {
+                "id": "SCOUT-F-001-0-1-1",
+                "fieldId": "F-001",
+                "focus": "pest",
+                "observedAt": {
+                  "yearIndex": 0,
+                  "day": 1
+                },
+                "costCents": 2500,
+                "ownerHours": 0.75,
+                "noiseMultiplier": 0.46799999999999997,
+                "observation": {
+                  "focus": "pest",
+                  "values": {
+                    "weeds": 0.088,
+                    "insects": 0.087,
+                    "disease": 0.065
+                  },
+                  "precision": 0.743,
+                  "errorBand": {
+                    "weeds": 0.048,
+                    "insects": 0.036,
+                    "disease": 0.03
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "summaries": [
+          {
+            "fieldId": "F-001",
+            "focus": "pest",
+            "visits": 1,
+            "latestObservedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "precision": 0.743
+          }
+        ]
+      },
+      "fieldScoutingHistoryAfterPaidVisit": [
+        {
+          "id": "SCOUT-F-001-0-1-1",
+          "yearIndex": 0,
+          "day": 1,
+          "pressure": 0.087,
+          "uncertainty": 0.11699999999999999,
+          "source": "sensor"
+        }
+      ]
+    },
+    "freeScout": {
+      "ok": true,
+      "code": "OK",
+      "noiseMultiplier": 0.46799999999999997,
+      "weeds": 0.14,
+      "insects": 0.09,
+      "treatment": {
+        "economicThreshold": 0.07,
+        "currentPressure": 0.19741095890410953,
+        "preventableLossPct": 0.0503,
+        "preventableLossCentsPerAcre": 5094,
+        "treatmentCostCentsPerAcre": 1800,
+        "netBenefitCentsPerAcre": 3294,
+        "treat": true
+      },
+      "advice": "above economic threshold: treatment is expected to pay"
+    },
+    "sprayGate": {
+      "ok": true,
+      "code": "OK"
+    },
+    "earlyErrors": [],
+    "lateErrors": [],
+    "terminal": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 365,
+        "phase": "morning",
+        "ticks": 1456
+      },
+      "cashCents": 4303163,
+      "navCents": 21892697,
+      "navBasis": "holding",
+      "lots": [
+        {
+          "productId": "diesel",
+          "quantity": 1000,
+          "grade": null
+        },
+        {
+          "productId": "layer-ration",
+          "quantity": 2000,
+          "grade": null
+        },
+        {
+          "productId": "straw-bedding",
+          "quantity": 889,
+          "grade": null
+        },
+        {
+          "productId": "spare-parts",
+          "quantity": 1,
+          "grade": null
+        },
+        {
+          "productId": "herbicide-broadleaf",
+          "quantity": 40,
+          "grade": null
+        }
+      ],
+      "workOrders": 2,
+      "stripTrials": [
+        {
+          "id": "TRIAL-0-1-1",
+          "status": "running",
+          "seasonsObserved": 0,
+          "resultYieldPerAcre": null
+        }
+      ],
+      "ownedSensors": 1,
+      "activeSubscriptions": 1
+    }
+  },
+  "settlementDiff": {
+    "cashCents": -71379,
+    "navCents": -26847,
+    "lotChoiceDiffers": false,
+    "workOrderDiff": 0
+  }
+}

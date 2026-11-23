@@ -24,6 +24,7 @@ import {
 } from './reputation.ts';
 import type {
   AnnualNitrogenApplicationRecordFiling,
+  ComplianceViolation,
   FarmState,
   FertilizerApplicationRecord,
 } from './state/types.ts';
@@ -226,7 +227,10 @@ export function sweepComplianceFilings(
   clock: SimClock,
   forceMajeureGrantedNight: boolean,
 ): FarmState {
-  const swept = expireEcosystemRecordsForState(state, clock);
+  const swept = expireEcosystemRecordsForState(
+    recordSprayStopBreachViolations(state),
+    clock,
+  );
   const applications = swept.programsState?.applications ?? [];
   if (applications.length === 0) return swept;
   let next = swept;
@@ -710,7 +714,8 @@ export type ViolationKind =
   | 'residue_test'
   | 'welfare'
   | 'community_complaint'
-  | 'avian_evasion';
+  | 'avian_evasion'
+  | 'spray_stop_breach';
 
 /** Provisional inspection fine (cents) by violation kind. */
 export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
@@ -735,7 +740,44 @@ export const INSPECTION_FINE_CENTS: Readonly<Record<ViolationKind, number>> = {
   welfare: 20000,
   community_complaint: 5000,
   avian_evasion: 25000,
+  spray_stop_breach: 6000,
 };
+
+/** Notice code the crop-spray settlement emits on a worked-through cutoff. */
+export const SPRAY_STOP_BREACH_NOTICE_CODE = 'SPRAY_STOP_BREACH';
+
+/** Extracts the sprayed field id from a spray-stop breach notice message. */
+function sprayStopBreachFieldId(message: string): string | undefined {
+  return message.match(/ on (\S+)\s*$/)?.[1];
+}
+
+/**
+ * Feeds spray-stop breaches recorded by the crop settlement into the
+ * inspection lottery. One violation per field and day keeps repeat passes
+ * from double-fining the same breach.
+ */
+export function recordSprayStopBreachViolations(state: FarmState): FarmState {
+  const existing = new Set(
+    (state.extendedSystems?.compliance?.violations ?? [])
+      .filter((entry) => (entry.kind as string) === 'spray_stop_breach')
+      .map((entry) => `${entry.day}:${entry.fieldId ?? ''}`),
+  );
+  let next = state;
+  for (const notice of state.notices) {
+    if (notice.code !== SPRAY_STOP_BREACH_NOTICE_CODE) continue;
+    const fieldId = sprayStopBreachFieldId(notice.message);
+    const key = `${notice.day}:${fieldId ?? ''}`;
+    if (existing.has(key)) continue;
+    existing.add(key);
+    next = recordViolation(next, {
+      kind: 'spray_stop_breach',
+      ...(fieldId === undefined ? {} : { fieldId }),
+      yearIndex: notice.yearIndex ?? state.clock.yearIndex,
+      day: notice.day,
+    });
+  }
+  return next;
+}
 
 /** Records a rule cut for later inspection. The act itself is never blocked. */
 export function recordViolation(
@@ -744,13 +786,18 @@ export function recordViolation(
     readonly kind: ViolationKind;
     readonly fieldId?: string;
     readonly herdId?: string;
+    readonly yearIndex?: number;
+    readonly day?: number;
   },
 ): FarmState {
+  const yearIndex = violation.yearIndex ?? state.clock.yearIndex;
+  const day = violation.day ?? state.clock.day;
   const entry = {
-    id: `VIOL-${state.clock.yearIndex}-${state.clock.day}-${(state.extendedSystems?.compliance?.violations ?? []).length + 1}`,
     ...violation,
-    yearIndex: state.clock.yearIndex,
-    day: state.clock.day,
+    id: `VIOL-${yearIndex}-${day}-${(state.extendedSystems?.compliance?.violations ?? []).length + 1}`,
+    kind: violation.kind as ComplianceViolation['kind'],
+    yearIndex,
+    day,
     inspected: false,
   };
   return {

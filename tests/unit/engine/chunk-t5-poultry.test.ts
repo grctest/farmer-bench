@@ -21,7 +21,10 @@ import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import {
+  dailyWeather,
+  weatherForRunDay,
+} from '../../../src/farmbench/engine/weather.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
@@ -108,10 +111,10 @@ function tickOnce(state: FarmState, seed = 'chunk-t5-poultry'): FarmState {
 /** A hot day (heat stress + fly season share the same tick). */
 function hotDay(seed: string): number {
   for (let day = 1; day <= 365; day += 1) {
-    if (dailyWeather(seed, day).tMaxC >= 34) return day;
+    if (weatherForRunDay({ seed, yearIndex: 0, day }).tMaxC >= 34) return day;
   }
   for (let day = 1; day <= 365; day += 1) {
-    if (dailyWeather(seed, day).tMaxC >= 32) return day;
+    if (weatherForRunDay({ seed, yearIndex: 0, day }).tMaxC >= 32) return day;
   }
   throw new Error(`no hot day for seed ${seed}`);
 }

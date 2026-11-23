@@ -51,7 +51,11 @@ import {
 import { qDayRollup } from '../spatial-nutrients-spray-health.ts';
 import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
-import { fieldWeather, weatherForRunDay } from '../weather.ts';
+import {
+  fieldWeather,
+  fieldWeatherProfileForField,
+  weatherForRunDay,
+} from '../weather.ts';
 import {
   CHUNK_CELLS,
   cellsOfChunk,
@@ -95,7 +99,11 @@ import {
   encodeDelta,
   type GridDelta,
 } from './parallel/snapshot-delta.ts';
-import { cellDelta, hailSwathForDay } from './weather-field.ts';
+import {
+  cellDelta,
+  cellWeatherInputs,
+  hailSwathForDay,
+} from './weather-field.ts';
 
 // @lat: [[spatial-realism#Spatial realism#Grid snapshots]]
 /** Ticks per crop year (4 phases x 365 days); per-tick demand slice. */
@@ -428,11 +436,12 @@ function updateDirtyChunks(input: {
         swath,
         input.windMs,
       );
-      const cellInputs = {
-        precipMm: Math.max(0, (input.dayPrecipMm / 4) * delta.precipFactor),
-        tMinC: input.dayTMinC + delta.tempDeltaC,
-        tMaxC: input.dayTMaxC + delta.tempDeltaC,
-      };
+      const cellInputs = cellWeatherInputs(
+        input.dayPrecipMm / 4,
+        input.dayTMinC,
+        input.dayTMaxC,
+        delta,
+      );
       const moisture = layers.moistureMm[cellIndex] ?? 0;
       const water = waterCellTick({
         waterMm: moisture,
@@ -705,7 +714,13 @@ export function applyGridTickToState(
         });
       }
     }
-    const local = fieldWeather(regional, seed, field.id, clock.day);
+    const local = fieldWeather(
+      regional,
+      seed,
+      field.id,
+      clock.day,
+      fieldWeatherProfileForField(field),
+    );
     const dirtyBefore = entry.dirty.dirtyCount;
     if (clock.phase === 'night') {
       if (isCroppedField(field)) {

@@ -57,6 +57,7 @@ export function pastureGrowthKgHa(
   rainMm: number,
   nitrogenKgHa: number,
   stage: PastureState['growthStage'],
+  forageFactor = 1,
 ): number {
   if (!Number.isFinite(rainMm) || rainMm < 0) {
     throw new RangeError('rain must be finite and non-negative');
@@ -68,7 +69,7 @@ export function pastureGrowthKgHa(
     stage === 'peak' ? 1 : stage === 'early' ? 0.6 : stage === 'late' ? 0.4 : 0;
   const water = Math.min(1, rainMm / 25);
   const nitrogen = Math.min(1, 0.4 + nitrogenKgHa / 100);
-  return 45 * stageFactor * Math.min(water, nitrogen);
+  return 45 * stageFactor * Math.min(water, nitrogen) * forageFactor;
 }
 
 /** Grazing days available before the standing forage is exhausted. */

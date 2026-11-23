@@ -307,6 +307,33 @@ export function fallNitrogenAssessment(plan: FallNitrogenPlan): {
   return { allowed, retentionFactor, warnings };
 }
 
+/**
+ * Builds a fall-N plan from real state (day, soil temperature, product form,
+ * planned rate and inhibitor) plus observed spring rain, then runs the gating
+ * and retention assessment. Gives `cornNitrogenRecommendation` the `fallPlan`
+ * input that the production caller previously omitted.
+ */
+export function fallNitrogenAssessmentFromState(input: {
+  readonly applicationDay: number;
+  readonly soilTempC: number;
+  readonly form: NitrogenForm;
+  readonly rateLbNPerAcre: number;
+  readonly inhibitorUsed: boolean;
+  readonly springPrecipMm: number;
+}): ReturnType<typeof fallNitrogenAssessment> & {
+  readonly plan: FallNitrogenPlan;
+} {
+  const plan: FallNitrogenPlan = {
+    form: input.form,
+    rateLbNPerAcre: input.rateLbNPerAcre,
+    applicationDay: input.applicationDay,
+    soilTempC: input.soilTempC,
+    inhibitorUsed: input.inhibitorUsed,
+    springPrecipMm: input.springPrecipMm,
+  };
+  return { ...fallNitrogenAssessment(plan), plan };
+}
+
 /** P/K/lime status: soil-test values reported, rate guidance deferred. */
 export function phosphorusPotassiumLimeGuidance(input: {
   readonly soilTestPpm?: number;

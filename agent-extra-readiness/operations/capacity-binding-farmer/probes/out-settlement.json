@@ -1,0 +1,44 @@
+{
+  "afterCreation": {
+    "plant1Code": "OK",
+    "plant2Code": "QUEUED",
+    "plant2WorkOrderStatus": "queued",
+    "afterP1": {
+      "seedQty": 240000,
+      "seedValue": 216000,
+      "cash": 3158236,
+      "seedLedger": 0
+    },
+    "afterP2": {
+      "seedQty": 80000,
+      "seedValue": 72000,
+      "cash": 3158236,
+      "seedLedger": 0
+    },
+    "seedSpentByQueuedOrder": 160000,
+    "actionCapacityQueued": 1,
+    "observationQueued": 1
+  },
+  "afterSettlement": {
+    "daysAdvanced": 2,
+    "firstPromotion": {
+      "day": 1,
+      "status": "active",
+      "machineId": "chisel_plow_12ft",
+      "operatorId": "W-owner"
+    },
+    "afterSettle": {
+      "seedQty": 80000,
+      "seedValue": 72000,
+      "cash": 3133151,
+      "seedLedger": 0
+    },
+    "seedSpentDuringSettlement": 0,
+    "seedValueSpentDuringSettlement": 0,
+    "order1Final": "complete",
+    "order2Final": "complete",
+    "field1Crop": "corn",
+    "field2Crop": "corn",
+    "notices": 17
+  }
+}

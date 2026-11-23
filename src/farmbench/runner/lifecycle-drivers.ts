@@ -1,6 +1,7 @@
 /** Defines canonical lifecycle drivers, husbandry loops, and band checks. */
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import { startDisasterCampaign } from '../engine/events.ts';
 import { createRun, snapshot, stateHash } from '../engine/facade.ts';
 import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
 import type {
@@ -11,6 +12,10 @@ import type {
 import { toolSucceeded } from '../tools/registry-types.ts';
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
+import {
+  type EnvironmentalArm,
+  environmentalDriverState,
+} from './lifecycle-drivers-environmental.ts';
 import type { ObservabilityLevel } from './observability.ts';
 import { advanceDriverDay } from './phase-controller.ts';
 import {
@@ -27,6 +32,16 @@ import {
   type ScriptedRunResult,
 } from './scripted.ts';
 import { median } from './stats.ts';
+
+export {
+  ENVIRONMENTAL_LENSES,
+  type EnvironmentalArm,
+  type EnvironmentalLens,
+  type EnvironmentalLensCounterfactual,
+  environmentalDriverState,
+  environmentalLensCounterfactual,
+  evaluateEnvironmentalLenses,
+} from './lifecycle-drivers-environmental.ts';
 
 // @lat: [[runner-scripts#Scripted runs and runners#Lifecycle drivers]]
 /** Named lifecycle driver id variant used across lifecycle drivers. */
@@ -45,7 +60,14 @@ export type LifecycleDriverId =
   | 'malting_contract_year'
   | 'tenant_farmer'
   | 'custom_hire_year'
-  | 'aquaculture_year';
+  | 'aquaculture_year'
+  | 'environmental_steward'
+  | 'environmental_neglect'
+  | 'compound_disaster_year'
+  | 'heat_dome_response'
+  | 'nuisance_complaint'
+  | 'credit_response'
+  | 'flood_response';
 
 /** Structured lifecycle driver descriptor exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverDescriptor {
@@ -159,6 +181,55 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     granularity: 'day',
     description:
       'Reviews enterprise status daily for a fish-pond coverage probe.',
+  },
+  {
+    id: 'environmental_steward',
+    title: 'Environmental steward',
+    granularity: 'year',
+    description:
+      'Scripted farm year on a careful opening: sound structures, fertile untroubled soil and good standing; the careful arm of the environmental counterfactual.',
+  },
+  {
+    id: 'environmental_neglect',
+    title: 'Environmental neglect',
+    granularity: 'year',
+    description:
+      'Scripted farm year on a neglected opening: worn structures, compacted stony depleted soil and poor standing; the control arm of the environmental counterfactual.',
+  },
+  {
+    id: 'compound_disaster_year',
+    title: 'Compound disaster year',
+    granularity: 'year',
+    description:
+      'Scripted farm year with a hail/wind/replant campaign armed at opening; probes cascading event amplification and repair costs.',
+  },
+  {
+    id: 'heat_dome_response',
+    title: 'Heat dome response',
+    granularity: 'year',
+    description:
+      'Scripted farm year with an elevated shock frequency so heat-dome arming and heat stress reach the settlement path.',
+  },
+  {
+    id: 'nuisance_complaint',
+    title: 'Nuisance complaint',
+    granularity: 'year',
+    description:
+      'Scripted farm year on a low-standing neighbourhood; probes causal nuisance complaints and their reputation/NAV consequences.',
+  },
+  {
+    id: 'credit_response',
+    title: 'Credit response',
+    granularity: 'year',
+    description:
+      'Scripted farm year that exercises the ecosystem-credit verification and settlement loop against real field evidence.',
+  },
+  {
+    id: 'flood_response',
+    title: 'Flood response',
+    granularity: 'year',
+    description:
+      'Scripted farm year on a flood-exposed opening; probes incident auto-opening and per-night asset exposure.',
   },
 ];
 
@@ -283,6 +354,48 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
     driverId: 'aquaculture_year',
     minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'environmental_steward',
+    minTerminalNavRatio: 0.5,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'environmental_neglect',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'compound_disaster_year',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'heat_dome_response',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'nuisance_complaint',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'credit_response',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+  },
+  {
+    driverId: 'flood_response',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
     basis: 'provisional-interim',
   },
 ];
@@ -454,6 +567,21 @@ export function evaluateDriverBands(
       evidence: `${cropsOnly.length} crops-only seeds`,
     });
   }
+  const steward = byDriver.get('environmental_steward');
+  const neglect = byDriver.get('environmental_neglect');
+  if (steward !== undefined && neglect !== undefined) {
+    const pairsHold = steward.every((candidate) => {
+      const control = neglect.find((result) => result.seed === candidate.seed);
+      return control === undefined || control.navCents < candidate.navCents;
+    });
+    checks.push({
+      id: 'steward-beats-neglect',
+      description:
+        'environmental_steward NAV exceeds environmental_neglect on every paired seed',
+      pass: pairsHold && steward.length > 0,
+      evidence: `${steward.length} paired environmental seeds`,
+    });
+  }
   const cashOut = byDriver.get('cash_out');
   if (survivalist !== undefined && cashOut !== undefined) {
     const pairsHold = survivalist.every((candidate) => {
@@ -555,6 +683,38 @@ export async function runDriverEvaluation(
   };
 }
 
+/** Opening-state transform for the event/externality counterfactual drivers. */
+export function environmentalEventDriverState(
+  state: FarmState,
+  driverId: LifecycleDriverId,
+): FarmState {
+  switch (driverId) {
+    case 'compound_disaster_year':
+      return startDisasterCampaign(state, 'hail_replant_squeeze', 90);
+    case 'heat_dome_response':
+      return {
+        ...state,
+        runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+      };
+    case 'nuisance_complaint':
+      return {
+        ...state,
+        neighbours: (state.neighbours ?? []).map((neighbour) => ({
+          ...neighbour,
+          standing: 40,
+        })),
+      };
+    case 'credit_response':
+    case 'flood_response':
+      return {
+        ...state,
+        runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+      };
+    default:
+      return state;
+  }
+}
+
 /** Structured lifecycle driver options exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverOptions {
   /** Nightly inspection probability threaded to the finance system. */
@@ -622,6 +782,49 @@ export async function runLifecycleDriver(
         executionPath,
         undefined,
         await scriptedRunOptions(options),
+      );
+      return scriptedDriverResult(driverId, seed, years, scripted, options);
+    }
+    case 'environmental_steward':
+    case 'environmental_neglect': {
+      const years = Math.max(1, Math.ceil(days / 365));
+      const arm: EnvironmentalArm =
+        driverId === 'environmental_steward' ? 'careful' : 'control';
+      const scripted = await runScriptedFarmYears(
+        seed,
+        years,
+        executionPath,
+        undefined,
+        {
+          ...(await scriptedRunOptions(options)),
+          transformState: (state: FarmState) =>
+            applyDriverStateOptions(
+              environmentalDriverState(state, arm),
+              options,
+            ),
+        },
+      );
+      return scriptedDriverResult(driverId, seed, years, scripted, options);
+    }
+    case 'compound_disaster_year':
+    case 'heat_dome_response':
+    case 'nuisance_complaint':
+    case 'credit_response':
+    case 'flood_response': {
+      const years = Math.max(1, Math.ceil(days / 365));
+      const scripted = await runScriptedFarmYears(
+        seed,
+        years,
+        executionPath,
+        undefined,
+        {
+          ...(await scriptedRunOptions(options)),
+          transformState: (state: FarmState) =>
+            applyDriverStateOptions(
+              environmentalEventDriverState(state, driverId),
+              options,
+            ),
+        },
       );
       return scriptedDriverResult(driverId, seed, years, scripted, options);
     }

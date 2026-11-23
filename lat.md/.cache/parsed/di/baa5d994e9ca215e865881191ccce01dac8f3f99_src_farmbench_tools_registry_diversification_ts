@@ -1,2 +1,2 @@
-v6:34a46a524effe9cf9bce8808886ef1e24ceb7fcb
-{"path":"src/farmbench/tools/registry/diversification.ts","symbols":[{"name":"diversificationToolEntries","kind":"const","startLine":27,"endLine":357,"signature":"const diversificationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4090910000013537,"hashMs":0.03344100000322214,"cacheReadMs":2.271967999997287,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.8796709999987797}}
+v6:7471a709322edca11dc219385f2569d5626513de
+{"path":"src/farmbench/tools/registry/diversification.ts","symbols":[{"name":"diversificationToolEntries","kind":"const","startLine":30,"endLine":416,"signature":"const diversificationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.6683150000026217,"hashMs":0.02596099999936996,"cacheReadMs":2.1016770000023826,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.8447479999995267}}

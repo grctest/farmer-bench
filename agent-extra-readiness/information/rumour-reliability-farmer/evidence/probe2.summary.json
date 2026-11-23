@@ -1,0 +1,40 @@
+{
+  "_note": "Observed result of probe2-repro.ts run at 2026-11-22T05:46Z from cwd /workspace/farmer-bench with FARMBENCH_DATA_DIR=/tmp/opencode/probe-information-02. This is a summary of the observed stdout (the full exportToolSchemas dump listed the same ~250 arg keys for each of the four tools); it is not a re-generated file.",
+  "seed": "1",
+  "exportedSchemasObserved": [
+    { "name": "get_observation", "domain": "observe", "phase": "*", "hasEventIdArg": true, "additionalProperties": false },
+    { "name": "attend_event", "domain": "observe", "phase": "*", "hasEventIdArg": true, "additionalProperties": false, "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate." },
+    { "name": "get_info_network", "domain": "observe", "phase": "*", "hasEventIdArg": true, "additionalProperties": false },
+    { "name": "get_advice", "domain": "observe", "phase": "*", "hasEventIdArg": true, "additionalProperties": false }
+  ],
+  "wrongPhase": {
+    "invocation": "invokeTool(session, 'attend_event', { eventId: 'resistance_management_workshop' }) while clock.phase === 'morning'",
+    "ok": false,
+    "code": "WRONG_PHASE",
+    "data": { "detail": "event runs in afternoon" }
+  },
+  "unknownId": {
+    "invocation": "invokeTool(session, 'attend_event', { eventId: 'not_a_real_event' })",
+    "ok": false,
+    "code": "UNKNOWN_ID",
+    "data": {
+      "eventId": "not_a_real_event",
+      "available": [
+        "resistance_management_workshop",
+        "grain_rescue_training",
+        "pesticide_licence_course",
+        "cdl_renewal_clinic",
+        "financial_management_course"
+      ]
+    }
+  },
+  "get_info_network": {
+    "ok": true,
+    "keys": [
+      "adviceVisits", "catalogue", "forecastSubmissions", "installedSensorCount",
+      "knowledgeFlags", "marketingPlan", "marketingPlanEvaluation", "rumours",
+      "scouting", "sensors", "stripTrials", "subscriptions"
+    ],
+    "knowledgeFlagsBeforeAttendance": []
+  }
+}

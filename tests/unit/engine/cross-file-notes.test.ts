@@ -1,20 +1,41 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  fieldMoaResistance,
+  fieldPestQuality,
+  frostKillGate,
+} from '../../../src/farmbench/engine/agronomy.ts';
 import { resistanceFactorAfterSpray } from '../../../src/farmbench/engine/application-constraints.ts';
-import { fieldMoaResistance, fieldPestQuality, frostKillGate } from '../../../src/farmbench/engine/agronomy.ts';
+import { resolveVarietyTraits } from '../../../src/farmbench/engine/crop-completion.ts';
 import { upcomingObligationItems } from '../../../src/farmbench/engine/finance/obligations-night.ts';
-import { advanceGreenhouseNight, enableGreenhouseClimate, GREENHOUSE_SCOUT_COST_CENTS, scoutGreenhouse } from '../../../src/farmbench/engine/greenhouse-climate.ts';
-import { flexLeaseRentCents, leaseStructureSettlement, type LeaseAgreement, type LeaseStructure } from '../../../src/farmbench/engine/lease-engine.ts';
+import {
+  advanceGreenhouseNight,
+  enableGreenhouseClimate,
+  GREENHOUSE_SCOUT_COST_CENTS,
+  scoutGreenhouse,
+} from '../../../src/farmbench/engine/greenhouse-climate.ts';
+import {
+  flexLeaseRentCents,
+  type LeaseAgreement,
+  type LeaseStructure,
+  leaseStructureSettlement,
+} from '../../../src/farmbench/engine/lease-engine.ts';
 import { missedNoticeRecurrenceDay } from '../../../src/farmbench/engine/leases.ts';
 import { LIFECYCLE_CHAINS } from '../../../src/farmbench/engine/lifecycle-chains.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { computeNav, forcedLiquidationBreakdown } from '../../../src/farmbench/engine/scoring.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import { buildVariableRatePersistence, limeRecommendationsByZone, type ManagementZone } from '../../../src/farmbench/engine/soil-variable-rate.ts';
+import {
+  computeNav,
+  forcedLiquidationBreakdown,
+} from '../../../src/farmbench/engine/scoring.ts';
+import {
+  buildVariableRatePersistence,
+  limeRecommendationsByZone,
+  type ManagementZone,
+} from '../../../src/farmbench/engine/soil-variable-rate.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { resolveVarietyTraits } from '../../../src/farmbench/engine/crop-completion.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -129,10 +150,9 @@ describe('cross-file note regressions', () => {
     expect(traits?.diseaseResistance).toBeCloseTo(0.55, 3);
     expect(traits?.yieldPotentialFactor).toBeCloseTo(0.96, 3);
     expect(traits?.coldTolerance).toBeGreaterThan(0.5);
-    expect(resolveVarietyTraits('corn-95rm', 'corn')?.coldTolerance).toBeCloseTo(
-      0.7,
-      3,
-    );
+    expect(
+      resolveVarietyTraits('corn-95rm', 'corn')?.coldTolerance,
+    ).toBeCloseTo(0.7, 3);
   });
 
   test('pending till orders obey policy and fractional zone acres survive', async () => {
@@ -165,7 +185,10 @@ describe('cross-file note regressions', () => {
 
   test('flex and crop-share agreements add no base-rent payable', async () => {
     const state = await base();
-    const agreement = (leaseId: string, structure: LeaseStructure): LeaseAgreement => ({
+    const agreement = (
+      leaseId: string,
+      structure: LeaseStructure,
+    ): LeaseAgreement => ({
       leaseId,
       acres: 40,
       annualRentCents: 2_000_000,
@@ -223,7 +246,11 @@ describe('cross-file note regressions', () => {
         ],
       },
     };
-    const enabled = enableGreenhouseClimate(withStructure, field.id, state.clock);
+    const enabled = enableGreenhouseClimate(
+      withStructure,
+      field.id,
+      state.clock,
+    );
     if (!enabled.ok) throw new TypeError('enable failed');
     const night = advanceGreenhouseNight(enabled.state, state.clock, 'seed');
     const energyLines = night.ledger.postings.filter((posting) =>

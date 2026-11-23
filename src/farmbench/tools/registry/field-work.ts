@@ -1,5 +1,4 @@
 /** Defines agent tools for field operations and crop work-order management. */
-import { compareCodeUnits } from '../../core/canonical.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   fieldPestQuality,
@@ -12,7 +11,6 @@ import {
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
-import { clockAtTick } from '../../engine/clock.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
   cropPlanBudget,
@@ -25,26 +23,12 @@ import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import { failedInfrastructureKinds } from '../../engine/infrastructure-assets.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
-import {
-  leafWetnessHours,
-  PEST_PROFILES,
-  pestDegreeDaysForDay,
-  pestTreatmentDecision,
-} from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
-import {
-  applyNutrientFlux,
-  type SoilState,
-  soilTestPpmToKgHa,
-} from '../../engine/soil.ts';
+import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
   createSoilTestRecord,
   soilTestNitrateCredit,
 } from '../../engine/soil-test.ts';
-import {
-  persistVariableRateToField,
-  prescriptionRatesByZone,
-} from '../../engine/soil-variable-rate.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
@@ -60,7 +44,11 @@ import {
   irrigationWindowAdvice,
   walkPivotInspection,
 } from '../../engine/water-rights.ts';
-import { fieldWeather, weatherForRunDay } from '../../engine/weather.ts';
+import {
+  type FieldWeatherProfile,
+  fieldWeather,
+  weatherForRunDay,
+} from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
@@ -147,7 +135,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop.',
+        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -404,7 +392,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'fertilize',
       phase: 'M/A/E',
       description:
-        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createFertilizerWorkOrder(state, args, context),
     },
@@ -430,7 +418,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
       invoke: (state, args, context) =>
         createHarvestWorkOrder(state, args, context),
     },
@@ -522,6 +510,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           seed,
           fieldId,
           state.clock.day,
+          (
+            field as typeof field & {
+              readonly microclimate?: FieldWeatherProfile;
+            }
+          ).microclimate,
         );
         const epidemiology =
           profile === undefined
@@ -1313,215 +1306,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
   },
 ];
 
-/** Builds management zones and P/K prescriptions from grid soil samples. */
-function precisionGridPrescription(
-  test: ReturnType<typeof createSoilTestRecord>,
-  field: FarmState['fields'][number],
-) {
-  const bulkDensityKgM3 =
-    (test.bulkDensityGcm3 ?? field.soil.bulkDensityGcm3) * 1_000;
-  const samples = test.composites.map((composite, index) => ({
-    id: `S${index + 1}`,
-    phosphorusKgHa: soilTestPpmToKgHa(
-      composite.analytes.phosphorusPpm,
-      test.sampleDepthCm,
-      bulkDensityKgM3,
-    ),
-    potassiumKgHa: soilTestPpmToKgHa(
-      composite.analytes.potassiumPpm,
-      test.sampleDepthCm,
-      bulkDensityKgM3,
-    ),
-    ph: composite.analytes.ph,
-    organicMatterPct: composite.analytes.organicMatterPct,
-  }));
-  const persisted = persistVariableRateToField(
-    field,
-    {
-      samples,
-      maxZones: 3,
-      nutrients: ['phosphorus', 'potassium'],
-      ...(field.soilClass === undefined ? {} : { soilClass: field.soilClass }),
-    },
-    'standard',
-  );
-  const phosphorus = persisted.variableRate['phosphorus'];
-  const potassium = persisted.variableRate['potassium'];
-  return {
-    zones: persisted.field.managementZones ?? [],
-    prescriptions: persisted.field.prescriptions ?? [],
-    variableRate: persisted.variableRate,
-    ratesByZone: {
-      phosphorus:
-        phosphorus === undefined
-          ? {}
-          : prescriptionRatesByZone(phosphorus.prescription),
-      potassium:
-        potassium === undefined
-          ? {}
-          : prescriptionRatesByZone(potassium.prescription),
-    },
-  };
-}
-
-/** Chooses the most economically relevant pest profile for a crop. */
-function pestProfileForCrop(
-  cropId: string,
-  components: {
-    readonly weeds: number;
-    readonly insects: number;
-    readonly disease: number;
-  },
-) {
-  const candidates = Object.values(PEST_PROFILES).filter(
-    (profile) => profile.cropIds?.includes(cropId) ?? false,
-  );
-  if (candidates.length === 0) return undefined;
-  const pressureFor = (kind: string): number =>
-    kind === 'disease'
-      ? components.disease
-      : kind === 'insect'
-        ? components.insects
-        : components.weeds;
-  return [...candidates].sort(
-    (left, right) =>
-      pressureFor(right.kind) - pressureFor(left.kind) ||
-      compareCodeUnits(left.id, right.id),
-  )[0];
-}
-
-/** Degree-day, leaf-wetness and treatment-economics block for scouting. */
-function pestEpidemiologyAdvice(input: {
-  readonly profile: (typeof PEST_PROFILES)[string];
-  readonly fieldId: string;
-  readonly cropId: string;
-  readonly stand: {
-    readonly stage: string;
-    readonly gddAccrued: number;
-  };
-  readonly weather: ReturnType<typeof fieldWeather>;
-  readonly quality: number;
-  readonly catalog?: {
-    crops: {
-      crops: readonly {
-        id: string;
-        yield_ceiling: { quantity: number } | null;
-        base_price: { amount_cents: number } | null;
-      }[];
-    };
-  };
-}) {
-  const crop = input.catalog?.crops.crops.find(
-    (candidate) => candidate.id === input.cropId,
-  );
-  const cropValueCentsPerAcre =
-    crop === undefined ||
-    crop.yield_ceiling === null ||
-    crop.base_price === null
-      ? 0
-      : crop.yield_ceiling.quantity * crop.base_price.amount_cents;
-  const leafWetness = leafWetnessHours({
-    precipMm: input.weather.precipMm,
-    tMinC: input.weather.tMinC,
-    tMaxC: input.weather.tMaxC,
-  });
-  const degreeDays = pestDegreeDaysForDay(
-    input.profile.baseTempC,
-    input.profile.upperTempC,
-    input.weather.tMinC,
-    input.weather.tMaxC,
-  );
-  const pressure = Math.max(0, Math.min(1, 1 - input.quality));
-  const stageSusceptible =
-    input.profile.susceptibleStages === undefined ||
-    input.profile.susceptibleStages.includes(input.stand.stage);
-  const treatment = pestTreatmentDecision({
-    profile: input.profile,
-    pressure,
-    cropValueCentsPerAcre,
-    stageSusceptible,
-  });
-  return {
-    profileId: input.profile.id,
-    profileName: input.profile.name,
-    kind: input.profile.kind,
-    accumulatedDegreeDays: Math.round(input.stand.gddAccrued),
-    todayDegreeDays: Math.round(degreeDays * 10) / 10,
-    leafWetnessHours: Math.round(leafWetness * 10) / 10,
-    actionThreshold: input.profile.actionThreshold,
-    economicThreshold: treatment.economicThreshold,
-    treatment,
-  };
-}
-
-/** Soil test sampling conditions. */
-function soilTestSamplingConditions(
-  state: FarmState,
-  fieldId: string,
-  soil: SoilState,
-  seed: string,
-) {
-  const currentAbsoluteDay = state.clock.yearIndex * 365 + state.clock.day - 1;
-  const firstHistoryDay = Math.max(0, currentAbsoluteDay - 7);
-  let precipitationPastSevenDaysMm = 0;
-  for (
-    let absoluteDay = firstHistoryDay;
-    absoluteDay < currentAbsoluteDay;
-    absoluteDay += 1
-  ) {
-    const day = (absoluteDay % 365) + 1;
-    precipitationPastSevenDaysMm += fieldWeather(
-      weatherForRunDay({
-        seed,
-        climate: state.climate,
-        yearIndex: Math.floor(absoluteDay / 365),
-        day,
-      }),
-      seed,
-      fieldId,
-      day,
-    ).precipMm;
-  }
-  const daysSinceFertilizerApplication = state.workOrders
-    .filter(
-      (order) =>
-        order.fieldId === fieldId &&
-        order.operation === 'fertilize' &&
-        order.status === 'complete' &&
-        order.lastProgressTick !== null &&
-        order.effectData?.kind === 'fertilize_soil',
-    )
-    .map((order) => {
-      if (order.lastProgressTick === null) {
-        throw new TypeError(
-          `completed fertilizer work order ${order.id} has no application tick`,
-        );
-      }
-      const appliedAt = clockAtTick(order.lastProgressTick);
-      return (
-        currentAbsoluteDay - (appliedAt.yearIndex * 365 + appliedAt.day - 1)
-      );
-    })
-    .filter((days) => days >= 0)
-    .sort((left, right) => left - right)[0];
-  const daysSinceManureApplication = (
-    state.extendedSystems?.compliance?.manureApplicationRecords ?? []
-  )
-    .filter((application) => application.fieldId === fieldId)
-    .map((application) => {
-      const appliedAt = application.appliedAt;
-      return (
-        currentAbsoluteDay - (appliedAt.yearIndex * 365 + appliedAt.day - 1)
-      );
-    })
-    .filter((days) => days >= 0)
-    .sort((left, right) => left - right)[0];
-  return {
-    daysSinceFertilizerApplication: daysSinceFertilizerApplication ?? null,
-    daysSinceManureApplication: daysSinceManureApplication ?? null,
-    waterContentFraction: soil.waterMm / 1_000,
-    saturationFraction: soil.saturation,
-    precipitationPastSevenDaysMm,
-    precipitationHistoryDays: currentAbsoluteDay - firstHistoryDay,
-  };
-}
+import {
+  pestEpidemiologyAdvice,
+  pestProfileForCrop,
+  precisionGridPrescription,
+  soilTestSamplingConditions,
+} from './field-work-advisory.ts';

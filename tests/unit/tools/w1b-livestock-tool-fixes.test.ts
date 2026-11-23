@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { uniqueId, uniqueNoticeId } from '../../../src/farmbench/core/ids.ts';
-import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   exportToolSchemas,
@@ -11,11 +11,7 @@ import {
 
 const catalog = await loadCatalogBundle();
 
-function invoke(
-  name: string,
-  state: FarmState,
-  args: Record<string, unknown>,
-) {
+function invoke(name: string, state: FarmState, args: Record<string, unknown>) {
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
   return tool.invoke(state, args, { catalog });
@@ -230,6 +226,7 @@ describe('v3 livestock tool safety fixes', () => {
     const arrivalProcessing = invoke('send_to_processing', bought.state, {
       species: 'feedlot',
       headCount: 2,
+      pickupDay: state.clock.day,
     });
     expect(arrivalProcessing.code).toBe('STANDSTILL_BLOCK');
   });

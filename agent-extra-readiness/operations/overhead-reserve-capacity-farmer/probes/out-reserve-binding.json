@@ -1,0 +1,38 @@
+{
+  "seed": "1",
+  "setup": {
+    "phase": "morning",
+    "windowHours": 6,
+    "fieldHours": 5.497415651205992,
+    "reserveForState": 1.36,
+    "defaultOverheadReserveHours": null,
+    "sessionCapacityResources": {
+      "crew": 2,
+      "machines": 1,
+      "trucks": 1
+    },
+    "phaseShareOfDefaultReserve": 0.34,
+    "phaseShareOf24hReserve": 6
+  },
+  "tickWithDefaultResources": {
+    "lastProgressHours": 5.497415651205992,
+    "progressPct": 100,
+    "status": "complete"
+  },
+  "tickWithExplicit24hReserve": {
+    "lastProgressHours": 0,
+    "progressPct": 0,
+    "status": "active"
+  },
+  "tickWithExplicitStateReserve": {
+    "lastProgressHours": 5.1574156512059925,
+    "progressPct": 99.40516262746722,
+    "status": "active"
+  },
+  "interpretation": {
+    "defaultDispatchedFullWindow": true,
+    "explicit24hBlockedDispatch": true,
+    "stateReserveShavedDispatch": true,
+    "defaultIgnoresPublishedReserve": true
+  }
+}

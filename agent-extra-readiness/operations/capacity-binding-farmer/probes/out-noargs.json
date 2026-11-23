@@ -1,0 +1,13 @@
+{
+  "noMachineNoOperator": {
+    "code": "OK",
+    "seedCostCents": 48334,
+    "seedSource": "provisional",
+    "workOrderStatus": "active",
+    "persistedStatus": "active",
+    "machineId": "chisel_plow_12ft",
+    "operatorId": "W-owner",
+    "queuedReason": null,
+    "ledgerSeedPostings": 1
+  }
+}

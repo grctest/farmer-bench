@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
+import { fileOperationsLog } from '../../src/farmbench/engine/operations-log.ts';
 import { visibleProfitOpportunities } from '../../src/farmbench/engine/profit-opportunities.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -321,7 +322,7 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
         fieldId: 'F-001',
         cropId: 'corn',
         practice: 'cover_crop',
-        acres: 50,
+        acres: 40,
       },
       context,
     );
@@ -330,15 +331,20 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
       enrolled.state.ecosystemMarkets?.records?.[0] as { id?: string }
     )?.id;
     if (recordId === undefined) throw new TypeError('missing ecosystem record');
+    const logged = fileOperationsLog(enrolled.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!logged.ok) throw new TypeError('failed to file evidence');
     const verified = tool(
       'verify_ecosystem_credits',
-      enrolled.state,
+      logged.state,
       {
         recordId,
-        practiceVerified: true,
         fieldId: 'F-001',
         practice: 'cover_crop',
-        loggedActions: ['planted cover crop'],
+        loggedActions: ['plant'],
       },
       context,
     );
@@ -351,10 +357,9 @@ describe('CE-1/CE-4/CE-11 certification and ecosystem reads', () => {
       enrolled.state,
       {
         recordId,
-        practiceVerified: true,
         fieldId: 'F-001',
         practice: 'no_till',
-        loggedActions: ['planted cover crop'],
+        loggedActions: ['plant'],
       },
       context,
     );

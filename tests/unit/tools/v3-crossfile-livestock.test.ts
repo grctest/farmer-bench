@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   depopulationPlan,
   isNotifiablePathogen,
   NATURAL_NOTIFIABLE_PATHOGENS,
   orderStandstill,
   REPORTABLE_PATHOGENS,
-  standstillStatus,
   SWINE_REPORTABLE_PATHOGENS,
+  standstillStatus,
 } from '../../../src/farmbench/engine/livestock-reportable.ts';
-import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
@@ -43,7 +43,8 @@ describe('v3 cross-file livestock wiring', () => {
     });
     expect(bought.code).toBe('OK');
     const herd = bought.state.livestock.find(
-      (candidate) => candidate.id === (bought.data as { herdId: string }).herdId,
+      (candidate) =>
+        candidate.id === (bought.data as { herdId: string }).herdId,
     );
     expect(herd?.daysSinceBirth).toBeGreaterThanOrEqual(450);
     for (const record of Object.values(
@@ -126,11 +127,12 @@ describe('v3 cross-file livestock wiring', () => {
     const result = invoke('send_to_processing', bought.state, {
       species: 'feedlot',
       headCount: 2,
+      pickupDay: state.clock.day,
     });
     expect(result.code).toBe('STANDSTILL_BLOCK');
-    expect((result.data as { daysRemaining: number }).daysRemaining).toBeGreaterThan(
-      0,
-    );
+    expect(
+      (result.data as { daysRemaining: number }).daysRemaining,
+    ).toBeGreaterThan(0);
   });
 
   test('bin entry rejects an unknown lot before writing state', async () => {
@@ -169,9 +171,11 @@ describe('v3 cross-file livestock wiring', () => {
     const status = invoke('get_herd_status', withdrawn.state, {
       herdId: 'H-001',
     });
-    const after = (status.data as {
-      herds: { alerts: { code: string }[] }[];
-    }).herds[0];
+    const after = (
+      status.data as {
+        herds: { alerts: { code: string }[] }[];
+      }
+    ).herds[0];
     expect(after?.alerts.map((alert) => alert.code)).toContain(
       'WITHDRAWAL_ACTIVE',
     );

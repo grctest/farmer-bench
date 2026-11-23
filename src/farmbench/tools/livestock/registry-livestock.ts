@@ -69,6 +69,16 @@ import {
 import { manageLivestockFollowups } from './registry-livestock-followups.ts';
 import { manageLivestockHusbandry } from './registry-livestock-husbandry.ts';
 
+declare module '../../engine/state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly origin?: {
+      readonly herdId: string;
+      readonly day: number;
+      readonly yearIndex: number;
+    };
+  }
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Applies the requested changes to livestock and reports the resulting state. */
 export function manageLivestock(
@@ -831,7 +841,11 @@ function collectLivestock(
           quantity: lotQuantity,
           unit: lotUnit,
           valueCents,
-          origin: { herdId, day: state.clock.day, yearIndex: state.clock.yearIndex },
+          origin: {
+            herdId,
+            day: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+          },
         },
       ],
       ledger,

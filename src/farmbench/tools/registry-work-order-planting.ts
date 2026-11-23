@@ -1,9 +1,11 @@
 /** Planting work-order creation (split from registry-work-orders.ts). */
+
+import type { CropDefinition } from '../catalog/schemas.ts';
+import { seedPopulationBandFor } from '../catalog/seed-populations.ts';
 import {
   varietyIdFromSeedProductId,
   varietySeedCostCentsPerAcre,
 } from '../catalog/varieties.ts';
-import { seedPopulationBandFor } from '../catalog/seed-populations.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
@@ -15,15 +17,15 @@ import {
 } from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import {
-  frostAdjustedForecastMinC,
-  frostBufferC,
-  protectedCoverAcres,
-} from '../engine/protected-cultivation.ts';
-import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
+import {
+  frostAdjustedForecastMinC,
+  frostBufferC,
+  protectedCoverAcres,
+} from '../engine/protected-cultivation.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import {
   postStewardshipFine,
@@ -58,6 +60,115 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 
+/** Collects non-blocking agronomic warnings and rotation facts for a planting. */
+function collectPlantingWarnings(input: {
+  readonly state: FarmState;
+  readonly field: FarmState['fields'][number];
+  readonly crop: CropDefinition;
+  readonly finalPlantingOverride: boolean | undefined;
+  readonly contractId: string | undefined;
+  readonly seedPlateId: string | undefined;
+  readonly meterSetting: string | undefined;
+  readonly tenderCleanoutVerified: boolean | undefined;
+  readonly untestedSavedSeedWarning: string | null;
+  readonly warnings: string[];
+}): {
+  readonly rotationIntervalYears: number;
+  readonly yearsSinceHere: number | null;
+  readonly rotationInoculum: number;
+  readonly rotationViolated: boolean;
+} {
+  const {
+    state,
+    field,
+    crop,
+    finalPlantingOverride,
+    contractId,
+    seedPlateId,
+    meterSetting,
+    tenderCleanoutVerified,
+    untestedSavedSeedWarning,
+    warnings,
+  } = input;
+  const rotationIntervalYears = ROTATION_INTERVAL_YEARS[crop.id] ?? 1;
+  const yearsSinceHere = yearsSinceCrop(
+    field.fieldHistory,
+    crop.id,
+    state.clock.yearIndex,
+  );
+  const rotationInoculum = diseaseIntervalInoculum({
+    history: field.fieldHistory,
+    cropId: crop.id,
+    currentYearIndex: state.clock.yearIndex,
+  });
+  const rotationViolated =
+    yearsSinceHere !== null && yearsSinceHere < rotationIntervalYears;
+  if (rotationViolated) {
+    warnings.push(
+      `rotation_interval_short:${crop.id}:${yearsSinceHere}of${rotationIntervalYears}y:inoculum_${rotationInoculum.toFixed(2)}`,
+    );
+  }
+  // Priced free will, surfaced up front.
+  if (field.plowRequiredNext === true) {
+    warnings.push('plow_required:planting_into_compacted_pan');
+  }
+  if (
+    (field.stoneLoad ?? 0) > 0 &&
+    (crop.id === 'potato' || crop.id === 'sugar_beet')
+  ) {
+    warnings.push(`stone_load:${field.stoneLoad}:pick_before_lifting`);
+  }
+  const finalDay = finalPlantingDayForCrop(crop.id);
+  // Final-planting tables are Jan-based; the order clock is a March-based run
+  // day, so convert before comparing (matches the settlement pricing).
+  const plantingJanDay = janDayOfYearFromRunDay(state.clock.day);
+  if (
+    finalDay !== null &&
+    isPastFinalPlanting(crop.id, plantingJanDay) &&
+    finalPlantingOverride !== true
+  ) {
+    warnings.push(
+      `past_final_planting:${plantingJanDay}_after_${finalDay}:uninsured`,
+    );
+  }
+  if (
+    contractId === undefined &&
+    (crop.id === 'potato' || crop.id === 'sugar_beet' || crop.id === 'pumpkin')
+  ) {
+    warnings.push('no_contract:spot_price_no_premium');
+  }
+  // planter-setup and tender validation is advisory free will —
+  // mismatches warn here, price establishment downstream, and surface on the
+  // first-pass dig check.
+  const plateBase = crop.id === 'corn_early' ? 'corn' : crop.id;
+  if (
+    seedPlateId !== undefined &&
+    !seedPlateId.toLowerCase().includes(plateBase.toLowerCase())
+  ) {
+    warnings.push(`plate_mismatch:${seedPlateId}:singulation_loss`);
+  }
+  if (
+    meterSetting !== undefined &&
+    !meterSetting.toLowerCase().includes(plateBase.toLowerCase())
+  ) {
+    warnings.push(`meter_mismatch:${meterSetting}:singulation_loss`);
+  }
+  if (tenderCleanoutVerified === false) {
+    warnings.push('tender_not_cleaned:contamination_risk');
+  } else if (tenderCleanoutVerified === undefined) {
+    warnings.push('tender_unverified:verify_cleanout');
+  }
+  if (untestedSavedSeedWarning !== null) {
+    warnings.push(untestedSavedSeedWarning);
+  }
+  return {
+    rotationIntervalYears,
+    yearsSinceHere,
+    rotationInoculum,
+    rotationViolated,
+  };
+}
+
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
 /** Initializes planting work order from the supplied inputs, applying required defaults. */
 export function createPlantingWorkOrder(
@@ -66,6 +177,7 @@ export function createPlantingWorkOrder(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const trafficOverride = input['trafficOverride'] === true;
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
@@ -195,7 +307,7 @@ export function createPlantingWorkOrder(
       },
     };
   }
-  if (!field.trafficable) {
+  if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
   // Free will: planting CRP cover is allowed, recorded, and punished — the
@@ -593,6 +705,7 @@ export function createPlantingWorkOrder(
     ...(weightRaw === undefined ? {} : { implementWeightKg: weightRaw }),
     ...(tyreRaw === undefined ? {} : { tyrePressureKpa: tyreRaw }),
     ...(trafficLaneId === undefined ? {} : { trafficLaneId }),
+    ...(trafficOverride ? { trafficOverride: true as const } : {}),
   };
   const soilTempC = field.soil.temperatureC;
   const warnings: string[] = [];
@@ -626,80 +739,23 @@ export function createPlantingWorkOrder(
       },
     };
   }
-  const rotationIntervalYears = ROTATION_INTERVAL_YEARS[crop.id] ?? 1;
-  const yearsSinceHere = yearsSinceCrop(
-    field.fieldHistory,
-    crop.id,
-    state.clock.yearIndex,
-  );
-  const rotationInoculum = diseaseIntervalInoculum({
-    history: field.fieldHistory,
-    cropId: crop.id,
-    currentYearIndex: state.clock.yearIndex,
+  const {
+    rotationIntervalYears,
+    yearsSinceHere,
+    rotationInoculum,
+    rotationViolated,
+  } = collectPlantingWarnings({
+    state,
+    field,
+    crop,
+    finalPlantingOverride,
+    contractId,
+    seedPlateId,
+    meterSetting,
+    tenderCleanoutVerified,
+    untestedSavedSeedWarning,
+    warnings,
   });
-  const rotationViolated =
-    yearsSinceHere !== null && yearsSinceHere < rotationIntervalYears;
-  if (rotationViolated) {
-    warnings.push(
-      `rotation_interval_short:${crop.id}:${yearsSinceHere}of${rotationIntervalYears}y:inoculum_${rotationInoculum.toFixed(2)}`,
-    );
-  }
-  // Priced free will, surfaced up front.
-  if (field.plowRequiredNext === true) {
-    warnings.push('plow_required:planting_into_compacted_pan');
-  }
-  if (
-    (field.stoneLoad ?? 0) > 0 &&
-    (crop.id === 'potato' || crop.id === 'sugar_beet')
-  ) {
-    warnings.push(`stone_load:${field.stoneLoad}:pick_before_lifting`);
-  }
-  const finalDay = finalPlantingDayForCrop(crop.id);
-  // Final-planting tables are Jan-based; the order clock is a March-based run
-  // day, so convert before comparing (matches the settlement pricing).
-  const plantingJanDay = janDayOfYearFromRunDay(state.clock.day);
-  if (
-    finalDay !== null &&
-    isPastFinalPlanting(crop.id, plantingJanDay) &&
-    finalPlantingOverride !== true
-  ) {
-    warnings.push(
-      `past_final_planting:${plantingJanDay}_after_${finalDay}:uninsured`,
-    );
-  }
-  if (
-    contractId === undefined &&
-    (crop.id === 'potato' || crop.id === 'sugar_beet' || crop.id === 'pumpkin')
-  ) {
-    warnings.push('no_contract:spot_price_no_premium');
-  }
-  // planter-setup and tender validation is advisory free will —
-  // mismatches warn here, price establishment downstream, and surface on the
-  // first-pass dig check.
-  const plateBase = crop.id === 'corn_early' ? 'corn' : crop.id;
-  if (
-    seedPlateId !== undefined &&
-    !seedPlateId.toLowerCase().includes(plateBase.toLowerCase())
-  ) {
-    warnings.push(`plate_mismatch:${seedPlateId}:singulation_loss`);
-  }
-  if (
-    meterSetting !== undefined &&
-    !meterSetting.toLowerCase().includes(plateBase.toLowerCase())
-  ) {
-    warnings.push(`meter_mismatch:${meterSetting}:singulation_loss`);
-  }
-  if (tenderCleanoutVerified === false) {
-    warnings.push('tender_not_cleaned:contamination_risk');
-  } else if (tenderCleanoutVerified === undefined) {
-    warnings.push('tender_unverified:verify_cleanout');
-  }
-  if (untestedSavedSeedWarning !== null) {
-    warnings.push(untestedSavedSeedWarning);
-  }
-  // Frost gate (05): tender crops planted into forecast frost need an explicit
-  // override and risk a failed stand. Warning-vs-gate: cold is a warning,
-  // forecast frost is a gate.
   const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
@@ -884,13 +940,14 @@ function createZonedPlantingWorkOrder(
   fieldZones: readonly ZoneWithCrop[],
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const trafficOverride = input['trafficOverride'] === true;
   const fieldId = field.id;
   const cropId = crop.id;
   const replantRequested =
     input['replant'] === true ||
     input['replant'] === 'true' ||
     input['replant'] === 1;
-  if (!field.trafficable) {
+  if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
   const scope = parseZoneScope(fieldZones, input);
@@ -1045,6 +1102,7 @@ function createZonedPlantingWorkOrder(
       ? { seedSkuId: input['seedSkuId'] }
       : {}),
     ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
+    ...(trafficOverride ? { trafficOverride: true as const } : {}),
   };
   const proposed = createOperationWorkOrder(
     state,

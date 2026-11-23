@@ -98,11 +98,15 @@ export function frostBufferC(field: FieldState): number {
 /** Covered acres of one installed structure, zero on open ground. */
 export function protectedCoverAcres(field: FieldState): number {
   const kind = field.protectedStructure?.kind;
-  return kind === undefined ? 0 : (PROTECTED_STRUCTURES[kind]?.coveredAcres ?? 0);
+  return kind === undefined
+    ? 0
+    : (PROTECTED_STRUCTURES[kind]?.coveredAcres ?? 0);
 }
 
 /** Price one structure by its covered footprint, not by the whole field. */
-export function protectedStructureCostCents(kind: ProtectedStructureKind): number {
+export function protectedStructureCostCents(
+  kind: ProtectedStructureKind,
+): number {
   const profile = PROTECTED_STRUCTURES[kind];
   return Math.max(
     1,

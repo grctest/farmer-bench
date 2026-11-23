@@ -53,5 +53,5 @@ export function missedNoticeRecurrenceDay(termEndDay: number): number {
   if (!Number.isSafeInteger(termEndDay) || termEndDay < 0) {
     throw new RangeError('term end day must be a non-negative safe integer');
   }
-  return ((termEndDay + LEASE_NOTICE_DAY - 1) % 365) + 1;
+  return termEndDay <= 365 ? LEASE_NOTICE_DAY : termEndDay + LEASE_NOTICE_DAY;
 }

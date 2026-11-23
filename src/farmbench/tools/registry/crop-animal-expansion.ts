@@ -312,7 +312,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 fieldId,
                 order_input: productId,
                 codeHint: 'NEEDS_INPUT_DELIVERY',
-                reason: 'fertilizer could not be booked; irrigation was not committed',
+                reason:
+                  'fertilizer could not be booked; irrigation was not committed',
               },
             };
           }

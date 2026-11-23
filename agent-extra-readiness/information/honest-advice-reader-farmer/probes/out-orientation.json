@@ -1,0 +1,96 @@
+{
+  "seed": "1",
+  "orientation": {
+    "observationOk": true,
+    "observationTopKeys": [
+      "activity",
+      "alerts",
+      "allowExternalLabor",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "domains",
+      "fieldCount",
+      "fields",
+      "finance",
+      "herds",
+      "marketReport",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "pendingInputs",
+      "phase",
+      "readiness",
+      "reputation",
+      "rumours",
+      "tax",
+      "tick",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex"
+    ],
+    "observationMentionsGetAdvice": false,
+    "observationMentionsAdviceSources": false,
+    "rumourCount": 7,
+    "sampleRumour": {
+      "tag": "price",
+      "sourceTag": "neighbour_coffee",
+      "confidence": 0.38,
+      "observedDay": 1,
+      "claimDay": 1,
+      "stale": false,
+      "stateChange": false
+    }
+  },
+  "toolExposure": {
+    "registryHasGetAdvice": true,
+    "registryHasGetInfoNetwork": true,
+    "registryHasAttendEvent": true,
+    "getAdviceSchemaHasSource": true,
+    "getAdviceSchemaHasTopic": true,
+    "getAdviceSchemaHasSourceId": false,
+    "attendEventSchemaHasEventId": true
+  },
+  "sourceCatalog": {
+    "cataloguedSources": 8,
+    "publishedSources": 8,
+    "catalogHasTruthKey": false,
+    "publishedHasTruthKey": false,
+    "firstCatalogEntry": {
+      "id": "neighbour_coffee",
+      "kind": "neighbour",
+      "accuracy": 0.55,
+      "bias": 0.08,
+      "costCents": 0,
+      "lagDays": 1,
+      "ownerHours": 0.25,
+      "sellsRecommendation": false
+    },
+    "firstPublishedEntry": {
+      "id": "neighbour_coffee",
+      "kind": "neighbour",
+      "accuracy": 0.55,
+      "bias": 0.08,
+      "costCents": 0,
+      "lagDays": 1,
+      "ownerHours": 0.25,
+      "conflictOfInterest": false,
+      "coveredBySubscription": true
+    }
+  },
+  "knowledgeFlags": {
+    "attendEventOk": true,
+    "attendEventCode": "OK",
+    "before": [],
+    "after": [
+      "grain_rescue_training"
+    ]
+  }
+}

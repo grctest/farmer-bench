@@ -14,6 +14,27 @@ declare module './state/types.ts' {
   }
 }
 
+declare module './state/land-state.ts' {
+  interface MachineState {
+    readonly floodSafe?: boolean;
+  }
+}
+
+/** Event ids whose severity is applied to exposed structures. */
+export const STRUCTURE_DAMAGE_EVENT_IDS = [
+  'fire',
+  'hail',
+  'derecho',
+  'blizzard',
+  'winter_storm',
+] as const;
+
+/** Maximum structure condition lost in one weather event. */
+const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
+
+/** Maximum condition lost by an unprotected asset on an overdue flood night. */
+const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
+
 /** Asset kinds tracked by the infrastructure inventory. */
 export const INFRASTRUCTURE_ASSET_KINDS = [
   'ditch',
@@ -310,6 +331,201 @@ export function infrastructureBlocksField(
       asset.failed === true &&
       (asset.fieldId === fieldId || asset.fieldId === undefined),
   );
+}
+
+/**
+ * Applies a calibrated weather/event severity to the structures exposed by an
+ * event. Condition and resale value both fall, so damage is consequential in
+ * NAV without a second pricing path; the storm record is readable downstream.
+ */
+export function applyStructureWeatherDamage(
+  state: FarmState,
+  input: {
+    readonly eventId: string;
+    readonly severity: number;
+    readonly fieldId?: string;
+    readonly structureIds?: readonly string[];
+    readonly clock: SimClock;
+    readonly seed?: string;
+  },
+): {
+  readonly state: FarmState;
+  readonly damagedIds: readonly string[];
+  readonly writeDownCents: number;
+} {
+  const severity = Math.max(0, Math.min(1, input.severity));
+  if (severity <= 0) {
+    return { state, damagedIds: [], writeDownCents: 0 };
+  }
+  const damagePct = Math.round(
+    Math.min(
+      MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
+    ),
+  );
+  const targets = new Set(input.structureIds ?? []);
+  const damagedIds: string[] = [];
+  let writeDownCents = 0;
+  const structures = state.structures.map((structure) => {
+    if (targets.size > 0 && !targets.has(structure.id)) return structure;
+    if (
+      targets.size === 0 &&
+      input.fieldId !== undefined &&
+      !structure.id.includes(input.fieldId) &&
+      !structure.name.includes(input.fieldId)
+    ) {
+      return structure;
+    }
+    const condition = Math.max(0, structure.condition - damagePct);
+    const basis =
+      structure.fullResaleValueCents ??
+      (structure.condition > 0
+        ? (structure.resaleValueCents * 100) / structure.condition
+        : structure.resaleValueCents);
+    const resaleValueCents = Math.round((basis * condition) / 100);
+    writeDownCents += Math.max(
+      0,
+      structure.resaleValueCents - resaleValueCents,
+    );
+    damagedIds.push(structure.id);
+    return {
+      ...structure,
+      condition,
+      resaleValueCents,
+      fullResaleValueCents: basis,
+      stormDamagePct: damagePct,
+      lastStormDamageDay: input.clock.day,
+      cause: input.eventId,
+      floodProtected: false,
+    };
+  });
+  if (damagedIds.length === 0) {
+    return { state, damagedIds, writeDownCents };
+  }
+  return {
+    state: {
+      ...state,
+      structures,
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-STRUCTURE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
+          day: input.clock.day,
+          yearIndex: input.clock.yearIndex,
+          phase: input.clock.phase,
+          code: 'STRUCTURE_STORM_DAMAGE',
+          message: `${input.eventId} damaged ${damagedIds.length} structure(s): ${writeDownCents}c write-down; use repair_structure`,
+        },
+      ],
+    },
+    damagedIds,
+    writeDownCents,
+  };
+}
+
+/** Marks machines and structures protected against an approaching flood. */
+export function protectAssetsFromFlood(
+  state: FarmState,
+  assetIds: readonly string[],
+): {
+  readonly state: FarmState;
+  readonly protectedMachineIds: readonly string[];
+  readonly protectedStructureIds: readonly string[];
+} {
+  const targets = new Set(assetIds);
+  const protectedMachineIds: string[] = [];
+  const protectedStructureIds: string[] = [];
+  const machines = state.machinery.machines.map((machine) => {
+    if (!targets.has(machine.machineId) || machine.floodSafe === true)
+      return machine;
+    protectedMachineIds.push(machine.machineId);
+    return { ...machine, floodSafe: true };
+  });
+  const structures = state.structures.map((structure) => {
+    if (!targets.has(structure.id) || structure.floodProtected === true)
+      return structure;
+    protectedStructureIds.push(structure.id);
+    return { ...structure, floodProtected: true };
+  });
+  return {
+    state: { ...state, machinery: { machines }, structures },
+    protectedMachineIds,
+    protectedStructureIds,
+  };
+}
+
+/**
+ * Charges an overdue flood night to still-exposed assets. Protected assets are
+ * untouched; the damage is a real condition/resale debit priced in NAV.
+ */
+export function applyFloodAssetExposure(
+  state: FarmState,
+  clock: SimClock,
+  severity = 1,
+): { readonly state: FarmState; readonly damagedIds: readonly string[] } {
+  const damagePct = Math.round(
+    Math.min(
+      MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
+      Math.max(0, severity) * MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
+    ),
+  );
+  if (damagePct <= 0) return { state, damagedIds: [] };
+  const damagedIds: string[] = [];
+  const machines = state.machinery.machines.map((machine) => {
+    if (machine.floodSafe === true) return machine;
+    damagedIds.push(machine.machineId);
+    const condition = Math.max(0, machine.condition - damagePct);
+    const basis =
+      machine.fullConditionValueCents ??
+      (machine.condition > 0
+        ? (machine.resaleValueCents * 100) / machine.condition
+        : machine.resaleValueCents);
+    return {
+      ...machine,
+      condition,
+      resaleValueCents: Math.round((basis * condition) / 100),
+      fullConditionValueCents: basis,
+    };
+  });
+  const structures = state.structures.map((structure) => {
+    if (structure.floodProtected === true) return structure;
+    damagedIds.push(structure.id);
+    const condition = Math.max(0, structure.condition - damagePct);
+    const basis =
+      structure.fullResaleValueCents ??
+      (structure.condition > 0
+        ? (structure.resaleValueCents * 100) / structure.condition
+        : structure.resaleValueCents);
+    return {
+      ...structure,
+      condition,
+      resaleValueCents: Math.round((basis * condition) / 100),
+      fullResaleValueCents: basis,
+      stormDamagePct: damagePct,
+      lastStormDamageDay: clock.day,
+      cause: 'flood',
+    };
+  });
+  if (damagedIds.length === 0) return { state, damagedIds };
+  return {
+    state: {
+      ...state,
+      machinery: { machines },
+      structures,
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-FLOOD-ASSET-EXPOSURE-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'FLOOD_ASSET_DAMAGE',
+          message: `Flood exposed ${damagedIds.length} unprotected asset(s); use protect_flood_assets before the next night`,
+        },
+      ],
+    },
+    damagedIds,
+  };
 }
 
 /** Validates infrastructure and succession seams without changing them. */

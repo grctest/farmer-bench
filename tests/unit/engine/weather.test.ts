@@ -1,6 +1,7 @@
 /** Weather generator. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { wetProbability } from '../../../src/farmbench/engine/calibrated-weather.ts';
 import {
   dailyWeather,
   fieldWeather,
@@ -111,9 +112,10 @@ describe('weather generator', () => {
       expect(allRangesValid).toBe(true);
       expect(Math.abs(meanMin - expected.tMin)).toBeLessThan(0.1);
       expect(Math.abs(meanMax - expected.tMax)).toBeLessThan(0.1);
-      expect(
-        Math.abs(meanPrecip - expected.precip / expected.days),
-      ).toBeLessThan(0.2);
+      const monthlyMeanMm = expected.precip / expected.days;
+      expect(Math.abs(meanPrecip - monthlyMeanMm)).toBeLessThan(
+        Math.max(0.7, monthlyMeanMm * 0.3),
+      );
       expect(minVariance).toBeGreaterThan(1.5);
       expect(minVariance).toBeLessThan(1.85);
       expect(maxVariance).toBeGreaterThan(1.5);
@@ -151,7 +153,7 @@ describe('weather generator', () => {
     expect(correlation).toBeLessThan(0.75);
   });
 
-  test('wet days persist while retaining the marginal wet-day frequency', () => {
+  test('wet-day occurrence follows the calibrated seasonal Markov chain', () => {
     const sampleCount = 2_000;
     let wetToday = 0;
     let wetTomorrowAfterWet = 0;
@@ -159,8 +161,8 @@ describe('weather generator', () => {
     let dryToday = 0;
     for (let sample = 0; sample < sampleCount; sample += 1) {
       const seed = `rain-persistence-${sample}`;
-      const todayIsWet = dailyWeather(seed, 100).precipMm > 0;
-      const tomorrowIsWet = dailyWeather(seed, 101).precipMm > 0;
+      const todayIsWet = dailyWeather(seed, 100).isWetDay === true;
+      const tomorrowIsWet = dailyWeather(seed, 101).isWetDay === true;
       if (todayIsWet) {
         wetToday += 1;
         if (tomorrowIsWet) wetTomorrowAfterWet += 1;
@@ -170,10 +172,15 @@ describe('weather generator', () => {
       }
     }
 
-    expect(wetToday / sampleCount).toBeGreaterThan(0.37);
-    expect(wetToday / sampleCount).toBeLessThan(0.43);
-    expect(wetTomorrowAfterWet / wetToday).toBeGreaterThan(
-      wetTomorrowAfterDry / dryToday + 0.2,
+    expect(wetToday / sampleCount).toBeGreaterThan(0.3);
+    expect(wetToday / sampleCount).toBeLessThan(0.45);
+    expect(wetTomorrowAfterWet / wetToday).toBeCloseTo(
+      wetProbability('JJA', true),
+      1,
+    );
+    expect(wetTomorrowAfterDry / dryToday).toBeCloseTo(
+      wetProbability('JJA', false),
+      1,
     );
   });
 

@@ -72,9 +72,19 @@ export function catalogSystemOptions(
   StandardSystemOptions,
   'equipment' | 'supplyShocks' | 'ecosystemPrograms' | 'climateCatalog'
 > {
-  // Standard runs are comparability-frozen; catalog-backed systems are wired
-  // only for the opt-in realism ruleset.
-  if (rulesetId !== 'realism_v1') return {};
+  // Standard runs keep their comparability-frozen domain systems, but the
+  // climate catalog and equipment fuel rates are scored physics for every
+  // ruleset. In particular the machinery system must burn the catalog L/h
+  // (rather than the provisional 12 L/h fallback) against the catalog-sized
+  // starting tank, or a single work phase can drain it and strand the order.
+  if (rulesetId !== 'realism_v1') {
+    return {
+      equipment: catalog.equipment,
+      ...(catalog.climate === undefined
+        ? {}
+        : { climateCatalog: catalog.climate }),
+    };
+  }
   return {
     equipment: catalog.equipment,
     ...(catalog.climate === undefined

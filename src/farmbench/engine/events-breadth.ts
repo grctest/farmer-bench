@@ -17,13 +17,18 @@ export const EVENT_MAGNITUDES: Readonly<
 > = {
   drought: { low: 0.55, high: 1.15 },
   heat_wave: { low: 0.5, high: 1.1 },
+  heat_dome: { low: 0.7, high: 1.3 },
   cold_snap: { low: 0.45, high: 1.05 },
   frost: { low: 0.35, high: 0.85 },
   hail: { low: 0.45, high: 1.05 },
+  derecho: { low: 0.8, high: 1.4 },
+  wind: { low: 0.45, high: 1.05 },
   flood: { low: 0.65, high: 1.25 },
   market_crash: { low: 0.55, high: 1.35 },
   price_spike: { low: 0.45, high: 1.15 },
   fuel_spike: { low: 0.35, high: 0.95 },
+  fuel_shortage: { low: 0.35, high: 0.95 },
+  power_outage: { low: 0.5, high: 1.1 },
   input_shortage: { low: 0.45, high: 0.95 },
   stock_out: { low: 0.45, high: 1.05 },
   breakdown: { low: 0.25, high: 0.95 },
@@ -42,16 +47,23 @@ export const EVENT_MAGNITUDES: Readonly<
   neighbour_runoff_complaint: { low: 0.35, high: 0.85 },
   neighbour_noise_complaint: { low: 0.2, high: 0.65 },
   trespass: { low: 0.25, high: 0.75 },
+  crop_damage: { low: 0.3, high: 0.9 },
+  replant_squeeze: { low: 0.45, high: 1.05 },
 };
 
 // @lat: [[events-markets#Markets and risks#Event magnitude and breadth]]
 /** Severity fallback when an event has no explicit magnitude band. */
 export function eventMagnitude(eventId: string, severity: string): number {
   const band = EVENT_MAGNITUDES[eventId];
-  if (band !== undefined) {
-    return Math.round(((band.low + band.high) / 2) * 100) / 100;
-  }
-  return severity === 'high' ? 1 : severity === 'medium' ? 0.6 : 0.3;
+  const magnitude =
+    band !== undefined
+      ? (band.low + band.high) / 2
+      : severity === 'high'
+        ? 1
+        : severity === 'medium'
+          ? 0.6
+          : 0.3;
+  return Math.round(Math.min(EVENT_MAGNITUDE_CEILING, magnitude) * 100) / 100;
 }
 
 /** Calibrated ceiling for observed event magnitude multipliers. */
@@ -110,13 +122,22 @@ export function eventLossCents(input: {
   readonly eventId: string;
   readonly severity: string;
   readonly exposureCents: number;
+  /** Optional compounding multiplier from overlapping active hazards. */
+  readonly compoundFactor?: number | undefined;
 }): number {
   if (!Number.isSafeInteger(input.exposureCents) || input.exposureCents < 0) {
     throw new RangeError('exposure must be a non-negative integer');
   }
+  const factor =
+    input.compoundFactor === undefined
+      ? 1
+      : Number.isFinite(input.compoundFactor) && input.compoundFactor >= 1
+        ? Math.min(2, input.compoundFactor)
+        : 1;
   return Math.round(
     input.exposureCents *
-      Math.min(1, eventMagnitude(input.eventId, input.severity)),
+      Math.min(1, eventMagnitude(input.eventId, input.severity)) *
+      factor,
   );
 }
 

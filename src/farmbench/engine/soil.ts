@@ -41,6 +41,12 @@ export interface SoilUpdate {
   readonly et0Mm: number;
   readonly airTempC: number;
   readonly drainageRetentionFactor?: number;
+  /** Event duration in hours; enables texture-limited infiltration. */
+  readonly hours?: number;
+  /** Transient surface ponding carried into pre-drain pore filling (mm). */
+  readonly pondedWaterMm?: number;
+  /** Subsurface tile capacity applied today (mm), from dailyTileDrainageMm. */
+  readonly tileDrainageMm?: number;
 }
 
 /** Structured nutrient application exchanged between soil callers. */
@@ -83,41 +89,47 @@ export interface SoilWaterFlux {
   readonly runoffMm: number;
   readonly drainageMm: number;
   readonly evapotranspirationMm: number;
+  /** Water temporarily ponded on the surface after the event (mm). */
+  readonly pondedMm: number;
+  /** Water removed by installed tile drainage (mm). */
+  readonly tileDrainageMm: number;
+  /** Pre-drain water-filled pore space that drove process rates. */
+  readonly preDrainWaterFilledPoreSpace: number;
 }
 
 /** User-supplied baseline profiles; nitrate and ammonium ranges remain explicit. */
 export const SOIL_NITROGEN_BASELINES = {
   sand: {
     bulkDensityGcm3: 1.55,
-    saturation: 0.415,
+    saturation: 0.24,
     activeOrganicNitrogenKgHa: 1200,
     nitrateNitrogenKgHa: { min: 10, max: 25 },
     ammoniumNitrogenKgHa: { min: 5, max: 15 },
   },
   sandy_loam: {
     bulkDensityGcm3: 1.45,
-    saturation: 0.435,
+    saturation: 0.26,
     activeOrganicNitrogenKgHa: 1800,
     nitrateNitrogenKgHa: { min: 15, max: 35 },
     ammoniumNitrogenKgHa: { min: 8, max: 20 },
   },
   loam: {
     bulkDensityGcm3: 1.35,
-    saturation: 0.463,
+    saturation: 0.4,
     activeOrganicNitrogenKgHa: 2500,
     nitrateNitrogenKgHa: { min: 20, max: 50 },
     ammoniumNitrogenKgHa: { min: 10, max: 25 },
   },
   silt_loam: {
     bulkDensityGcm3: 1.3,
-    saturation: 0.485,
+    saturation: 0.4,
     activeOrganicNitrogenKgHa: 3200,
     nitrateNitrogenKgHa: { min: 25, max: 60 },
     ammoniumNitrogenKgHa: { min: 15, max: 30 },
   },
   clay_loam: {
     bulkDensityGcm3: 1.32,
-    saturation: 0.471,
+    saturation: 0.45,
     activeOrganicNitrogenKgHa: 3500,
     nitrateNitrogenKgHa: { min: 20, max: 45 },
     ammoniumNitrogenKgHa: { min: 15, max: 35 },
@@ -164,19 +176,19 @@ const INITIAL_NUTRIENTS: Record<
   SoilTexture,
   { p: number; k: number; ph: number }
 > = {
-  sand: { p: 10, k: 90, ph: 6.4 },
-  sandy_loam: { p: 10, k: 90, ph: 6.4 },
-  loam: { p: 18, k: 130, ph: 6.5 },
-  silt_loam: { p: 18, k: 130, ph: 6.5 },
-  clay_loam: { p: 20, k: 150, ph: 6.6 },
-  clay: { p: 20, k: 150, ph: 6.6 },
+  sand: { p: 10, k: 90, ph: 5.7 },
+  sandy_loam: { p: 10, k: 90, ph: 5.7 },
+  loam: { p: 18, k: 130, ph: 5.8 },
+  silt_loam: { p: 18, k: 130, ph: 5.8 },
+  clay_loam: { p: 20, k: 150, ph: 5.9 },
+  clay: { p: 20, k: 150, ph: 5.9 },
 };
 
 // @lat: [[crops#Crops and soil#Soil]]
 /** Creates a soil profile for a given texture. */
 export function createSoil(texture: SoilTexture): SoilState {
-  const fieldCapacityMm = CAPACITY[texture];
-  const wiltingPointMm = WILTING[texture];
+  const fieldCapacityMm = fieldCapacityMmForTexture(texture);
+  const wiltingPointMm = wiltingPointMmForTexture(texture);
   const nutrients = INITIAL_NUTRIENTS[texture];
   const nitrogen = SOIL_NITROGEN_BASELINES[texture];
   const nitrateNitrogenKgHa =
@@ -318,10 +330,72 @@ export function compactionFactor(bulkDensityGcm3: number): number {
   return Math.max(0, Math.min(1, 1.6 / bulkDensityGcm3));
 }
 
+/** Returns the plant-available water fraction (0 at wilting point, 1 at field capacity). */
+export function plantAvailableWaterFraction(soil: SoilState): number {
+  const span = soil.fieldCapacityMm - soil.wiltingPointMm;
+  if (span <= 0) return 0;
+  return Math.max(0, (soil.waterMm - soil.wiltingPointMm) / span);
+}
+
+/** Returns total pore-space water in mm for a soil profile. */
+export function saturationWaterMm(soil: SoilState): number {
+  return soil.saturation * 1000;
+}
+
+/**
+ * Dynamic water-filled pore space from current water (plus transient ponding)
+ * over the profile's pore volume. This replaces any static saturation constant
+ * at process gates: field capacity is roughly 0.45-0.55 WFPS here, so a soaked
+ * or ponded field can legitimately cross the 0.60 anaerobic onset.
+ */
+export function waterFilledPoreSpace(
+  soil: SoilState,
+  additionalWaterMm = 0,
+): number {
+  const poreWaterMm = saturationWaterMm(soil);
+  if (!Number.isFinite(poreWaterMm) || poreWaterMm <= 0) {
+    throw new RangeError('soil saturation pore volume must be positive');
+  }
+  const water = soil.waterMm + additionalWaterMm;
+  if (!Number.isFinite(water) || water < 0) {
+    throw new RangeError('soil water must be finite and non-negative');
+  }
+  return Math.max(0, Math.min(1, water / poreWaterMm));
+}
+
+/**
+ * Pre-drain WFPS used by denitrification and waterlogging: infiltrated rain and
+ * carried-over surface ponding fill pores before gravitational drainage acts.
+ */
+export function preDrainWaterFilledPoreSpace(
+  soil: SoilState,
+  infiltratedMm: number,
+  pondedWaterMm = 0,
+): number {
+  return waterFilledPoreSpace(
+    soil,
+    Math.max(0, infiltratedMm) + Math.max(0, pondedWaterMm),
+  );
+}
+
+/** Ponding carried into the next event: runoff minus what re-infiltrates/drains. */
+export function pondingMmFromRunoff(
+  runoffMm: number,
+  drainageMmPerDay = 12,
+): number {
+  if (!Number.isFinite(runoffMm) || runoffMm < 0) {
+    throw new RangeError('runoff must be finite and non-negative');
+  }
+  if (!Number.isFinite(drainageMmPerDay) || drainageMmPerDay < 0) {
+    throw new RangeError('drainage must be finite and non-negative');
+  }
+  return Math.max(0, Math.min(runoffMm, runoffMm - drainageMmPerDay));
+}
+
 /** Returns a trafficability reason for the current soil state. */
 export function soilTrafficabilityReason(soil: SoilState): string {
-  if (soil.waterMm >= soil.fieldCapacityMm * 0.95) return 'saturated';
-  if (soil.temperatureC <= 0) return 'frozen';
+  if (soil.temperatureC < 2) return 'frozen';
+  if (plantAvailableWaterFraction(soil) >= 0.95) return 'saturated';
   return 'trafficable';
 }
 
@@ -347,15 +421,42 @@ export function updateSoilWithFlux(
   update: SoilUpdate,
 ): SoilUpdateResult {
   validateWaterInputs(soil, update);
-  const infiltrated = Math.min(update.precipMm, 50);
+  const hours = update.hours;
+  if (hours !== undefined && (!Number.isFinite(hours) || hours < 0)) {
+    throw new RangeError('soil update hours must be finite and non-negative');
+  }
+  const pondedWaterMm = Math.max(0, update.pondedWaterMm ?? 0);
+  const infiltrationCapacityMmForEvent =
+    hours === undefined
+      ? undefined
+      : infiltrationCapacityMm(soil.texture, soil.organicMatterPct) * hours;
+  const infiltrated = Math.min(
+    update.precipMm,
+    infiltrationCapacityMmForEvent ?? 50,
+  );
   const runoff = update.precipMm - infiltrated;
   const retention = Math.max(
     0,
     Math.min(0.9, update.drainageRetentionFactor ?? 0),
   );
-  const drainage =
-    Math.max(0, soil.waterMm + infiltrated - soil.fieldCapacityMm) *
-    (1 - retention);
+  const excessWaterMm = Math.max(
+    0,
+    soil.waterMm + infiltrated - soil.fieldCapacityMm,
+  );
+  const gravityDrainage = excessWaterMm * (1 - retention);
+  const tileFloorMm =
+    soil.wiltingPointMm + 0.6 * (soil.fieldCapacityMm - soil.wiltingPointMm);
+  const tileDrainage =
+    update.tileDrainageMm === undefined
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            update.tileDrainageMm,
+            soil.waterMm + infiltrated - gravityDrainage - tileFloorMm,
+          ),
+        );
+  const drainage = gravityDrainage + tileDrainage;
   const waterAfterDrain = soil.waterMm + infiltrated - drainage;
   const et = Math.min(waterAfterDrain - soil.wiltingPointMm, update.et0Mm);
   const evapotranspiration = Math.max(0, et);
@@ -368,12 +469,23 @@ export function updateSoilWithFlux(
   if (!Number.isFinite(temperatureC)) {
     throw new RangeError('updated soil temperature must be finite');
   }
+  const preDrainWfps = preDrainWaterFilledPoreSpace(
+    soil,
+    infiltrated,
+    pondedWaterMm,
+  );
   const waterFlux: SoilWaterFlux = {
     precipitationMm: update.precipMm,
     infiltrationMm: infiltrated,
     runoffMm: runoff,
     drainageMm: drainage,
     evapotranspirationMm: evapotranspiration,
+    pondedMm: pondingMmFromRunoff(
+      runoff + pondedWaterMm,
+      drainage + drainageRateMmPerHour(soil.texture) / 24,
+    ),
+    tileDrainageMm: tileDrainage,
+    preDrainWaterFilledPoreSpace: preDrainWfps,
   };
   const leachingFactor = Math.min(0.15, drainage / 50);
   const mineralizationKgHa = dailyNitrogenMineralizationKgHa({
@@ -384,14 +496,10 @@ export function updateSoilWithFlux(
     fieldCapacity: soil.fieldCapacityMm / 1000,
     saturation: soil.saturation,
   });
-  const transientWaterContent = Math.min(
-    soil.saturation,
-    (soil.waterMm + infiltrated) / 1000,
-  );
   const denitrificationKgHa = dailyDenitrificationLossKgHa({
     nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
     soilTemperatureC: temperatureC,
-    waterFilledPoreSpace: transientWaterContent / soil.saturation,
+    waterFilledPoreSpace: preDrainWfps,
   });
   const leachableNitrateKgHa = Math.max(
     0,
@@ -770,6 +878,57 @@ export function nutrientMassBalance(
   };
 }
 
+/** Season-to-date total of the N process fluxes reported by soil updates. */
+export interface NitrogenProcessLedger {
+  readonly mineralizedKgHa: number;
+  readonly denitrifiedKgHa: number;
+  readonly leachedKgHa: number;
+  readonly events: number;
+}
+
+/** Empty ledger for a field at the start of a season. */
+export function emptyNitrogenProcessLedger(): NitrogenProcessLedger {
+  return {
+    mineralizedKgHa: 0,
+    denitrifiedKgHa: 0,
+    leachedKgHa: 0,
+    events: 0,
+  };
+}
+
+/** Adds one soil update's process flux to a season ledger. */
+export function accumulateNitrogenProcessFlux(
+  ledger: NitrogenProcessLedger,
+  flux: SoilUpdateResult['nitrogenProcessFlux'],
+): NitrogenProcessLedger {
+  return {
+    mineralizedKgHa: ledger.mineralizedKgHa + flux.mineralizationKgHa,
+    denitrifiedKgHa: ledger.denitrifiedKgHa + flux.denitrificationKgHa,
+    leachedKgHa: ledger.leachedKgHa + flux.leachingKgHa,
+    events: ledger.events + 1,
+  };
+}
+
+/**
+ * Fails closed when a soil update does not conserve N/P/K within tolerance.
+ * Call from the nightly soil write-back so a silent pool drain cannot hide.
+ */
+export function assertNutrientMassBalance(
+  before: SoilState,
+  after: SoilState,
+  flux: NutrientFlux,
+  toleranceKgHa = 1e-6,
+): void {
+  const residual = nutrientMassBalance(before, after, flux);
+  for (const nutrient of NUTRIENT_FIELDS) {
+    if (Math.abs(residual[nutrient]) > toleranceKgHa) {
+      throw new RangeError(
+        `soil ${nutrient} mass balance residual ${residual[nutrient]} exceeds tolerance`,
+      );
+    }
+  }
+}
+
 /** Checks soil nutrient pools for valid, non-negative quantities. */
 function validateNutrientPools(soil: SoilState): void {
   for (const field of NUTRIENT_FIELDS) {
@@ -984,9 +1143,16 @@ export function updatePhosphorusStratification(input: {
   return Math.max(0, Math.min(1, current + surface - mixed));
 }
 
+/** Soil-test P above this pool is agronomically excessive and can run off. */
+export const PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12;
+/** Soil-test K above this pool is agronomically excessive and can run off. */
+export const POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90;
+
 /**
- * Phosphorus/potassium runoff and erosion loss above agronomic sufficiency.
- * Only high soil-test pools lose material; cover and gentle slopes protect.
+ * Phosphorus/potassium runoff from the dissolved-and-attached excess above an
+ * agronomic soil-test band. Thresholds are in the reachable kg/ha range of
+ * default and fertilized pools; a high-P field loses material on a heavy rain
+ * while a low-test field keeps the historical zero.
  */
 export function phosphorusPotassiumRunoffKgHa(input: {
   readonly phosphorusKgHa: number;
@@ -994,29 +1160,124 @@ export function phosphorusPotassiumRunoffKgHa(input: {
   readonly precipMm: number;
   readonly slopePct: number;
   readonly coverPct: number;
+  /** Actual surface runoff depth; falls back to precipitation if omitted. */
+  readonly runoffMm?: number;
 }): { readonly phosphorusKgHa: number; readonly potassiumKgHa: number } {
   const phosphorus = validateFluxAmount(
     input.phosphorusKgHa,
     'soil phosphorus',
   );
   const potassium = validateFluxAmount(input.potassiumKgHa, 'soil potassium');
-  const rain = Math.max(0, input.precipMm);
+  const transportDepth = Math.max(
+    0,
+    input.runoffMm ?? Math.max(0, input.precipMm),
+  );
   const transport =
-    Math.min(1, rain / 40) *
+    Math.min(1, transportDepth / 25) *
     (0.3 + Math.max(0, Math.min(30, input.slopePct)) * 0.1) *
     Math.max(0.1, 1 - Math.max(0, Math.min(1, input.coverPct)));
   const phosphorusLoss = Math.min(
-    phosphorus * 0.05,
-    Math.max(0, phosphorus - 120) * 0.01 * transport,
+    phosphorus * 0.08,
+    Math.max(0, phosphorus - PHOSPHORUS_RUNOFF_THRESHOLD_KGHA) *
+      0.02 *
+      transport,
   );
   const potassiumLoss = Math.min(
-    potassium * 0.05,
-    Math.max(0, potassium - 500) * 0.01 * transport,
+    potassium * 0.08,
+    Math.max(0, potassium - POTASSIUM_RUNOFF_THRESHOLD_KGHA) * 0.02 * transport,
   );
   return {
     phosphorusKgHa: Math.round(phosphorusLoss * 1000) / 1000,
     potassiumKgHa: Math.round(potassiumLoss * 1000) / 1000,
   };
+}
+
+/** Structured topsoil/N/OM loss from an erosion event. */
+export interface ErosionSoilDebit {
+  readonly soil: SoilState;
+  readonly soilLostKgHa: number;
+  readonly organicMatterLostPct: number;
+  readonly losses: NutrientApplication;
+}
+
+/**
+ * Turns an annual erosion-rate snapshot into a real one-tick topsoil debit:
+ * the eroded mass carries an enriched share of surface P/K, mineral N and
+ * organic matter out of the field, so conservation changes fertility rather
+ * than only a yield multiplier. Losses are pool-capped and bounded.
+ */
+export function applyErosionSoilDebit(
+  soil: SoilState,
+  erosionLossKgHa: number,
+  surfaceEnrichment = 2,
+): ErosionSoilDebit {
+  if (!Number.isFinite(erosionLossKgHa) || erosionLossKgHa < 0) {
+    throw new RangeError('erosion loss must be finite and non-negative');
+  }
+  if (!Number.isFinite(surfaceEnrichment) || surfaceEnrichment < 1) {
+    throw new RangeError('surface enrichment must be at least 1');
+  }
+  const lossFraction = Math.min(0.2, erosionLossKgHa / 20_000);
+  const organicMatterLostPct = Math.min(
+    soil.organicMatterPct,
+    soil.organicMatterPct * lossFraction * 1.5,
+  );
+  const losses: NutrientApplication = {
+    nitrogenKgHa: Math.min(
+      soil.nitrateNitrogenKgHa,
+      soil.nitrateNitrogenKgHa * lossFraction * surfaceEnrichment,
+    ),
+    phosphorusKgHa: Math.min(
+      soil.phosphorusKgHa,
+      soil.phosphorusKgHa * lossFraction * surfaceEnrichment,
+    ),
+    potassiumKgHa: Math.min(
+      soil.potassiumKgHa,
+      soil.potassiumKgHa * lossFraction * surfaceEnrichment,
+    ),
+  };
+  const eroded = applyNutrientFlux(soil, {
+    applied: {},
+    cropUptake: {},
+    losses,
+  });
+  const debit: ErosionSoilDebit = {
+    soil: {
+      ...withOrganicMatter(eroded, -organicMatterLostPct),
+      activeOrganicNitrogenKgHa: Math.max(
+        0,
+        eroded.activeOrganicNitrogenKgHa * (1 - lossFraction),
+      ),
+    },
+    soilLostKgHa: erosionLossKgHa,
+    organicMatterLostPct,
+    losses,
+  };
+  return debit;
+}
+
+/**
+ * Acidifying-N pH response (provisional band). Sized so repeated acidifying
+ * applications within one season can move a neutral opening toward the pH
+ * sufficiency limb, making lime a real one-year lever.
+ */
+export function acidificationPhDelta(rateLbNPerAcre: number): number {
+  if (!Number.isFinite(rateLbNPerAcre) || rateLbNPerAcre < 0) {
+    throw new RangeError('nitrogen rate must be finite and non-negative');
+  }
+  return Math.min(0.5, rateLbNPerAcre * 0.0015);
+}
+
+/** Active-organic-N estimate derived from an organic-matter percentage. */
+export function activeOrganicNitrogenFromOrganicMatterPct(
+  organicMatterPct: number,
+  texture: SoilTexture,
+): number {
+  if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
+    throw new RangeError('organic matter must be finite and non-negative');
+  }
+  const baseline = SOIL_NITROGEN_BASELINES[texture].activeOrganicNitrogenKgHa;
+  return Math.round(baseline * (organicMatterPct / 3));
 }
 
 /**

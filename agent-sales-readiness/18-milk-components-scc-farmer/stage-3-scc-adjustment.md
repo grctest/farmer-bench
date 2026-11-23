@@ -1,0 +1,28 @@
+# Stage 3 — SCC adjustment
+
+The prompt suspected `sccPriceAdjustmentCentsPerCwt` might be a calibrated number that never reaches `milkSettlementMultiplier`. That suspicion is false in the current tree: the helper is called inside the settlement multiplier and its result is multiplied into cash. The remaining defects are at the edges — the rejection tier is pre-empted by a hard block, the premium is effectively automatic because SCC decays to baseline, and a second, documented SCC discount helper is dead code.
+
+## What works
+
+- `sccPriceAdjustmentCentsPerCwt` (`src/farmbench/engine/calibrated-livestock.ts:191-225`) has a live production caller: `milkSettlementMultiplier` passes `somaticCellsPerMl: scc * 1000` at `src/farmbench/engine/dairy-operations.ts:513-516`, converting the herd's thousands/mL convention. Premium (+40 c/cwt at ≤100k cells), penalty (−75 c/cwt at 350-500k) and rejection (≥750k or positive antibiotic screen) come from `CALIBRATED_DAIRY` (`calibrated-livestock.ts:119-136`). [[lat.md/livestock#Dairy and processing]]
+- The resulting `sccDiscount` is clamped `[0, 1.25]`, multiplied with the component multiplier into `netMultiplier`, and `rejected` zeroes the multiplier (`dairy-operations.ts:517-529`). That `netMultiplier` is applied to real revenue via `milkSettlementValueCents` in `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:560-564`), and the sale posts a cash debit (`:643-685`). Test callers confirm directionality: `tests/unit/engine/agent-readiness-v2-crossfile.test.ts:297-316` asserts premium/penalty/rejected multipliers.
+- SCC is genuinely dynamic and management-sensitive: mastitis raises it by +300 per case (`mastitisSccUplift`, `dairy-operations.ts:390-402`; live at `src/farmbench/engine/livestock-tick.ts:477-480` and `src/farmbench/engine/livestock-cohorts.ts:1103-1107`), and the 0.4%/0.8% daily mastitis draw is seeded and stream-addressed (`livestock-tick.ts:465-480`). [[lat.md/simulation#Determinism]]
+- Hard SCC blocks are live and real: `milkAndBlock` blocks/dumps above `sccLimit: 400` at collection (`src/farmbench/tools/livestock/registry-livestock.ts:696-758`) and refuses sale at `registry-livestock-sales.ts:399-436`, returning `SCC_DUMPED` with the herd SCC and a "treat mastitis" reason.
+
+## What is broken or missing for an AI agent
+
+- **The rejection tier is unreachable in the sale path.** A positive antibiotic screen or `scc >= 750` thousand would produce `rejected: true` (`calibrated-livestock.ts:201-205`, `dairy-operations.ts:513,527`), but both collection and sale call `milkAndBlock` with `sccLimit: 400` first (`registry-livestock.ts:717`; `registry-livestock-sales.ts:413`), so any herd that could trigger rejection is blocked/dumped before `milkSettlementMultiplier` is ever reached. The `rejected` branch of `milkSettlementValueCents` is therefore dead in live play; only the premium and the 350-400k slice of the penalty band are reachable.
+- **SCC management has little cash headroom.** Nightly SCC mean-reverts to a floor of 80 (`livestock-tick.ts:457-459`) and mastitis is rare (0.4%/day at 2 milkings, `:477`), so a default herd sits in the ≤100k premium band without intervention. The agent's "lower SCC" lever mostly protects an automatic premium rather than creating a new one.
+- **The documented legacy SCC helper is dead.** `milkSccDiscountFactor` (`dairy-operations.ts:440-447`, 200/400/1000 tiers) is only called by `sccDiscountFactor` (`src/farmbench/engine/livestock-depth.ts:316-319`), which is itself only re-exported (`src/farmbench/engine/livestock.ts:637`) with no production caller anywhere in `src/`. [[lat.md/livestock#Dairy and processing]] names `milkSccDiscountFactor` as the high-cell-count discount, which is wrong. Two different SCC tier systems (200/400/1000 vs 100/350-500/750) coexist; an agent reading the docs would price the wrong bands.
+- **No pre-sale SCC tier readout.** The tier is implicit in the thousands→cells conversion at `dairy-operations.ts:513-516`; `get_herd_status` advertises 200k/400k tiers (`src/farmbench/tools/registry/foundation.ts:75`) while the calibrated thresholds are 100k/350k/750k. Amendment: the observed `scc` value is correct, but the published band labels are not.
+
+## How to fix
+
+- Align the tiers: make the collect/sale SCC block emit the calibrated `rejected` decision (or raise/remove the 400 limit so the 750k reject band can actually be observed), and add a seeded assertion that a rejection-zeroed multiplier reaches `revenueCents === 0` with a distinct code.
+- Delete `milkSccDiscountFactor` and its `sccDiscountFactor` wrapper, or route the legacy tiers through `CALIBRATED_DAIRY` so there is one band table; correct [[lat.md/livestock#Dairy and processing]] and the `get_herd_status` tool description.
+- Surface `sccTier` (premium / no-adjustment / penalty / reject) and the total SCC cents/cwt adjustment in `get_herd_status` and the observation builder, with the cells/mL conversion documented.
+- Add a counterfactual test comparing cash for SCC 90 vs 390 thousand at equal quantity, and verify the penalty actually lands in `livestock_sales` revenue.
+
+## Evidence
+
+Source-verified: `calibrated-livestock.ts:119-136,191-225`; `dairy-operations.ts:390-402,440-447,487-529,547-555,513-516`; `registry-livestock-sales.ts:399-436,560-564,643-685`; `registry-livestock.ts:696-758`; `livestock-tick.ts:457-480`; `livestock-cohorts.ts:1103-1107`; `livestock-depth.ts:316-319`; `livestock.ts:637`; `foundation.ts:75`; `tests/unit/engine/agent-readiness-v2-crossfile.test.ts:297-316`. Probe: `--seed 1` noop run; no SCC state was exercised.

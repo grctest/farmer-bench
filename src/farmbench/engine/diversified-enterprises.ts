@@ -79,6 +79,39 @@ export const ENERGY_ECONOMICS: Readonly<
   wind: { capitalCentsPerAcre: 1_400_000, annualRevenueCentsPerAcre: 160_000 },
 };
 
+/** Installed capacity and performance ratio used by the metered generation seam. */
+export const ENERGY_METER_PROFILES: Readonly<
+  Record<
+    EnergyTechnology,
+    { readonly capacityKwPerAcre: number; readonly performanceRatio: number }
+  >
+> = {
+  solar: { capacityKwPerAcre: 12, performanceRatio: 0.8 },
+  wind: { capacityKwPerAcre: 6, performanceRatio: 0.35 },
+};
+
+/** Energy price and contracted floor used at metered settlement. */
+const ENERGY_REVENUE_CENTS_PER_KWH = 8;
+const ENERGY_CONTRACTED_FLOOR_SHARE = 0.4;
+
+/** Converts a solar day (MJ/m2) into metered AC kWh for an installation. */
+export function energyKwhForDay(
+  solarMj: number,
+  capacityKw: number,
+  performanceRatio: number,
+): number {
+  if (!Number.isFinite(solarMj) || solarMj < 0) return 0;
+  if (!Number.isFinite(capacityKw) || capacityKw < 0) return 0;
+  if (!Number.isFinite(performanceRatio) || performanceRatio < 0) return 0;
+  return (capacityKw * performanceRatio * solarMj) / 3.6;
+}
+
+/** Structure condition derates metered energy capacity linearly to zero. */
+export function energyCapacityFactor(condition: number): number {
+  if (!Number.isFinite(condition)) return 0;
+  return Math.max(0, Math.min(1, condition / 100));
+}
+
 /** One hosted event. */
 export interface AgritourismEvent {
   readonly id: string;
@@ -102,6 +135,11 @@ export interface EnergySite {
   readonly annualRevenueCents: number;
   readonly lastSettledYearIndex?: number;
   readonly decommissionLiabilityCents: number;
+  readonly capacityKw?: number;
+  readonly performanceRatio?: number;
+  readonly lastSettledSolarMjTotal?: number;
+  readonly lastSettledKwhGenerated?: number;
+  readonly lastSettledConditionFactor?: number;
 }
 
 /** One installed digester. */
@@ -420,6 +458,10 @@ export function convertFieldToEnergy(
     capitalCents,
     annualRevenueCents,
     decommissionLiabilityCents,
+    capacityKw: Math.round(
+      field.acres * ENERGY_METER_PROFILES[technology].capacityKwPerAcre,
+    ),
+    performanceRatio: ENERGY_METER_PROFILES[technology].performanceRatio,
   };
   const fields = [...state.fields];
   fields[index] = {
@@ -478,10 +520,31 @@ export function convertFieldToEnergy(
   };
 }
 
-/** Settles one year of contracted energy revenue per site. */
+/**
+ * Season-to-date solar irradiation summed from a caller-supplied daily source.
+ * The tool layer passes the same weather source agronomy uses; the default is
+ * the published clear-sky shape for sessions without a climate seam.
+ */
+export function energySeasonSolarMjTotal(
+  dayCount: number,
+  dailySolarMj?: (day: number) => number,
+): number {
+  let total = 0;
+  for (let day = 1; day <= dayCount; day += 1) {
+    const reading = dailySolarMj?.(day);
+    total +=
+      reading !== undefined && Number.isFinite(reading)
+        ? reading
+        : Math.max(2, 8 + 12 * Math.sin((day / 365) * Math.PI));
+  }
+  return total;
+}
+
+/** Settles one year of metered energy revenue per site. */
 export function settleEnergyContracts(
   state: FarmState,
   clock: SimClock,
+  solarMjSeasonTotal?: number,
 ): EnterpriseResult {
   const current = collection(state);
   const due = current.energySites.filter(
@@ -496,14 +559,46 @@ export function settleEnergyContracts(
         }
       : { ok: false, code: 'ALREADY_SETTLED' };
   }
-  const revenueCents = due.reduce(
-    (total, site) => total + site.annualRevenueCents,
+  const seasonSolarMj =
+    solarMjSeasonTotal ?? energySeasonSolarMjTotal(clock.day);
+  const structureById = new Map(
+    state.structures.map((structure) => [structure.id, structure]),
+  );
+  const settlements = due.map((site) => {
+    const capacityKw =
+      site.capacityKw ??
+      site.acres * ENERGY_METER_PROFILES[site.technology].capacityKwPerAcre;
+    const performanceRatio =
+      site.performanceRatio ??
+      ENERGY_METER_PROFILES[site.technology].performanceRatio;
+    const structure = structureById.get(site.id);
+    const conditionFactor = energyCapacityFactor(structure?.condition ?? 100);
+    const resourceKwh =
+      site.technology === 'wind'
+        ? capacityKw * performanceRatio * 8760
+        : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio);
+    const kwhGenerated = Math.round(resourceKwh * conditionFactor);
+    const meteredCents = Math.round(
+      kwhGenerated * ENERGY_REVENUE_CENTS_PER_KWH,
+    );
+    const floorCents = Math.round(
+      site.annualRevenueCents * ENERGY_CONTRACTED_FLOOR_SHARE,
+    );
+    return {
+      site,
+      kwhGenerated,
+      conditionFactor,
+      revenueCents: Math.max(floorCents, meteredCents),
+    };
+  });
+  const revenueCents = settlements.reduce(
+    (total, item) => total + item.revenueCents,
     0,
   );
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
-    'On-farm energy contract settlement',
+    'On-farm metered energy settlement',
     [
       { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
       {
@@ -513,7 +608,7 @@ export function settleEnergyContracts(
       },
     ],
   );
-  const sites = new Set(due.map((site) => site.id));
+  const byId = new Map(settlements.map((item) => [item.site.id, item]));
   return {
     ok: true,
     revenueCents,
@@ -528,13 +623,35 @@ export function settleEnergyContracts(
         ...state.extendedSystems,
         diversified: {
           ...current,
-          energySites: current.energySites.map((site) =>
-            sites.has(site.id)
-              ? { ...site, lastSettledYearIndex: clock.yearIndex }
-              : site,
-          ),
+          energySites: current.energySites.map((site) => {
+            const settled = byId.get(site.id);
+            return settled === undefined
+              ? site
+              : {
+                  ...site,
+                  lastSettledYearIndex: clock.yearIndex,
+                  ...(settled.site.capacityKw === undefined
+                    ? {}
+                    : { capacityKw: settled.site.capacityKw }),
+                  ...(settled.site.performanceRatio === undefined
+                    ? {}
+                    : { performanceRatio: settled.site.performanceRatio }),
+                  lastSettledSolarMjTotal: seasonSolarMj,
+                  lastSettledKwhGenerated: settled.kwhGenerated,
+                  lastSettledConditionFactor: settled.conditionFactor,
+                };
+          }),
         },
       },
+    },
+    data: {
+      solarMjSeasonTotal: seasonSolarMj,
+      kwhGenerated: settlements.reduce(
+        (total, item) => total + item.kwhGenerated,
+        0,
+      ),
+      conditionFactor: settlements[0]?.conditionFactor ?? 1,
+      contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
     },
   };
 }
@@ -566,7 +683,8 @@ export function buildDigester(
       code: 'PRECONDITION_FAILED',
       data: {
         reason: 'power_unavailable',
-        enablingTool: 'report_grid_outage',
+        enablingTool: 'buy_automation',
+        secondaryEnablingTool: 'refuel_generator',
       },
     };
   }

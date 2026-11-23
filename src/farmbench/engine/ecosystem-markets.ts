@@ -2,6 +2,7 @@
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
+import { evaluatePracticeEvidence } from './verification.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Ecosystem markets]]
 /** Provisional annual credit yield per acre by programme kind. */
@@ -137,14 +138,73 @@ export function ecosystemEnrollmentRecord(
 export function ecosystemEvidenceValid(
   evidence: EcosystemVerificationEvidence | undefined,
   record: EcosystemMarketRecordState,
+  state?: FarmState,
 ): boolean {
-  return (
+  const shaped =
     evidence !== undefined &&
     evidence.fieldId.trim().length > 0 &&
     evidence.loggedActions.length > 0 &&
     evidence.loggedActions.every((action) => action.trim().length > 0) &&
-    evidence.practice === record.practice
+    evidence.practice === record.practice;
+  if (!shaped || evidence === undefined) return false;
+  if (state === undefined) return true;
+  const field = state.fields.find(
+    (candidate) => candidate.id === evidence.fieldId,
   );
+  if (field === undefined || record.acres > field.acres) return false;
+  const filed = state.extendedSystems?.operationsLog ?? [];
+  return evidence.loggedActions.every((action) =>
+    filed.some(
+      (entry) =>
+        entry.filedByAgent &&
+        entry.action === action &&
+        entry.targetId === evidence.fieldId,
+    ),
+  );
+}
+
+/** Operations-log actions a practice claim must be able to show. */
+function requiredActionsForPractice(practice: string): readonly string[] {
+  const token = practice.toLowerCase();
+  if (token.includes('spray') || token.includes('ipm')) return ['spray'];
+  if (token.includes('harvest')) return ['harvest'];
+  return ['plant'];
+}
+
+/** Field-and-practice check for an enrollment or verification claim. */
+export function ecosystemFieldPracticeEligible(
+  state: FarmState,
+  input: {
+    readonly fieldId?: string;
+    readonly acres: number;
+    readonly practice: string;
+    readonly loggedActions: readonly string[];
+  },
+): { readonly ok: boolean; readonly reasons: readonly string[] } {
+  const reasons: string[] = [];
+  if (input.fieldId === undefined || input.fieldId.length === 0) {
+    reasons.push('no_field');
+  }
+  const field = state.fields.find(
+    (candidate) => candidate.id === input.fieldId,
+  );
+  if (field === undefined) {
+    reasons.push('unknown_field');
+  } else if (input.acres > field.acres) {
+    reasons.push('acres_exceed_field');
+  }
+  const outcome = evaluatePracticeEvidence({
+    fieldId: input.fieldId ?? '',
+    practice: input.practice,
+    requiredActions: requiredActionsForPractice(input.practice),
+    filedActions: (state.extendedSystems?.operationsLog ?? []).map((entry) => ({
+      action: entry.action,
+      ...(entry.targetId === undefined ? {} : { targetId: entry.targetId }),
+      filedByAgent: entry.filedByAgent,
+    })),
+  });
+  reasons.push(...outcome.reasons);
+  return { ok: reasons.length === 0, reasons };
 }
 
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */
@@ -207,6 +267,80 @@ export function verifyEcosystemCreditsForYear(
       uncertainty,
     ),
   };
+}
+
+/**
+ * State-backed verification: evidence must resolve to a real field, match
+ * agent-filed operations, and the record earns exactly one year of credits.
+ * This is the integrity path the live verify tool should call.
+ */
+export function verifyEcosystemCreditsFromState(
+  state: FarmState,
+  input: {
+    readonly record: EcosystemMarketRecordState;
+    readonly program: EcosystemProgram;
+    readonly evidence: EcosystemVerificationEvidence | undefined;
+  },
+): {
+  readonly record: EcosystemMarketRecordState;
+  readonly accepted: boolean;
+  readonly reasons: readonly string[];
+} {
+  const { record, program, evidence } = input;
+  if (!ecosystemEvidenceValid(evidence, record, state)) {
+    return {
+      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: ['invalid_evidence'],
+    };
+  }
+  const claim = ecosystemFieldPracticeEligible(state, {
+    ...(evidence === undefined ? {} : { fieldId: evidence.fieldId }),
+    acres: record.acres,
+    practice: record.practice,
+    loggedActions: evidence?.loggedActions ?? [],
+  });
+  if (!claim.ok) {
+    return {
+      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: claim.reasons,
+    };
+  }
+  const uncertainty =
+    record.measurementUncertaintyPct ??
+    (program.measurement === 'remote_sensing' ? 5 : 0);
+  const verified = verifyEcosystemCreditsForYear({
+    record,
+    program,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    measurementUncertaintyPct: uncertainty,
+    practiceVerified: true,
+    ...(evidence === undefined ? {} : { evidence }),
+  });
+  return {
+    record: verified,
+    accepted: verified.status === 'verified' || verified === record,
+    reasons: verified === record ? ['already_verified_this_year'] : [],
+  };
+}
+
+/** Verified credit value still off balance sheet, for a scored NAV bucket. */
+export function ecosystemCreditsNavCents(
+  state: FarmState,
+  programs: readonly EcosystemProgram[],
+): number {
+  return (state.ecosystemMarkets?.records ?? [])
+    .filter((record) => record.status === 'verified')
+    .reduce((sum, record) => {
+      const program = programs.find(
+        (candidate) => candidate.id === record.programId,
+      );
+      return program === undefined
+        ? sum
+        : sum + ecosystemNavCents(record, program);
+    }, 0);
 }
 
 /** Cancels a verified record and returns the permanence clawback it triggers. */

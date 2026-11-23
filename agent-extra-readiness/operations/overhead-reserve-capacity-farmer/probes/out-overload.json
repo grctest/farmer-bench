@@ -1,0 +1,67 @@
+{
+  "overload": {
+    "effectiveCrew": 3,
+    "reportedSchedulableCrew": 2,
+    "queuedIn": 5,
+    "activeOut": 3,
+    "boundOperators": 3,
+    "queuedOut": 2,
+    "queuesRatherThanOverBinds": true
+  },
+  "trucks": {
+    "reportedTrucks": 1,
+    "resourcesTrucks": 1,
+    "defaultTrucks": 1,
+    "machinesInFleet": 10,
+    "haulActive": 1,
+    "haulQueued": 1,
+    "truckCapEnforcesOne": true,
+    "trucksDerivedFromFleet": false
+  },
+  "bookingGate": {
+    "reserve": 2.36,
+    "schedulableCrew": 2,
+    "startResults": [
+      {
+        "ok": true,
+        "code": "OK",
+        "id": "WO-001"
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "id": "WO-002"
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "id": "WO-003"
+      }
+    ],
+    "activateResults": [
+      {
+        "ok": true,
+        "code": "OK",
+        "status": "complete",
+        "queuedReason": null,
+        "operator": "W-owner"
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "status": "active",
+        "queuedReason": null,
+        "operator": "W-1"
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "status": "complete",
+        "queuedReason": null,
+        "operator": "W-2"
+      }
+    ],
+    "activeCount": 0,
+    "queuedCount": 0
+  }
+}

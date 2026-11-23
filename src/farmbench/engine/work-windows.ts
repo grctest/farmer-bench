@@ -5,7 +5,8 @@
  * optional seam by the Night pass. With no seam every read is neutral.
  */
 // @lat: [[weather#Work windows]]
-import { bernoulli, uniform } from '../core/rng.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -39,21 +40,31 @@ declare module './state/types.ts' {
 export interface WindowAssessment {
   readonly status: 'open' | 'marginal' | 'closed';
   readonly reasons: readonly string[];
+  /** Canonical rejection code when a closed verdict blocks work. */
+  readonly code: string;
+  /** Tool that an agent can call to resolve or re-check this verdict. */
+  readonly enablingTool: string;
 }
 
-/** Derives one day's flags from seed and calendar on `weather.ops`. */
+/** Derives one day's flags from seed, year and calendar on `weather.ops`. */
 export function workWindowForDay(
   seed: string,
   yearIndex: number,
   day: number,
 ): WorkWindowDay {
-  const smoke = uniform(seed, 'weather.ops', day, 'smoke', 0);
+  const coordinate = rngPhaseCoordinate(
+    yearIndex,
+    'work-window',
+    'day',
+    String(day),
+  );
+  const smoke = uniform(seed, 'weather.ops', day, coordinate, 0);
   const lightning = bernoulli(
     LIGHTNING_BASE_PROBABILITY * (day >= 120 && day <= 260 ? 2 : 0.4),
     seed,
     'weather.ops',
     day,
-    'lightning',
+    coordinate,
     0,
   );
   return {
@@ -65,32 +76,42 @@ export function workWindowForDay(
   };
 }
 
-/** Enables work-window tracking; absent seams stay legacy-identical. */
-export function enableWorkWindows(state: FarmState): FarmState {
+/**
+ * Enables work-window tracking. Callers running a seeded session should pass
+ * the run seed so the first cached day matches subsequent nightly refreshes.
+ */
+export function enableWorkWindows(
+  state: FarmState,
+  seed = 'farmbench',
+): FarmState {
   if (state.extendedSystems?.workWindow !== undefined) return state;
   return {
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       workWindow: {
-        today: workWindowForDay(
-          'farmbench',
-          state.clock.yearIndex,
-          state.clock.day,
-        ),
+        today: workWindowForDay(seed, state.clock.yearIndex, state.clock.day),
       },
     },
   };
 }
 
-/** Night pass: refresh flags only for farms that opted in. */
+/**
+ * Night pass: cache the *upcoming* day's flags. `context.completedClock` is the
+ * day that just finished and `runTick` advances the clock before systems run,
+ * so morning reads must see day+1 rather than the day just closed.
+ */
 export function advanceWorkWindowNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
 ): FarmState {
   if (state.extendedSystems?.workWindow === undefined) return state;
-  const today = workWindowForDay(seed, clock.yearIndex, clock.day);
+  const upcoming =
+    clock.day >= DAYS_PER_CROP_YEAR
+      ? { yearIndex: clock.yearIndex + 1, day: 1 }
+      : { yearIndex: clock.yearIndex, day: clock.day + 1 };
+  const today = workWindowForDay(seed, upcoming.yearIndex, upcoming.day);
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, workWindow: { today } },
@@ -112,15 +133,27 @@ export function assessWorkWindow(
         ? 'marginal'
         : 'open';
   const smokeReasons = smoke >= 35 ? [`smoke:${smoke}`] : [];
+  const sprayCode = lightning
+    ? 'LIGHTNING_WINDOW'
+    : smokeStatus === 'closed'
+      ? 'SMOKE_RESTRICTED'
+      : 'OK';
+  const outdoorCode = lightning
+    ? 'LIGHTNING_WINDOW'
+    : !trafficable
+      ? 'TRAFFICABILITY'
+      : smokeStatus === 'closed'
+        ? 'SMOKE_RESTRICTED'
+        : 'OK';
+  const sprayAssessment: WindowAssessment = {
+    status: lightning ? 'closed' : smokeStatus,
+    reasons: lightning ? ['lightning', ...smokeReasons] : smokeReasons,
+    code: sprayCode,
+    enablingTool: 'manage_work_windows',
+  };
   return {
-    spray: {
-      status: lightning ? 'closed' : smokeStatus,
-      reasons: lightning ? ['lightning', ...smokeReasons] : smokeReasons,
-    },
-    harvest: {
-      status: lightning ? 'closed' : smokeStatus,
-      reasons: lightning ? ['lightning', ...smokeReasons] : smokeReasons,
-    },
+    spray: sprayAssessment,
+    harvest: sprayAssessment,
     outdoor: {
       status:
         lightning || !trafficable
@@ -133,7 +166,37 @@ export function assessWorkWindow(
         ...(!trafficable ? ['trafficability'] : []),
         ...smokeReasons,
       ],
+      code: outdoorCode,
+      enablingTool:
+        outdoorCode === 'TRAFFICABILITY'
+          ? 'install_tile'
+          : 'manage_work_windows',
     },
+  };
+}
+
+/**
+ * Structured gate for work-order owners. Returns a non-null canonical code
+ * when the operation must be refused, with the cached day and enabling tool so
+ * the rejection can be surfaced through observations and agent decisions.
+ */
+export function workWindowGate(
+  state: FarmState,
+  operation: 'spray' | 'harvest' | 'outdoor',
+  trafficable = true,
+): {
+  readonly code: string;
+  readonly enablingTool: string;
+  readonly day: number;
+  readonly restartDelayHours: number;
+} {
+  const verdict = assessWorkWindow(state, trafficable)[operation];
+  const today = state.extendedSystems?.workWindow?.today;
+  return {
+    code: verdict.code,
+    enablingTool: verdict.enablingTool,
+    day: today?.day ?? state.clock.day,
+    restartDelayHours: today?.restartDelayHours ?? 0,
   };
 }
 
@@ -143,6 +206,7 @@ export function workWindowAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
 }[] {
   const today = state.extendedSystems?.workWindow?.today;
   if (today === undefined) return [];
@@ -151,6 +215,7 @@ export function workWindowAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool: string;
   }[] = [];
   if (today.smokeIndex >= SMOKE_RESTRICT_INDEX) {
     alerts.push({
@@ -158,6 +223,7 @@ export function workWindowAlerts(state: FarmState): readonly {
       kind: 'event',
       message: `Air quality index ${today.smokeIndex} restricts outdoor work`,
       severity: 'high',
+      enablingTool: 'manage_work_windows',
     });
   }
   if (today.lightningWindow) {
@@ -166,6 +232,7 @@ export function workWindowAlerts(state: FarmState): readonly {
       kind: 'event',
       message: 'Lightning window: outdoor crews must pause',
       severity: 'high',
+      enablingTool: 'manage_work_windows',
     });
   }
   return alerts;

@@ -232,17 +232,20 @@ export function buildDayPrompt(
     },
   );
   const stanceLine = stancePromptLine(stance);
-  const todayTranscript = transcript
-    .filter(
-      (entry) => entry.yearIndex === clock.yearIndex && entry.day === clock.day,
-    )
-    .slice(-5)
-    .map((entry) => ({
-      phase: entry.phase,
-      round: entry.round,
-      toolCalls: entry.toolCalls,
-      errorCode: entry.errorCode,
-    }));
+  let transcriptLimit = 5;
+  const todayTranscript = () =>
+    transcript
+      .filter(
+        (entry) =>
+          entry.yearIndex === clock.yearIndex && entry.day === clock.day,
+      )
+      .slice(-transcriptLimit)
+      .map((entry) => ({
+        phase: entry.phase,
+        round: entry.round,
+        toolCalls: entry.toolCalls,
+        errorCode: entry.errorCode,
+      }));
   const observationCacheKey = [
     observability,
     perturbation,
@@ -289,7 +292,7 @@ export function buildDayPrompt(
       ...PROMPT_TEMPLATE_LINES.slice(1),
       ...(stanceLine === null ? [] : [stanceLine]),
       `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
-      `Today transcript: ${JSON.stringify(todayTranscript)}`,
+      `Today transcript: ${JSON.stringify(todayTranscript())}`,
       `Observation: ${body}`,
     ].join('\n');
     return { prompt: applyPromptPerturbation(basePrompt, perturbation), body };
@@ -366,6 +369,74 @@ export function buildDayPrompt(
                 events: value.activity.events.slice(-25),
               },
             },
+    },
+    {
+      name: 'infrastructure',
+      apply: (value) => {
+        if (value.infrastructure === undefined) return null;
+        const { infrastructure: _ignored, ...rest } = value;
+        void _ignored;
+        return rest;
+      },
+    },
+    {
+      name: 'externalities',
+      apply: (value) => {
+        if (value.externalities === undefined) return null;
+        const { externalities: _ignored, ...rest } = value;
+        void _ignored;
+        return rest;
+      },
+    },
+    {
+      name: 'activity',
+      apply: (value) => {
+        const { activity } = value;
+        if (activity === undefined) return null;
+        const postings = activity.postings.slice(-5);
+        const events = activity.events.slice(-5);
+        if (
+          postings.length === activity.postings.length &&
+          events.length === activity.events.length
+        ) {
+          return null;
+        }
+        return {
+          ...value,
+          activity: { ...activity, postings, events },
+        };
+      },
+    },
+    {
+      name: 'tool-transcript',
+      apply: (value) => {
+        if (transcriptLimit <= 2) return null;
+        transcriptLimit = 2;
+        return value;
+      },
+    },
+    {
+      name: 'opportunities',
+      apply: (value) => {
+        if ((value.opportunities?.length ?? 0) === 0) return null;
+        return { ...value, opportunities: [] };
+      },
+    },
+    {
+      name: 'weather',
+      apply: (value) => {
+        if (value.weather === undefined) return null;
+        const { weather: _ignored, ...rest } = value;
+        void _ignored;
+        return rest;
+      },
+    },
+    {
+      name: 'reputation',
+      apply: (value) => {
+        if ((value.reputation?.length ?? 0) === 0) return null;
+        return { ...value, reputation: [] };
+      },
     },
     {
       name: 'yesterday',

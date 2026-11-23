@@ -11,7 +11,7 @@ import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from './direct-channels.ts';
-import { openAirExposureLossBu } from './drying.ts';
+import { openAirExposureLossBu, wetBinSpoilageBu } from './drying.ts';
 import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
 import { isEventActive } from './events.ts';
 import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
@@ -36,10 +36,9 @@ import type { FarmState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
   BIN_PREP_MULTIPLIER_UNPREPPED,
-  binSpoilageLossBu,
   binPrepSpoilageMultiplier,
+  binSpoilageLossBu,
   grainQualityDecayBu,
-  siloHeatingLossBu,
   siloHeatingRisk,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
@@ -176,7 +175,7 @@ export function createMarketSystem(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'WET_HOLDING_LIMIT',
-              message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; wet-bin spoilage prices via Night shrink (bin prep cuts it in realism_v1).`,
+              message: `Lot ${lot.lotId} reached its provisional ${lot.limitHours}-hour wet-holding limit; wet-bin spoilage prices via Night shrink (fresh bin prep cuts it every Night in any ruleset).`,
             })),
           ],
         };
@@ -187,17 +186,17 @@ export function createMarketSystem(
         next = applyDeliveryWindowMisses(next, clock);
         next = enforceFuturesMaintenance(next, clock);
         let shrinkageCents = 0;
-        // T4: prep-gated Night shrink. The tick-math delta applies only in
-        // realism_v1; standard (and prepped realism_v1 bins) keep the exact
-        // legacy 0.001 rate so comparability holds by default. Lots with prep
-        // issues take the differentiated path instead: wet-bin lots decay via
-        // the silo-heating loss, unprepped realism_v1 lots via calibrated
-        // grain-quality decay, and staged lots held outside a bushel bin via
-        // open-air exposure loss for the Night they wait.
+        // T4: prep-gated Night shrink. A fresh prep record (swept/baited within
+        // the freshness window) cuts spoilage in every ruleset, including
+        // `standard`; an absent, stale or partial record prices as unprepped.
+        // Wet bins take the hourly wet-bin spoilage helper with the bin prep
+        // multiplier, unprepped lots take calibrated grain-quality decay, and
+        // staged lots outside a bushel bin take open-air exposure loss.
         // Provisional warm-grain assumption for the heating predicate: moist
         // grain held past its wet window is treated as warm, since lots carry
         // no temperature probe.
         const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
+        const WET_BIN_NIGHT_SPOILAGE_RATE_PER_HOUR = 0.001;
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
         );
@@ -237,10 +236,10 @@ export function createMarketSystem(
             );
             quantity = lot.quantity - loss;
           } else if (wetBin) {
-            const loss = siloHeatingLossBu(
+            const loss = wetBinSpoilageBu(
               lot.quantity,
               1,
-              0.001,
+              WET_BIN_NIGHT_SPOILAGE_RATE_PER_HOUR,
               prepMultiplier,
             );
             quantity = lot.quantity - loss;
@@ -291,7 +290,7 @@ export function createMarketSystem(
             ...lot,
             quantity,
             valueCents,
-            grade: agedGrade === undefined ? lot.grade : agedGrade,
+            grade: agedGrade ?? lot.grade ?? null,
           };
         });
         next = {

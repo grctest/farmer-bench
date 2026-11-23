@@ -122,10 +122,12 @@ describe('spatial weather and climate regimes', () => {
     expect(Math.abs(mean - regional.tMaxC)).toBeLessThan(0.2);
   });
 
-  test('climate regimes are neutral in year zero and shift later weather', () => {
-    expect(climateRegimeForYear('regime-seed', 0)).toBe('neutral');
+  test('climate regimes report a real scored-year regime and shift later weather', () => {
+    const scoredRegime = climateRegimeForYear('regime-seed', 0);
+    expect(scoredRegime).not.toBe('neutral');
+    expect(['drought', 'wet', 'heat', 'cool']).toContain(scoredRegime);
     const sequence = climateRegimeSequence('regime-seed', 12);
-    expect(sequence[0]).toBe('neutral');
+    expect(sequence[0]).toBe(scoredRegime);
     expect(sequence.some((regime) => regime !== 'neutral')).toBe(true);
     const weather = { ...dailyWeather('regime-weather', 200), precipMm: 10 };
     const drought = applyClimateRegime(weather, 'drought');

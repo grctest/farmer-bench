@@ -186,7 +186,9 @@ describe('wave I certification and program fixes', () => {
     expect(evidence.acres).toBe(field!.acres);
     const paid = postFsaArcPlc(state, state.clock);
     expect(
-      paid.notices.some((notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED'),
+      paid.notices.some(
+        (notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED',
+      ),
     ).toBe(false);
     expect(paid.notices.some((notice) => notice.code === 'FSA_PAYMENT')).toBe(
       true,

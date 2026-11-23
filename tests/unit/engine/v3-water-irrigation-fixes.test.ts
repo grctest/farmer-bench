@@ -133,9 +133,9 @@ describe('v3 winterisation reachability', () => {
     const after = runTick(booked.state, [createAgronomySystem(10)], {
       seed: WINTERISE_SEED,
     });
-    expect(
-      after.notices.some((notice) => notice.code === 'BURST_PIPE'),
-    ).toBe(false);
+    expect(after.notices.some((notice) => notice.code === 'BURST_PIPE')).toBe(
+      false,
+    );
     expect(after.finance.cashCents).toBe(booked.state.finance.cashCents);
   });
 
@@ -163,11 +163,16 @@ describe('v3 frost timing and survival', () => {
     expect(armed.ok).toBe(true);
     if (!armed.ok) throw new Error('arm failed');
     expect(waterOpsFor(armed.state).frostArms[0]?.targetDay).toBe(100);
-    const night = { ...armed.state, clock: { ...evening, phase: 'night' as const } };
+    const night = {
+      ...armed.state,
+      clock: { ...evening, phase: 'night' as const },
+    };
     const resolved = advanceWaterOpsNight(night, night.clock, FROST_SEED);
     expect(waterOpsFor(resolved).frostArms[0]?.resolved).toBe(true);
     expect(resolved.fields[0]?.frostGuardOrdinal).toBe(100);
-    expect(resolved.fields[0]?.frostGuardSurvivalFactor ?? 0).toBeGreaterThan(0);
+    expect(resolved.fields[0]?.frostGuardSurvivalFactor ?? 0).toBeGreaterThan(
+      0,
+    );
   });
 
   test('a guarded stand survives a freeze that kills an unguarded one', async () => {
@@ -302,12 +307,10 @@ describe('v3 per-zone irrigation settlement', () => {
     if (order.effectData.kind !== 'irrigate_field') {
       throw new Error('bad effect');
     }
-    const next = applyIrrigateCompletion(
-      state,
-      order,
-      order.effectData,
-      { ...state.clock, phase: 'afternoon' },
-    );
+    const next = applyIrrigateCompletion(state, order, order.effectData, {
+      ...state.clock,
+      phase: 'afternoon',
+    });
     const settlement = next.fields[0]?.vriSettlement ?? [];
     expect(settlement).toHaveLength(3);
     expect(new Set(settlement.map((zone) => zone.effectiveMm)).size).toBe(2);
@@ -328,7 +331,7 @@ describe('v3 ET-deficit yield wiring', () => {
     expect(waterStressStageFor('potato', 'vegetative')).toBeUndefined();
   });
 
-  test('Ky overlay only applies to irrigated stands with ET inputs', () => {
+  test('stage-weighted Ky overlay applies to rainfed and irrigated stands', () => {
     const base = {
       cropId: 'corn',
       stage: 'flowering',
@@ -337,14 +340,14 @@ describe('v3 ET-deficit yield wiring', () => {
       etPotentialMm: 5,
       irrigated: false,
     };
-    expect(etWaterQualityFactor(base)).toBe(0.9);
+    const ky = etDeficitYieldFactor('corn', 1, 5, 'VT_R1');
+    // Rainfed stands now pay the same stage-weighted ET deficit as irrigated
+    // ones (irrigation is modelled as infiltrating water, not an overlay gate).
+    expect(etWaterQualityFactor(base)).toBeCloseTo(ky, 6);
+    expect(etWaterQualityFactor(base)).toBeLessThan(0.9);
     expect(etWaterQualityFactor({ ...base, etPotentialMm: 0 })).toBe(0.9);
     const irrigated = etWaterQualityFactor({ ...base, irrigated: true });
-    expect(irrigated).toBeLessThan(0.9);
-    expect(irrigated).toBeCloseTo(
-      etDeficitYieldFactor('corn', 1, 5, 'VT_R1'),
-      6,
-    );
+    expect(irrigated).toBeCloseTo(ky, 6);
   });
 });
 
@@ -354,16 +357,12 @@ describe('v3 fertigation atomicity', () => {
     const fieldId = run.state.fields[0]?.id ?? '';
     const before = run.state.workOrders.length;
     const session = createSession(run);
-    const result = await invokeTool(
-      session,
-      'schedule_fertigation',
-      {
-        fieldId,
-        mm: 5,
-        productId: 'fertilizer-not-delivered',
-        rateLbPerAcre: 40,
-      },
-    );
+    const result = await invokeTool(session, 'schedule_fertigation', {
+      fieldId,
+      mm: 5,
+      productId: 'fertilizer-not-delivered',
+      rateLbPerAcre: 40,
+    });
     expect(result.code).toBe('INSUFFICIENT_INVENTORY');
     const data = result.data as { order_input?: string };
     expect(data.order_input).toBe('fertilizer-not-delivered');
@@ -402,7 +401,11 @@ describe('v3 reliable well flow', () => {
       capacityLpm?: number;
       warnings?: readonly string[];
     };
-    expect(warned.warnings?.some((warning) => warning.includes('capacity_regression'))).toBe(true);
+    expect(
+      warned.warnings?.some((warning) =>
+        warning.includes('capacity_regression'),
+      ),
+    ).toBe(true);
     expect(warned.capacityLpm ?? 0).toBeLessThan(3_000);
     const allowed = await invokeTool(session, 'buy_water_right', {
       fieldId: run.state.fields[0]?.id,

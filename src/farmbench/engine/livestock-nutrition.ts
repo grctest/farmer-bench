@@ -136,7 +136,9 @@ export function applyMineralTick(input: {
     clearedFlag: dose.clearsFlag,
   };
 }
-export function deficiencySeverity(flags: readonly string[] | undefined): number {
+export function deficiencySeverity(
+  flags: readonly string[] | undefined,
+): number {
   const real = (flags ?? []).filter(
     (flag) => flag.length > 0 && flag !== 'minerals low',
   );
@@ -331,11 +333,11 @@ export function colostrumMortalityInputs(
     return { neonatalCover: 1, newbornShare: 0 };
   }
   return {
-    neonatalCover: Math.max(
+    neonatalCover: Math.max(0, Math.min(1, status.calvesFed / status.newborns)),
+    newbornShare: Math.max(
       0,
-      Math.min(1, status.calvesFed / status.newborns),
+      Math.min(1, status.newborns / Math.max(1, herd.head)),
     ),
-    newbornShare: Math.max(0, Math.min(1, status.newborns / Math.max(1, herd.head))),
   };
 }
 

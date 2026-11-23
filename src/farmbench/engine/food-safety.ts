@@ -21,6 +21,7 @@ export const RESIDUE_TESTED_PRODUCTS: ReadonlySet<string> = new Set([
   'cull-cow',
   'beef-calf',
   'spent-hens',
+  'honey_extracted',
 ]);
 
 /** Herd species whose treatment can contaminate each product. */
@@ -39,7 +40,9 @@ const PRODUCT_RESIDUE_SPECIES: Readonly<Record<string, readonly string[]>> = {
 // @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Whether the product is subject to a sale-side residue test. */
 export function residueTestRequired(productId: string): boolean {
-  return RESIDUE_TESTED_PRODUCTS.has(productId) || productId.startsWith('processed_');
+  return (
+    RESIDUE_TESTED_PRODUCTS.has(productId) || productId.startsWith('processed_')
+  );
 }
 
 /** True when a finished good's source herd could carry a treatment residue. */
@@ -218,4 +221,43 @@ export function finishedGoodSaleBlock(input: {
 /** Human-readable traceability reference for a sale receipt. */
 export function traceabilityLotId(lot: InventoryLotState): string {
   return traceabilityComplete(lot) ? lot.id : 'UNTRACEABLE';
+}
+
+/** Apiary entry shape needed to read a honey treatment withdrawal clock. */
+export interface HoneyWithdrawalState {
+  readonly honeyWithdrawalUntilTick?: number;
+}
+
+/** True when any colony is still inside a honey treatment withdrawal window. */
+export function apiaryWithdrawalActive(
+  apiary: readonly HoneyWithdrawalState[],
+  currentTick: number,
+): boolean {
+  return apiary.some(
+    (entry) => (entry.honeyWithdrawalUntilTick ?? 0) > currentTick,
+  );
+}
+
+/** Lot shape carrying a sale hold derived from a hive withdrawal clock. */
+export interface HoneyLotHoldState {
+  readonly lotHoldUntilTick?: number;
+}
+
+/** Validated lot hold tick derived from a colony's withdrawal clock. */
+export function honeyLotHoldUntilTick(
+  honeyWithdrawalUntilTick?: number,
+): number | undefined {
+  return honeyWithdrawalUntilTick !== undefined &&
+    Number.isSafeInteger(honeyWithdrawalUntilTick) &&
+    honeyWithdrawalUntilTick >= 0
+    ? honeyWithdrawalUntilTick
+    : undefined;
+}
+
+/** True while a buyer must keep a honey lot out of sale. */
+export function lotHoldActive(
+  lot: HoneyLotHoldState,
+  currentTick: number,
+): boolean {
+  return (lot.lotHoldUntilTick ?? 0) > currentTick;
 }

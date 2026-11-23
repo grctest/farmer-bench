@@ -959,11 +959,10 @@ function assertNonNegative(state: FarmState): void {
       value: field.acres,
     })),
   ];
-  const invalidValues = values.filter(
-    ({ label, value }) =>
-      fractionalLabels.has(label)
-        ? !Number.isFinite(value) || value < 0
-        : !Number.isSafeInteger(value) || value < 0,
+  const invalidValues = values.filter(({ label, value }) =>
+    fractionalLabels.has(label)
+      ? !Number.isFinite(value) || value < 0
+      : !Number.isSafeInteger(value) || value < 0,
   );
   if (!Number.isSafeInteger(state.finance.cashCents)) {
     throw new TypeError('finance.cashCents must be a safe integer');

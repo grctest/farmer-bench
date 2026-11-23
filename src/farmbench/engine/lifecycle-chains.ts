@@ -368,7 +368,8 @@ export const VALUE_ADDED_CHAIN: LifecycleChain = {
       title: 'Clean and sanitize the processing line between batches',
       toolNames: ['process_value_added_batch', 'build_processing_line'],
       timeCostMinutes: 60,
-      consequence: 'Cross-contamination condemned finished goods and voids the lot.',
+      consequence:
+        'Cross-contamination condemned finished goods and voids the lot.',
     },
     {
       id: 'label',

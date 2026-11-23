@@ -1,0 +1,50 @@
+{
+  "hire": {
+    "ok": true,
+    "workerId": "W-1"
+  },
+  "fatiguedBooking": {
+    "activate": {
+      "ok": false,
+      "code": "OPERATOR_EXHAUSTED",
+      "data": {
+        "operatorId": "W-1",
+        "fatigue": 95
+      }
+    }
+  },
+  "fatiguedDirectContracts": {
+    "workerAvailableAt8h": false,
+    "operatorQualifiedForTill": true,
+    "operatorQualifiedForHarvest": true
+  },
+  "fatiguedDelegation": {
+    "delegate": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "orderId": "WO-FAT-DELEG",
+        "workerId": "W-1",
+        "managerId": "W-owner"
+      }
+    },
+    "orderAfter": {
+      "status": "queued",
+      "operatorId": "W-1"
+    }
+  },
+  "fatiguedActiveProgress": {
+    "endPhase": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "phase": "morning",
+        "day": 1
+      }
+    },
+    "progressBefore": 0,
+    "progressAfter": 100,
+    "statusAfter": "complete",
+    "operatorFatigueAfter": 95
+  }
+}

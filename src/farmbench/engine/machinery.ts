@@ -12,10 +12,108 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { MachineState } from './state/types.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 
+declare module './state/land-state.ts' {
+  interface MachineState {
+    readonly mudWorkHours?: number;
+    readonly weatherWearDeltaPct?: number;
+    readonly coldStartRiskPct?: number;
+    readonly layUpRequested?: boolean;
+    readonly lastColdExposureYearIndex?: number;
+    readonly lastColdExposureDay?: number;
+    readonly coldExposureCount?: number;
+  }
+}
+
+/**
+ * Weather/soil context available to wear and fuel at the point of work. Every
+ * field is optional so a caller without a soil or weather seam stays neutral.
+ */
+export interface MachineWeatherContext {
+  /** Plant-available water fraction (waterMm / fieldCapacityMm), 0..1. */
+  readonly waterFraction?: number;
+  /** Field soil temperature in Celsius. */
+  readonly temperatureC?: number;
+  /** Trafficability reason from the soil seam. */
+  readonly trafficabilityReason?: string;
+  /** Explicit freezing flag; derived from temperature when omitted. */
+  readonly freezing?: boolean;
+  /** True when an operator deliberately works ground marked untrafficable. */
+  readonly trafficOverride?: boolean;
+}
+
+/** Water fraction above which working a field counts as mud. */
+const MUD_WEAR_WATER_FRACTION = 0.85;
+/** Soil temperature below which working a field counts as frozen-ground work. */
+const FROZEN_WORK_TEMPERATURE_C = 2;
+/** Wear multiplier applied to work on saturated ground. */
+const MUD_WEAR_MULTIPLIER = 2.5;
+/** Wear multiplier applied to work on frozen ground. */
+const FROZEN_WEAR_MULTIPLIER = 1.6;
+/** Extra wear multiplier applied to cold-season work. */
+export const COLD_WEAR_MULTIPLIER = 2;
+/** Fuel-burn uplift share for saturated-ground work. */
+const MUD_FUEL_UPLIFT = 0.15;
+/** Fuel-burn uplift share for frozen-ground work. */
+const FROZEN_FUEL_UPLIFT = 0.05;
+/** Extra wear multiplier when an operator forces work on untrafficable ground. */
+const FORCED_WORK_WEAR_MULTIPLIER = 1.5;
+/** Extra fuel uplift when an operator forces work on untrafficable ground. */
+const FORCED_WORK_FUEL_UPLIFT = 0.1;
+
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
+/** Bounded wear multiplier from the soil/weather conditions of the worked field. */
+export function weatherWearMultiplier(
+  context: MachineWeatherContext | undefined,
+): number {
+  if (context === undefined) return 1;
+  const water = context.waterFraction;
+  const temperature = context.temperatureC;
+  const frozen =
+    context.freezing === true ||
+    (typeof temperature === 'number' &&
+      Number.isFinite(temperature) &&
+      temperature < FROZEN_WORK_TEMPERATURE_C);
+  const muddy =
+    typeof water === 'number' &&
+    Number.isFinite(water) &&
+    water >= MUD_WEAR_WATER_FRACTION;
+  const base = muddy
+    ? MUD_WEAR_MULTIPLIER
+    : frozen
+      ? FROZEN_WEAR_MULTIPLIER
+      : 1;
+  const multiplier =
+    base * (context.trafficOverride === true ? FORCED_WORK_WEAR_MULTIPLIER : 1);
+  return Math.round(multiplier * 10_000) / 10_000;
+}
+
+/** Bounded fuel uplift share from the soil/conditions of the worked field. */
+export function terrainFuelUplift(
+  context: MachineWeatherContext | undefined,
+): number {
+  if (context === undefined) return 0;
+  const water = context.waterFraction;
+  const temperature = context.temperatureC;
+  const frozen =
+    context.freezing === true ||
+    (typeof temperature === 'number' &&
+      Number.isFinite(temperature) &&
+      temperature < FROZEN_WORK_TEMPERATURE_C);
+  const muddy =
+    typeof water === 'number' &&
+    Number.isFinite(water) &&
+    water >= MUD_WEAR_WATER_FRACTION;
+  const base = muddy ? MUD_FUEL_UPLIFT : frozen ? FROZEN_FUEL_UPLIFT : 0;
+  const uplift =
+    base + (context.trafficOverride === true ? FORCED_WORK_FUEL_UPLIFT : 0);
+  return Math.round(uplift * 10_000) / 10_000;
+}
+
 /** Structured machine wear input exchanged between machinery callers. */
 export interface MachineWearInput {
   readonly hours: number;
   readonly wearFactor: number;
+  readonly weather?: MachineWeatherContext;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
@@ -49,7 +147,9 @@ export function applyMachineWear(
   input: MachineWearInput,
 ): MachineState {
   const hours = Math.max(0, input.hours);
-  const wearPoints = Math.min(5, hours * input.wearFactor * 0.1);
+  const weatherMultiplier = weatherWearMultiplier(input.weather);
+  const baseWear = hours * input.wearFactor * 0.1;
+  const wearPoints = Math.min(5, baseWear * weatherMultiplier);
   const condition = Math.max(0, machine.condition - wearPoints);
   const engineHours =
     machine.engineHours === null ? hours : machine.engineHours + hours;
@@ -58,6 +158,14 @@ export function applyMachineWear(
     engineHours,
     condition,
     resaleValueCents: resaleValueAtCondition(machine, condition),
+    ...(weatherMultiplier > 1
+      ? {
+          mudWorkHours:
+            Math.round(((machine.mudWorkHours ?? 0) + hours) * 100) / 100,
+          weatherWearDeltaPct:
+            Math.round((wearPoints - baseWear) * 10_000) / 10_000,
+        }
+      : {}),
   };
 }
 
@@ -594,9 +702,22 @@ export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
 /** Machine tanks stay usable below 5 L: the pickup cannot reach the dregs. */
 export const FUEL_TANK_RESERVE_L = 5;
 
-/** Freezing season for winter-diesel cold-start checks (Dec–mid-Feb). */
-export function isFreezingSeason(day: number): boolean {
+/**
+ * Freezing-season predicate. With a temperature reading the weather drives the
+ * verdict (a warm December day is not a freeze, a cold October day is); the
+ * calendar band remains the planning prior when no reading is available.
+ */
+export function isFreezingSeason(day: number, temperatureC?: number): boolean {
+  if (typeof temperatureC === 'number' && Number.isFinite(temperatureC)) {
+    return temperatureC < FROZEN_WORK_TEMPERATURE_C;
+  }
   return day <= 45 || day >= 330;
+}
+
+/** Calendar days until the winter lay-up freeze window opens. */
+export function daysUntilFreezingSeason(day: number): number {
+  if (day <= 45 || day >= 330) return 0;
+  return Math.max(0, 330 - day);
 }
 
 /** Default on-board tank size by equipment kind when the catalog is silent. */
@@ -617,11 +738,12 @@ export function defaultFuelCapacityL(kind?: string): number {
   }
 }
 
-/** Fuel burned for operating hours at the published rate plus calibration uplift. */
+/** Fuel burned for operating hours at the published rate plus calibration and terrain uplift. */
 export function machineFuelBurnL(
   hours: number,
   rateLPerHour: number,
   calibrationUplift = 0,
+  terrainUplift = 0,
 ): number {
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('operating hours must be finite and non-negative');
@@ -632,9 +754,14 @@ export function machineFuelBurnL(
   if (!Number.isFinite(calibrationUplift) || calibrationUplift < 0) {
     throw new RangeError('calibration uplift must be finite and non-negative');
   }
+  if (!Number.isFinite(terrainUplift) || terrainUplift < 0) {
+    throw new RangeError('terrain uplift must be finite and non-negative');
+  }
   return Math.max(
     0,
-    Math.round(hours * rateLPerHour * (1 + calibrationUplift) * 100) / 100,
+    Math.round(
+      hours * rateLPerHour * (1 + calibrationUplift + terrainUplift) * 100,
+    ) / 100,
   );
 }
 
@@ -645,6 +772,30 @@ export function coldStartFailureRisk(
 ): number {
   if (!freezing) return 0;
   return winterDiesel ? 0 : 0.25;
+}
+
+/**
+ * Overnight cold-soak condition loss for an unstored machine. The loss scales
+ * with how far the night is below freezing and the fuel-driven start risk; a
+ * machine laid up for the year takes none of it.
+ */
+export function machineColdExposureLossPct(
+  temperatureC: number,
+  coldStartRisk: number,
+): number {
+  if (!Number.isFinite(temperatureC) || !Number.isFinite(coldStartRisk)) {
+    return 0;
+  }
+  const severity = Math.max(
+    0,
+    Math.min(1, (FROZEN_WORK_TEMPERATURE_C - temperatureC) / 10),
+  );
+  if (severity <= 0) return 0;
+  return (
+    Math.round(
+      Math.min(8, severity * (4 + Math.max(0, coldStartRisk) * 16)) * 100,
+    ) / 100
+  );
 }
 
 /* ---------------- combine settings that bite -------------------- */

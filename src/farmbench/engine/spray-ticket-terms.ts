@@ -271,6 +271,7 @@ export function priceSprayStopBreach(input: {
   readonly completedClock: SimClock;
   readonly seed: string | undefined;
   readonly weather?: SprayStopWeather | undefined;
+  readonly driftMultiplier?: number | undefined;
 }): {
   readonly breached: boolean;
   readonly reasons: readonly string[];
@@ -306,6 +307,7 @@ export function priceSprayStopBreach(input: {
     input.effectData,
     input.completedClock,
     input.seed,
+    input.driftMultiplier,
   );
   return {
     breached: true,

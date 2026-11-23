@@ -1,0 +1,80 @@
+{
+  "constants": {
+    "DEFAULT_MAX_GRID_MB": 256,
+    "GRID_ESTIMATE_LAYERS": 27,
+    "LAYER_BYTES": 4
+  },
+  "estimateGridMB": {
+    "cells161800_layers27_mb": 16.664886474609375,
+    "cells1000000_layers27_mb": 102.996826171875,
+    "cells10000000_layers27_mb": 1029.96826171875,
+    "pastCap_cells": 10000000,
+    "pastCap_exceeds": true
+  },
+  "decideLOD_ladder": [
+    {
+      "base1mCells": 161800,
+      "requestedCellM": 1,
+      "maxGridMB": 256,
+      "cellM": 1,
+      "estCells": 161800,
+      "estMB": 16.665,
+      "degraded": false,
+      "estMBoverCap": false,
+      "warning": null
+    },
+    {
+      "base1mCells": 10000000,
+      "requestedCellM": 1,
+      "maxGridMB": 256,
+      "cellM": 5,
+      "estCells": 400000,
+      "estMB": 41.199,
+      "degraded": true,
+      "estMBoverCap": false,
+      "warning": "LOD guard: estimated 1030.0MB exceeds maxGridMB 256MB; cellM 1m → 5m (400,000 cells, 41.2MB). Fidelity reduced — see realism/08."
+    },
+    {
+      "base1mCells": 200000000,
+      "requestedCellM": 1,
+      "maxGridMB": 256,
+      "cellM": 10,
+      "estCells": 2000000,
+      "estMB": 205.994,
+      "degraded": true,
+      "estMBoverCap": false,
+      "warning": "LOD guard: estimated 20599.4MB exceeds maxGridMB 256MB; cellM 1m → 10m (2,000,000 cells, 206.0MB). Fidelity reduced — see realism/08."
+    },
+    {
+      "base1mCells": 200000000,
+      "requestedCellM": 5,
+      "maxGridMB": 256,
+      "cellM": 10,
+      "estCells": 2000000,
+      "estMB": 205.994,
+      "degraded": true,
+      "estMBoverCap": false,
+      "warning": "LOD guard: estimated 824.0MB exceeds maxGridMB 256MB; cellM 5m → 10m (2,000,000 cells, 206.0MB). Fidelity reduced — see realism/08."
+    }
+  ],
+  "topOfLadder_noCap": {
+    "base1mCells": 400000000,
+    "requestedCellM": 10,
+    "maxGridMB": 256,
+    "cellM": 10,
+    "estCells": 4000000,
+    "estMB": 411.987,
+    "degraded": false,
+    "estMBoverCap": true,
+    "warning": null
+  },
+  "enforce_and_briefing": {
+    "mustWarn": true,
+    "briefingWarningEqualsDecisionWarning": true,
+    "briefingWarning": "LOD guard: estimated 1030.0MB exceeds maxGridMB 256MB; cellM 1m → 5m (400,000 cells, 41.2MB). Fidelity reduced — see realism/08."
+  },
+  "nonDegraded_warningNull": {
+    "degraded": false,
+    "warning": null
+  }
+}

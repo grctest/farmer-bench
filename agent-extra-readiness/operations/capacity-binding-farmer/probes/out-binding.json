@@ -1,0 +1,141 @@
+{
+  "orientation": {
+    "actionCapacityOk": true,
+    "schedulableCrew": 1,
+    "schedulableMachines": 10,
+    "observationHasCapacity": true,
+    "observationCapacity": {
+      "active": 0,
+      "queued": 0,
+      "paused": 0,
+      "machineSlots": 10,
+      "crewSlots": 1
+    }
+  },
+  "resourceDerivation": {
+    "opening": {
+      "crew": 1,
+      "machines": 10,
+      "trucks": 1,
+      "ownerCapacityMultiplier": 1
+    },
+    "actionCapacityMachines": 10,
+    "actionCapacityCrew": 1
+  },
+  "buyLand": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "parcelId": "crp_ready_strip_35",
+      "acres": 35,
+      "priceCents": 6300000,
+      "closingCostsCents": 126000,
+      "totalCents": 6426000,
+      "fieldId": "F-002"
+    }
+  },
+  "fieldsAfterBuy": [
+    "F-001",
+    "F-002"
+  ],
+  "orderSeed": {
+    "ok": true,
+    "code": "OK",
+    "quantity": 400000,
+    "productId": "seed-corn"
+  },
+  "advanceForDelivery": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "phase": "morning",
+      "day": 2,
+      "skippedDay": {
+        "cause": "advance_one_day advances a full day",
+        "phase": "morning",
+        "day": 2,
+        "enablingTool": "end_phase"
+      }
+    }
+  },
+  "seedAfterDelivery": {
+    "qty": 400000,
+    "lots": [
+      {
+        "id": "L-PO-000003",
+        "productId": "seed-corn",
+        "quantity": 400000,
+        "valueCents": 360000
+      }
+    ]
+  },
+  "boundDelta": {
+    "before": {
+      "seedQty": 400000,
+      "cash": 3158236,
+      "seedLedgerCount": 0
+    },
+    "after": {
+      "seedQty": 240000,
+      "cash": 3158236,
+      "seedLedgerCount": 0
+    },
+    "seedQtyDelta": -160000,
+    "cashDelta": 0,
+    "seedLedgerDelta": 0
+  },
+  "order1": {
+    "id": "WO-001",
+    "status": "active",
+    "machineId": "row_crop_tractor_150",
+    "operatorId": "W-owner"
+  },
+  "plant1": {
+    "ok": true,
+    "code": "OK",
+    "workOrderStatus": "active",
+    "seedSource": "inventory"
+  },
+  "plant2": {
+    "ok": true,
+    "code": "QUEUED",
+    "workOrderStatus": "queued",
+    "queuedReason": "OPERATOR_BUSY",
+    "seedSource": "inventory"
+  },
+  "queuedDelta": {
+    "before": {
+      "seedQty": 240000,
+      "cash": 3158236,
+      "seedLedgerCount": 0
+    },
+    "after": {
+      "seedQty": 80000,
+      "cash": 3158236,
+      "seedLedgerCount": 0
+    },
+    "seedQtyDelta": -160000,
+    "cashDelta": 0,
+    "seedLedgerDelta": 0
+  },
+  "order2": {
+    "id": "WO-002",
+    "status": "queued",
+    "machineId": null,
+    "operatorId": null
+  },
+  "settlement": {
+    "settleTicks": 4,
+    "promotedStatus": "active",
+    "seedLedgerBeforeSettle": 0,
+    "seedLedgerAfterSettle": 0,
+    "order1Final": "complete",
+    "order2Final": "active",
+    "field1Crop": "corn",
+    "field2Crop": null
+  },
+  "settleStop": {
+    "i": 3,
+    "code": "PHASE_NOT_ALLOWED"
+  }
+}

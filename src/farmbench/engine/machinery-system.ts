@@ -14,14 +14,19 @@ import { applyEffects } from './effects.ts';
 import {
   applyMachineWear,
   breakdownHazard,
+  COLD_WEAR_MULTIPLIER,
   COMBINE_ROTOR_LOSS_BASE_PCT,
+  coldStartFailureRisk,
   combineRotorLossPct,
   crackedGrainDockPct,
   dayOrdinal,
   defaultFuelCapacityL,
+  FUEL_TANK_RESERVE_L,
   fullConditionValueCents,
   isFreezingSeason,
+  type MachineWeatherContext,
   machineAvailableOrdinal,
+  machineColdExposureLossPct,
   machineFuelBurnL,
   machineMaintenanceCostCents,
   machineryNeglectUpliftPct,
@@ -32,11 +37,14 @@ import {
   repairMachine,
   repairQuoteCents,
   rollBreakdown,
+  terrainFuelUplift,
 } from './machinery.ts';
 import { pauseWorkOrder } from './scheduler/work-orders.ts';
+import { soilTrafficabilityReason } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import type { TickSystem } from './tick.ts';
 import { upkeepDebtByCategory } from './upkeep.ts';
+import { weatherForRunDay } from './weather.ts';
 
 /** Catalog view the machinery system needs for fuel rates. */
 export interface MachineryEquipmentView {
@@ -63,8 +71,55 @@ const FALLBACK_BURN_L_PER_H: Readonly<Record<string, number>> = {
   loader: 5,
 };
 
-/** Extra breakdown probability while running summer fuel in freezing weather. */
-const COLD_START_UPSET_PCT = 0.05;
+/**
+ * Resolves the soil/weather context of the field an order is working. Every
+ * source is optional: a missing soil or weather seam leaves wear and fuel on
+ * their legacy neutral basis.
+ */
+function workWeatherContext(
+  state: FarmState,
+  seed: string,
+  clock: SimClock,
+  fieldId: string | null,
+  trafficOverride = false,
+): MachineWeatherContext {
+  const field =
+    fieldId === null
+      ? undefined
+      : state.fields.find((candidate) => candidate.id === fieldId);
+  const soil = field?.soil;
+  let temperatureC = soil?.temperatureC;
+  if (!Number.isFinite(temperatureC)) {
+    try {
+      const weather = weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      });
+      temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+    } catch {
+      temperatureC = undefined;
+    }
+  }
+  const waterFraction =
+    soil !== undefined &&
+    Number.isFinite(soil.waterMm) &&
+    Number.isFinite(soil.fieldCapacityMm) &&
+    soil.fieldCapacityMm > 0
+      ? Math.max(0, Math.min(1, soil.waterMm / soil.fieldCapacityMm))
+      : undefined;
+  return {
+    ...(waterFraction === undefined ? {} : { waterFraction }),
+    ...(temperatureC === undefined || !Number.isFinite(temperatureC)
+      ? {}
+      : { temperatureC }),
+    ...(soil === undefined
+      ? {}
+      : { trafficabilityReason: soilTrafficabilityReason(soil) }),
+    ...(trafficOverride ? { trafficOverride: true } : {}),
+  };
+}
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Creates the system that applies machine wear and breakdowns to active work. */
@@ -91,6 +146,24 @@ export function createMachinerySystem(
         );
         const hours = operatingOrder?.lastProgressHours ?? 0;
         if (hours <= 0 || machine.outOfService === true) return machine;
+        const trafficOverride =
+          (
+            operatingOrder?.effectData as
+              | { readonly trafficOverride?: boolean }
+              | undefined
+          )?.trafficOverride === true;
+        const weather = workWeatherContext(
+          next,
+          seed,
+          clock,
+          operatingOrder?.fieldId ?? null,
+          trafficOverride,
+        );
+        const freezing = isFreezingSeason(clock.day, weather.temperatureC);
+        const coldRisk =
+          machine.fuelTankL !== undefined && machine.fuelTankL > 0
+            ? coldStartFailureRisk(machine.winterDiesel === true, freezing)
+            : 0;
         const inRegime =
           machine.fuelTankL !== undefined ||
           machine.calibrationDays !== undefined;
@@ -98,10 +171,10 @@ export function createMachinerySystem(
         let burnL = 0;
         let fuelUplift = 0;
         if (machine.fuelTankL !== undefined && operatingOrder !== undefined) {
-          fuelUplift = regimeFuelUplift(
-            machine,
-            operatingOrder.operation,
-            clock,
+          fuelUplift = Math.min(
+            1,
+            regimeFuelUplift(machine, operatingOrder.operation, clock) +
+              terrainFuelUplift(weather),
           );
           burnL = machineFuelBurnL(
             hours,
@@ -120,16 +193,10 @@ export function createMachinerySystem(
                   rulesetId,
                 )
               : machineryNeglectUpliftPct(machine);
-          if (
-            machine.fuelTankL !== undefined &&
-            machine.fuelTankL > 0 &&
-            machine.winterDiesel !== true &&
-            isFreezingSeason(clock.day)
-          ) {
-            probability += COLD_START_UPSET_PCT;
-          }
+          probability += coldRisk;
           probability = Math.min(0.6, probability);
         }
+        const wearFactor = freezing ? COLD_WEAR_MULTIPLIER : 0.5;
         if (
           rollBreakdown(
             seed,
@@ -143,7 +210,8 @@ export function createMachinerySystem(
           broken.add(machine.machineId);
           const tankBefore = machine.fuelTankL ?? 0;
           return {
-            ...applyMachineWear(machine, { hours, wearFactor: 2 }),
+            ...applyMachineWear(machine, { hours, wearFactor: 2, weather }),
+            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk } : {}),
             outOfService: true,
             readyTick: readyTickAfterDays(
               clock.ticks,
@@ -156,16 +224,25 @@ export function createMachinerySystem(
               : {}),
           };
         }
-        let worn = applyMachineWear(machine, { hours, wearFactor: 0.5 });
+        let worn = applyMachineWear(machine, { hours, wearFactor, weather });
+        if (coldRisk > 0) {
+          worn = { ...worn, coldStartRiskPct: coldRisk };
+        }
         if (machine.fuelTankL !== undefined) {
           const tankBefore = machine.fuelTankL;
-          if (tankBefore < burnL) {
+          // The last FUEL_TANK_RESERVE_L litres are the unreachable pickup
+          // dregs: a full tank may spend them to finish one work phase, so a
+          // normal order cannot strand itself mid-phase against a tank sized
+          // from the same catalog rate. A genuinely dry tank still stalls and
+          // is drawn down to zero.
+          if (tankBefore + FUEL_TANK_RESERVE_L < burnL) {
             dry.add(machine.machineId);
             worn = { ...worn, fuelTankL: 0 };
           } else {
             worn = {
               ...worn,
-              fuelTankL: Math.round((tankBefore - burnL) * 100) / 100,
+              fuelTankL:
+                Math.round(Math.max(0, tankBefore - burnL) * 100) / 100,
             };
           }
         }
@@ -209,7 +286,7 @@ export function createMachinerySystem(
       };
       next = applyCalibrationConsequences(next, clock, seed);
       next = applyCombineLoss(next, clock);
-      next = applyFuelColdNotice(next, clock);
+      next = applyFuelColdNotice(next, clock, seed);
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
       }
@@ -217,6 +294,7 @@ export function createMachinerySystem(
       if (clock.phase === 'night') {
         next = applyMachineOdometer(next, clock);
         next = applyMachineLayUp(next, clock);
+        next = applyMachineColdExposure(next, clock, seed);
       }
       // Delivery arrivals key off the completed tick (the Night tick that
       // just elapsed), not the persisted clock.
@@ -732,8 +810,24 @@ function applyDeliveryNotices(state: FarmState, clock: SimClock): FarmState {
  * day flags FUEL_GELLING_RISK. Winter grade clears it; the breakdown uplift
  * for the same condition is applied in the fuel draw above.
  */
-function applyFuelColdNotice(state: FarmState, clock: SimClock): FarmState {
-  if (!isFreezingSeason(clock.day)) return state;
+function applyFuelColdNotice(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  let temperatureC: number | undefined;
+  try {
+    const weather = weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+    temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+  } catch {
+    temperatureC = undefined;
+  }
+  if (!isFreezingSeason(clock.day, temperatureC)) return state;
   let next = state;
   for (const order of next.workOrders) {
     if (
@@ -777,10 +871,10 @@ function machineryLedgerDebtPoints(state: FarmState): number {
 }
 
 /**
- * T8 lay-up: winter storage event (realism_v1 Night only).
- * An idle, serviceable machine in freezing season is laid up once:
- * oil/fogging + storage prep posts LAY_UP_COST_CENTS and the machine
- * carries the additive laidUp seam. Standard is a byte-identical no-op.
+ * Winter storage: an idle, serviceable machine is laid up once per year and
+ * posts LAY_UP_COST_CENTS. `realism_v1` keeps its automatic Night policy;
+ * `standard` lays up only machines explicitly opted in via `lay_up_machine`.
+ * Either way the stored seam is what suppresses cold-soak damage below.
  */
 export const MACHINE_LAY_UP_COST_CENTS = 8_500;
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
@@ -805,11 +899,20 @@ function applyMachineOdometer(state: FarmState, clock: SimClock): FarmState {
 }
 
 function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
-  if (state.runConfig?.rulesetId !== 'realism_v1') return state;
-  if (!isFreezingSeason(clock.day)) return state;
+  const automatic = state.runConfig?.rulesetId === 'realism_v1';
+  if (automatic) {
+    if (!isFreezingSeason(clock.day)) return state;
+  } else if (
+    !state.machinery.machines.some((machine) => machine.layUpRequested === true)
+  ) {
+    return state;
+  }
   let next = state;
   for (const machine of next.machinery.machines) {
-    if (machine.laidUp === true) continue;
+    if (!automatic && machine.layUpRequested !== true) continue;
+    if (machine.laidUp === true && machine.layUpYearIndex === clock.yearIndex) {
+      continue;
+    }
     if (machine.outOfService === true) continue;
     const busy = next.workOrders.some(
       (order) =>
@@ -864,6 +967,85 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
   return next;
 }
 
+/**
+ * Overnight cold-soak consequence. A machine in the fuel regime that is not
+ * stored for the current year loses condition and resale value; a laid-up
+ * machine is protected. One charge per machine per day, weather-driven.
+ */
+function applyMachineColdExposure(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  if (clock.phase !== 'night') return state;
+  let temperatureC: number | undefined;
+  try {
+    const weather = weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+    temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+  } catch {
+    temperatureC = undefined;
+  }
+  if (!isFreezingSeason(clock.day, temperatureC)) return state;
+  const temperature = temperatureC ?? 0;
+  let changed = false;
+  const exposed: string[] = [];
+  const machines = state.machinery.machines.map((machine) => {
+    if (machine.fuelTankL === undefined) return machine;
+    if (machine.laidUp === true && machine.layUpYearIndex === clock.yearIndex) {
+      return machine;
+    }
+    if (
+      machine.lastColdExposureYearIndex === clock.yearIndex &&
+      machine.lastColdExposureDay === clock.day
+    ) {
+      return machine;
+    }
+    const risk = coldStartFailureRisk(machine.winterDiesel === true, true);
+    const exposureCount =
+      machine.lastColdExposureYearIndex === clock.yearIndex
+        ? (machine.coldExposureCount ?? 0)
+        : 0;
+    const loss =
+      exposureCount >= 6 ? 0 : machineColdExposureLossPct(temperature, risk);
+    if (loss <= 0) return machine;
+    changed = true;
+    exposed.push(machine.machineId);
+    const condition = Math.max(0, machine.condition - loss);
+    return {
+      ...machine,
+      condition,
+      resaleValueCents: Math.round(
+        (fullConditionValueCents(machine) * condition) / 100,
+      ),
+      coldStartRiskPct: risk,
+      lastColdExposureYearIndex: clock.yearIndex,
+      lastColdExposureDay: clock.day,
+      coldExposureCount: exposureCount + 1,
+    };
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    machinery: { machines },
+    notices: [
+      ...state.notices,
+      ...exposed.map((machineId) => ({
+        id: `NOTICE-COLD-EXPOSURE-${clock.yearIndex}-${clock.day}-${machineId}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'MACHINE_COLD_EXPOSURE',
+        message: `Unstored machine ${machineId} lost condition overnight in ${temperature.toFixed(1)} C; lay up before the freeze to avoid this`,
+      })),
+    ],
+  };
+}
+
 /** Run scheduled maintenance. */
 function runScheduledMaintenance(state: FarmState): FarmState {
   let next = state;
@@ -880,11 +1062,7 @@ function runScheduledMaintenance(state: FarmState): FarmState {
     const appliedGain = Math.max(0, 100 - machine.condition);
     const partsCents =
       appliedGain > 0
-        ? repairQuoteCents(
-            fullConditionValueCents(machine),
-            appliedGain,
-            false,
-          )
+        ? repairQuoteCents(fullConditionValueCents(machine), appliedGain, false)
         : 0;
     const fixedFeeCents = machineMaintenanceCostCents({
       ...machine,

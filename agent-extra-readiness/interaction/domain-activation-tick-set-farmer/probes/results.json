@@ -1,0 +1,550 @@
+{
+  "orientation": {
+    "registered": {
+      "buy_livestock": true,
+      "manage_bees": true,
+      "buy_machine": true
+    },
+    "prerequisites": {
+      "buy_livestock": null,
+      "manage_bees": null,
+      "buy_machine": null
+    },
+    "phasesAvailableAtOpening": {
+      "buy_livestock": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "manage_bees": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "buy_machine": [
+        "morning",
+        "afternoon",
+        "evening"
+      ]
+    },
+    "fallbackExposesArgs": {
+      "buy_livestock": {
+        "species": true,
+        "head": true,
+        "equipmentId": false,
+        "action": true
+      },
+      "manage_bees": {
+        "species": true,
+        "head": true,
+        "equipmentId": false,
+        "action": true
+      },
+      "buy_machine": {
+        "species": true,
+        "head": true,
+        "equipmentId": true,
+        "action": true
+      }
+    },
+    "observationDomains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "opportunityToolsAll": [
+      "manage_poultry",
+      "plant_field",
+      "send_to_processing",
+      "manage_livestock",
+      "schedule_health_programme",
+      "buy_livestock",
+      "soil_test",
+      "order_imagery",
+      "release_beneficials",
+      "apply_grant",
+      "record_farm_plan",
+      "buy_automation",
+      "join_coop",
+      "sign_marketing_contract",
+      "buy_futures",
+      "open_negotiation",
+      "manage_markets",
+      "build_processing_line",
+      "sell_direct",
+      "establish_perennial_block",
+      "store_root_crop",
+      "build_protected_structure",
+      "build_postharvest_line",
+      "pay_estimated_tax",
+      "build_processing_line",
+      "offer_agritourism",
+      "convert_field_to_energy",
+      "build_digester",
+      "enroll_land_enterprise",
+      "hire_worker",
+      "buy_land",
+      "buy_machine",
+      "enroll_insurance",
+      "enroll_non_crop_policy",
+      "record_ancillary_income",
+      "hire_contractor",
+      "build_fish_pond"
+    ],
+    "getProfitLeversMentionsActivation": [
+      true,
+      false,
+      true
+    ],
+    "observationOpportunitySlice": [
+      "manage_poultry",
+      "plant_field",
+      "send_to_processing",
+      "manage_livestock",
+      "schedule_health_programme",
+      "buy_livestock",
+      "soil_test",
+      "order_imagery"
+    ]
+  },
+  "openingState": {
+    "domains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "livestockHerds": 1,
+    "apiaryColonies": 0,
+    "machines": 10,
+    "structures": 6,
+    "hasExtended": true,
+    "cashCents": 10000000,
+    "systemNames": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "expectedNames": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ]
+  },
+  "buyLivestock": {
+    "result": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "herdId": "H-002",
+        "speciesId": "beef_cow_calf",
+        "requestedSpecies": "beef_cow_calf",
+        "head": 4,
+        "costCents": 600000,
+        "pricePerHead": 150000,
+        "housing": "confined"
+      }
+    },
+    "domainsAfter": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "grewLivestock": true,
+    "herdsAfter": 2,
+    "cashAfter": 9400000
+  },
+  "establishBees": {
+    "opportunityMentionsBeesBeforeActivation": false,
+    "opportunityMentionsBeesAfterActivation": true,
+    "result": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "colony": {
+          "id": "B-001",
+          "healthPct": 80,
+          "population": 20000,
+          "honeyKg": 0,
+          "miteLevel": 0.1
+        },
+        "queenStatus": "queenright",
+        "placement": "yard",
+        "placementFactor": 1,
+        "placementConfigured": false,
+        "valueCents": 20000
+      }
+    },
+    "domainsAfter": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "grewApiary": true,
+    "grewBees": true,
+    "coloniesBefore": 0,
+    "coloniesAfter": 1,
+    "cashAfter": 9375000
+  },
+  "buyMachine": {
+    "equipmentId": "row_hoe",
+    "used": true,
+    "result": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "machineId": "M-11",
+        "equipmentId": "row_hoe",
+        "purchaseCostCents": 210000,
+        "condition": 58,
+        "engineHours": 2000,
+        "lastServiceEngineHours": 2000,
+        "maintenanceScheduled": false,
+        "fullConditionValueCents": 210000,
+        "resaleValueCents": 121800,
+        "purchasePriceCents": 210000,
+        "used": true,
+        "leadTimeDays": 0,
+        "delivered": true,
+        "queuePosition": 0
+      }
+    },
+    "domainsAfter": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "machinesAfter": 11,
+    "cashAfter": 9165000
+  },
+  "capabilityGate": {
+    "openingMap": [
+      {
+        "domain": "livestock",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "apiary",
+        "enabled": false,
+        "present": true,
+        "equal": false
+      },
+      {
+        "domain": "machinery",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "storage",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "manure",
+        "enabled": false,
+        "present": false,
+        "equal": true
+      },
+      {
+        "domain": "aquaculture",
+        "enabled": false,
+        "present": false,
+        "equal": true
+      },
+      {
+        "domain": "extendedSystems",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      }
+    ],
+    "afterMap": [
+      {
+        "domain": "livestock",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "apiary",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "machinery",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "storage",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      },
+      {
+        "domain": "manure",
+        "enabled": false,
+        "present": false,
+        "equal": true
+      },
+      {
+        "domain": "aquaculture",
+        "enabled": false,
+        "present": false,
+        "equal": true
+      },
+      {
+        "domain": "extendedSystems",
+        "enabled": true,
+        "present": true,
+        "equal": true
+      }
+    ],
+    "allEqualOpening": false,
+    "allEqualAfter": true,
+    "throwsOnOpening": false,
+    "throwsAfter": false,
+    "liveCallers": [
+      "facade.ts:155 createRun",
+      "facade.ts:211 restoreRun",
+      "facade.ts:271 endPhase(night/validate)"
+    ]
+  },
+  "systemSet": {
+    "namesOpening": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "namesAfterActivations": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "expectedOpening": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "standardNamesFromCatalogOpening": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "standardNamesFromCatalogAfter": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "sessionSetStable": true,
+    "assertThrowsAtCheckpoints": false,
+    "liveCallerChain": "phase-advance.ts:105 endPhase(run, session.systems, session.expectedSystems) -> facade.ts:281 runTick(..., expected) -> tick.ts:80 assertSameSystemSet"
+  },
+  "year": {
+    "ticksAdvanced": 1460,
+    "clock": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "domainsAtStart": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "midDay": 180,
+    "midDomains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "domainsAtEnd": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "systemsAtStart": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "systemsAtEnd": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "systemsIdentical": true,
+    "domainsGrew": false,
+    "cashStart": 9165000,
+    "cashEnd": 8404435,
+    "hashStart": "fdaf3ffd098ed64732b2abf19dda8c166f9f2653c7f357a5eda9450ffdd26d8f",
+    "hashEnd": "5bcb45341c1cc025a5a5b0cd97ec9beb95c5b27c4a64947e4a28d2d971e177c0",
+    "bankruptStop": null,
+    "assertThrowsAtEnd": false
+  },
+  "comparability": {
+    "baselineSystemSet": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "pivotSystemSet": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "sameSystemSetBaselineVsPivot": true,
+    "baselineDomains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "pivotDomains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "domainsGrewInPivot": true,
+    "deterministicBaselineHash": true,
+    "deterministicPivotHash": true,
+    "baselineClock": {
+      "yearIndex": 0,
+      "day": 8,
+      "phase": "morning",
+      "ticks": 28
+    },
+    "pivotClock": {
+      "yearIndex": 0,
+      "day": 8,
+      "phase": "morning",
+      "ticks": 28
+    }
+  }
+}

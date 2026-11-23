@@ -52,8 +52,8 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           (worker) => worker.employed,
         );
         const isCovered = (workerId: string): boolean =>
-          seams.find((seam) => seam.workerId === workerId)?.workersCompCovered ??
-          true;
+          seams.find((seam) => seam.workerId === workerId)
+            ?.workersCompCovered ?? true;
         const coveredHands = employed.filter((worker) =>
           isCovered(worker.id),
         ).length;

@@ -1,9 +1,10 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
-import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
-  deliveryMissKey,
-  deliveryMissPenaltyCents,
-} from '../../engine/market-system.ts';
+  DISASTER_AID_DOCUMENT_IDS,
+  REQUIRED_AID_DOCUMENTS,
+  recordAidFiling,
+} from '../../engine/disaster-aid.ts';
+import { mycotoxinRiskIndex } from '../../engine/drying.ts';
 import {
   binMixingDockageCents,
   buildSettlementTicket,
@@ -32,6 +33,10 @@ import {
   MALTING_PREMIUM_CENTS_PER_BU,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
+import {
+  deliveryMissKey,
+  deliveryMissPenaltyCents,
+} from '../../engine/market-system.ts';
 import {
   createMarketState,
   marketCrop,
@@ -180,7 +185,9 @@ export function bookedDeliveryBu(
 }
 
 /** Allocates a scheduled id that never collides after bookings are consumed. */
-function nextDeliveryId(state: Parameters<typeof createOperationWorkOrder>[0]): string {
+function nextDeliveryId(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+): string {
   const used = new Set(state.scheduled.map((item) => item.id));
   let sequence = state.scheduled.length + 1;
   let id = `DELIVERY-${sequence}`;
@@ -884,7 +891,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        const reputedState = recordSaleReputation(sale.state, dest, finalRevenue);
+        const reputedState = recordSaleReputation(
+          sale.state,
+          dest,
+          finalRevenue,
+        );
         const queueCostCents = queueIdleCostCents(queueWaitHours);
         if (queueCostCents > 0) {
           ledger = postLedgerEntry(
@@ -938,9 +949,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ...(reveal?.revealed === true
               ? {
                   notices: [
-                  ...reputedState.notices,
-                  {
-                    id: `NOTICE-INSPECTION-${lot.id}`,
+                    ...reputedState.notices,
+                    {
+                      id: `NOTICE-INSPECTION-${lot.id}`,
                       day: state.clock.day,
                       yearIndex: state.clock.yearIndex,
                       phase: state.clock.phase,
@@ -998,6 +1009,71 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             settlementTicket,
             ticketLines: settlementTicket.lines,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 54.5,
+    tool: {
+      name: 'file_disaster_aid_documents',
+      domain: 'logistics',
+      action: 'file_disaster_aid_documents',
+      phase: 'M/A/E',
+      description:
+        'File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const eventId = stringArgAny(input, 'eventId', 'event_id');
+        const lossDay = numberArg(
+          input,
+          'lossDay',
+          numberArg(input, 'loss_day', state.clock.day),
+        );
+        const acres = numberArg(input, 'acres', 0);
+        const documents = Array.isArray(input['documents'])
+          ? (input['documents'] as unknown[]).filter(
+              (id): id is string => typeof id === 'string',
+            )
+          : Array.isArray(input['filedDocuments'])
+            ? (input['filedDocuments'] as unknown[]).filter(
+                (id): id is string => typeof id === 'string',
+              )
+            : [];
+        if (
+          eventId.length === 0 ||
+          !Number.isSafeInteger(lossDay) ||
+          lossDay < 1 ||
+          lossDay > 365 ||
+          !Number.isFinite(acres) ||
+          acres <= 0 ||
+          documents.some(
+            (id) =>
+              !(DISASTER_AID_DOCUMENT_IDS as readonly string[]).includes(id),
+          )
+        ) {
+          return { state, code: 'VALIDATION_ERROR', data: { eventId } };
+        }
+        const missing = REQUIRED_AID_DOCUMENTS.filter(
+          (id) => !documents.includes(id),
+        );
+        if (missing.length > 0) {
+          return {
+            state,
+            code: 'MISSING_DOCUMENT',
+            data: { eventId, missing },
+          };
+        }
+        return {
+          state: recordAidFiling(state, {
+            eventId,
+            yearIndex: state.clock.yearIndex,
+            lossDay,
+            acres,
+            documents,
+          }),
+          code: 'OK',
+          data: { eventId, lossDay, acres, documents },
         };
       },
     },

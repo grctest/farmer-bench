@@ -1,0 +1,26 @@
+# Stage 1 — Orientation
+
+Before opening a negotiation the agent needs observation and reputation reads that expose the counterparty profile while keeping the hidden reservation price secret. The read surface mostly works: `get_negotiation_status` redacts the reservation and shows session/offers/agreed price, `get_reputation` publishes per-counterparty band and score, and `buildObservation` advertises a negotiation opportunity. The gap is that the reputation graph is never consulted when a negotiation opens — the `relationshipScore` that shapes the hidden reservation is a caller argument, so the counterparty profile the agent reads is decorative for this tech tree.
+
+## What works
+
+- `get_negotiation_status` is a registered read-only tool (`src/farmbench/tools/registry/advanced-systems.ts:98-122`, registered at `:1730`) whose `publicNegotiationSessions` projection omits `reservationPriceCents` while exposing `id`, `counterpartyId`, `counterpartyKind`, `subjectKind`, `status`, window, `maxRounds`, `relationshipScore`, `offers` and `agreedPriceCents` (`advanced-systems.ts:76-96`). The reservation is genuinely hidden on every read. [[lat.md/enterprise-economics#Options and negotiation]]
+- `get_reputation` returns the per-counterparty reputation graph or a single record with `score`, `defaults`, `violations` and `band` (`src/farmbench/tools/registry/community.ts:80-115`; banding in `src/farmbench/engine/reputation.ts:51-58`). The agent can read buyer standing before and after a sale. [[lat.md/community-welfare#Counterparty reputation]]
+- `buildObservation` publishes opportunities from `visibleProfitOpportunities` (`src/farmbench/engine/observe.ts:895,1877,1972-1979`), and the catalog includes `id: 'negotiation'`, `label: 'Negotiate a priced sale with a buyer'`, `tool: 'open_negotiation'`, `requires: 'a lot or standing crop to price'` (`src/farmbench/engine/profit-opportunities.ts:278-282`). An agent can therefore discover the tool from observation rather than guess it. [[lat.md/tool-catalog#Observation and memory]]
+- `get_profit_levers` and the tool schema surface expose the argument names an agent needs: fallback keys include `counterpartyKind`, `profileId`, `subjectKind`, `subjectId`, `sessionId`, `relationshipScore`, `fairPriceCents`, `priceCents` and `quantity` (`src/farmbench/tools/input-schema-fallbacks.json`; `src/farmbench/tools/input-schema-fallbacks.ts:251-373`). [[lat.md/tool-domains#Schema fallbacks]]
+
+## What is broken or missing for an AI agent
+
+- **Counterparty profile does not shape negotiation.** `open_negotiation` sets `relationshipScore: numberArg(input, 'relationshipScore', 50)` (`advanced-systems.ts:333`) — it never calls `getReputationScore`, `getCounterpartyReputation` or `counterpartyReputationMultipliers` (`reputation.ts:84-113`). Reputation multipliers are live only for forward contracts (`marketing-contracts.ts:687`), graded sale paths (`market-sale-paths.ts:130`) and delivery-window pricing (`market-system.ts:830`). A buyer's `trusted`/`watch` band (`community.ts:95-103`) therefore never improves or worsens the reservation or quote the agent faces.
+- **The negotiation opportunity is weakly ranked and mis-gated.** It is eligible whenever `state.fields.length > 0` (`profit-opportunities.ts:400-401`) despite declaring that a lot or standing crop is required (`:281`), and its relevance is 5 unless a co-op/market-path seam is active (`:503-505`). With the observation slice capped at eight items (`observe.ts:44,1973`), the opportunity can be crowded out by crop/bees/herd items in the 20–35 relevance range, or advertised when there is nothing to sell.
+- No single read joins the counterparty's reputation band, the active session's counter-quote history and the current engine mark; the agent must stitch together `get_negotiation_status`, `get_reputation` and a market read itself.
+
+## How to fix
+
+- In `openNegotiationTool.invoke` (`advanced-systems.ts:267-356`), derive `relationshipScore` from `getReputationScore(state, stringArg(input, 'counterpartyId'))` when a known counterparty is named, map 0–100 to the existing field, and report a caller-supplied `relationshipScore` in `ignoredArgs` rather than silently accepting it.
+- Add a `counterparty` view to `publicNegotiationSessions` (`advanced-systems.ts:76-96`) carrying `reputationBand`, `priceMultiplier` and `termsMultiplier` from `counterpartyReputationMultipliers` (`reputation.ts:103-113`) so the profile the agent reads is the one that prices the deal.
+- Change the negotiation eligibility predicate at `profit-opportunities.ts:400-401` to `state.inventory.some((lot) => lot.quantity > 0) || state.fields.length > 0`, and raise its relevance (`:503-505`) when a sellable lot exists so it survives the eight-item slice.
+
+## Evidence
+
+Source-verified: `advanced-systems.ts:76-96,98-122,267-356,1730,1729-1733`; `community.ts:80-115`; `reputation.ts:51-58,84-113`; `marketing-contracts.ts:687`; `market-sale-paths.ts:130`; `market-system.ts:830`; `observe.ts:44,895,1877,1972-1979`; `profit-opportunities.ts:278-282,400-401,503-505`; `input-schema-fallbacks.ts:251-373`. [[lat.md/community-welfare#Counterparty reputation]] [[lat.md/tool-catalog#Observation and memory]]. Runtime negotiation probe unavailable: the single `--seed 1` probe exercised only `noop_loop` (see folder README).

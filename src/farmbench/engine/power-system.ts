@@ -13,7 +13,12 @@ export interface PowerState {
   readonly generatorFuelL: number;
   readonly autoTransfer: boolean;
   readonly outageDaysRemaining: number;
+  /** Causal event id for a storm/derecho outage; `unspecified` for the baseline roll. */
+  readonly cause?: string;
 }
+
+/** Generator litres burned per kW of installed capacity each carried outage night. */
+const GENERATOR_BURN_L_PER_KW_NIGHT = 0.05;
 
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
@@ -28,7 +33,11 @@ export const MAX_OUTAGE_DAYS = 30;
 export function generatorUsable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return false;
-  if (!power.autoTransfer || power.generatorKw <= 0 || power.generatorFuelL <= 0) {
+  if (
+    !power.autoTransfer ||
+    power.generatorKw <= 0 ||
+    power.generatorFuelL <= 0
+  ) {
     return false;
   }
   const assets = state.extendedSystems?.automationAssets?.assets;
@@ -51,6 +60,7 @@ export function powerAvailable(state: FarmState): boolean {
 export function reportGridOutage(
   state: FarmState,
   days: number,
+  cause = 'unspecified',
 ):
   | { readonly ok: true; readonly state: FarmState }
   | { readonly ok: false; readonly code: string } {
@@ -70,13 +80,31 @@ export function reportGridOutage(
           generatorFuelL: prior?.generatorFuelL ?? 0,
           autoTransfer: prior?.autoTransfer ?? false,
           outageDaysRemaining: days,
+          cause,
         },
       },
     },
   };
 }
 
-/** Advances an outage one night and burns generator fuel when it carries load. */
+/**
+ * Litres burned carrying one outage night. The flat 1 L legacy reserve is
+ * replaced by a load-based draw from the installed generator capacity, with a
+ * one-litre floor so a tiny unit still consumes fuel.
+ */
+export function generatorBurnForNight(generatorKw: number): number {
+  if (!Number.isFinite(generatorKw) || generatorKw <= 0) return 0;
+  return Math.max(
+    1,
+    Math.round(generatorKw * GENERATOR_BURN_L_PER_KW_NIGHT * 100) / 100,
+  );
+}
+
+/**
+ * Advances an outage one night and burns generator fuel when it carries load.
+ * Call this after rule evaluation so the reported `outageDaysRemaining` nights
+ * are all seen as `gridUp:false` by consumers (no off-by-one skip).
+ */
 export function advancePowerNight(state: FarmState): FarmState {
   const power = state.extendedSystems?.power;
   if (
@@ -87,16 +115,59 @@ export function advancePowerNight(state: FarmState): FarmState {
   }
   const remaining = Math.max(0, power.outageDaysRemaining - 1);
   const carrying = !power.gridUp && generatorUsable(state);
+  const burn = carrying ? generatorBurnForNight(power.generatorKw) : 0;
+  const { cause: _clearedCause, ...withoutCause } = power;
   const next: PowerState = {
-    ...power,
+    ...(remaining === 0 ? withoutCause : power),
     outageDaysRemaining: remaining,
     gridUp: remaining === 0,
-    generatorFuelL: Math.max(0, power.generatorFuelL - (carrying ? 1 : 0)),
+    generatorFuelL: Math.max(
+      0,
+      Math.round((power.generatorFuelL - burn) * 100) / 100,
+    ),
   };
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, power: next },
   };
+}
+
+/** Event ids whose severity can take the grid down. */
+const STORM_OUTAGE_EVENT_IDS = [
+  'storm',
+  'derecho',
+  'hail',
+  'blizzard',
+  'winter_storm',
+] as const;
+
+/** Bounded outage length from a storm's severity; null for a non-storm event. */
+export function stormOutageDays(eventId: string, severity = 1): number | null {
+  if (!(STORM_OUTAGE_EVENT_IDS as readonly string[]).includes(eventId)) {
+    return null;
+  }
+  const bounded = Math.max(
+    0,
+    Math.min(1, Number.isFinite(severity) ? severity : 1),
+  );
+  return Math.min(MAX_OUTAGE_DAYS, Math.max(1, Math.ceil(bounded * 4)));
+}
+
+/**
+ * Storm-driven grid outage entry point for the event system. The event id is
+ * persisted as the cause so perception can distinguish a storm outage from the
+ * seeded background roll.
+ */
+export function reportStormGridOutage(
+  state: FarmState,
+  eventId: string,
+  severity = 1,
+):
+  | { readonly ok: true; readonly state: FarmState }
+  | { readonly ok: false; readonly code: string } {
+  const days = stormOutageDays(eventId, severity);
+  if (days === null) return { ok: false, code: 'NOT_A_STORM' };
+  return reportGridOutage(state, days, eventId);
 }
 
 /** Adds generator capacity and fuel from an installed automatic-transfer asset. */
@@ -116,6 +187,7 @@ export function installGenerator(
         generatorFuelL: (prior?.generatorFuelL ?? 0) + Math.max(0, fuelL),
         autoTransfer: true,
         outageDaysRemaining: prior?.outageDaysRemaining ?? 0,
+        ...(prior?.cause === undefined ? {} : { cause: prior.cause }),
       },
     },
   };

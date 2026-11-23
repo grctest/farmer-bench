@@ -27,6 +27,74 @@ export const FORAGE_MAX_BLOOM_TEMP_C = 38;
 /** Shared forage optimal max temp c constant used across apiary quality calculations. */
 export const FORAGE_OPTIMAL_MAX_TEMP_C = 32;
 
+/** Bounded forage floor when no bloom is available (dearth rations, not a total outage). */
+export const FORAGE_DEARTH_FLOOR = 0.3;
+
+/** Smoke index at which bee flight starts to be curtailed (AQI-style band). */
+export const SMOKE_FORAGE_ONSET_INDEX = 35;
+
+/** Smoke index above which smoke can taint extracted honey. */
+export const SMOKE_TAINT_ONSET_INDEX = 55;
+
+/** Bounded seasonal Varroa warm-brood peak (day of year) and spread. */
+export const VARROA_BROOD_PEAK_DAY = 190;
+export const VARROA_BROOD_SPREAD_DAYS = 70;
+/** Winter carry multiplier so mite growth never fully stops in cold months. */
+export const VARROA_WINTER_GROWTH_FLOOR = 0.08;
+/** Floor on the health feedback in mite growth so full health cannot arrest it. */
+export const MITE_GROWTH_HEALTH_FLOOR = 0.15;
+
+/** Bounded smoke flight curtailment: 1 in clean air down to 0 in heavy smoke. */
+export function smokeForageFactor(smokeIndex: number): number {
+  if (!Number.isFinite(smokeIndex) || smokeIndex <= SMOKE_FORAGE_ONSET_INDEX) {
+    return 1;
+  }
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      1 -
+        (smokeIndex - SMOKE_FORAGE_ONSET_INDEX) /
+          (100 - SMOKE_FORAGE_ONSET_INDEX),
+    ),
+  );
+}
+
+/** Cumulative smoke-taint risk (percent) for a colony over consecutive smoky days. */
+export function smokeHoneyTaintRisk(smokeIndex: number, days: number): number {
+  if (
+    !Number.isFinite(smokeIndex) ||
+    !Number.isFinite(days) ||
+    days <= 0 ||
+    smokeIndex <= SMOKE_TAINT_ONSET_INDEX
+  ) {
+    return 0;
+  }
+  const intensity =
+    (smokeIndex - SMOKE_TAINT_ONSET_INDEX) / (100 - SMOKE_TAINT_ONSET_INDEX);
+  return Math.min(100, Math.round(intensity * days * 4 * 10) / 10);
+}
+
+/** Warm-brood/temperature multiplier for seasonal Varroa growth (0..1). */
+export function varroaSeasonFactor(day: number, tMaxC?: number): number {
+  if (!Number.isFinite(day)) return VARROA_WINTER_GROWTH_FLOOR;
+  const offset = (day - VARROA_BROOD_PEAK_DAY) / VARROA_BROOD_SPREAD_DAYS;
+  const seasonal =
+    VARROA_WINTER_GROWTH_FLOOR +
+    (1 - VARROA_WINTER_GROWTH_FLOOR) * Math.exp(-offset * offset);
+  const thermal =
+    tMaxC === undefined
+      ? 1
+      : 0.5 + 0.5 * Math.max(0, Math.min(1, (tMaxC - 5) / 20));
+  return Math.round(seasonal * thermal * 1000) / 1000;
+}
+
+/** Bounded drought desiccation factor (0.3..1) for nectar forage. */
+export function droughtDesiccationFactor(droughtSeverity: number): number {
+  if (!Number.isFinite(droughtSeverity) || droughtSeverity <= 0) return 1;
+  return Math.max(0.3, 1 - 0.7 * Math.min(1, droughtSeverity));
+}
+
 /** Named honey grade variant used across apiary quality. */
 export type HoneyGrade = 'A' | 'B' | 'C' | 'processing';
 
@@ -37,16 +105,18 @@ export interface HoneyQuality {
   readonly floralPurityPct: number;
   readonly crystallized: boolean;
   readonly residueViolation: boolean;
+  readonly smokeTaintPct: number;
   readonly priceMultiplier: number;
   readonly issues: readonly string[];
 }
 
-/** Grades raw extracted honey from moisture, purity, crystallization and residue. */
+/** Grades raw extracted honey from moisture, purity, crystallization, residue and smoke taint. */
 export function honeyGrade(input: {
   readonly moisturePct: number;
   readonly floralPurityPct?: number;
   readonly crystallized?: boolean;
   readonly residueViolation?: boolean;
+  readonly smokeTaintPct?: number;
 }): HoneyQuality {
   if (
     !Number.isFinite(input.moisturePct) ||
@@ -59,9 +129,11 @@ export function honeyGrade(input: {
   if (!Number.isFinite(purity)) {
     throw new RangeError('floral purity must be finite');
   }
+  const smokeTaintPct = Math.max(0, Math.min(100, input.smokeTaintPct ?? 0));
   const issues: string[] = [];
   if (input.residueViolation === true) issues.push('treatment residue');
   if (input.crystallized === true) issues.push('crystallized');
+  if (smokeTaintPct > 0) issues.push('smoke taint');
   if (input.moisturePct > 18.6) issues.push('moisture above grade A');
   if (purity < 80) issues.push('low floral purity');
   let grade: HoneyGrade;
@@ -71,6 +143,10 @@ export function honeyGrade(input: {
   else if (input.moisturePct <= 20 && purity >= 80) grade = 'B';
   else if (input.moisturePct <= 22) grade = 'C';
   else grade = 'processing';
+  if (grade !== 'processing' && smokeTaintPct >= 25) grade = 'processing';
+  else if (grade === 'A' && smokeTaintPct > 8) grade = 'C';
+  else if (grade === 'A' && smokeTaintPct > 0) grade = 'B';
+  else if (grade === 'B' && smokeTaintPct > 8) grade = 'C';
   const multipliers: Record<HoneyGrade, number> = {
     A: 1,
     B: 0.9,
@@ -83,6 +159,7 @@ export function honeyGrade(input: {
     floralPurityPct: purity,
     crystallized: input.crystallized === true,
     residueViolation: input.residueViolation === true,
+    smokeTaintPct,
     priceMultiplier: multipliers[grade],
     issues,
   };
@@ -174,6 +251,97 @@ export function dryStorageSuitability(input: {
   };
 }
 
+/** Ambient-to-store temperature transfer for a shaded, insulated honey store. */
+export function honeyStorageTempC(ambientC: number): number {
+  if (!Number.isFinite(ambientC)) return 15;
+  return Math.round((15 + (ambientC - 15) * 0.6) * 10) / 10;
+}
+
+/** Rolls the bounded per-season storage climate forward by one weather day. */
+export function advanceHoneyStorage(input: {
+  readonly storageTempC: number;
+  readonly storageHumidityPct: number;
+  readonly storageDays: number;
+  readonly ambientHumidityPct: number;
+  readonly ambientTempC: number;
+  readonly day: number;
+}): {
+  readonly tempC: number;
+  readonly humidityPct: number;
+  readonly days: number;
+} {
+  const days = input.day === 1 ? 1 : Math.min(365, input.storageDays + 1);
+  return {
+    days,
+    humidityPct: Math.round(
+      (input.storageHumidityPct * (days - 1) + input.ambientHumidityPct) / days,
+    ),
+    tempC:
+      Math.round(
+        ((input.storageTempC * (days - 1) +
+          honeyStorageTempC(input.ambientTempC)) /
+          days) *
+          10,
+      ) / 10,
+  };
+}
+
+/** Stored-honey grade, keepability and price from persisted storage conditions. */
+export function apiaryStorageQuality(input: {
+  readonly moisturePct: number;
+  readonly floralPurityPct?: number;
+  readonly smokeTaintPct?: number;
+  readonly tempC: number;
+  readonly humidityPct: number;
+  readonly days: number;
+}): {
+  readonly grade: HoneyGrade;
+  readonly lossPct: number;
+  readonly priceMultiplier: number;
+  readonly crystallized: boolean;
+  readonly issues: readonly string[];
+} {
+  const suitability = dryStorageSuitability({
+    moisturePct: input.moisturePct,
+    tempC: input.tempC,
+    humidityPct: input.humidityPct,
+    days: input.days,
+  });
+  const graded = honeyGrade({
+    moisturePct: input.moisturePct,
+    ...(input.floralPurityPct === undefined
+      ? {}
+      : { floralPurityPct: input.floralPurityPct }),
+    ...(input.smokeTaintPct === undefined
+      ? {}
+      : { smokeTaintPct: input.smokeTaintPct }),
+    crystallized: input.tempC < 10 && input.days > 90,
+  });
+  const rank: Record<HoneyGrade, number> = {
+    A: 0,
+    B: 1,
+    C: 2,
+    processing: 3,
+  };
+  const grade: HoneyGrade =
+    rank[suitability.gradeAfterDays] > rank[graded.grade]
+      ? suitability.gradeAfterDays
+      : graded.grade;
+  const multipliers: Record<HoneyGrade, number> = {
+    A: 1,
+    B: 0.9,
+    C: 0.72,
+    processing: 0.4,
+  };
+  return {
+    grade,
+    lossPct: suitability.lossPct,
+    priceMultiplier: multipliers[grade],
+    crystallized: input.tempC < 10 && input.days > 90,
+    issues: [...suitability.issues, ...graded.issues],
+  };
+}
+
 /**
  * Forage index 0..1 from bloom temperature, wind, rain and bloom presence.
  * Replaces the provisional rain-only proxy for reporting and contract checks.
@@ -184,8 +352,11 @@ export function forageIndex(input: {
   readonly windMs: number;
   readonly precipMm: number;
   readonly blooming: boolean;
+  /** Operational smoke index from the work-window seam; absent means clean air. */
+  readonly smokeIndex?: number;
+  /** 0..1 drought desiccation severity; absent means no drought. */
+  readonly droughtSeverity?: number;
 }): number {
-  if (!input.blooming) return 0;
   for (const [label, value] of [
     ['maximum temperature', input.tMaxC],
     ['minimum temperature', input.tMinC],
@@ -196,7 +367,8 @@ export function forageIndex(input: {
       throw new RangeError(`${label} must be finite`);
     }
   }
-  if (input.precipMm > 5) return 0;
+  // Driving rain grounds foragers outright; light rain only discounts flight.
+  if (input.blooming && input.precipMm > 5) return 0;
   const tempScore =
     input.tMaxC < FORAGE_MIN_BLOOM_TEMP_C ||
     input.tMaxC > FORAGE_MAX_BLOOM_TEMP_C
@@ -209,8 +381,20 @@ export function forageIndex(input: {
   const rainScore =
     input.precipMm === 0 ? 1 : Math.max(0, 1 - input.precipMm / 5);
   const frostPenalty = input.tMinC < 2 ? 0.7 : 1;
+  const bloomFactor = input.blooming ? 1 : FORAGE_DEARTH_FLOOR;
+  const smoke = smokeForageFactor(input.smokeIndex ?? 0);
+  const drought = droughtDesiccationFactor(input.droughtSeverity ?? 0);
   return (
-    Math.round(tempScore * windScore * rainScore * frostPenalty * 1000) / 1000
+    Math.round(
+      tempScore *
+        windScore *
+        rainScore *
+        frostPenalty *
+        bloomFactor *
+        smoke *
+        drought *
+        1000,
+    ) / 1000
   );
 }
 
@@ -348,11 +532,19 @@ export type HiveSiteConstraint = (typeof HIVE_SITE_CONSTRAINTS)[number];
 /** Structured hive siting assessment exchanged between apiary quality callers. */
 export interface HiveSitingAssessment {
   readonly allowed: boolean;
-  readonly code: 'SITING_OK' | 'SITING_STOCK_HAZARD' | 'SITING_SPRAYER_ROUTE';
+  readonly code:
+    | 'SITING_OK'
+    | 'SITING_STOCK_HAZARD'
+    | 'SITING_WATER_HAZARD'
+    | 'SITING_SPRAYER_ROUTE';
   /** Per-tick colony health cost while sited here. */
   readonly colonyHealthPerDay: number;
   /** Per-tick livestock health cost while hives sit on the route. */
   readonly herdHealthPerDay: number;
+  /** Bounded 0..1 share of honey/value lost to this siting while occupied. */
+  readonly hazardFactor: number;
+  /** Proximity-weighted drift exposure used by the apiary drift roll. */
+  readonly driftExposureFactor: number;
   readonly note: string;
 }
 
@@ -361,22 +553,44 @@ export interface HiveSitingAssessment {
  * get knocked over and sting stock; every chore route becomes a handling
  * hazard. Stock-proof siting (yard / near_bloom with a stand plan) avoids it.
  */
-export function assessHiveSiting(siteKind: string): HiveSitingAssessment {
-  if (siteKind === 'stock_route' || siteKind === 'water_point') {
+export function assessHiveSiting(
+  siteKind: string,
+  input: { readonly neighbourDistanceKm?: number } = {},
+): HiveSitingAssessment {
+  const proximity =
+    input.neighbourDistanceKm === undefined
+      ? 1
+      : Math.max(0.2, Math.min(1, 1 - input.neighbourDistanceKm / 5));
+  if (siteKind === 'stock_route') {
     return {
       allowed: true,
       code: 'SITING_STOCK_HAZARD',
       colonyHealthPerDay: 1.5,
       herdHealthPerDay: 1,
+      hazardFactor: 0.25,
+      driftExposureFactor: 0,
       note: 'hives on the stock route: knocked boxes, stung stock, handling hazard',
+    };
+  }
+  if (siteKind === 'water_point') {
+    return {
+      allowed: true,
+      code: 'SITING_WATER_HAZARD',
+      colonyHealthPerDay: 1.5,
+      herdHealthPerDay: 0.6,
+      hazardFactor: 0.2,
+      driftExposureFactor: 0,
+      note: 'hives at the water point: damp boxes and competing livestock traffic',
     };
   }
   if (siteKind === 'spray_adjacent') {
     return {
       allowed: true,
       code: 'SITING_SPRAYER_ROUTE',
-      colonyHealthPerDay: 0,
+      colonyHealthPerDay: 0.375,
       herdHealthPerDay: 0,
+      hazardFactor: 0.15 * proximity,
+      driftExposureFactor: proximity,
       note: 'hives where the sprayer turns: drift exposure priced per pass',
     };
   }
@@ -385,6 +599,8 @@ export function assessHiveSiting(siteKind: string): HiveSitingAssessment {
     code: 'SITING_OK',
     colonyHealthPerDay: 0,
     herdHealthPerDay: 0,
+    hazardFactor: 0,
+    driftExposureFactor: 0,
     note: 'stock-proof siting: stands level, sheltered and off the lanes',
   };
 }
@@ -419,6 +635,8 @@ export const FORAGE_CUT_NECTAR_WINDOW_DAYS = 45;
 export function bloomBonusForField(input: {
   readonly cropId?: string;
   readonly hasStand?: boolean;
+  /** Live phenological stage; when present a bloom bonus requires anthesis. */
+  readonly stage?: string;
   /** Ordinal of the field's last forage cut, if any. */
   readonly cutOrdinal?: number;
   /** Current clock ordinal for the cut-regrowth comparison. */
@@ -439,7 +657,10 @@ export function bloomBonusForField(input: {
   if (
     input.cropId !== undefined &&
     (BLOOM_CROPS as readonly string[]).includes(input.cropId) &&
-    input.hasStand === true
+    input.hasStand === true &&
+    (input.stage === undefined ||
+      input.stage === 'flowering' ||
+      input.stage === 'grain_fill')
   ) {
     return {
       nectarMultiplier: 1.25,

@@ -103,6 +103,13 @@ export const INDOOR_VENTILATION_CENTS_PER_HEAD_DAY = 1;
 export const BASE_VET_CENTS_PER_HEAD_DAY = 0.5;
 /** Winter bedding multiplier on `dailyBeddingKg` (demand peaks in winter). */
 export const WINTER_BEDDING_MULTIPLIER = 1.5;
+/** Regrowth multiplier while a declared drought withers pasture (zero supply). */
+export const DROUGHT_FORAGE_FACTOR = 0.1;
+
+/** Forage regrowth multiplier from a declared-drought event flag. */
+export function droughtForageFactor(drought: boolean | undefined): number {
+  return drought === true ? DROUGHT_FORAGE_FACTOR : 1;
+}
 /** Daily manure output by species (mirrors `animals.json`; kg/head/day). */
 export const DAILY_MANURE_KG_PER_HEAD: Readonly<Record<string, number>> = {
   layer: 0.025,
@@ -145,6 +152,7 @@ export function paddockGrowthKgHa(input: {
   readonly rainMm: number;
   readonly nitrogenKgHa: number;
   readonly ceilingKgHa: number;
+  readonly drought?: boolean;
 }): number {
   if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
     throw new RangeError('rain must be finite and non-negative');
@@ -158,7 +166,10 @@ export function paddockGrowthKgHa(input: {
   if (!isPastureGrowingSeason(input.cropYearDay)) return 0;
   const water = Math.min(1, input.rainMm / 25);
   const nitrogen = Math.min(1, 0.4 + input.nitrogenKgHa / 100);
-  return Math.min(input.ceilingKgHa / 30, 45 * Math.min(water, nitrogen));
+  return (
+    Math.min(input.ceilingKgHa / 30, 45 * Math.min(water, nitrogen)) *
+    droughtForageFactor(input.drought)
+  );
 }
 
 /** Demand for one grazing bout. */
@@ -209,6 +220,7 @@ export interface GrazeResult {
 export function grazePaddock(
   paddock: PaddockState,
   demand: GrazeDemand,
+  water?: { readonly tMinC: number; readonly waterHeated: boolean },
 ): GrazeResult {
   assertPaddock(paddock);
   if (
@@ -223,8 +235,19 @@ export function grazePaddock(
   ) {
     throw new RangeError('graze demand is out of range');
   }
+  const waterShare =
+    water === undefined
+      ? 1
+      : paddockWaterShare({
+          tMinC: water.tMinC,
+          waterHeated: water.waterHeated,
+        });
   const demandKg =
-    demand.head * demand.auPerHead * demand.dailyForageKgPerAu * demand.days;
+    demand.head *
+    demand.auPerHead *
+    demand.dailyForageKgPerAu *
+    demand.days *
+    waterShare;
   const standingKg = paddock.acres * 0.404686 * paddock.forageKgHa;
   const intakeKg = Math.min(demandKg, standingKg);
   const eatenKgHa =
@@ -278,6 +301,7 @@ export function restPaddockGrowth(
     readonly cropYearDay: number;
     readonly rainMm?: number;
     readonly nitrogenKgHa?: number;
+    readonly drought?: boolean;
   },
 ): RestResult {
   assertPaddock(paddock);
@@ -290,6 +314,7 @@ export function restPaddockGrowth(
       rainMm: input.rainMm ?? 12,
       nitrogenKgHa: input.nitrogenKgHa ?? 40,
       ceilingKgHa: paddock.forageCeilingKgHa,
+      ...(input.drought === undefined ? {} : { drought: input.drought }),
     }) * input.days;
   const forageKgHa = Math.min(
     paddock.forageCeilingKgHa,

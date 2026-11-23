@@ -808,7 +808,7 @@ function assertManagementZone(
     !optionalPercent(zone.slopePct) ||
     (zone.drainageClass !== undefined &&
       !DRAINAGE_CLASSES.has(zone.drainageClass)) ||
-    !optionalPercent(zone.yieldPotentialPct) ||
+    !optionalNonNegative(zone.yieldPotentialPct, 200) ||
     (zone.cropId !== undefined && !nonEmpty(zone.cropId)) ||
     (zone.sampleCount !== undefined &&
       !isBoundedInteger(zone.sampleCount, 0, 1_000_000)) ||

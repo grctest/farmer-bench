@@ -79,8 +79,8 @@ describe('FSA ARC/PLC Night posting', () => {
     const next = nightTick(withMarket, 215);
     const expected = fsaNetPaymentCents(
       plcPaymentCents({
-        baseAcres: session.run.state.programs.baseAcres.corn ?? 20,
-        paymentYieldBuPerAcre: session.run.state.programs.aph.corn ?? 180,
+        baseAcres: session.run.state.programs.baseAcres['corn'] ?? 20,
+        paymentYieldBuPerAcre: session.run.state.programs.aph['corn'] ?? 180,
         referencePriceCentsPerBu: FSA_CALIBRATED_REFERENCE_CENTS.corn,
         effectivePriceCentsPerBu: 300,
       }),
@@ -108,7 +108,9 @@ describe('FSA ARC/PLC Night posting', () => {
     });
     const next = nightTick(session.run.state, 215);
     expect(
-      next.notices.some((notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED'),
+      next.notices.some(
+        (notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED',
+      ),
     ).toBe(true);
     expect(accountBalanceCents(next.ledger, 'gov_payments')).toBe(
       accountBalanceCents(session.run.state.ledger, 'gov_payments'),

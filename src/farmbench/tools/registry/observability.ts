@@ -20,6 +20,12 @@ import {
   PERENNIAL_PROFILES,
 } from '../../engine/perennial-blocks.ts';
 import { computeDetailedNav } from '../../engine/scoring.ts';
+import {
+  dailyDenitrificationLossKgHa,
+  phosphorusPotassiumRunoffKgHa,
+  soilTrafficabilityReason,
+  waterFilledPoreSpace,
+} from '../../engine/soil.ts';
 import { kgHaToLbAc } from '../../engine/soil-variable-rate.ts';
 import {
   gridEntryFor,
@@ -27,8 +33,29 @@ import {
   zoneStripsForField,
 } from '../../engine/spatial/grid-tick.ts';
 import { cachedZoneMean } from '../../engine/spatial/parallel/rollup-cache.ts';
-import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
+import {
+  formatSprayStopRule,
+  sprayStopBreach,
+  weatherForSprayStop,
+} from '../../engine/spray-ticket-terms.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  effectiveDrainageCoefficientMmPerDay,
+  tileBlowoutProbability,
+  waterwaySedimentLossForField,
+} from '../../engine/tile-drainage.ts';
+import {
+  crustingEmergenceLossFraction,
+  REPLANT_TRIGGERS,
+  replantFeasible,
+  replantTriggered,
+} from '../../engine/timing-curves.ts';
+import {
+  dailyWeather,
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../../engine/weather.ts';
+import { assessWorkWindow } from '../../engine/work-windows.ts';
 import {
   buildZoneAlerts,
   lotNavLines,
@@ -65,13 +92,6 @@ function readCursorLimit(input: Record<string, unknown>): {
   const limit =
     typeof input['limit'] === 'number' ? (input['limit'] as number) : 25;
   return { cursor, limit };
-}
-
-/** All zone ids on a field, across the realism and management-zone seams. */
-function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
-  const realism = (field.zones ?? []).map((zone) => zone.id);
-  const managed = (field.managementZones ?? []).map((zone) => zone.id);
-  return [...new Set([...realism, ...managed])];
 }
 
 /** Field list. */
@@ -163,7 +183,8 @@ const getFieldStatus: OrderedToolDefinition = {
           soilTempC: Math.round(field.soil.temperatureC * 10) / 10,
           soil: {
             texture: field.soil.texture,
-            organicMatterPct: Math.round(field.soil.organicMatterPct * 100) / 100,
+            organicMatterPct:
+              Math.round(field.soil.organicMatterPct * 100) / 100,
             nitrogenKgHa: Math.round(field.soil.nitrogenKgHa * 10) / 10,
             phosphorusKgHa: Math.round(field.soil.phosphorusKgHa * 10) / 10,
             potassiumKgHa: Math.round(field.soil.potassiumKgHa * 10) / 10,
@@ -171,6 +192,44 @@ const getFieldStatus: OrderedToolDefinition = {
           },
           soilClass: field.soilClass,
           drainage: field.drainage === undefined ? null : { ...field.drainage },
+          waterFilledPoreSpace:
+            Math.round(waterFilledPoreSpace(field.soil) * 1000) / 1000,
+          trafficabilityReason: soilTrafficabilityReason(field.soil),
+          stoneLoad: field.stoneLoad ?? 0,
+          compaction: field.compaction ?? 0,
+          limeStatus: field.lime?.status ?? 'none',
+          rainMmLast24h:
+            (field as { rainMmLast24h?: number }).rainMmLast24h ?? 0,
+          rainMmLast48h:
+            (field as { rainMmLast48h?: number }).rainMmLast48h ?? 0,
+          seasonPrecipMm:
+            (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
+          tileInstalled: field.drainage?.tileInstalled ?? false,
+          tileBlowout: field.drainage?.tileBlowout ?? false,
+          tileConditionPct: Math.round(
+            (field.drainage?.tileCondition ?? 1) * 100,
+          ),
+          effectiveDrainageMmPerDay:
+            field.drainage === undefined
+              ? 0
+              : Math.round(
+                  effectiveDrainageCoefficientMmPerDay(field.drainage) * 10,
+                ) / 10,
+          waterwayConditionPct: Math.round(
+            (field.drainage?.waterwayCondition ?? 1) * 100,
+          ),
+          erosionLossKgHa: field.erosionLossKgHa ?? 0,
+          soilLostKgHa: field.cropStand?.soilLostKgHa ?? 0,
+          crustLossPct: field.cropStand?.crustLossPct ?? 0,
+          emergedPlantsPerAcre: field.cropStand?.emergedPlantsPerAcre ?? null,
+          replantRecommended: field.cropStand?.replantRecommended ?? false,
+          leafWetnessHours: field.cropStand?.leafWetnessHours ?? null,
+          infectionPressure: field.cropStand?.infectionPressure ?? null,
+          hailDamagePct: field.cropStand?.hailDamagePct ?? null,
+          frostDamagePct: field.cropStand?.frostDamagePct ?? null,
+          floweringHotDays: field.cropStand?.floweringHotDays ?? null,
+          waterStressKyStage: field.cropStand?.waterStressKyStage ?? null,
+          etDeficitFactor: field.cropStand?.etDeficitFactor ?? null,
           weedSeedbank: field.weedSeedbank ?? null,
           herbicideCarryover: field.herbicideCarryover ?? null,
           sprayApplications: field.sprayApplications ?? 0,
@@ -478,313 +537,7 @@ const getGridStatus: OrderedToolDefinition = {
   },
 };
 
-const variableRateApply: OrderedToolDefinition = {
-  order: 16.6,
-  tool: {
-    name: 'variable_rate_apply',
-    domain: 'field_work',
-    action: 'variable_rate',
-    phase: 'M/A/E',
-    description:
-      'Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].',
-    invoke: (state, args) => {
-      const input = asRecord(args);
-      const raw = input['zoneRates'] ?? input['zone_rates'] ?? input['items'];
-      if (!Array.isArray(raw) || raw.length === 0) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: { field: 'zoneRates', reason: 'zoneRates[] is required' },
-        };
-      }
-      if (raw.length > 25) {
-        return {
-          state,
-          code: 'BATCH_TOO_LARGE',
-          data: { count: raw.length, max: 25 },
-        };
-      }
-      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-      const field =
-        fieldId.length > 0
-          ? state.fields.find((field) => field.id === fieldId)
-          : undefined;
-      if (fieldId.length > 0 && field === undefined) {
-        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
-      }
-      const results: unknown[] = [];
-      // Approved per-zone plans collected for the mutation pass below.
-      const approved: {
-        fieldId: string;
-        zoneId: string;
-        productId: string;
-        ratePerAcre: number;
-        prescriptionIds: string[];
-      }[] = [];
-      for (const entry of raw) {
-        const rec =
-          entry !== null && typeof entry === 'object'
-            ? (entry as Record<string, unknown>)
-            : {};
-        const zoneId =
-          typeof rec['zoneId'] === 'string'
-            ? rec['zoneId']
-            : typeof rec['zone_id'] === 'string'
-              ? (rec['zone_id'] as string)
-              : '';
-        const productId =
-          typeof rec['productId'] === 'string'
-            ? rec['productId']
-            : typeof rec['product_id'] === 'string'
-              ? (rec['product_id'] as string)
-              : typeof rec['product'] === 'string'
-                ? (rec['product'] as string)
-                : '';
-        const rate =
-          typeof rec['ratePerAcre'] === 'number'
-            ? rec['ratePerAcre']
-            : typeof rec['rate_lb_ac'] === 'number'
-              ? (rec['rate_lb_ac'] as number)
-              : Number.NaN;
-        const scopeField =
-          field ??
-          state.fields.find((candidateField) =>
-            fieldZoneIds(candidateField).includes(zoneId),
-          );
-        if (zoneId.length === 0 || scopeField === undefined) {
-          results.push({
-            ok: false,
-            code: OBS_ERRORS.zoneNotFound,
-            zoneId,
-            reason: 'zone does not exist on the scoped field',
-          });
-          continue;
-        }
-        const zoneKnown = fieldZoneIds(scopeField).includes(zoneId);
-        if (!zoneKnown) {
-          results.push({
-            ok: false,
-            code: OBS_ERRORS.zoneNotFound,
-            zoneId,
-            fieldId: scopeField.id,
-          });
-          continue;
-        }
-        if (productId.length === 0 || !Number.isFinite(rate) || rate <= 0) {
-          results.push({
-            ok: false,
-            code: 'VALIDATION_ERROR',
-            zoneId,
-            reason: 'productId and positive ratePerAcre required',
-          });
-          continue;
-        }
-        const planned = (
-          (scopeField.prescriptions ?? []) as readonly {
-            id: string;
-            zoneId: string;
-            productId: string;
-          }[]
-        ).filter(
-          (prescription) =>
-            prescription.zoneId === zoneId &&
-            prescription.productId === productId,
-        );
-        approved.push({
-          fieldId: scopeField.id,
-          zoneId,
-          productId,
-          ratePerAcre: rate,
-          prescriptionIds: planned.map((plan) => plan.id),
-        });
-        results.push({
-          ok: true,
-          code: 'OK',
-          fieldId: scopeField.id,
-          zoneId,
-          productId,
-          ratePerAcre: rate,
-          prescriptionIds: planned.map((plan) => plan.id),
-          note:
-            planned.length > 0
-              ? 'matches planned E prescription; apply via fertilise_field for this zone'
-              : 'ad-hoc zone rate; no planned prescription matched',
-        });
-      }
-      const failed = results.filter(
-        (result) => (result as { ok?: boolean }).ok === false,
-      ).length;
-      if (approved.length === 0) {
-        return {
-          state,
-          code: 'OK',
-          data: { results, summary: { ok: results.length - failed, failed } },
-        };
-      }
-      // §I VRA mutation: persist approved plans + audit log, idempotently.
-      // Deterministic ids keyed by (field, zone, product) make replay a no-op:
-      // same rate/day reuses the prescription + log line instead of duplicating.
-      const { yearIndex, day } = state.clock;
-      const nextFields = state.fields.map((candidate) => {
-        const mine = approved.filter(
-          (candidateField) => candidateField.fieldId === candidate.id,
-        );
-        if (mine.length === 0) return candidate;
-        // Invariant-safe: prescriptions key to managementZones, so mirror
-        // realism zones when the legacy mirror is absent.
-        const zonesForMirror = (candidate.zones ?? []) as readonly {
-          readonly id: string;
-          readonly acres: number;
-          readonly cropId?: string;
-          readonly yieldPotentialPct?: number;
-        }[];
-        const managementZones =
-          candidate.managementZones !== undefined &&
-          candidate.managementZones.length > 0
-            ? candidate.managementZones
-            : zonesForMirror.map((mirrorZone) => ({
-                id: mirrorZone.id,
-                acres: mirrorZone.acres,
-                ...(mirrorZone.cropId === undefined
-                  ? {}
-                  : { cropId: mirrorZone.cropId }),
-                ...(mirrorZone.yieldPotentialPct === undefined
-                  ? {}
-                  : { yieldPotentialPct: mirrorZone.yieldPotentialPct }),
-              }));
-        const prescriptions = [...(candidate.prescriptions ?? [])];
-        const logs: Record<string, readonly ZoneApplicationLogEntry[]> = {};
-        for (const [zoneId, entries] of Object.entries(
-          candidate.zoneApplicationLogs ?? {},
-        )) {
-          logs[zoneId] = [...entries];
-        }
-        for (const plan of mine) {
-          const workOrderId = `VRA-${candidate.id}-${yearIndex}-${day}-${plan.zoneId}-${plan.productId}`;
-          const existingIdx = prescriptions.findIndex(
-            (prescription) =>
-              prescription.zoneId === plan.zoneId &&
-              prescription.productId === plan.productId,
-          );
-          if (existingIdx >= 0) {
-            const existing = prescriptions[existingIdx] as {
-              readonly id: string;
-              readonly zoneId: string;
-              readonly productId: string;
-              readonly ratePerAcre: number;
-              readonly unit: string;
-              readonly status: 'planned' | 'applied' | 'failed';
-              readonly appliedYearIndex?: number;
-              readonly appliedDay?: number;
-            };
-            const sameDayApplied =
-              existing.status === 'applied' &&
-              existing.appliedYearIndex === yearIndex &&
-              existing.appliedDay === day &&
-              existing.ratePerAcre === plan.ratePerAcre;
-            if (!sameDayApplied) {
-              prescriptions[existingIdx] = {
-                ...existing,
-                ratePerAcre: plan.ratePerAcre,
-                unit: 'lb/ac',
-                status: 'applied',
-                appliedYearIndex: yearIndex,
-                appliedDay: day,
-              };
-            }
-          } else if (
-            !prescriptions.some(
-              (prescription) =>
-                prescription.id === `RX-VRA-${plan.zoneId}-${plan.productId}`,
-            )
-          ) {
-            prescriptions.push({
-              id: `RX-VRA-${plan.zoneId}-${plan.productId}`,
-              zoneId: plan.zoneId,
-              productId: plan.productId,
-              ratePerAcre: plan.ratePerAcre,
-              unit: 'lb/ac',
-              status: 'applied',
-              appliedYearIndex: yearIndex,
-              appliedDay: day,
-            });
-          }
-          const prior = (logs[plan.zoneId] ?? []) as readonly {
-            readonly workOrderId: string;
-            readonly ratePerAcre: number;
-          }[];
-          const replay = prior.some(
-            (line) =>
-              line.workOrderId === workOrderId &&
-              line.ratePerAcre === plan.ratePerAcre,
-          );
-          if (!replay) {
-            const entry: ZoneApplicationLogEntry = {
-              zoneId: plan.zoneId,
-              fieldId: candidate.id,
-              workOrderId,
-              productId: plan.productId,
-              kind: 'fertilizer',
-              ratePerAcre: plan.ratePerAcre,
-              rateUnit: 'lb/ac',
-              yearIndex,
-              day,
-            };
-            logs[plan.zoneId] = [...(logs[plan.zoneId] ?? []), entry];
-          }
-        }
-        for (const plan of mine) {
-          const line = prescriptions.find(
-            (prescription) =>
-              prescription.zoneId === plan.zoneId &&
-              prescription.productId === plan.productId,
-          );
-          if (line !== undefined) plan.prescriptionIds = [line.id];
-        }
-        return {
-          ...candidate,
-          managementZones: managementZones.map((managementZone) => ({
-            ...managementZone,
-          })),
-          prescriptions,
-          zoneApplicationLogs: logs,
-        };
-      });
-      const applicationLog = approved.map((plan) => ({
-        fieldId: plan.fieldId,
-        zoneId: plan.zoneId,
-        workOrderId: `VRA-${plan.fieldId}-${yearIndex}-${day}-${plan.zoneId}-${plan.productId}`,
-        productId: plan.productId,
-        kind: 'fertilizer' as const,
-        ratePerAcre: plan.ratePerAcre,
-        rateUnit: 'lb/ac',
-        yearIndex,
-        day,
-      }));
-      const enriched = (results as Record<string, unknown>[]).map((row) => {
-        if ((row as { ok?: boolean }).ok !== true) return row;
-        const match = approved.find(
-          (candidateField) =>
-            candidateField.zoneId === (row as { zoneId?: string }).zoneId &&
-            candidateField.productId ===
-              (row as { productId?: string }).productId,
-        );
-        if (match === undefined) return row;
-        return { ...row, prescriptionIds: match.prescriptionIds };
-      });
-      return {
-        state: { ...state, fields: nextFields },
-        code: 'OK',
-        data: {
-          results: enriched,
-          summary: { ok: enriched.length - failed, failed },
-          mutated: true,
-          applicationLog,
-        },
-      };
-    },
-  },
-};
+import { variableRateApply } from './observability-variable-rate.ts';
 
 const getNavBreakdown: OrderedToolDefinition = {
   order: 6.6,
@@ -1233,6 +986,436 @@ const getSoilStatus: OrderedToolDefinition = {
   },
 };
 
+/** Current-day weather for a read, when the run seed is available. */
+function weatherForRead(
+  state: FarmState,
+  context: ToolInvocationContext | undefined,
+): ReturnType<typeof dailyWeather> | undefined {
+  if (context?.seed === undefined) return undefined;
+  try {
+    return dailyWeather(context.seed, state.clock.day);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Single field for a field-scoped read, or the first field as a default. */
+function readField(
+  state: FarmState,
+  fieldId: string,
+): FarmState['fields'][number] | undefined {
+  return fieldId.length === 0
+    ? state.fields[0]
+    : state.fields.find((field) => field.id === fieldId);
+}
+
+const getFieldMicroclimate: OrderedToolDefinition = {
+  order: 1.9,
+  tool: {
+    name: 'get_field_microclimate',
+    domain: 'observe',
+    action: 'get_field_microclimate',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return each field persisted microclimate profile, resolved location and local weather (rain/temperature/wind) versus the regional signal, plus the smoke/lightning work-window verdict. Accepts fieldId/field_id.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const fields =
+        fieldId.length === 0 ? state.fields : fieldList(state, input);
+      if (fieldId.length > 0 && fields.length === 0) {
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      }
+      const regional = weatherForRead(state, context);
+      const workWindow = assessWorkWindow(
+        state,
+        state.fields.some((field) => field.trafficable),
+      );
+      const rows = fields.map((field) => {
+        const profile = fieldWeatherProfileForField(field);
+        const local =
+          context?.seed === undefined
+            ? undefined
+            : weatherForField({
+                seed: context.seed,
+                ...(state.climate === undefined
+                  ? {}
+                  : { climate: state.climate }),
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                fieldId: field.id,
+                profile,
+              });
+        return {
+          fieldId: field.id,
+          profile,
+          rainMmLast24h:
+            (field as { rainMmLast24h?: number }).rainMmLast24h ?? 0,
+          rainMmLast48h:
+            (field as { rainMmLast48h?: number }).rainMmLast48h ?? 0,
+          seasonPrecipMm:
+            (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
+          localWeather:
+            local === undefined
+              ? null
+              : {
+                  tMinC: local.tMinC,
+                  tMaxC: local.tMaxC,
+                  precipMm: local.precipMm,
+                  windMs: local.windMs,
+                },
+          regionalPrecipMm: regional?.precipMm ?? null,
+          workWindow: {
+            spray: {
+              status: workWindow.spray.status,
+              code: workWindow.spray.code,
+            },
+            outdoor: {
+              status: workWindow.outdoor.status,
+              code: workWindow.outdoor.code,
+            },
+          },
+          enablingTool: 'manage_work_windows',
+        };
+      });
+      return { state, code: 'OK', data: { microclimates: rows } };
+    },
+  },
+};
+
+const getDrainageRisk: OrderedToolDefinition = {
+  order: 1.91,
+  tool: {
+    name: 'get_drainage_risk',
+    domain: 'observe',
+    action: 'get_drainage_risk',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return water-filled pore space, ponding, tile condition/blowout, effective drainage, waterway condition, blowout probability and waterway sediment loss for a field. Accepts fieldId/field_id.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const wx = weatherForRead(state, context);
+      const drainage = field.drainage;
+      const wfps = waterFilledPoreSpace(field.soil);
+      const rainMm = wx?.precipMm ?? 0;
+      const blowoutProbability =
+        drainage?.tileInstalled === true
+          ? tileBlowoutProbability({
+              rainMm,
+              slopePct: 0,
+              ...(drainage.tileCondition === undefined
+                ? {}
+                : { tileCondition: drainage.tileCondition }),
+              ...(drainage.outletBlocked === undefined
+                ? {}
+                : { outletBlocked: drainage.outletBlocked }),
+            })
+          : 0;
+      const sedimentLossKgHa =
+        drainage === undefined
+          ? 0
+          : waterwaySedimentLossForField({
+              field: drainage,
+              runoffMm: rainMm,
+              slopePct: 0,
+            });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          waterFilledPoreSpace: Math.round(wfps * 1000) / 1000,
+          pondDepthMm: Math.round(Math.max(0, wfps - 0.85) * 100) / 10,
+          tileInstalled: drainage?.tileInstalled ?? false,
+          tileBlowout: drainage?.tileBlowout ?? false,
+          tileConditionPct: Math.round((drainage?.tileCondition ?? 1) * 100),
+          effectiveDrainageMmPerDay:
+            drainage === undefined
+              ? 0
+              : Math.round(
+                  effectiveDrainageCoefficientMmPerDay(drainage) * 10,
+                ) / 10,
+          waterwayConditionPct: Math.round(
+            (drainage?.waterwayCondition ?? 1) * 100,
+          ),
+          blowoutProbability: Math.round(blowoutProbability * 1000) / 1000,
+          sedimentLossKgHa,
+          trafficabilityReason: soilTrafficabilityReason(field.soil),
+          enablingTool:
+            drainage?.tileInstalled === true ? 'repair_tile' : 'install_tile',
+        },
+      };
+    },
+  },
+};
+
+const getErosionStatus: OrderedToolDefinition = {
+  order: 1.92,
+  tool: {
+    name: 'get_erosion_status',
+    domain: 'observe',
+    action: 'get_erosion_status',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return season soil loss, phosphorus/potassium runoff and waterway sediment for a field, with the cover-management lever. Accepts fieldId/field_id.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const wx = weatherForRead(state, context);
+      const runoff = phosphorusPotassiumRunoffKgHa({
+        phosphorusKgHa: field.soil.phosphorusKgHa,
+        potassiumKgHa: field.soil.potassiumKgHa,
+        precipMm: wx?.precipMm ?? 0,
+        slopePct: 0,
+        coverPct: (field.residueKgHa ?? 0) > 0 ? 60 : 0,
+      });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          erosionLossKgHa: field.erosionLossKgHa ?? 0,
+          soilLostKgHa: field.cropStand?.soilLostKgHa ?? 0,
+          runoffPKgHa: Math.round(runoff.phosphorusKgHa * 100) / 100,
+          runoffKKgHa: Math.round(runoff.potassiumKgHa * 100) / 100,
+          waterwayConditionPct: Math.round(
+            (field.drainage?.waterwayCondition ?? 1) * 100,
+          ),
+          enablingTool: 'get_soil_report',
+        },
+      };
+    },
+  },
+};
+
+const getNutrientStatus: OrderedToolDefinition = {
+  order: 1.93,
+  tool: {
+    name: 'get_nutrient_status',
+    domain: 'observe',
+    action: 'get_nutrient_status',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return soil N/P/K pools, pH and lime status, and sufficiency rows for a field. Accepts fieldId/field_id and optional growthStageAtApplication.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const growthStage =
+        typeof input['growthStageAtApplication'] === 'string'
+          ? input['growthStageAtApplication']
+          : null;
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          soil: {
+            nitrogenKgHa: field.soil.nitrogenKgHa,
+            phosphorusKgHa: field.soil.phosphorusKgHa,
+            potassiumKgHa: field.soil.potassiumKgHa,
+            ph: field.soil.ph,
+          },
+          limeStatus: field.lime?.status ?? 'none',
+          stoneLoad: field.stoneLoad ?? 0,
+          compaction: field.compaction ?? 0,
+          growthStageAtApplication: growthStage,
+          sufficiency: {
+            nitrogen: 'see get_corn_mrtn_n_rate_band for a calibrated band',
+            phosphorus:
+              field.soil.phosphorusKgHa >= 12 ? 'excessive' : 'adequate',
+            potassium:
+              field.soil.potassiumKgHa >= 90 ? 'excessive' : 'adequate',
+          },
+          enablingTool: 'fertilise_field',
+        },
+      };
+    },
+  },
+};
+
+const getNitrogenBalance: OrderedToolDefinition = {
+  order: 1.94,
+  tool: {
+    name: 'get_nitrogen_balance',
+    domain: 'observe',
+    action: 'get_nitrogen_balance',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return a field current-day nitrogen balance: soil nitrate pool, mineralization and denitrification fluxes, and the water-filled pore space gate. Accepts fieldId/field_id.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const wfps = waterFilledPoreSpace(field.soil);
+      const nitrate = field.soil.nitrateNitrogenKgHa ?? field.soil.nitrogenKgHa;
+      const denitrification = dailyDenitrificationLossKgHa({
+        nitrateNitrogenKgHa: Math.max(0, nitrate),
+        soilTemperatureC: field.soil.temperatureC,
+        waterFilledPoreSpace: wfps,
+      });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          soilNitrateKgHa: nitrate,
+          waterFilledPoreSpace: Math.round(wfps * 1000) / 1000,
+          denitrificationKgHaToday: Math.round(denitrification * 1000) / 1000,
+          anaerobicGateOpen: wfps > 0.6,
+          seasonPrecipMm:
+            (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
+          enablingTool: 'get_nutrient_status',
+        },
+      };
+    },
+  },
+};
+
+const getReplantAdvice: OrderedToolDefinition = {
+  order: 1.95,
+  tool: {
+    name: 'get_replant_advice',
+    domain: 'observe',
+    action: 'get_replant_advice',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return crusting emergence loss, population versus replant trigger and season feasibility for a stand. Accepts fieldId/field_id, crop and plantingDay.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const stand = field.cropStand;
+      const cropArg =
+        stringArgAny(input, 'crop', 'cropId', 'crop_id') || stand?.cropId;
+      const cropId = cropArg as keyof typeof REPLANT_TRIGGERS;
+      const supported = Object.hasOwn(REPLANT_TRIGGERS, cropId);
+      const plantingDayRaw = numberArg(input, 'plantingDay', NaN);
+      const plantingDay = Number.isFinite(plantingDayRaw)
+        ? plantingDayRaw
+        : (stand?.plantingDay ?? NaN);
+      const plants = stand?.emergedPlantsPerAcre;
+      const trigger =
+        supported && Number.isFinite(plants ?? NaN)
+          ? replantTriggered(cropId, plants as number, plantingDay)
+          : false;
+      const crustLoss = crustingEmergenceLossFraction(
+        (field as { rainMmLast48h?: number }).rainMmLast48h ??
+          stand?.crustRain48hMm ??
+          0,
+        field.soil.texture,
+      );
+      const feasible =
+        stand === undefined
+          ? false
+          : replantFeasible({
+              remainingSeasonGdd: Math.max(0, 365 - state.clock.day) * 12,
+              cropGddToMaturity: stand.gddTarget,
+            });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          cropId: supported ? cropId : null,
+          plantingDay: Number.isFinite(plantingDay) ? plantingDay : null,
+          emergedPlantsPerAcre: plants ?? null,
+          targetPlantsPerAcre: supported
+            ? REPLANT_TRIGGERS[cropId].targetPlantsPerAcre
+            : null,
+          crustLossPct:
+            stand?.crustLossPct ?? Math.round(crustLoss * 1000) / 10,
+          replantRecommended:
+            stand?.replantRecommended ?? (trigger && feasible),
+          replantFeasible: feasible,
+          enablingTool: 'plant',
+        },
+      };
+    },
+  },
+};
+
+const getSprayStopStatus: OrderedToolDefinition = {
+  order: 1.96,
+  tool: {
+    name: 'get_spray_stop_status',
+    domain: 'observe',
+    action: 'get_spray_stop_status',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id and an optional stopRule with windKphMax/rainRisk.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const field = readField(state, fieldId);
+      if (field === undefined)
+        return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const workWindow = assessWorkWindow(state, field.trafficable);
+      const raw = input['stopRule'] ?? input['stop_rule'];
+      const rule =
+        raw !== null && typeof raw === 'object'
+          ? (raw as Record<string, unknown>)
+          : undefined;
+      const stopRule = {
+        ...(typeof rule?.['windKphMax'] === 'number'
+          ? { windKphMax: rule['windKphMax'] }
+          : {}),
+        ...(typeof rule?.['rainRisk'] === 'number'
+          ? { rainRisk: rule['rainRisk'] }
+          : {}),
+      };
+      const breach =
+        context?.seed === undefined
+          ? { breached: false, reasons: [] as readonly string[] }
+          : sprayStopBreach({
+              effectData: { stopRule } as never,
+              weather: weatherForSprayStop({
+                seed: context.seed,
+                fieldId: field.id,
+                day: state.clock.day,
+              }),
+            });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          fieldId: field.id,
+          workWindow: {
+            spray: {
+              status: workWindow.spray.status,
+              code: workWindow.spray.code,
+              enablingTool: workWindow.spray.enablingTool,
+            },
+          },
+          stopRule: formatSprayStopRule(stopRule as never),
+          breach,
+          enablingTool: breach.breached ? 'manage_work_windows' : 'spray_field',
+        },
+      };
+    },
+  },
+};
+
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
@@ -1246,4 +1429,11 @@ export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   milkTest,
   getCropGuide,
   getMaltingNGuidance,
+  getFieldMicroclimate,
+  getDrainageRisk,
+  getErosionStatus,
+  getNutrientStatus,
+  getNitrogenBalance,
+  getReplantAdvice,
+  getSprayStopStatus,
 ];

@@ -20,7 +20,7 @@ Scope is narrow: validity/security evidence, the tool boundary, the four-phase c
 
 ## Grounding documents (read-only for this audit)
 
-`README.md`; `lat.md/validity.md#Independent verifiers`, `lat.md/validity-evidence.md#Capabilities and disclosure`, `lat.md/public-api.md#Tool envelopes`, `lat.md/design-decisions.md#Gameability resistance`; plus the rest of the non-test `lat.md/` docs. The key architectural claims are:
+`README.md`; `lat.md/validity.md#Independent verifiers`, `lat.md/validity-evidence.md#Capabilities and disclosure`, `lat.md/public-api.md#Tool envelopes`, `lat.md/design-decisions.md#Gameability resistance`; plus the rest of the non-test `lat.md/` docs. Key architectural claims:
 
 - Gates must *recompute* evidence, not trust supplied booleans (`lat.md/validity.md#Independent verifiers`).
 - Publication requires collected artifacts, not prose (`lat.md/design-decisions.md#Evidence over claims`).
@@ -39,4 +39,4 @@ All probes were run with Bun 1.4.4 through the public tool surface / scripts on 
 
 ## Headline result
 
-The 365-day tool loop works (P2/P4). The V9 security record does **not** prove what the docs claim: the self-check headline uses a bare `declaredToolsOnly: true` stub (P0), secret scanning is never given real values or public payloads in any production caller (P2 stage 5), the declared/exposed comparison is a tautology because both lists derive from `providerVisibleTools()` (P2 stage 2–3), the seed-disclosure and prompt-parity helpers have no release caller, and the release workflow never runs the validity gates at all. See [findings-and-fixes.md](findings-and-fixes.md).
+The 365-day tool loop works (P2/P4). The V9 security record does **not** prove what the docs claim: the self-check headline uses a bare `declaredToolsOnly: true` stub (P0), secret scanning is never given real values or public payloads in any production caller (P2 stage 5), the declared/exposed comparison is a tautology because both lists derive from `providerVisibleTools()` (P2 stages 2–3), the seed-disclosure and prompt-parity helpers have no release caller, and the release workflow never runs the validity gates at all. See [findings-and-fixes.md](findings-and-fixes.md).

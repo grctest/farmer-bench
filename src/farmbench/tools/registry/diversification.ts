@@ -9,12 +9,15 @@ import {
   ENERGY_TECHNOLOGIES,
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
+  energySeasonSolarMjTotal,
   hostAgritourism,
   isAgritourismOffering,
   isEnergyTechnology,
   settleBiogasRevenue,
   settleEnergyContracts,
 } from '../../engine/diversified-enterprises.ts';
+import { postLedgerEntry } from '../../engine/ledger.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -107,8 +110,24 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.',
-      invoke: (state) => {
-        const result = settleEnergyContracts(state, state.clock);
+      invoke: (state, args) => {
+        const seed = stringArgAny(asRecord(args), 'seed') || 'farmbench';
+        const seasonSolarMj = energySeasonSolarMjTotal(
+          state.clock.day,
+          (day) => {
+            try {
+              return weatherForRunDay({
+                seed,
+                climate: state.climate,
+                yearIndex: state.clock.yearIndex,
+                day,
+              }).solarMj;
+            } catch {
+              return Number.NaN;
+            }
+          },
+        );
+        const result = settleEnergyContracts(state, state.clock, seasonSolarMj);
         return result.ok
           ? {
               state: result.state,
@@ -209,7 +228,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_enterprise_status',
       phase: '*',
       description:
-        'Report agritourism events, energy sites with conversion and annual revenue, digesters, and the published offering catalogue.',
+        'Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.',
       invoke: (state) => ({
         state,
         code: 'OK',
@@ -218,6 +237,17 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             events: [],
             energySites: [],
             digesters: [],
+          },
+          apiary: {
+            colonies: state.apiary.length,
+            liveColonies: state.apiary.filter(
+              (hive) => hive.colony.population > 0,
+            ).length,
+            seams: state.apiarySeams?.length ?? 0,
+            contracts: (state.apiaryContracts ?? []).map((contract) => ({
+              id: contract.id,
+              status: contract.status,
+            })),
           },
           energyEconomics: Object.fromEntries(
             ENERGY_TECHNOLOGIES.map((technology) => [
@@ -300,9 +330,34 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           const removedIds = new Set(
             diversified.energySites.map((site) => site.id),
           );
+          const liabilityCents = diversified.energySites.reduce(
+            (total, site) => total + site.decommissionLiabilityCents,
+            0,
+          );
+          const ledger =
+            liabilityCents > 0
+              ? postLedgerEntry(
+                  state.ledger,
+                  state.clock,
+                  'Release energy decommission liability on divestiture',
+                  [
+                    {
+                      accountId: 'accounts_payable',
+                      direction: 'debit',
+                      amountCents: liabilityCents,
+                    },
+                    {
+                      accountId: 'other_income',
+                      direction: 'credit',
+                      amountCents: liabilityCents,
+                    },
+                  ],
+                )
+              : state.ledger;
           return {
             state: {
               ...state,
+              ledger,
               structures: state.structures.filter(
                 (structure) => !removedIds.has(structure.id),
               ),
@@ -318,7 +373,11 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               },
             },
             code: 'OK',
-            data: { target, retired: removedIds.size },
+            data: {
+              target,
+              retired: removedIds.size,
+              releasedDecommissionLiabilityCents: liabilityCents,
+            },
           };
         }
         if (target === 'digester') {

@@ -1,0 +1,39 @@
+# Spot-sale anti-mint farmer — agentic readiness audit
+
+This folder audits whether an agent playing **one narrow sales lens** — never send a price, take the engine's spot quote, and prove that cash rose by exactly that quote minus friction — can run a caller-safe sale through FarmBench's public tool surface over a 365-day season. The persona lists graded lots, reads the buyer bid, invokes `sell_spot` with identifiers and quantity only, and reconciles cash, inventory and NAV. It does not forward-contract, ticket at an elevator, or run processing. The question is not broad profitability but whether engine-quoted sale proceeds are reachable, observable and real without any path to mint cash.
+
+## Scope and method
+
+- Grounded in `README.md` and the non-test `lat.md` topic docs, especially [[lat.md/events-markets#Markets and prices]], [[lat.md/events-markets#Market report rhythm]], [[lat.md/marketing-channels]], [[lat.md/compliance-trade]], plus the core docs [[lat.md/validity]], [[lat.md/validity-evidence#Baselines]], [[lat.md/catalog-domains]], [[lat.md/tool-catalog#Markets and logistics]], [[lat.md/tool-domains#Schema fallbacks]], [[lat.md/agent-readiness]], [[lat.md/simulation#Phase clock]]. No test, cache, plan or deferred docs were read.
+- Traced every section-4 symbol to its real definition and **all** callers in `src/` and `tests/`: `sellSpotLot`, `sell_spot`, `counterpartySalePriceCents`, `PRODUCT_PRICE_ARGS`, `spotSaleFrictionCents`, `buildObservation`, `input-schema-fallbacks.*`, plus `settledLotPriceCents`, `gradeDiscountFromPriceCents`, `recordSaleReputation`, `cashBidCents`, `sellFinishedGoodLot`, `visibleProfitOpportunities`. Dispatcher registration/routing, generated schemas, work-order-free settlement, ledger/NAV/buyer-standing effects and simulation price stepping were checked directly in source.
+- One fixed-seed probe was attempted. The `EIO reading src/farmbench/core/rng.ts` failure anticipated by the brief did **not** occur here: `bun run farmbench run --seed 1` completed the no-op driver over 1460 steps (`finalHash 21cf24d5c9e9879c2f532dc00492668aee4966954d0a8b2311aa64dcece62015`, `navCents 20052656`). It does not call `sell_spot`, so sale evidence rests on source-verified caller chains plus the committed `docs/reference/scripted-year-baseline.json`. No live model provider was invoked.
+
+## Verdict
+
+**Partly agent-ready.** The core anti-mint chain is genuinely live and settles real state: `sell_spot` rejects a caller `priceCents`, derives the price from market state plus state-backed buyer reputation (`counterpartySalePriceCents`), floors it with the grade-adjusted lot value (`settledLotPriceCents`), debits the exact lot, posts a balanced cash/crop-sales ledger, deducts `spotSaleFrictionCents` from cash, and moves buyer reputation and delivery standing. But four agentic gaps remain: the generated `sell_spot` schema still **advertises** the very `priceCents` field the handler rejects (and the rejection names no enabling tool); no read tool returns the authoritative quote the sale will pay, so pre-sale reconciliation is impossible; `buildObservation` exposes no saleable lot, grade or bid view and no `sell_spot` opportunity; and the engine primitive `sellSpotLot` accepts any positive caller price, making anti-mint a tool-layer convention rather than an engine invariant.
+
+## Document index
+
+| Stage | Document | One-line status |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Lot IDs and prices are reachable via reads, but the observation has no lot/grade/bid view or `sell_spot` opportunity. |
+| 2. Tool exposure | [stage-2-tool-exposure.md](stage-2-tool-exposure.md) | `sell_spot` is registered, dispatched and callable; fixed-seed no-op probe completed but did not sell. |
+| 3. Parameter rejection | [stage-3-parameter-rejection.md](stage-3-parameter-rejection.md) | Handler rejects `priceCents`, but the generated schema advertises it and the error names no enabling tool. |
+| 4. Engine quote | [stage-4-engine-quote.md](stage-4-engine-quote.md) | Market + reputation + grade quote is real and caps lot book value; no read tool exposes the exact paid quote. |
+| 5. Friction | [stage-5-friction.md](stage-5-friction.md) | Spread + fee + slippage are posted to the ledger and deducted from cash, not merely displayed. |
+| 6. Livestock price aliases | [stage-6-livestock-price-aliases.md](stage-6-livestock-price-aliases.md) | `PRODUCT_PRICE_ARGS` rejects caller product prices; sibling sale tools merely ignore them. |
+| 7. No-mint invariant | [stage-7-no-mint-invariant.md](stage-7-no-mint-invariant.md) | Ledger cash equals finance cash every tick; `sellSpotLot` itself remains caller-price-capable. |
+| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Scripted driver sells with IDs+qty only; committed seed-1/2/3 years are profitable with one harvested lot. |
+| Fixes | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked F-01…F-08 with exact file/symbol fixes and fix order. |
+
+## Cross-cutting facts
+
+- Four phases × 365 days = 1460 ticks (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`); the seed-1 no-op probe ran exactly 1460 steps. [[lat.md/simulation#Phase clock]]
+- `sell_spot` is registered in `src/farmbench/tools/registry/markets.ts#marketsToolEntries:156-160` (phase `E`), spread into `TOOL_REGISTRY` at `src/farmbench/tools/registry.ts:63,109-120`, and reached by `findTool` → `validateToolArgs` → `tool.invoke` at `src/farmbench/runner/dispatcher.ts:937,1161,1308`. [[lat.md/tool-domains#Registry groups]]
+- The handler rejects `priceCents` at `src/farmbench/tools/registry/markets.ts:185-194` (`code: 'INVALID_SALE'`, `reason: 'spot price is engine-controlled'`), while the generated schema includes `priceCents` via `src/farmbench/tools/input-schema-fallbacks.ts:329` and `:375-383`, assembled at `src/farmbench/tools/registry.ts:234-247,371-407`. [[lat.md/tool-domains#Schema fallbacks]]
+- The paid quote is `counterpartySalePriceCents` (`src/farmbench/engine/market-system.ts:814-832`) = market price × state-backed reputation multiplier (`src/farmbench/engine/reputation.ts:60-64,94-100`), then `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:109-192`) grades/floors it; `sell_spot` uses it at `markets.ts:201-210,440-480`. [[lat.md/events-markets#Markets and prices]]
+- `sellSpotLot` (`src/farmbench/engine/markets.ts:376-502`) is a live settlement primitive with production callers in `markets.ts:126,529,1005`, `logistics.ts:858`, `market-channels.ts:549`, `advanced-systems.ts:529`, `perennial-blocks.ts:485`, `marketing-contracts.ts:788`; it debits inventory, posts a balanced ledger and sets cash/receivables.
+- Friction is real: `spotSaleFrictionCents` (`src/farmbench/engine/transaction-friction.ts:312-337`, fee 20 bps at `:290`, slippage 5 bps at `:296`) is posted as a `marketing` debit / `cash` credit and cash is recomputed from the ledger at `src/farmbench/tools/registry/markets.ts:544-578`. [[lat.md/finance#Ledger]]
+- Buyer effects are real: `recordSaleReputation` (`src/farmbench/engine/reputation.ts:154-161`) is called at `markets.ts:539`, and delivery-miss standing is written at `markets.ts:632-653`.
+- No-mint guard: `assertLedger` requires `accountBalanceCents(ledger,'cash') === finance.cashCents` on every tick/snapshot (`src/farmbench/engine/state/invariants.ts:696-701`); `computeNav` folds `state.finance.cashCents` into NAV (`src/farmbench/engine/scoring.ts:372,476-482`). [[lat.md/invariants]]
+- Artifact: `docs/reference/scripted-year-baseline.json:14-45` records seeds 1/2/3 profitCents 435967 / 1521078 / 1860325, all `profitable:true`, one harvested lot; the scripted driver calls `sell_spot` with `lotId`, `crop`, `quantity`, `scheduleHaul` only (`src/farmbench/runner/scripted.ts:604-609`). [[lat.md/validity-evidence#Baselines]]

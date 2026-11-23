@@ -12,8 +12,8 @@ import {
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ENROLMENT_DEADLINE_DAY,
-  fsaEligibility,
   filedProgramDocuments,
+  fsaEligibility,
   normalizeProgramId,
   parseAcreageReportKey,
   programDocFiledKey,
@@ -781,7 +781,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: {
               programId,
-              reason: 'a known programId or non-empty requiredDocuments is required',
+              reason:
+                'a known programId or non-empty requiredDocuments is required',
             },
           };
         }

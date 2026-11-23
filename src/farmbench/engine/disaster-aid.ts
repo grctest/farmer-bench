@@ -47,6 +47,72 @@ export const DISASTER_AID_DOCUMENT_IDS = [
 /** Provisional reimbursement lag in days. */
 export const DISASTER_AID_LAG_DAYS = 45;
 
+/** Documents the aid program requires for every claim. */
+export const REQUIRED_AID_DOCUMENTS: readonly string[] = [
+  ...DISASTER_AID_DOCUMENT_IDS,
+];
+
+/** A state-backed filing that anchors a claim to a real reported loss. */
+export interface AidFiling {
+  readonly eventId: string;
+  readonly yearIndex: number;
+  readonly lossDay: number;
+  readonly acres: number;
+  readonly documents: readonly string[];
+}
+
+type AidFilingState = FarmState & {
+  readonly extendedSystems?: FarmState['extendedSystems'] & {
+    readonly aidFilings?: readonly AidFiling[];
+  };
+};
+
+/** Reads the state-backed filings for an event, defensively. */
+export function aidFilingFor(
+  state: FarmState,
+  eventId: string,
+  yearIndex: number,
+): AidFiling | undefined {
+  const filings = (state as AidFilingState).extendedSystems?.aidFilings;
+  return filings?.find(
+    (filing) => filing.eventId === eventId && filing.yearIndex === yearIndex,
+  );
+}
+
+/** Records a state-backed aid filing (bounded to 24 entries). */
+export function recordAidFiling(
+  state: FarmState,
+  filing: AidFiling,
+): FarmState {
+  const extended = (state as AidFilingState).extendedSystems;
+  const existing = extended?.aidFilings ?? [];
+  const filings = [
+    ...existing.filter(
+      (entry) =>
+        !(
+          entry.eventId === filing.eventId &&
+          entry.yearIndex === filing.yearIndex
+        ),
+    ),
+    filing,
+  ].slice(-24);
+  return {
+    ...state,
+    extendedSystems: { ...(extended ?? {}), aidFilings: filings },
+  } as FarmState;
+}
+
+/** Maximum acres that exist on the farm, derived from field state. */
+export function farmAcreageForAid(state: FarmState): number {
+  return state.fields.reduce(
+    (total, field) =>
+      total +
+      Math.max(0, field.acres ?? 0) +
+      Math.max(0, field.pastureAcres ?? 0),
+    0,
+  );
+}
+
 /** Structured input for a feed or grazing disaster-aid claim. */
 export interface DisasterAidInput {
   readonly kind: DisasterAidKind;
@@ -67,7 +133,9 @@ export interface DisasterAidDecision {
     | 'UNLINKED_EVENT'
     | 'LATE_NOTICE'
     | 'MISSING_DOCUMENT'
+    | 'UNVERIFIED_DOCUMENT'
     | 'INVALID_ACRES'
+    | 'INVALID_LOSS'
     | 'FUNDS_EXHAUSTED';
   readonly paymentCents: number;
   readonly poolRemainingCents: number;
@@ -139,10 +207,37 @@ export function evaluateDisasterAid(
       dueDay: input.reportedDay,
     };
   }
+  // A filed claim must agree with the state-backed record: caller-supplied
+  // documents, loss day and acres are hints, never the source of truth.
+  const filing = aidFilingFor(state, input.eventId, state.clock.yearIndex);
+  if (filing !== undefined) {
+    const unfiled = filing.documents.filter(
+      (documentId) => !input.filedDocuments.includes(documentId),
+    );
+    if (unfiled.length > 0) {
+      return {
+        eligible: false,
+        code: 'UNVERIFIED_DOCUMENT',
+        paymentCents: 0,
+        poolRemainingCents,
+        dueDay: input.reportedDay,
+      };
+    }
+    if (filing.lossDay !== input.lossDay || input.acres > filing.acres) {
+      return {
+        eligible: false,
+        code: 'INVALID_LOSS',
+        paymentCents: 0,
+        poolRemainingCents,
+        dueDay: input.reportedDay,
+      };
+    }
+  }
   if (
     !Number.isFinite(input.acres) ||
     input.acres <= 0 ||
-    (input.maxAcres !== undefined && input.acres > input.maxAcres)
+    (input.maxAcres !== undefined && input.acres > input.maxAcres) ||
+    input.acres > farmAcreageForAid(state)
   ) {
     return {
       eligible: false,
@@ -170,6 +265,6 @@ export function evaluateDisasterAid(
     code: 'OK',
     paymentCents,
     poolRemainingCents: poolRemainingCents - paymentCents,
-    dueDay: input.reportedDay + DISASTER_AID_LAG_DAYS,
+    dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS),
   };
 }

@@ -8,7 +8,7 @@ Weather is the largest exogenous input: it gates fieldwork, shapes yield, and in
 
 Seeded daily weather produces temperature, precipitation, humidity, wind, and degree days.
 
-[[src/farmbench/engine/weather.ts#DailyWeather]] is the daily record and [[src/farmbench/engine/weather.ts#dailyWeather]] generates it by seed and day. [[src/farmbench/engine/weather.ts#relativeHumidityForDay]] derives humidity, and [[src/farmbench/engine/weather.ts#weatherMonthForRunDay]] maps the run calendar to weather months. [[src/farmbench/engine/weather.ts#weatherForRunDay]] is the day lookup, [[src/farmbench/engine/weather.ts#validateDailyWeather]] rejects out-of-range values, and [[src/farmbench/engine/weather.ts#NEUTRAL_RELATIVE_HUMIDITY_PCT]] is the drydown reference checked by [[src/farmbench/engine/weather.ts#validateRelativeHumidityPct]]. The calibrated Ames anchor, seasonal wet/dry Markov transitions and precipitation Gamma bands are in [[src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR]], [[src/farmbench/engine/calibrated-weather.ts#WET_DRY_MARKOV]] and [[src/farmbench/engine/calibrated-weather.ts#PRECIPITATION_GAMMA]], with whiplash suppression by [[src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence]].
+[[src/farmbench/engine/weather.ts#DailyWeather]] is the daily record and [[src/farmbench/engine/weather.ts#dailyWeather]] generates it by seed and day. [[src/farmbench/engine/weather.ts#relativeHumidityForDay]] derives humidity, and [[src/farmbench/engine/weather.ts#weatherMonthForRunDay]] maps the run calendar to weather months. [[src/farmbench/engine/weather.ts#weatherForRunDay]] is the day lookup, [[src/farmbench/engine/weather.ts#validateDailyWeather]] rejects out-of-range values, and [[src/farmbench/engine/weather.ts#NEUTRAL_RELATIVE_HUMIDITY_PCT]] is the drydown reference checked by [[src/farmbench/engine/weather.ts#validateRelativeHumidityPct]]. The calibrated Ames anchor, seasonal wet/dry Markov transitions and precipitation Gamma bands in [[src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR]], [[src/farmbench/engine/calibrated-weather.ts#WET_DRY_MARKOV]] and [[src/farmbench/engine/calibrated-weather.ts#PRECIPITATION_GAMMA]] now drive the live generator, with whiplash suppression by [[src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence]]; year zero reports a real regime instead of `neutral`.
 
 ## Forecasts
 
@@ -30,6 +30,6 @@ Multi-year climate regimes shift baseline weather and are catalog-backed for rea
 
 ## Work windows
 
-Seeded smoke and lightning day flags are cached in an optional seam and exposed as a consolidated work-window read.
+Seeded smoke and lightning day flags are cached in a default-enabled seam and exposed as a consolidated work-window read.
 
 [[src/farmbench/engine/work-windows.ts#workWindowForDay]] derives flags on the isolated `weather.ops` stream; [[src/farmbench/engine/work-windows.ts#advanceWorkWindowNight]] caches them, and [[src/farmbench/engine/work-windows.ts#assessWorkWindow]] combines smoke, lightning and field trafficability into spray/harvest/outdoor statuses. [[src/farmbench/engine/work-windows.ts#workWindowAlerts]] feeds [[src/farmbench/engine/observe.ts#buildObservation]] and the `manage_work_windows` tool is in [[src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries]].

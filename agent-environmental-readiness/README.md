@@ -4,6 +4,8 @@ This directory holds 55 independent agentic-readiness audits, one per prompt in 
 
 ## Verdict at a glance
 
+> Post-audit update: the gaps below have since been addressed by the parallel implementation wave described in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md); the verdict table records the original audit findings, not the current shipped state.
+
 Of 55 environmental lenses, **0 are fully agent-ready**, **5 are partially agent-ready**, and **50 are not agent-ready**. The recurring pattern is that calibrated effect curves are present in source but unwired into the running season, the live weather signal is too weak or forced neutral to trigger them, the state is not surfaced through tools/observations, and no fixed-seed year rewards the strategy (every reference seed loses roughly $49k–$56k, with no counterfactual driver). These audits document the gaps as their primary result, not as prompt failures.
 
 ## Rain, water, soil and nutrients

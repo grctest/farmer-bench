@@ -415,6 +415,46 @@ export function evaluateVerificationCheck(input: {
   };
 }
 
+/** One operations-log fact a practice-evidence check can inspect. */
+export interface PracticeEvidenceRecord {
+  readonly action: string;
+  readonly targetId?: string;
+  readonly filedByAgent: boolean;
+}
+
+/**
+ * Checks that a claimed stewardship practice is backed by agent-filed
+ * operations-log records on the inspected field. Used by ecosystem-credit
+ * verification so a paper claim cannot earn credits.
+ */
+export function evaluatePracticeEvidence(input: {
+  readonly fieldId: string;
+  readonly practice: string;
+  readonly requiredActions: readonly string[];
+  readonly filedActions: readonly PracticeEvidenceRecord[];
+}): VerificationOutcome {
+  const reasons: string[] = [];
+  const relevant = input.filedActions.filter(
+    (entry) =>
+      entry.filedByAgent &&
+      entry.targetId === input.fieldId &&
+      input.requiredActions.includes(entry.action),
+  );
+  if (relevant.length === 0) {
+    reasons.push(`no_filed_practice:${input.practice}`);
+  }
+  for (const required of input.requiredActions) {
+    if (!relevant.some((entry) => entry.action === required)) {
+      reasons.push(`missing_practice_action:${required}`);
+    }
+  }
+  return {
+    finding: reasons.length === 0 ? 'PASS' : 'ISSUE_FOUND',
+    reasons,
+    reworkHours: reasons.length === 0 ? 0 : 1,
+  };
+}
+
 /**
  * Uncalibrated-routine finding for a check kind, or null when the check is a
  * standalone audit with no calibration regime behind it.

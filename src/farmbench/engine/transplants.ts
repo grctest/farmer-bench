@@ -237,8 +237,7 @@ export function transplantAlerts(state: FarmState): readonly {
   const now = absoluteDay(state.clock.yearIndex, state.clock.day);
   return batches(state)
     .filter(
-      (batch) =>
-        now >= absoluteDay(batch.readyYearIndex, batch.readyDay) - 3,
+      (batch) => now >= absoluteDay(batch.readyYearIndex, batch.readyDay) - 3,
     )
     .map((batch) => {
       const through = absoluteDay(

@@ -9,20 +9,23 @@ import {
 } from '../../../src/farmbench/engine/events.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
-  createLeaseAgreement,
-  renewLeasesOnNoticeDay,
-  settleDueCropShare,
-} from '../../../src/farmbench/engine/lease-engine.ts';
-import {
   advanceLandEnterpriseNight,
   enrollLandEnterprise,
   honourLandEnterpriseDuty,
   publishedLandEnterpriseBands,
 } from '../../../src/farmbench/engine/land-enterprises.ts';
-import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  createLeaseAgreement,
+  renewLeasesOnNoticeDay,
+  settleDueCropShare,
+} from '../../../src/farmbench/engine/lease-engine.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { specialtySkillFactor, rollWorkerReliabilityNight } from '../../../src/farmbench/engine/task-assignments.ts';
+import {
+  rollWorkerReliabilityNight,
+  specialtySkillFactor,
+} from '../../../src/farmbench/engine/task-assignments.ts';
 import { delegationQuality } from '../../../src/farmbench/engine/worker-performance.ts';
 import {
   createSession,
@@ -36,8 +39,10 @@ function base(): FarmState {
 }
 
 function rentDebits(state: FarmState): number {
-  return state.ledger.accounts.find((account) => account.accountId === 'rent')
-    ?.debitsCents ?? 0;
+  return (
+    state.ledger.accounts.find((account) => account.accountId === 'rent')
+      ?.debitsCents ?? 0
+  );
 }
 
 describe('v3 lease settlement fixes', () => {
@@ -81,7 +86,9 @@ describe('v3 lease settlement fixes', () => {
   });
 
   test('an AUM grazing lease materialises a grazable field and parcel', async () => {
-    const session = createSession(await createRun({ seed: 'v3-grazing-asset' }));
+    const session = createSession(
+      await createRun({ seed: 'v3-grazing-asset' }),
+    );
     const fieldsBefore = session.run.state.fields.length;
     const leased = await invokeTool(session, 'lease_pasture', {
       animalUnitMonths: 100,
@@ -91,7 +98,9 @@ describe('v3 lease settlement fixes', () => {
     if (!leased.ok) throw new TypeError('grazing lease rejected');
     const state = session.run.state;
     const data = leased.data as { pastureFieldId: string; leaseId: string };
-    const field = state.fields.find((entry) => entry.id === data.pastureFieldId);
+    const field = state.fields.find(
+      (entry) => entry.id === data.pastureFieldId,
+    );
     expect(state.fields.length).toBe(fieldsBefore + 1);
     expect(field?.pastureAcres).toBe(100);
     expect(field?.forageKgHa).toBeGreaterThan(0);
@@ -147,16 +156,20 @@ describe('v3 conservation and event night fixes', () => {
     expect(enrolled.ok).toBe(true);
     if (!enrolled.ok) throw new TypeError('enroll failed');
     const before = enrolled.state.finance.cashCents;
-    const clock = { ...enrolled.state.clock, day: 121, phase: 'night' as const };
+    const clock = {
+      ...enrolled.state.clock,
+      day: 121,
+      phase: 'night' as const,
+    };
     const breached = advanceLandEnterpriseNight(enrolled.state, clock);
     expect(breached.finance.cashCents).toBeLessThan(before);
     expect(
       breached.extendedSystems?.landEnterprises?.enrollments[0]?.duties[0]
         ?.breached,
     ).toBe(true);
-    expect(
-      advanceLandEnterpriseNight(breached, clock).finance.cashCents,
-    ).toBe(breached.finance.cashCents);
+    expect(advanceLandEnterpriseNight(breached, clock).finance.cashCents).toBe(
+      breached.finance.cashCents,
+    );
   });
 
   test('an honoured duty avoids the clawback', () => {
@@ -207,7 +220,9 @@ describe('v3 conservation and event night fixes', () => {
       completedClock: { ...state.clock, day: theftDay, phase: 'night' },
       seed,
     });
-    expect(next.events.filter((event) => event.eventId === 'theft')).toHaveLength(1);
+    expect(
+      next.events.filter((event) => event.eventId === 'theft'),
+    ).toHaveLength(1);
     expect(next.ledger.postings.length).toBe(state.ledger.postings.length);
   });
 

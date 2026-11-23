@@ -18,10 +18,11 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   applyMachineWear,
   auctionSettlement,
+  coldStartFailureRisk,
   dayOrdinal,
   equipmentLeadTimeDays,
   factoryOptionsAdjustments,
-  fuelDeliveryCostCents,
+  isFreezingSeason,
   machineDelivered,
   machineFuelBurnL,
   machineGrounded,
@@ -38,6 +39,7 @@ import {
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -47,7 +49,11 @@ import {
 } from '../registry-types.ts';
 import { auctionToolEntries } from './machinery-auction.ts';
 import { configureMachineToolEntry } from './machinery-configure.ts';
-import { calibrateToolEntry, refuelToolEntry } from './machinery-logistics.ts';
+import {
+  calibrateToolEntry,
+  layUpToolEntry,
+  refuelToolEntry,
+} from './machinery-logistics.ts';
 import { repairToolEntries } from './machinery-repair.ts';
 
 const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
@@ -153,6 +159,19 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, and the regional contractor market quote for each service over the next eight weeks.',
       invoke: (state, _args, context) => {
         const seed = context?.seed ?? 'farmbench';
+        let temperatureC: number | undefined;
+        try {
+          const weather = weatherForRunDay({
+            seed,
+            climate: state.climate,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          });
+          temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+        } catch {
+          temperatureC = undefined;
+        }
+        const freezing = isFreezingSeason(state.clock.day, temperatureC);
         const weekIndex = Math.floor((state.clock.day - 1) / 7);
         const quotes = CONTRACTOR_SERVICES.map((service) => {
           const base = contractorWeekQuote(seed, service, weekIndex);
@@ -210,6 +229,23 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               fuelTankL: machine.fuelTankL ?? null,
               fuelCapacityL: machine.fuelCapacityL ?? null,
               winterDiesel: machine.winterDiesel === true,
+              inFuelRegime: machine.fuelTankL !== undefined,
+              setupHint:
+                machine.fuelTankL === undefined
+                  ? 'refuel to enter the fuel/cold regime before winter work'
+                  : null,
+              freezing,
+              freezingBasis:
+                temperatureC === undefined ? 'calendar' : 'temperature',
+              coldStartRiskPct:
+                machine.coldStartRiskPct ??
+                coldStartFailureRisk(machine.winterDiesel !== true, freezing),
+              laidUp: machine.laidUp === true,
+              layUpYearIndex: machine.layUpYearIndex ?? null,
+              layUpDay: machine.layUpDay ?? null,
+              mudWorkHours: machine.mudWorkHours ?? 0,
+              weatherWearDeltaPct: machine.weatherWearDeltaPct ?? 0,
+              floodSafe: machine.floodSafe === true,
               calibrationDays: machine.calibrationDays ?? {},
               attachmentId: machine.attachmentId ?? null,
               headerId: machine.headerId ?? null,
@@ -1421,84 +1457,6 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  {
-    order: 72.9,
-    tool: {
-      name: 'refuel_generator',
-      domain: 'machinery',
-      action: 'refuel_generator',
-      phase: 'M/A/E',
-      description:
-        'Refuel an installed automatic-transfer generator from the yard diesel supply; posts the delivered fuel cost and raises the backup reserve without repurchasing the asset.',
-      inputSchema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          litres: { type: 'number' },
-        },
-      },
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const litres = numberArg(input, 'litres', 0);
-        if (!Number.isSafeInteger(litres) || litres <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'litres', litres },
-          };
-        }
-        const power = state.extendedSystems?.power;
-        if (power === undefined || power.generatorKw <= 0) {
-          return {
-            state,
-            code: 'UNKNOWN_ID',
-            data: { reason: 'no installed automatic-transfer generator' },
-          };
-        }
-        const costCents = fuelDeliveryCostCents(litres);
-        if (!Number.isSafeInteger(costCents) || costCents > state.finance.cashCents) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: costCents, cashCents: state.finance.cashCents },
-          };
-        }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          `Generator refuel ${litres}L`,
-          [
-            {
-              accountId: 'fuel_expense',
-              direction: 'debit',
-              amountCents: costCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: costCents,
-            },
-          ],
-        );
-        const generatorFuelL = power.generatorFuelL + litres;
-        return {
-          state: {
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-            extendedSystems: {
-              ...state.extendedSystems,
-              power: { ...power, generatorFuelL },
-            },
-          },
-          code: 'OK',
-          data: { litres, costCents, generatorFuelL },
-        };
-      },
-    },
-  },
   refuelToolEntry,
+  layUpToolEntry,
 ];

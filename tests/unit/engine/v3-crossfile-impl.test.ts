@@ -2,12 +2,14 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { agAssessmentCentsPerAcre } from '../../../src/farmbench/engine/calibrated-finance.ts';
-import { ELEVATOR_RECEIVING_STRUCTURE_ID } from '../../../src/farmbench/engine/state/invariants.ts';
+import { borrowingBaseFromState } from '../../../src/farmbench/engine/lender.ts';
 import { PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR } from '../../../src/farmbench/engine/property-tax.ts';
 import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
-import { supplyShockPriceMultiplier } from '../../../src/farmbench/engine/supply-shocks.ts';
-import { revalidateSupplyShockExposure } from '../../../src/farmbench/engine/supply-shocks.ts';
-import { borrowingBaseFromState } from '../../../src/farmbench/engine/lender.ts';
+import { ELEVATOR_RECEIVING_STRUCTURE_ID } from '../../../src/farmbench/engine/state/invariants.ts';
+import {
+  revalidateSupplyShockExposure,
+  supplyShockPriceMultiplier,
+} from '../../../src/farmbench/engine/supply-shocks.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -124,9 +126,9 @@ describe('v3 cross-file: finance tools are state-derived', () => {
       inventoryCents: 0,
       haircutPct: 0,
     });
-    expect(
-      (whatIf.data as Record<string, unknown>)['borrowingBaseCents'],
-    ).toBe(100_000);
+    expect((whatIf.data as Record<string, unknown>)['borrowingBaseCents']).toBe(
+      100_000,
+    );
     expect((whatIf.data as Record<string, unknown>)['whatIf']).toBe(true);
   });
 
@@ -153,7 +155,9 @@ describe('v3 cross-file: finance tools are state-derived', () => {
     });
     expect(result.code).toBe('OK');
     const data = result.data as Record<string, unknown>;
-    expect(data['taxDueCents']).toBe(stateDerivedTaxPosition(state).taxDueCents);
+    expect(data['taxDueCents']).toBe(
+      stateDerivedTaxPosition(state).taxDueCents,
+    );
     expect(data['violations']).toContain('BASIS_NOT_RECORDED');
   });
 });

@@ -16,6 +16,7 @@ import type {
   SyncProtocolRecord,
 } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
+import { weatherForRunDay } from './weather.ts';
 
 // @lat: [[livestock-systems#Advanced reproduction]]
 /** Published synchronisation protocols with timed-AI intervals and efficacy. */
@@ -201,9 +202,16 @@ export function advanceReproductionNight(
       const aiDay = protocol.aiYearIndex * 365 + protocol.aiDay;
       if (now < aiDay) continue;
       const profile = SYNC_PROTOCOLS[protocol.protocolId as SyncProtocolId];
+      const aiWx = weatherForRunDay({
+        seed,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+        yearIndex: protocol.aiYearIndex,
+        day: protocol.aiDay,
+      });
       const chance = conceptionProbability({
         semenSku: 'standard',
         heatDetection: 'synchronized',
+        tMaxC: aiWx.tMaxC,
       }).probability;
       const phase = rngPhaseCoordinate(
         protocol.aiYearIndex,

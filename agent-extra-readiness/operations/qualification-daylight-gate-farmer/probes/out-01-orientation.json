@@ -1,0 +1,156 @@
+{
+  "seed": "1",
+  "hire": {
+    "ok": true,
+    "code": "OK",
+    "workerId": "W-1"
+  },
+  "observationKeys": [
+    "activity",
+    "alerts",
+    "allowExternalLabor",
+    "capacity",
+    "cashCents",
+    "cashFlow",
+    "climate",
+    "contractor",
+    "crewHint",
+    "crewHired",
+    "date",
+    "day",
+    "deadlines",
+    "domains",
+    "externalities",
+    "fieldCount",
+    "fields",
+    "finance",
+    "herds",
+    "infrastructure",
+    "marketReport",
+    "noticeCount",
+    "notices",
+    "opportunities",
+    "pendingInputs",
+    "phase",
+    "readiness",
+    "reputation",
+    "rumours",
+    "tax",
+    "tick",
+    "weather",
+    "workOrderCount",
+    "workOrderIds",
+    "workOrders",
+    "yearIndex"
+  ],
+  "dateView": {
+    "yearIndex": 0,
+    "runDay": 1,
+    "month": 3,
+    "calendarDay": 1,
+    "iso": "2026-03-01",
+    "weekday": "Monday",
+    "season": "spring",
+    "phase": "morning",
+    "daylightHours": 11
+  },
+  "crewReadinessPresent": true,
+  "hiredCrewView": {
+    "workerId": "W-1",
+    "role": "field",
+    "skill": 0.3,
+    "fatigue": 0,
+    "managerId": "W-owner",
+    "morale": 75,
+    "performance": {
+      "score": 0.85,
+      "tier": "strong",
+      "moraleBand": "engaged",
+      "resignationRisk": 0
+    },
+    "certifications": [],
+    "spendLimitCents": null,
+    "qualifiedOperations": [
+      "till",
+      "plant",
+      "fertilize",
+      "weed",
+      "terminate_cover",
+      "irrigate_run",
+      "harvest",
+      "unload_grain",
+      "roll",
+      "mulch",
+      "stone_pick",
+      "bale_straw",
+      "construct",
+      "custom_hire",
+      "winterise_irrigation",
+      "verify_field",
+      "mow_forage",
+      "rake_forage",
+      "bale_forage"
+    ]
+  },
+  "workOrderViewSample": [],
+  "toolExposure": {
+    "totalRegistered": 427,
+    "providerVisible": 427,
+    "gateTools": [
+      "hire_worker",
+      "manage_workforce",
+      "delegate_work_order",
+      "activate_work_order",
+      "start_work_order",
+      "get_work_orders",
+      "get_observation",
+      "end_phase",
+      "assign_task"
+    ]
+  },
+  "directQualificationOfLowSkillNoCertWorker": {
+    "workerId": "W-1",
+    "skill": 0.3,
+    "fatigue": 0,
+    "certifications": [],
+    "qualifiedOperations": [
+      "till",
+      "plant",
+      "fertilize",
+      "weed",
+      "terminate_cover",
+      "irrigate_run",
+      "harvest",
+      "unload_grain",
+      "roll",
+      "mulch",
+      "stone_pick",
+      "bale_straw",
+      "construct",
+      "custom_hire",
+      "winterise_irrigation",
+      "verify_field",
+      "mow_forage",
+      "rake_forage",
+      "bale_forage"
+    ],
+    "specialtyFloors": {
+      "milker": {
+        "label": "Milking and parlor care",
+        "minSkill": 0.5
+      },
+      "stockperson": {
+        "label": "Stock handling and health",
+        "minSkill": 0.5
+      },
+      "machine_operator": {
+        "label": "Field and harvest machinery",
+        "minSkill": 0.6
+      },
+      "spray_hand": {
+        "label": "Crop-protection application",
+        "minSkill": 0.6
+      }
+    }
+  }
+}

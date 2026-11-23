@@ -193,10 +193,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                 pollinatorNotices: hygiene?.notices.length ?? 0,
                 contaminationByField: Object.fromEntries(
                   Object.keys(hygiene?.contaminationByField ?? {}).map(
-                    (fieldId) => [
-                      fieldId,
-                      contaminationFactor(state, fieldId),
-                    ],
+                    (fieldId) => [fieldId, contaminationFactor(state, fieldId)],
                   ),
                 ),
                 storage: (hygiene?.storage ?? []).map((item) => ({

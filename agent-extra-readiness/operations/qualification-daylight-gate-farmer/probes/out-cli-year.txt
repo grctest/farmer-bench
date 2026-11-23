@@ -1,0 +1,9 @@
+$ bun src/farmbench/cli.ts run --seed "1"
+{"timestamp":"2026-11-22T21:15:59.691Z","level":"info","message":"run started","tool":"noop_loop"}
+{"timestamp":"2026-11-22T21:16:03.025Z","level":"info","message":"run completed","tool":"noop_loop"}
+{
+  "seed": "1",
+  "steps": 1460,
+  "finalHash": "8a648f99018c343e6ab8d724fc7160ac3ce2d0e468c09694dd3a4baca67fa4a2",
+  "navCents": 19359296
+}

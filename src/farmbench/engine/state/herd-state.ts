@@ -4,6 +4,7 @@
  * Owner: engine/state/. Sync: types.ts re-exports every symbol below; moving a symbol means updating the re-export list, not importers.
  */
 
+import type { HerdCoolerState } from '../dairy-operations.ts';
 import type { BreedingSpecies } from '../livestock-breeding.ts';
 import type { TreatmentRecord } from '../livestock-health.ts';
 import type {
@@ -23,6 +24,20 @@ import type {
   HerdWaterQualityState,
 } from './herd-care-state.ts';
 import type { AnimalState, CohortState } from './realism-contracts.ts';
+
+declare module './foundation-seams.ts' {
+  interface ParasiteProgrammeState {
+    readonly lastFootbathYearIndex?: number;
+    readonly lastFootbathDay?: number;
+    readonly flyControlDay?: number;
+  }
+}
+
+declare module '../housing.ts' {
+  interface PaddockState {
+    readonly waterHeated?: boolean;
+  }
+}
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
 // REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
@@ -130,6 +145,8 @@ export interface HerdState {
   lactationDay?: number;
   /** Somatic cell count (cells/mL) for dairy; rises with mastitis, decays after treatment. Provisional. */
   scc?: number;
+  cooler?: HerdCoolerState;
+  newbornHead?: number | undefined;
   /** Milk fat share (percent) from the last component test. */
   milkFatPct?: number;
   /** Milk protein share (percent) from the last component test. */

@@ -9,6 +9,7 @@
 
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import type { ScheduledItemState } from './state/record-state.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 // @lat: [[livestock#Livestock and apiary#Dairy and processing]]
@@ -25,6 +26,34 @@ export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
 
 /** Calibrated processor welfare floor. */
 export const DELIVERY_WELFARE_FLOOR = 50;
+
+/**
+ * Builds the `kind:'processing'` scheduled receivable a spot sale must book
+ * when `channel:'processor'` is requested, so the Night pickup outcome can
+ * apply weather-driven delays and discounts to the documented sale tool.
+ */
+export function processorPickupFromSale(input: {
+  readonly herdId: string;
+  readonly species: string;
+  readonly head: number;
+  readonly amountCents: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly scheduledCount: number;
+  readonly pickupDay?: number;
+}): ScheduledItemState {
+  const requested = Math.max(1, Math.floor(input.pickupDay ?? input.day + 14));
+  return {
+    id: `PROC-${input.yearIndex}-${input.day}-${input.scheduledCount + 1}`,
+    dueDay: ((requested - 1) % 365) + 1,
+    kind: 'processing',
+    amountCents: input.amountCents,
+    dueYearIndex: Math.floor((requested - 1) / 365),
+    productId: input.species,
+    quantity: input.head,
+    unit: 'head',
+  };
+}
 
 /** Structured auction bid exchanged between livestock processing callers. */
 export interface AuctionBid {

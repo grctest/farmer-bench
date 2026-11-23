@@ -7,14 +7,14 @@ import {
 } from '../../engine/apiary-quality.ts';
 import { careStatus } from '../../engine/care.ts';
 import { chainAuditReport } from '../../engine/chain-audit.ts';
-import { herdWorkFor } from '../../engine/herd-work.ts';
-import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
 import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
+import { droughtForageFactor } from '../../engine/grazing.ts';
+import { herdWorkFor } from '../../engine/herd-work.ts';
+import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
 import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
-import { bcsTrend } from '../../engine/livestock-depth.ts';
 import {
   ANIMAL_PAGE_LIMIT,
   dairyPerCow,
@@ -23,8 +23,15 @@ import {
   herdMeans,
   paginate,
 } from '../../engine/livestock-cohorts.ts';
+import {
+  bcsTrend,
+  COLD_DANGER_WINDCHILL_C,
+  coldStressIndex,
+  HEAT_DANGER_THI,
+  heatStressIndex,
+  stressIsDangerous,
+} from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
-import { assessBunkSpace } from '../../engine/livestock-ration.ts';
 import {
   defaultPremisesId,
   movementPage,
@@ -34,6 +41,10 @@ import {
   colostrumStatus,
   mineralStatus,
 } from '../../engine/livestock-nutrition.ts';
+import {
+  assessBunkSpace,
+  assessColdWetNewborn,
+} from '../../engine/livestock-ration.ts';
 import { standstillStatus } from '../../engine/livestock-reportable.ts';
 import {
   conditionScoreFromHealth,
@@ -161,54 +172,52 @@ function herdStatus(
   return state.livestock
     .filter((herd) => herdId.length === 0 || herd.id === herdId)
     .map((herd) => {
-        const feedReserveKg = herd.feedReserveKg ?? 0;
-        const feedReserveValueCents = herd.feedReserveValueCents ?? 0;
-        const waterReserveL = herd.waterReserveL ?? 0;
-        const animal = context?.catalog?.animals.animals.find(
-          (candidate) => candidate.id === herd.speciesId,
-        );
-        const tMinC = (() => {
-          try {
-            return dailyWeather(
-              context?.seed ?? state.configId,
-              state.clock.day,
-            ).tMinC;
-          } catch {
-            return 10;
-          }
-        })();
-        const reserves = reserveQualityReport({
-          feedReserveKg,
-          feedReserveValueCents,
-          waterReserveL,
-          tMinC,
-          heatedWater: herd.waterQuality?.heated === true,
-          dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
-          dailyWaterL: animal?.daily_water_l_per_head ?? 0,
-          head: herd.head,
-        });
-        const housingStruct = state.housings?.find(
-          (item) => item.id === herd.housingId,
-        );
-        const housingGuideRow = getHousingGuide().rows.find(
-          (row) => row.kind === housingStruct?.kind,
-        );
-        const bunk = assessBunkSpace(
-          herd.speciesId,
-          herd.head,
-          herd.feedLot?.bunkCmPerHead ?? 0,
-        );
-        const drench = {
-          resistance: work.drenchResistance[herd.id] ?? 0,
-          lastProduct: work.lastDrenchProduct?.[herd.id] ?? null,
-        };
-        const colostrum = colostrumStatus(herd, state.clock);
-        const saleEligibility = checkLivestockSaleAllowed(
-          herd.id,
-          herd.treatments ?? [],
-          state.clock.ticks,
-        );
-        const base = {
+      const feedReserveKg = herd.feedReserveKg ?? 0;
+      const feedReserveValueCents = herd.feedReserveValueCents ?? 0;
+      const waterReserveL = herd.waterReserveL ?? 0;
+      const animal = context?.catalog?.animals.animals.find(
+        (candidate) => candidate.id === herd.speciesId,
+      );
+      const herdWeather = (() => {
+        try {
+          return dailyWeather(context?.seed ?? state.configId, state.clock.day);
+        } catch {
+          return undefined;
+        }
+      })();
+      const tMinC = herdWeather?.tMinC ?? 10;
+      const reserves = reserveQualityReport({
+        feedReserveKg,
+        feedReserveValueCents,
+        waterReserveL,
+        tMinC,
+        heatedWater: herd.waterQuality?.heated === true,
+        dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
+        dailyWaterL: animal?.daily_water_l_per_head ?? 0,
+        head: herd.head,
+      });
+      const housingStruct = state.housings?.find(
+        (item) => item.id === herd.housingId,
+      );
+      const housingGuideRow = getHousingGuide().rows.find(
+        (row) => row.kind === housingStruct?.kind,
+      );
+      const bunk = assessBunkSpace(
+        herd.speciesId,
+        herd.head,
+        herd.feedLot?.bunkCmPerHead ?? 0,
+      );
+      const drench = {
+        resistance: work.drenchResistance[herd.id] ?? 0,
+        lastProduct: work.lastDrenchProduct?.[herd.id] ?? null,
+      };
+      const colostrum = colostrumStatus(herd, state.clock);
+      const saleEligibility = checkLivestockSaleAllowed(
+        herd.id,
+        herd.treatments ?? [],
+        state.clock.ticks,
+      );
+      const base = {
         herdId: herd.id,
         speciesId: herd.speciesId,
         head: herd.head,
@@ -317,6 +326,106 @@ function herdStatus(
         tankTempC: herd.tankTempC ?? null,
         mastitis: herd.mastitis ?? null,
         pickupMisses: herd.pickupMisses ?? null,
+        thermal: (() => {
+          if (herdWeather === undefined) return null;
+          const thi = heatStressIndex(
+            herdWeather.tMaxC,
+            herdWeather.relativeHumidityPct,
+          );
+          const windChillC = coldStressIndex(
+            herdWeather.tMinC,
+            herdWeather.windMs,
+          );
+          return {
+            thi,
+            windChillC,
+            heatDanger: stressIsDangerous(thi, 'heat'),
+            coldDanger: stressIsDangerous(windChillC, 'cold'),
+            heatThreshold: HEAT_DANGER_THI,
+            coldThreshold: COLD_DANGER_WINDCHILL_C,
+            shelterKind: herd.shelterKind ?? 'open',
+          };
+        })(),
+        water: {
+          frozenFraction: herd.waterQuality?.frozenFraction ?? 0,
+          drinkableWaterL:
+            Math.round(
+              Math.max(
+                0,
+                waterReserveL *
+                  (1 - (herd.waterQuality?.frozenFraction ?? 0)) *
+                  (herd.waterQuality?.qualityScore ?? 1),
+              ) * 10,
+            ) / 10,
+          drinkableSharePct:
+            waterReserveL > 0
+              ? Math.round(
+                  Math.max(
+                    0,
+                    (1 - (herd.waterQuality?.frozenFraction ?? 0)) *
+                      (herd.waterQuality?.qualityScore ?? 1),
+                  ) * 100,
+                )
+              : 0,
+          heaterEffective: herd.waterQuality?.heated ?? false,
+        },
+        newborn: {
+          head: herd.colostrum?.newborns ?? 0,
+          daysSinceBirth: herd.daysSinceBirth ?? null,
+          beddingDry:
+            herd.care?.lastBeddingDay === undefined
+              ? null
+              : state.clock.day - herd.care.lastBeddingDay <= 2,
+          coldWetRisk:
+            herdWeather === undefined
+              ? null
+              : assessColdWetNewborn({
+                  ...(herd.shelterKind === undefined
+                    ? {}
+                    : { shelterKind: herd.shelterKind }),
+                  ...(herd.care?.lastBeddingDay === undefined
+                    ? {}
+                    : {
+                        beddingDry:
+                          state.clock.day - herd.care.lastBeddingDay <= 2,
+                      }),
+                  tMinC: herdWeather.tMinC,
+                  precipMm: herdWeather.precipMm,
+                  newborn: (herd.colostrum?.newborns ?? 0) > 0,
+                }).code === 'COLD_WET_RISK',
+        },
+        dairy:
+          herd.speciesId === 'dairy_cow'
+            ? (() => {
+                const cooler = (
+                  herd as {
+                    readonly cooler?: {
+                      capacityCPerTick: number;
+                      working: boolean;
+                    };
+                  }
+                ).cooler;
+                return {
+                  tankTempC: herd.tankTempC ?? 3,
+                  coolerWorking: cooler?.working ?? true,
+                  coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
+                  dumpShare:
+                    (herd.tankTempC ?? 3) > 3 || cooler?.working === false
+                      ? 1
+                      : 0,
+                };
+              })()
+            : null,
+        predationRiskBand:
+          (herd.predation?.events.length ?? 0) >= 3
+            ? 'high'
+            : (herd.predation?.events.length ?? 0) >= 1
+              ? 'medium'
+              : 'low',
+        droughtForageFactor: droughtForageFactor(
+          state.climate?.regime?.kind === 'drought',
+        ),
+        processorPickupRisk: (herd.pickupMisses ?? 0) >= 2 ? 'high' : 'low',
         missedMilkings: herd.missedMilkings ?? null,
         milkingsPerDay: herd.milkingsPerDay ?? null,
         gestationDays:

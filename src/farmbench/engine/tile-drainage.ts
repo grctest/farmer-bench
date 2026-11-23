@@ -145,6 +145,47 @@ export function dailyTileDrainageMm(
 }
 
 /**
+ * Live-path seam: daily tile drainage for the current soil-water surplus.
+ * Uses the design coefficient after condition, blowout, blocked-outlet and
+ * controlled-outlet losses, so installing/repairing tile changes the soil
+ * water pool that drives WFPS, denitrification and leaching.
+ */
+export function tileDrainageForSoilWater(input: {
+  readonly field: FieldDrainage;
+  readonly waterMm: number;
+  readonly fieldCapacityMm: number;
+  readonly drainageRetentionFactor?: number;
+}): number {
+  const retention = Math.max(
+    0,
+    Math.min(0.9, input.drainageRetentionFactor ?? 0),
+  );
+  const excessMm = Math.max(
+    0,
+    input.waterMm - input.fieldCapacityMm * (1 - retention),
+  );
+  return dailyTileDrainageMm(input.field, excessMm);
+}
+
+/**
+ * Surface pond depth remaining after the wet-spot fraction and drainage gain,
+ * expressed in mm. Sound tile clears the wet spots faster than an undrained
+ * field, so this feeds both trafficability and the ponding observation.
+ */
+export function pondDepthMmForField(
+  field: FieldDrainage,
+  runoffMm: number,
+  infiltrationMmPerDay: number,
+): number {
+  const days = wetSpotPondingDays(field, runoffMm, infiltrationMmPerDay);
+  const gain = drainageTrafficabilityGain(field);
+  return Math.max(
+    0,
+    Math.min(runoffMm, days * infiltrationMmPerDay * (1 - gain) * 0.5),
+  );
+}
+
+/**
  * Waterlogging stress factor with tile relief: a drained field sheds the
  * ponded fraction before the stress curve applies, so drained land always
  * scores at least as well as the same undrained field.
@@ -217,12 +258,14 @@ export function drainageTrafficabilityGain(field: FieldDrainage): number {
   assertFieldDrainage(field);
   if (!field.tileInstalled || field.tile === null) return 0;
   const design = Math.max(1, field.tile.drainageCoefficientMmPerDay);
-  return Math.round(
-    Math.min(
-      0.25,
-      0.25 * (effectiveDrainageCoefficientMmPerDay(field) / design),
-    ) * 1000,
-  ) / 1000;
+  return (
+    Math.round(
+      Math.min(
+        0.25,
+        0.25 * (effectiveDrainageCoefficientMmPerDay(field) / design),
+      ) * 1000,
+    ) / 1000
+  );
 }
 
 /**
@@ -363,7 +406,6 @@ export function stormTileBlowoutProbability(input: {
     Math.min(1, input.rainMm / 25),
     Math.min(1, Math.max(0, input.windMs - 8) / 12),
   );
-  if (input.rainMm < 10 && stormIntensity <= 0) return 0;
   const base = tileBlowoutProbability({
     rainMm: input.rainMm,
     slopePct: input.slopePct,
@@ -383,7 +425,7 @@ export function stormTileBlowoutProbability(input: {
       ? {}
       : { yearsSinceInstall: input.yearsSinceInstall }),
   });
-  return Math.max(0, Math.min(0.95, base * (0.6 + stormIntensity * 1.4)));
+  return Math.max(0, Math.min(0.95, base * (1 + stormIntensity * 1.4)));
 }
 
 /** Repair cost for a blown tile run, cents; smaller than full installation. */
@@ -409,6 +451,7 @@ export function applyTileBlowout(
       tileBlowout: true,
       outletBlocked: false,
       tileCondition: Math.max(0, (field.tileCondition ?? 1) * 0.6),
+      waterwayCondition: Math.max(0.2, (field.waterwayCondition ?? 1) * 0.7),
     },
     repairCostCents,
   };
@@ -460,6 +503,28 @@ export function waterwaySedimentLossKgHa(input: {
   return Math.round(
     Math.max(0, Math.min(5_000, input.rainMm * input.slopePct * 2 * exposure)),
   );
+}
+
+/**
+ * Live-path seam for waterway sediment: the grassed-waterway conveyance share
+ * is routed into the sediment curve, so a maintained waterway carries more
+ * flow without gullying and loses less soil than a degraded one.
+ */
+export function waterwaySedimentLossForField(input: {
+  readonly field: FieldDrainage;
+  readonly runoffMm: number;
+  readonly slopePct: number;
+}): number {
+  const conveyance = waterwayConveyanceShare(input.field);
+  const loss = waterwaySedimentLossKgHa({
+    rainMm: input.runoffMm,
+    slopePct: input.slopePct,
+    waterwayFraction: input.field.waterwayFraction,
+    ...(input.field.waterwayCondition === undefined
+      ? {}
+      : { waterwayCondition: input.field.waterwayCondition }),
+  });
+  return Math.round(loss * (1 - 0.25 * conveyance) * 100) / 100;
 }
 
 /** Provisional annual tile maintenance cost, cents. */

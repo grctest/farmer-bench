@@ -1,2 +1,2 @@
-v6:03a148baf4c2a7a029c25c1b17e3ab5864a01671
-{"path":"src/farmbench/tools/registry/market-channels.ts","symbols":[{"name":"marketChannelsToolEntries","kind":"const","startLine":44,"endLine":637,"signature":"const marketChannelsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.2167670000017097,"hashMs":0.040711000001465436,"cacheReadMs":2.2781880000002275,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":3.089281000000483}}
+v6:d304d2a01b50f201cde5ce2b218a4e037829df51
+{"path":"src/farmbench/tools/registry/market-channels.ts","symbols":[{"name":"marketChannelsToolEntries","kind":"const","startLine":45,"endLine":645,"signature":"const marketChannelsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.6907309999987774,"hashMs":0.0400999999983469,"cacheReadMs":2.8992330000000948,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.9897559999990335}}

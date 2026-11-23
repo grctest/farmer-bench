@@ -319,6 +319,64 @@ export function apiaryWinterSurvivors(hives: number): number {
   return Math.max(0, hives * (1 - midpointLossPct / 100));
 }
 
+/** Winter ration in kg from the calibrated 60 lb/hive reserve. */
+export function calibratedWinterRationKg(): number {
+  return CALIBRATED_APIARY.winterReserveLbPerHive / 2.20462;
+}
+
+/** Pollination fee per hive at the calibrated band midpoint. */
+export function calibratedPollinationFeeCentsPerHive(): number {
+  return Math.round(
+    (CALIBRATED_APIARY.pollinationContractCentsPerHive.min +
+      CALIBRATED_APIARY.pollinationContractCentsPerHive.max) /
+      2,
+  );
+}
+
+/** Varroa treatment dose cost from the calibrated band. */
+export function calibratedVarroaTreatmentCentsPerHive(): number {
+  return CALIBRATED_APIARY.varroaTreatmentCentsPerHive;
+}
+
+/** Varroa treatment efficacy (0..1) at the calibrated band midpoint. */
+export function calibratedVarroaEfficacy(): number {
+  return (
+    (CALIBRATED_APIARY.varroaEfficacyPct.min +
+      CALIBRATED_APIARY.varroaEfficacyPct.max) /
+    2 /
+    100
+  );
+}
+
+/** Queen replacement price from the calibrated band. */
+export function calibratedQueenReplacementCents(): number {
+  return CALIBRATED_APIARY.queenReplacementCents;
+}
+
+/**
+ * Winter colony-loss fraction from the calibrated band, modulated by the
+ * colony's preparation: feed deficit, mite load and queen status all raise it,
+ * while a full ration and a treated, queenright colony sit at the band floor.
+ */
+export function winterLossFraction(input: {
+  readonly feedDeficitKg?: number;
+  readonly rationKg?: number;
+  readonly miteLevel?: number;
+  readonly queenStatus?: string;
+}): number {
+  const { min, max } = CALIBRATED_APIARY.winterLossPct;
+  const base = (min + max) / 2 / 100;
+  const ration = Math.max(0.001, input.rationKg ?? calibratedWinterRationKg());
+  const feedShare = Math.max(
+    0,
+    Math.min(1, (input.feedDeficitKg ?? 0) / ration),
+  );
+  const miteShare = Math.max(0, Math.min(1, input.miteLevel ?? 0));
+  const queenless = input.queenStatus === 'queenless' ? 0.15 : 0;
+  const loss = base + 0.2 * feedShare + 0.25 * miteShare + queenless;
+  return Math.max(0, Math.min(0.9, Math.round(loss * 1000) / 1000));
+}
+
 // --- Reportable disease and withdrawals ------------------------------------
 
 /** Calibrated reportable-disease responses (Plan 29 §E). */

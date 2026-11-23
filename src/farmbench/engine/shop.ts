@@ -260,11 +260,7 @@ export function openRepairJob(
   });
   const quoteCents =
     appliedGain > 0
-      ? repairQuoteCents(
-          fullConditionValueCents(machine),
-          appliedGain,
-          express,
-        )
+      ? repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)
       : 0;
   if (state.finance.cashCents < quoteCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };

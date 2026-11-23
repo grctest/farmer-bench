@@ -3,9 +3,11 @@
 import {
   checkBarnHygiene,
   chooseDisposalMethod,
+  DISPOSAL_METHODS,
   installPredatorControl,
   predationAlerts,
   predationFor,
+  predationRiskView,
   registerPredation,
 } from '../../engine/predation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -82,9 +84,21 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { herdId, method },
+                  data: {
+                    herdId,
+                    method,
+                    costCents: result.data.costCents,
+                    economics: DISPOSAL_METHODS[method],
+                  },
                 }
               : { state: result.state, code: result.code, data: { herdId } };
+          }
+          case 'risk': {
+            return {
+              state,
+              code: 'OK' as const,
+              data: { risk: predationRiskView(state, seed) },
+            };
           }
           case 'hygiene': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -113,8 +127,12 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                     beddingConditionPct:
                       predationFor(herd)?.beddingConditionPct ?? null,
                     pestCount: predationFor(herd)?.pestCount ?? null,
+                    lastHygieneDay: predationFor(herd)?.lastHygieneDay ?? null,
                   })),
-                alerts: predationAlerts(state).map((alert) => alert.id),
+                alerts: predationAlerts(state).map((alert) => ({
+                  ...alert,
+                  enablingTool: 'manage_predation',
+                })),
               },
             };
           }

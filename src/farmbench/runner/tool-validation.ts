@@ -1,5 +1,5 @@
 import { sharedAjv } from '../catalog/validate.ts';
-import type { ToolDefinition } from '../tools/registry-types.ts';
+import { asRecord, type ToolDefinition } from '../tools/registry-types.ts';
 
 /** Minimal structural view of a compiled Ajv validator (shared instance). */
 interface CompiledToolValidator {
@@ -40,6 +40,17 @@ export function validateToolArgs(
   tool: ToolDefinition,
   args: unknown,
 ): ToolArgValidation {
+  if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: '/dry_run',
+          message: 'dry_run is not supported for this tool',
+        },
+      ],
+    };
+  }
   const schema = tool.validationInputSchema ?? tool.inputSchema;
   if (schema === undefined) {
     return { ok: true };

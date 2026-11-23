@@ -1,0 +1,56 @@
+{
+  "afterBound": [
+    {
+      "memo": "Crop seed use corn (seed-corn)",
+      "entries": [
+        {
+          "accountId": "seed",
+          "direction": "debit",
+          "amountCents": 144000
+        },
+        {
+          "accountId": "inventory",
+          "direction": "credit",
+          "amountCents": 144000
+        }
+      ]
+    }
+  ],
+  "afterQueued": [
+    {
+      "memo": "Crop seed use corn (seed-corn)",
+      "entries": [
+        {
+          "accountId": "seed",
+          "direction": "debit",
+          "amountCents": 144000
+        },
+        {
+          "accountId": "inventory",
+          "direction": "credit",
+          "amountCents": 144000
+        }
+      ]
+    },
+    {
+      "memo": "Crop seed use corn (seed-corn)",
+      "entries": [
+        {
+          "accountId": "seed",
+          "direction": "debit",
+          "amountCents": 144000
+        },
+        {
+          "accountId": "inventory",
+          "direction": "credit",
+          "amountCents": 144000
+        }
+      ]
+    }
+  ],
+  "statuses": {
+    "p1": "OK",
+    "p2": "QUEUED",
+    "wo2": "queued"
+  }
+}

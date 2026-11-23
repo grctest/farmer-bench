@@ -519,10 +519,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               }
             : field,
         );
-        const sideM = Math.max(
-          10,
-          Math.round(Math.sqrt(acres * 4046.8564224)),
-        );
+        const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
         const materialized =
           boundField === undefined
             ? [
@@ -559,7 +556,9 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...state,
-            leases: { agreements: [...(state.leases?.agreements ?? []), lease] },
+            leases: {
+              agreements: [...(state.leases?.agreements ?? []), lease],
+            },
             fields: materialized,
             land: { ...state.land, parcels },
           },

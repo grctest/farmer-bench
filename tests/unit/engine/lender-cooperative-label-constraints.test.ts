@@ -1,7 +1,6 @@
 /** Lender engine, cooperative equity and patronage, and label and application constraints. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
-import { createLedgerState } from '../../../src/farmbench/engine/ledger.ts';
 import {
   type ApplicationConditions,
   annualRateWithinLabel,
@@ -34,6 +33,7 @@ import {
   patronageSplitCents,
   retainedMarginCents,
 } from '../../../src/farmbench/engine/coop.ts';
+import { createLedgerState } from '../../../src/farmbench/engine/ledger.ts';
 import {
   collateralAdvanceCents,
   covenantBreached,

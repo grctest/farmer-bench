@@ -8,8 +8,8 @@ import {
 } from '../../../src/farmbench/runner/scenario-library.ts';
 
 describe('named scenario families', () => {
-  test('all 24 Plan 21 families resolve to shipped scenarios', () => {
-    expect(SCENARIO_FAMILIES.length).toBe(24);
+  test('all 26 Plan 21 families resolve to shipped scenarios', () => {
+    expect(SCENARIO_FAMILIES.length).toBe(26);
     expect(() => assertScenarioFamilies()).not.toThrow();
     for (const family of SCENARIO_FAMILIES) {
       expect(family.scenarioIds.length).toBeGreaterThan(0);

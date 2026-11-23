@@ -1,0 +1,9 @@
+{
+  "cells": 161800,
+  "arraysAllocated": 29,
+  "actualAllocatedMB": 17.899,
+  "estimateViaGRID_ESTIMATE_LAYERS_MB": 16.665,
+  "gridMemoryMBForEstimate_MB": 16.665,
+  "undercountArrays": 2,
+  "ratio": 1.0741
+}

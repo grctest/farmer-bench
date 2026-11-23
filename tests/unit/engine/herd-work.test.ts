@@ -97,9 +97,7 @@ describe('herd-work days', () => {
     expect(drenched.ok).toBe(true);
     if (drenched.ok) {
       expect(drenched.data['rotated']).toBe(true);
-      expect(
-        herdWorkFor(drenched.state).drenchResistance[herdId] ?? 0,
-      ).toBe(0);
+      expect(herdWorkFor(drenched.state).drenchResistance[herdId] ?? 0).toBe(0);
       expect(
         drenched.state.livestock[0]?.treatments?.length ?? 0,
       ).toBeGreaterThan(0);

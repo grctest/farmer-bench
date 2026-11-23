@@ -1342,7 +1342,7 @@ export function calibrationAcceptanceGate(
 }
 
 /**
- * B2-01 review decisions for the four baseline deviations. `accept` records an
+ * B2-01 review decisions for the five baseline deviations. `accept` records an
  * explicit sign-off that keeps the engine value while retaining the source
  * band; `reject` keeps the deviation visible and fail-closed until mechanics or
  * the band changes. Every accepted deviation remains listed in the report.
@@ -1424,6 +1424,21 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
         'The packet gives two late phases (0.4%/day after May 20 and 1.2%/day after June 5). The engine single slope of 0.7%/day sits between them, so accept it as a blended late-season slope and keep the band record for the phase-specific follow-up.',
       owner: 'agronomy',
       issue: 'planting-timing-unverified',
+    },
+    {
+      bandId: 'soil-ph-optimum',
+      sourceVersion: 'packet-v1',
+      observedMin: 5.7,
+      observedMax: 5.9,
+      expiresOn: '2027-12-31',
+      sourceId: 'soil-ph-optimum',
+      decision: 'accept',
+      rationale:
+        'The band records the agronomic optimum pH (6-7), but the now-dynamic texture profiles seed silt-loam topsoil at pH 5.8, a realistic slightly acidic starting condition that motivates liming. Accept the texture-derived starting pH as intentional and keep the optimum band for the sufficiency follow-up.',
+      owner: 'agronomy',
+      issue: 'soil-chemistry-unverified',
+      seamRequest:
+        'C2/agronomy: if the starting pH is meant to sit inside the optimum band, adjust the silt-loam texture profile and this waiver together; otherwise publish the texture-derived starting pH as the band basis.',
     },
   ];
 

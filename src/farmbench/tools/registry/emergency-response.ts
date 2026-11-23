@@ -7,6 +7,7 @@ import {
   openIncident,
   respondToIncident,
 } from '../../engine/emergency-response.ts';
+import { scoreEventResponse } from '../../engine/events.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -23,7 +24,7 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'open_incident',
       phase: 'M/A/E',
       description:
-        'Report an emergency (barn_fire, flood, animal_escape, chemical_spill or power_outage). Opens a bounded incident with a playbook and a high-severity alert.',
+        'Report an emergency (barn_fire, flood, animal_escape, chemical_spill, power_outage, hail, wind or replant_squeeze). Returns incidentId, remainingActions and deadlineDay; respond with respond_to_incident.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'kind', 'incidentKind');
@@ -47,7 +48,7 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'respond_to_incident',
       phase: 'M/A/E',
       description:
-        'Perform one playbook action on an open incident. Charges the response cost and marks the incident contained once every required action is done.',
+        'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump). Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const incidentId = stringArgAny(input, 'incidentId', 'incident_id');
@@ -59,7 +60,20 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
         );
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: {
+                ...result.data,
+                responseScore: scoreEventResponse(
+                  {
+                    severity: 'high',
+                    stage: result.data.contained ? 'resolved' : 'active',
+                  },
+                  result.data.contained ? 'mitigated' : 'monitored',
+                ),
+              },
+            }
           : { state, code: result.code, data: { incidentId, action } };
       },
     },
@@ -79,8 +93,9 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
         code: 'OK',
         data: {
           incidents: state.extendedSystems?.incidents ?? [],
-          alerts: incidentAlerts(state).length,
+          alerts: incidentAlerts(state),
           containmentPct: incidentContainmentRate(state),
+          enablingTool: 'respond_to_incident',
         },
       }),
     },

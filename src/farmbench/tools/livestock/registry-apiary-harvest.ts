@@ -1,5 +1,6 @@
 /** Implements the honey-harvest tool with contract and withdrawal constraints. */
 import {
+  apiaryStorageQuality,
   buyerStanding,
   DEFAULT_EXTRACTION_CAPACITY_KG,
   DEFAULT_STORAGE_CAPACITY_KG,
@@ -9,6 +10,10 @@ import {
 } from '../../engine/apiary-quality.ts';
 import { activePollinationContractColonyIds } from '../../engine/bees.ts';
 import { recordChainAudit } from '../../engine/chain-audit.ts';
+import {
+  type HoneyLotHoldState,
+  honeyLotHoldUntilTick,
+} from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -18,6 +23,8 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+type InventoryLotWithHold = FarmState['inventory'][number] & HoneyLotHoldState;
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Harvests available honey after checking phase, colony, and withdrawal constraints. */
@@ -154,40 +161,93 @@ export function harvestApiaryHoney(
   const harvestedKg = quantityLb / 2.2046226218487757;
   const harvestFraction = harvestedKg / totalHoneyKg;
   const lotId = `HNY-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}-${state.ledger.postings.length + 1}`;
-  const moisturePct = numberArg(input, 'moisturePct', 17.5);
-  const floralPurityPct = numberArg(input, 'floralPurityPct', 92);
+  const harvestedEntries = state.apiary.filter(
+    (entry) =>
+      !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
+  );
   const crystallized = input['crystallized'] === true;
-  const harvestedGrades = state.apiary
-    .filter(
-      (entry) =>
-        !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
-    )
-    .map(
-      (entry) =>
-        honeyGrade({
-          moisturePct,
-          floralPurityPct,
-          crystallized,
-          residueViolation: entry.colony.chemicalResidueViolation === true,
-        }).grade,
-    );
+  const gradeForEntry = (entry: FarmState['apiary'][number]) =>
+    honeyGrade({
+      moisturePct: numberArg(
+        input,
+        'moisturePct',
+        entry.honeyMoisturePct ?? 17.5,
+      ),
+      floralPurityPct: numberArg(
+        input,
+        'floralPurityPct',
+        entry.honeyFloralPurityPct ?? 92,
+      ),
+      crystallized,
+      residueViolation: entry.colony.chemicalResidueViolation === true,
+      smokeTaintPct: numberArg(
+        input,
+        'smokeTaintPct',
+        entry.smokeTaintPct ?? 0,
+      ),
+    });
+  const storageQualityForEntry = (entry: FarmState['apiary'][number]) =>
+    apiaryStorageQuality({
+      moisturePct: numberArg(
+        input,
+        'moisturePct',
+        entry.honeyMoisturePct ?? 17.5,
+      ),
+      floralPurityPct: numberArg(
+        input,
+        'floralPurityPct',
+        entry.honeyFloralPurityPct ?? 92,
+      ),
+      smokeTaintPct: numberArg(
+        input,
+        'smokeTaintPct',
+        entry.smokeTaintPct ?? 0,
+      ),
+      tempC: numberArg(input, 'tempC', entry.storageTempC ?? 15),
+      humidityPct: numberArg(
+        input,
+        'humidityPct',
+        entry.storageHumidityPct ?? 55,
+      ),
+      days: numberArg(input, 'days', entry.storageDays ?? 0),
+    });
+  const harvestedGrades = harvestedEntries.map(
+    (entry) => gradeForEntry(entry).grade,
+  );
+  const storedQualities = harvestedEntries.map((entry) =>
+    storageQualityForEntry(entry),
+  );
+  const lotGradeCandidates = [
+    ...harvestedGrades,
+    ...storedQualities.map((quality) => quality.grade),
+  ];
   const lotGrade =
-    harvestedGrades.length === 0
+    lotGradeCandidates.length === 0
       ? 'A'
-      : harvestedGrades.reduce((worst, grade) =>
+      : lotGradeCandidates.reduce((worst, grade) =>
           gradeMultiplier(grade) < gradeMultiplier(worst) ? grade : worst,
         );
-  const lotGradeMultiplier = gradeMultiplier(lotGrade);
+  const lotGradeMultiplier = Math.min(
+    gradeMultiplier(lotGrade),
+    ...storedQualities.map((quality) => quality.priceMultiplier),
+  );
   const valueCents = Math.round(baseValueCents * lotGradeMultiplier);
+  const lotHoldTick = harvestedEntries.reduce<number | undefined>(
+    (latest, entry) => {
+      const tick = honeyLotHoldUntilTick(entry.honeyWithdrawalUntilTick);
+      return tick === undefined ? latest : Math.max(latest ?? 0, tick);
+    },
+    undefined,
+  );
   const apiary = state.apiary.map((entry) => {
     if (rentedColonyIds.has(entry.colony.id)) return entry;
     if (entry.colony.population <= 0) return entry;
-    const grade = honeyGrade({
-      moisturePct,
-      floralPurityPct,
-      crystallized,
-      residueViolation: entry.colony.chemicalResidueViolation === true,
-    });
+    const grade = gradeForEntry(entry);
+    const stored = storageQualityForEntry(entry);
+    const entryGrade =
+      gradeMultiplier(stored.grade) < gradeMultiplier(grade.grade)
+        ? stored.grade
+        : grade.grade;
     const prior = entry.buyerStanding;
     const standing = buyerStanding({
       deliveredContracts: prior?.deliveredContracts ?? 0,
@@ -203,9 +263,11 @@ export function harvestApiaryHoney(
         ...entry.colony,
         honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
       },
-      honeyGrade: grade.grade,
+      honeyGrade: entryGrade,
       honeyMoisturePct: grade.moisturePct,
       honeyFloralPurityPct: grade.floralPurityPct,
+      storedGrade: stored.grade,
+      storageLossPct: stored.lossPct,
       buyerStanding: {
         score: standing.score,
         band: standing.band,
@@ -225,12 +287,10 @@ export function harvestApiaryHoney(
           lotId,
           stage: 'extraction' as const,
           status:
-            grade.grade === 'processing'
-              ? ('fail' as const)
-              : ('pass' as const),
+            entryGrade === 'processing' ? ('fail' as const) : ('pass' as const),
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
-          note: `grade ${grade.grade}`,
+          note: `grade ${entryGrade}`,
         },
       ].slice(-64),
     };
@@ -263,7 +323,10 @@ export function harvestApiaryHoney(
           unit: product.base_price.unit,
           valueCents,
           grade: lotGrade,
-        },
+          ...(lotHoldTick === undefined
+            ? {}
+            : { lotHoldUntilTick: lotHoldTick }),
+        } as InventoryLotWithHold,
       ],
       ledger,
       finance: {
@@ -293,6 +356,7 @@ export function harvestApiaryHoney(
       valueCents,
       honeyGrade: lotGrade,
       honeyGradeMultiplier: lotGradeMultiplier,
+      ...(lotHoldTick === undefined ? {} : { lotHoldUntilTick: lotHoldTick }),
       extractionLabourHours: labour.workerHours,
       extractionLabourCents: labour.costCents,
       extractionCapacityKg: gates.extractionCapacityKg,

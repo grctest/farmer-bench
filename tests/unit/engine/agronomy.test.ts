@@ -12,8 +12,11 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { applyNutrients } from '../../../src/farmbench/engine/soil.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import {
+  advanceClimateState,
   dailyWeather,
   fieldWeather,
+  fieldWeatherProfileForField,
+  weatherForRunDay,
 } from '../../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
@@ -172,10 +175,22 @@ describe('agronomy system', () => {
       [createAgronomySystem(10)],
       { seed: hotSeed },
     );
+    const liveWeather = fieldWeather(
+      weatherForRunDay({
+        seed: hotSeed,
+        climate: advanceClimateState(state.climate, clock, hotSeed),
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      }),
+      hotSeed,
+      field.id,
+      clock.day,
+      fieldWeatherProfileForField(field),
+    );
     const expectedGdd =
-      gddForDay(10, hotWeather.tMinC, hotWeather.tMaxC, 30) / 4;
+      gddForDay(10, liveWeather.tMinC, liveWeather.tMaxC, 30) / 4;
     expect(expectedGdd).toBeLessThan(
-      Math.max(0, (hotWeather.tMinC + hotWeather.tMaxC) / 2 - 10) / 4,
+      Math.max(0, (liveWeather.tMinC + liveWeather.tMaxC) / 2 - 10) / 4,
     );
     expect(next.fields[0]?.cropStand?.gddAccrued).toBeCloseTo(expectedGdd);
     expect(next.fields[0]?.gddAccrued).toBeCloseTo(expectedGdd);
@@ -322,7 +337,7 @@ describe('agronomy system', () => {
       0.9625,
     );
     expect(withBees?.qualityHistory.at(-1)?.pollinationFactor).toBeCloseTo(
-      0.978775,
+      0.985225,
     );
     expect(withBees?.biologicalYieldPerAcre).toBeGreaterThan(
       noBees?.biologicalYieldPerAcre ?? 0,

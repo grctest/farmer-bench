@@ -33,6 +33,7 @@ export function fertilizerNutrientApplication(
   productId: FertilizerProductId,
   rateLbPerAcre: number,
   treatedAreaFraction = 1,
+  nitrogenRetentionFactor = 1,
 ): NutrientApplication {
   if (!Number.isFinite(rateLbPerAcre) || rateLbPerAcre <= 0) {
     throw new RangeError('fertilizer rate must be finite and positive');
@@ -44,13 +45,20 @@ export function fertilizerNutrientApplication(
   ) {
     throw new RangeError('treated area fraction must be in (0, 1]');
   }
+  if (
+    !Number.isFinite(nitrogenRetentionFactor) ||
+    nitrogenRetentionFactor < 0 ||
+    nitrogenRetentionFactor > 1
+  ) {
+    throw new RangeError('nitrogen retention factor must be in [0, 1]');
+  }
 
   const rateKgHa = poundsPerAcreToKilogramsPerHectare(
     rateLbPerAcre * treatedAreaFraction,
   );
   switch (FERTILIZER_PRODUCTS[productId]) {
     case 'nitrogen':
-      return { nitrogenKgHa: rateKgHa };
+      return { nitrogenKgHa: rateKgHa * nitrogenRetentionFactor };
     case 'phosphorus':
       return { phosphorusKgHa: p2o5KgHaToElementalPKgHa(rateKgHa) };
     case 'potassium':

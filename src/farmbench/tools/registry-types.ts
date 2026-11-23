@@ -54,6 +54,13 @@ export interface ToolDefinition {
   readonly readOnly?: boolean;
   /** Agent-safe tools may be exposed to a provider; defaults to true. */
   readonly agentSafe?: boolean;
+  /**
+   * True when the public `dry_run` preview flag is accepted by this tool.
+   * Set by the registry from the dry-run domain allowlist; the validation
+   * boundary rejects `dry_run` when this is absent so a schema-conformant
+   * caller cannot preview a tool that has no isolated preview path.
+   */
+  readonly acceptsDryRun?: boolean;
   /** Optional JSON Schema for projected read output; used by contract tests. */
   readonly outputSchema?: Record<string, unknown>;
   /**

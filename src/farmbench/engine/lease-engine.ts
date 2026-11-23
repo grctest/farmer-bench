@@ -435,10 +435,7 @@ export function flexLeaseRentCents(
   commodityCycleIndex: number,
   flexSharePct = 50,
 ): number {
-  if (
-    !Number.isSafeInteger(baseAnnualRentCents) ||
-    baseAnnualRentCents < 0
-  ) {
+  if (!Number.isSafeInteger(baseAnnualRentCents) || baseAnnualRentCents < 0) {
     throw new RangeError('base annual rent must be non-negative whole cents');
   }
   const cycle = clampCommodityCycleIndex(commodityCycleIndex);
@@ -936,8 +933,7 @@ export function settleDueCropShare(
           ? {
               revenueCents,
               triggerCents,
-              bonusSharePct:
-                funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
+              bonusSharePct: funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
             }
           : {}),
       });

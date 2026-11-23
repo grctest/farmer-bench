@@ -1,0 +1,60 @@
+{
+  "seed": "1",
+  "day": 146,
+  "paidVisitOnly": {
+    "kind": "paid_visit_only",
+    "scoutOk": true,
+    "scoutDataKeys": [
+      "record",
+      "sensorMultiplier",
+      "subscriptionMultiplier"
+    ],
+    "historyKeys": [
+      "day",
+      "id",
+      "pressure",
+      "source",
+      "uncertainty",
+      "yearIndex"
+    ],
+    "historyPressure": 0.346,
+    "historyTreatment": null,
+    "sprayCode": "INSUFFICIENT_INVENTORY",
+    "sprayBlockedByThreshold": false
+  },
+  "freeScoutOnly": {
+    "kind": "free_scout_only",
+    "scoutOk": true,
+    "scoutDataKeys": [
+      "advice",
+      "blightPressure",
+      "blightPressureSource",
+      "cropId",
+      "disease",
+      "epidemiology",
+      "expectedLossPct",
+      "fieldId",
+      "insects",
+      "irrigation",
+      "noiseMultiplier",
+      "outbreakActive",
+      "pestQuality",
+      "recentlyTreated",
+      "stage",
+      "weeds"
+    ],
+    "historyKeys": [
+      "day",
+      "id",
+      "pressure",
+      "source",
+      "treatment",
+      "uncertainty",
+      "yearIndex"
+    ],
+    "historyPressure": 0.439,
+    "historyTreatment": false,
+    "sprayCode": "BELOW_ACTION_THRESHOLD",
+    "sprayBlockedByThreshold": true
+  }
+}

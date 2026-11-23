@@ -2,6 +2,14 @@
 
 This is the actionable index across all eight stage documents. "Verified" means reproduced with a live dispatcher probe; "code-read" means confirmed by direct source inspection.
 
+## Current status (Waves A–C)
+
+The shared root causes behind most persona findings are now fixed; see [implementation-status.md](implementation-status.md) for the exact files and regression suites. Tier 0 removed the run-killers and caller-trusted money faucets. Wave A restored owner-only night passes, provider-facing schemas, the value-added finished-good loop and richer observation. Wave B made quality/IP premiums reach cash, derived work capacity from the live fleet/crew, and gave the advertised sale paths real producers and units. Wave C closed the hidden-truth leaks and wired the co-op, crew-supervision and regenerative dead seams. The remaining findings in this document are historical; re-check current code before acting on them.
+
+## Tier 0 resolutions (third pass)
+
+The shared run-killers and money faucets found across the 26 persona audits are fixed; see [implementation-status.md](implementation-status.md#third-pass--tier-0-stability-and-benchmark-integrity-persona-audits) for exact files and tests. In audit ID terms: duplicate-notice crashes (chicken CF-8, honey HF-3, sheep F1, swine F1, IP F4), unclamped quality / fractional-quantity / cap-mismatch crashes (greenhouse G1, regenerative RN-1/RN-2, root-crop RC1, cow F1, chicken CF-7), unbalanced futures postings (coop CH-4/CH-5), zero-premium Night posting (diversified DA-2), caller-trusted insurance payouts (risk-first RF-1/2/3/4), processor under/over-payment and food-safety bypass (chicken CF-3/CF-4, swine F8), ancillary cap rollback and lockout (custom-hire F1/F3/F15, diversified DA-3), co-op equity leak (CH-1 tool path), overcharged micro-credit (land F12), and the sheep weigh/double-shear exploits (F3/F4). Still open from Tier 0: the un-completable `hoof_trim` herd-work session (sheep F6, cow F14); and swine phantom feed/species-key drift, which needs catalog data. Closed since: the per-product unit seam blocks eggs/wool relabelling as `spent-hens`/`lamb` (chicken CF-5, sheep F5), and the co-op Night path now credits `equityCents` and clears the ledger asset on failure (coop CH-1).
+
 ## Critical
 
 ### F1 — Husbandry fees corrupt cash and crash the next phase (verified)
@@ -14,8 +22,9 @@ This is the actionable index across all eight stage documents. "Verified" means 
 
 ### F2 — Profitability is uncalibrated and seed-dependent (verified result, documented intent)
 - **Where:** `docs/reference/scripted-year-baseline.json`, `scripts/check-reference-year.ts`, `src/farmbench/engine/crop-completion.ts:888-911`, `README.md:3,5,7`.
-- **Symptom:** 1/3 seeds profitable (+$44.5k, −$56.0k, −$56.5k); no profitability floor enforced.
-- **Fix:** calibrate crop yield/quality (or reduce fixed household/rent draw), then enforce a profitability floor in `check-reference-year.ts` and the validity gates.
+- **Symptom:** originally 1/3 seeds profitable (+$44.5k, −$56.0k, −$56.5k); no profitability floor enforced. The profitable seed came from machinery resale-value compounding on low-condition repairs, not crop income.
+- **Implemented:** the repair/NAV feedback loop is removed, harvest yield now uses the season quality index, grain is dried and delivered before sale, and the baseline was regenerated. The reference is now 0/3 profitable (−$55.5k, −$50.1k, −$48.6k), an honest reflection of the uncalibrated cost/yield model.
+- **Remaining (needs external data):** set defensible household-draw, rent and yield values, then enforce a profitability floor in `check-reference-year.ts` and the validity gates.
 - **Doc impact:** `lat.md/validity-evidence.md:11` already calls the baseline "evidence, not a profitability guarantee"; this should be reflected in any agent-facing success criteria.
 
 ### F3 — Agent facing tool guidance is too thin (verified counts + code-read)

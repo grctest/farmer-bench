@@ -45,11 +45,11 @@ import {
   SPECIES_GROWTH_CURVES,
   weightAtAgeKg,
 } from './livestock-growth.ts';
-import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   isWithdrawalComplete,
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
+import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   normalizeNeedsToTotals,
   rollupCohortsHungerThirst,
@@ -850,10 +850,7 @@ export function normalizeGeneticsBirthDate(
     ? Math.floor(record.bornDay)
     : 1;
   const bornDay = Math.max(1, Math.min(365, rawDay));
-  if (
-    bornYearIndex === record.bornYearIndex &&
-    bornDay === record.bornDay
-  ) {
+  if (bornYearIndex === record.bornYearIndex && bornDay === record.bornDay) {
     return record;
   }
   return { ...record, bornYearIndex, bornDay };

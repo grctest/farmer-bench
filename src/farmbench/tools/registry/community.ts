@@ -1,10 +1,16 @@
 /** Agent tools for neighbours, community relationships and per-counterparty reputation. */
 import {
   adjustNeighbourStanding,
+  COMMUNITY_COMPLAINT_KINDS,
   communityReport,
   communityStandingMultiplier,
+  communityTermsMultiplier,
+  complaintStandingDelta,
+  driftComplaintRisk,
   findNeighbour,
+  nearestSensitiveNeighbour,
   neighbourReputationKey,
+  recordNeighbourComplaint,
 } from '../../engine/community.ts';
 import { withLeaseAnnualRent } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -18,6 +24,7 @@ import type {
   FarmState,
   RentRenegotiationState,
 } from '../../engine/state/types.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -27,11 +34,15 @@ import {
 } from '../registry-types.ts';
 
 /** Returns a neighbour-adjusted product price in cents. */
-function neighbourPriceCents(standing: number, basePriceCents: number): number {
-  return Math.max(
-    0,
-    Math.round(basePriceCents * communityStandingMultiplier(standing)),
-  );
+function neighbourPriceCents(
+  standing: number,
+  basePriceCents: number,
+  isBuy = false,
+): number {
+  const multiplier = isBuy
+    ? communityTermsMultiplier(standing)
+    : communityStandingMultiplier(standing);
+  return Math.max(0, Math.round(basePriceCents * multiplier));
 }
 
 /** Apply cash ledger. */
@@ -153,7 +164,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'VALIDATION_ERROR', data: { quantity } };
         }
         const basePrice = product.base_price.amount_cents;
-        const unitPrice = neighbourPriceCents(neighbour.standing, basePrice);
+        const unitPrice = neighbourPriceCents(
+          neighbour.standing,
+          basePrice,
+          action === 'buy',
+        );
         const totalCents = Math.round(unitPrice * quantity);
         if (!Number.isSafeInteger(totalCents) || totalCents <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { totalCents } };
@@ -460,7 +475,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_complaint',
       phase: 'M/A/E',
       description:
-        'File a complaint against a neighbour (drift/odour/runoff/noise/trespass) with the community. Records the complaint and changes the relationship.',
+        'The farm files a complaint about a neighbour (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const neighbourId = stringArgAny(input, 'neighbourId', 'neighbour_id');
@@ -469,38 +484,39 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_NEIGHBOUR', data: { neighbourId } };
         }
         const kind = stringArg(input, 'kind') || 'drift';
-        const validKinds = ['drift', 'odour', 'runoff', 'noise', 'trespass'];
-        if (!validKinds.includes(kind)) {
+        if (
+          !COMMUNITY_COMPLAINT_KINDS.some((candidate) => candidate === kind)
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { kind, validKinds },
+            data: { kind, validKinds: COMMUNITY_COMPLAINT_KINDS },
           };
         }
-        const next: FarmState = {
-          ...state,
-          neighbours: (state.neighbours ?? []).map((candidate) =>
-            candidate.id === neighbourId
-              ? {
-                  ...candidate,
-                  standing: Math.max(0, candidate.standing - 10),
-                  complaints: candidate.complaints + 1,
-                  lastInteractionYearIndex: state.clock.yearIndex,
-                  lastInteractionDay: state.clock.day,
-                }
-              : candidate,
-          ),
-        };
+        const magnitude = numberArg(input, 'magnitude', 1);
+        const standingDelta = complaintStandingDelta(
+          kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number],
+          magnitude,
+        );
+        const next = recordNeighbourComplaint(state, neighbourId, state.clock, {
+          kind: kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number],
+          magnitude,
+        });
         return {
           state: adjustReputation(
             next,
             neighbourReputationKey(neighbourId),
-            -10,
+            standingDelta,
             `complaint filed: ${kind}`,
             state.clock,
           ),
           code: 'OK',
-          data: { neighbourId, kind, standingDelta: -10 },
+          data: {
+            neighbourId,
+            kind,
+            standingDelta,
+            direction: 'farm_to_neighbour',
+          },
         };
       },
     },
@@ -625,6 +641,126 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               proposedRentCents: updated.annualRentCents,
               status: 'accepted' as const,
             },
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 90,
+    tool: {
+      name: 'respond_to_complaint',
+      domain: 'community',
+      action: 'respond_to_complaint',
+      phase: 'M/A/E',
+      description:
+        'Answer a complaint filed against the farm. Consumes a complaint notice, funds a priced mitigation and restores bounded neighbour standing.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const complaintId =
+          stringArgAny(input, 'complaintId', 'complaint_id') ||
+          stringArg(input, 'noticeId');
+        const notice = state.notices.find(
+          (candidate) =>
+            candidate.id === complaintId &&
+            (candidate.code === 'COMMUNITY_COMPLAINT' ||
+              candidate.code === 'SPRAY_DRIFT_COMPLAINT' ||
+              candidate.code.startsWith('COMPLAINT_')),
+        );
+        if (notice === undefined) {
+          return { state, code: 'UNKNOWN_NOTICE', data: { complaintId } };
+        }
+        const kindArg = stringArg(input, 'kind');
+        const kind =
+          COMMUNITY_COMPLAINT_KINDS.find(
+            (candidate) => candidate === kindArg,
+          ) ??
+          COMMUNITY_COMPLAINT_KINDS.find((candidate) =>
+            notice.code.includes(candidate.toUpperCase()),
+          ) ??
+          'drift';
+        const neighbourId =
+          stringArgAny(input, 'neighbourId', 'neighbour_id') ??
+          nearestSensitiveNeighbour(state)?.id ??
+          state.neighbours?.[0]?.id;
+        if (neighbourId === undefined) {
+          return { state, code: 'UNKNOWN_NEIGHBOUR', data: {} };
+        }
+        const debit = Math.abs(complaintStandingDelta(kind));
+        const costCents = Math.max(100, debit * 100);
+        if (state.finance.cashCents < costCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: costCents },
+          };
+        }
+        const paid = applyCashLedger(
+          state,
+          `Complaint mitigation: ${kind}`,
+          costCents,
+          'repairs',
+          'debit',
+        );
+        const standingRestored = Math.min(12, debit);
+        const restored = adjustNeighbourStanding(
+          paid,
+          neighbourId,
+          standingRestored,
+          state.clock,
+        );
+        const notices = restored.notices.filter(
+          (candidate) => candidate.id !== notice.id,
+        );
+        return {
+          state: {
+            ...restored,
+            notices: [
+              ...notices,
+              {
+                id: `NOTICE-COMPLAINT-RESPONDED-${notice.id}`,
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: 'COMPLAINT_RESPONDED',
+                message: `${kind} complaint answered; neighbour standing restored by ${standingRestored}`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: { complaintId, neighbourId, kind, costCents, standingRestored },
+        };
+      },
+    },
+  },
+  {
+    order: 91,
+    tool: {
+      name: 'get_drift_risk',
+      domain: 'community',
+      action: 'get_drift_risk',
+      phase: '*',
+      description:
+        'Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields, with the current wind and neighbour geometry.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const seed = context?.seed ?? 'farmbench';
+        const weather = dailyWeather(seed, state.clock.day);
+        const windDirectionDeg = numberArg(input, 'windDirectionDeg', 225);
+        const windMs = numberArg(input, 'windMs', weather.windMs);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            day: state.clock.day,
+            windMs,
+            windDirectionDeg,
+            driftComplaintRisk: driftComplaintRisk(state, {
+              windMs,
+              windDirectionDeg,
+            }),
+            neighbours: communityReport(state).neighbours,
+            enablingTool: 'spray_field',
           },
         };
       },

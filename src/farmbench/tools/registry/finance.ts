@@ -24,9 +24,9 @@ import {
   COOP_CAPITAL_CALL_KIND,
   COOP_FAILURE_PREFIX,
 } from '../../engine/coop-system.ts';
-import { creditRatingFromApplications } from '../../engine/credit.ts';
 import {
   creditDecision,
+  creditRatingFromApplications,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_PCT,

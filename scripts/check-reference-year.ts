@@ -4,6 +4,9 @@ import {
   readReferenceArtifact,
 } from './reference-year-common.ts';
 
+/** Published floor: every shipped reference seed must clear a modest positive NAV gain. */
+export const PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1;
+
 const artifact = readReferenceArtifact();
 const expected = await computeReferenceAttempts();
 
@@ -24,6 +27,16 @@ if (
   problems.push('artifact attempt set is missing or malformed');
 } else {
   for (const attempt of expected.attempts) {
+    if (!attempt.profitable) {
+      problems.push(
+        `seed ${attempt.seed} is not profitable (profitCents ${attempt.profitCents})`,
+      );
+    }
+    if (attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS) {
+      problems.push(
+        `seed ${attempt.seed} profitCents ${attempt.profitCents} below published floor ${PUBLISHED_PROFITABILITY_FLOOR_CENTS}`,
+      );
+    }
     const recorded = committed.find(
       (entry) =>
         typeof entry === 'object' &&

@@ -55,6 +55,34 @@ export interface CropStand {
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
   readonly valuation?: CropStandValuation;
+  /** Catalog vernalization flag; absent stands fall back to the winter-wheat id. */
+  readonly vernalizationIncluded?: boolean;
+  /** Emerged plants/acre after crusting; derived from populationFactor until set. */
+  readonly emergedPlantsPerAcre?: number;
+  /** Target plants/acre for the replant population trigger. */
+  readonly targetPlantsPerAcre?: number;
+  /** Crusting emergence loss recorded on the stand, percent. */
+  readonly crustLossPct?: number;
+  /** Rolling 48-hour rain accumulator (mm) for the crusting gate. */
+  readonly crustRain48hMm?: number;
+  /** Population-based replant recommendation from the agronomy tick. */
+  readonly replantRecommended?: boolean;
+  /** Consecutive flowering days above the calibrated heat threshold. */
+  readonly floweringHotDays?: number;
+  /** Latest humidity-driven disease infection pressure (0..1). */
+  readonly infectionPressure?: number;
+  /** Latest leaf-wetness hours used for the infection calculation. */
+  readonly leafWetnessHours?: number;
+  /** Latest per-field hail damage fraction (0..1). */
+  readonly hailDamagePct?: number;
+  /** Latest graded frost injury fraction (0..1). */
+  readonly frostDamagePct?: number;
+  /** Calibrated Ky water-stress stage selected this tick. */
+  readonly waterStressKyStage?: string;
+  /** ET-deficit yield factor selected this tick. */
+  readonly etDeficitFactor?: number;
+  /** Season-to-date soil lost to erosion (kg/ha). */
+  readonly soilLostKgHa?: number;
 }
 
 /** Structured daily quality accumulator exchanged between phenology callers. */
@@ -104,6 +132,8 @@ export interface CropStandInput {
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
   readonly valuation?: CropStandValuation;
+  /** Catalog vernalization flag, threaded from the crop catalog at planting. */
+  readonly vernalizationIncluded?: boolean;
   /** Optional per-stand sensitivity weights (must sum to 1); defaults to uniform. */
   readonly sensitivities?: readonly [
     number,

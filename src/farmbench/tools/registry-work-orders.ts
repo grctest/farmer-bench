@@ -857,7 +857,9 @@ export function createFertilizerWorkOrder(
   };
 }
 
-function sprayLegalContext(input: Record<string, unknown>): ZoneSprayLegalContext {
+function sprayLegalContext(
+  input: Record<string, unknown>,
+): ZoneSprayLegalContext {
   const harvestDay = input['harvestDay'] ?? input['harvest_day'];
   const hoursSinceApplication =
     input['hoursSinceApplication'] ?? input['hours_since_application'];
@@ -1056,7 +1058,12 @@ export function createSprayWorkOrder(
   }
   // Operator certification is enforced at activation (sprayer_applicator);
   // creation only reserves inventory so scouting can precede the hire.
-  const operatorId = stringArgAny(input, 'operatorId', 'operator', 'operator_id');
+  const operatorId = stringArgAny(
+    input,
+    'operatorId',
+    'operator',
+    'operator_id',
+  );
   const seed = typeof context?.seed === 'string' ? context.seed : 'farmbench';
   const legal = sprayLegalContext(input);
   // REALISM (Phase 2 §E): a zone-targeted spray in realism_v1 refuses on
@@ -1167,7 +1174,11 @@ export function createSprayWorkOrder(
     data: {
       ...asRecord(booked.data),
       ...(warnings.length > 0 ? { warnings } : {}),
-      pollinatorNoticeActive: pollinatorNoticeActive(state, fieldId, state.clock),
+      pollinatorNoticeActive: pollinatorNoticeActive(
+        state,
+        fieldId,
+        state.clock,
+      ),
       ...(sprayHetero
         ? {
             notices: [

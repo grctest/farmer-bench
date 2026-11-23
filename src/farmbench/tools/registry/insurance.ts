@@ -609,8 +609,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'sumInsuredCents', 0),
         );
         const derivedRate = nonCropRateForAsset(state, policyId);
-        const ignoredArgs =
-          input['rate'] !== undefined ? ['rate'] : [];
+        const ignoredArgs = input['rate'] !== undefined ? ['rate'] : [];
         const record = {
           policyId,
           sumInsuredCents,

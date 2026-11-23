@@ -367,6 +367,7 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   );
   return sorted.map(({ tool }) => {
     const wrapped = wrappedByName.get(tool.name) ?? tool;
+    const acceptsDryRun = DRY_RUN_DOMAINS.has(wrapped.domain);
     const baseSchema =
       wrapped.inputSchema ??
       withRequiredArgs(
@@ -379,17 +380,19 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       ...baseSchema,
     };
     if (wrapped.inputSchema !== undefined) {
-      return { ...wrapped, inputSchema };
+      return { ...wrapped, acceptsDryRun, inputSchema };
     }
     return REQUIRED_TOOL_ARGS[wrapped.name] === undefined
       ? {
           ...wrapped,
+          acceptsDryRun,
           inputSchema,
           validationInputSchema: validationSchemaFor(wrapped.domain),
           inputSchemaGenerated: true,
         }
       : {
           ...wrapped,
+          acceptsDryRun,
           inputSchema,
           validationInputSchema: {
             ...validationSchemaFor(wrapped.domain, true),

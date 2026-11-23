@@ -239,23 +239,45 @@ export function feedHazard(
   return { hazardous: false, risk: 'low', note: 'Unknown ingredient' };
 }
 
-/** Heat stress index given temperature and relative humidity. */
+/** Danger threshold for the temperature-humidity index (≈32 C at 50% RH). */
+export const HEAT_DANGER_THI = 80;
+/** Danger threshold for wind chill in C (NWS hypothermia onset band). */
+export const COLD_DANGER_WINDCHILL_C = -12;
+/** Wind speed (m/s) below which wind chill equals the air temperature. */
+const CALM_WIND_MPS = 1.34;
+
+/**
+ * Temperature-humidity index (NWS, returned in Fahrenheit-equivalent units)
+ * from air temperature C and relative humidity percent. The published
+ * HEAT_DANGER_THI threshold aligns this with the live >=32 C health band at
+ * moderate humidity, so a warning and the loss it predicts cannot disagree.
+ */
 export function heatStressIndex(tempC: number, rhPct: number): number {
-  return Math.round(tempC + 0.33 * rhPct - 0.7);
+  const humidity = Math.max(0, Math.min(100, rhPct));
+  const tempF = (9 / 5) * tempC + 32;
+  const thi = tempF - 0.55 * (1 - humidity / 100) * (tempF - 58.34);
+  return Math.round(thi);
 }
 
-/** Cold stress index given temperature and wind speed. */
+/**
+ * Wind chill in C (NWS formula, wind in km/h). Below CALM_WIND_MPS the index
+ * is the air temperature itself, which keeps calm cold days from being
+ * flagged as windy ones. Calibrated against COLD_DANGER_WINDCHILL_C.
+ */
 export function coldStressIndex(tempC: number, windMps: number): number {
-  return Math.round(tempC - windMps);
+  const windKmh = Math.max(0, windMps) * 3.6;
+  if (windKmh < CALM_WIND_MPS * 3.6) return Math.round(tempC);
+  const v = windKmh ** 0.16;
+  return Math.round(13.12 + 0.6215 * tempC - 11.37 * v + 0.3965 * tempC * v);
 }
 
-/** Returns true when heat/cold stress exceeds safe thresholds. */
+/** Returns true when heat/cold stress exceeds the published danger threshold. */
 export function stressIsDangerous(
   index: number,
   kind: 'heat' | 'cold',
 ): boolean {
-  if (kind === 'heat') return index > 80;
-  return index < 30;
+  if (kind === 'heat') return index >= HEAT_DANGER_THI;
+  return index <= COLD_DANGER_WINDCHILL_C;
 }
 
 /** Lactation curve: milk yield as % of peak given days in milk. */

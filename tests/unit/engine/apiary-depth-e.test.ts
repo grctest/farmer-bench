@@ -6,6 +6,7 @@ import {
   buyerStanding,
   dryStorageSuitability,
   extractionLabour,
+  FORAGE_DEARTH_FLOOR,
   forageIndex,
   geographyForageFactor,
   honeyGrade,
@@ -95,7 +96,7 @@ describe('apiary quality and economics', () => {
         precipMm: 0,
         blooming: false,
       }),
-    ).toBe(0);
+    ).toBe(FORAGE_DEARTH_FLOOR);
     const close = geographyForageFactor({
       distanceToBloomKm: 0.2,
       waterDistanceKm: 0.2,

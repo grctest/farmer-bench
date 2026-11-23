@@ -39,6 +39,32 @@ export function amesPrecipitationAnchorGapMm(): number {
   return AMES_ANCHOR.annualPrecipitationMm - LIVE_NORMAL_ANNUAL_PRECIP_MM;
 }
 
+/** Signed gap between a realized/running-mean solar total and the Ames anchor. */
+export function amesSolarAnchorGapMm(liveMeanSolarMj: number): number {
+  if (!Number.isFinite(liveMeanSolarMj)) {
+    throw new RangeError('live mean solar must be finite');
+  }
+  return liveMeanSolarMj - AMES_ANCHOR.solarMjPerM2PerDay;
+}
+
+const DAYS_PER_SEASON = 365;
+
+/** Realized-minus-anchor precipitation gap pro-rated to a season day. */
+export function amesPrecipitationAnchorGapForSeason(
+  realizedPrecipMm: number,
+  dayOfYear: number,
+): number {
+  if (!Number.isFinite(realizedPrecipMm)) {
+    throw new RangeError('realized precipitation must be finite');
+  }
+  if (!Number.isSafeInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
+    throw new RangeError('season day must be an integer within 1-365');
+  }
+  const expected =
+    AMES_ANCHOR.annualPrecipitationMm * (dayOfYear / DAYS_PER_SEASON);
+  return realizedPrecipMm - expected;
+}
+
 // --- Season coherence ----------------------------------------------------
 
 /** Meteorological seasons used by the wet/dry transition table. */
@@ -133,6 +159,22 @@ export function wetProbability(
   return previousDayWet ? transition.wetAfterWet : transition.wetAfterDry;
 }
 
+/**
+ * Long-run fraction of wet days implied by a season's Markov transitions.
+ * Used to scale Gamma wet-day amounts to the published monthly normals while
+ * keeping the calibrated heavy-tailed amount distribution.
+ */
+export function wetDayStationaryProbability(
+  season: MeteorologicalSeason,
+): number {
+  const transition = WET_DRY_MARKOV[season];
+  if (transition === undefined) {
+    throw new RangeError(`unknown meteorological season: ${String(season)}`);
+  }
+  const denominator = transition.wetAfterDry + (1 - transition.wetAfterWet);
+  return denominator === 0 ? 0 : transition.wetAfterDry / denominator;
+}
+
 // --- Precipitation amounts ------------------------------------------------
 
 /**
@@ -151,6 +193,14 @@ export function precipitationGammaMeanMm(
 ): number {
   const parameters = PRECIPITATION_GAMMA[band];
   return parameters.shape * parameters.scaleMm;
+}
+
+/** Selects the calibrated Gamma amount band for a calendar month (1-12). */
+export function precipitationBandForMonth(
+  month: number,
+): keyof typeof PRECIPITATION_GAMMA {
+  const season = meteorologicalSeasonForMonth(month);
+  return season === 'JJA' ? 'summerConvective' : 'springStratiform';
 }
 
 /**
@@ -315,6 +365,10 @@ export function extremeAnnualProbability(extremeId: string): number {
     (extreme.returnIntervalYears.min + extreme.returnIntervalYears.max) / 2;
   return 1 / midpoint;
 }
+
+/** Default extreme pack: every calibrated extreme is live unless disabled. */
+export const DEFAULT_ENABLED_EXTREME_PACK: readonly string[] =
+  CALIBRATED_EXTREMES.map((extreme) => extreme.id);
 
 /** Heavier extremes are opt-in; only listed ids are enabled in an extreme pack. */
 export function extremeEnabled(

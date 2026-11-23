@@ -19,7 +19,10 @@ import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import {
+  dailyWeather,
+  weatherForRunDay,
+} from '../../../src/farmbench/engine/weather.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
@@ -410,7 +413,11 @@ describe('thermal micro-environments', () => {
   /** Cold wet day. */
   function coldWetDay(): number {
     for (let day = 1; day <= 365; day += 1) {
-      const wx = dailyWeather('chunk-e1-shelter', day);
+      const wx = weatherForRunDay({
+        seed: 'chunk-e1-shelter',
+        yearIndex: 0,
+        day,
+      });
       if (wx.tMinC <= 2 && wx.precipMm >= 2) return day;
     }
     throw new Error('no cold-wet day in test weather');
@@ -442,8 +449,9 @@ describe('thermal micro-environments', () => {
                 waterReserveL: 2000,
                 care: {
                   recentTasks: [],
-                  lastBeddingYearIndex: 0,
-                  lastBeddingDay: bedded ? day : Math.max(1, day - 30),
+                  ...(bedded
+                    ? { lastBeddingYearIndex: 0, lastBeddingDay: day }
+                    : { lastBeddingYearIndex: -1, lastBeddingDay: day }),
                 },
               }
             : candidateHerd,

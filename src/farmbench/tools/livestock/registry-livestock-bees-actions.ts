@@ -1,7 +1,6 @@
 /** Bee herd action handlers (split from registry-livestock for file-size limits). */
 import {
   buyerStanding,
-  dryStorageSuitability,
   extractionLabour,
   forageIndex,
   geographyForageFactor,
@@ -9,20 +8,26 @@ import {
   repositionCost,
 } from '../../engine/apiary-quality.ts';
 import {
+  apiaryBloomActive,
   apiaryPlacementFactor,
   derivedApiaryBuyerStanding,
   hiveMoveStress,
   isApiaryPlacement,
   isColonyReservedForPollination,
 } from '../../engine/bees.ts';
+import {
+  calibratedVarroaEfficacy,
+  calibratedVarroaTreatmentCentsPerHive,
+} from '../../engine/calibrated-livestock.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   beeFeedTicksRemaining,
   forcedTreatmentCondemnedKg,
   forcedTreatmentStandingHit,
 } from '../../engine/operational-rule-helpers.ts';
+import { stageForGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
   stringArg,
@@ -30,12 +35,16 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 import {
-  honeyStorageEconomics,
   parseHiveBriefing,
   requireStandPlan,
   upsertApiarySeam,
   withHiveMoveStressNotice,
 } from './registry-apiary-upkeep.ts';
+
+type ApiaryTreatEntry = FarmState['apiary'][number] & {
+  readonly forcedTreatmentPenalty?: number;
+  readonly calibratedTreatmentEfficacyPct?: number;
+};
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 export function manageBeesPlace(
@@ -69,10 +78,6 @@ export function manageBeesPlace(
       },
     };
   }
-  const placementFactor = apiaryPlacementFactor(
-    site,
-    context?.catalog?.apiary.colony.near_bloom_placement_factor,
-  );
   // Hive-move briefing: field ID, stand plan, numbers, water check and
   // spray-coordination note. Paid pollination needs the stand plan.
   const briefing = parseHiveBriefing(input, state);
@@ -122,6 +127,27 @@ export function manageBeesPlace(
     state.fields.some((field) => field.id === movePlan.forageTarget)
       ? { colonyId, fieldId: movePlan.forageTarget }
       : undefined;
+  const existingSeam = state.apiarySeams?.find(
+    (seam) => seam.colonyId === colonyId,
+  );
+  const bloomFieldId =
+    briefing.seam?.fieldId ?? seamFromPlan?.fieldId ?? existingSeam?.fieldId;
+  const geographyFactor = geographyForageFactor({
+    distanceToBloomKm:
+      bloomFieldId === undefined ? numberArg(input, 'distanceToBloomKm', 0) : 0,
+    waterDistanceKm: numberArg(input, 'waterDistanceKm', 0),
+    shadePct: numberArg(input, 'shadePct', 0),
+    windbreak: input['windbreak'] === true,
+  });
+  const placementFactor =
+    Math.round(
+      apiaryPlacementFactor(
+        site,
+        context?.catalog?.apiary.colony.near_bloom_placement_factor,
+      ) *
+        geographyFactor *
+        1000,
+    ) / 1000;
   const apiary = [...state.apiary];
   apiary[colonyIndex] = {
     ...colony,
@@ -194,6 +220,8 @@ export function manageBeesPlace(
       colonyId,
       site,
       placementFactor,
+      geographyFactor,
+      ...(bloomFieldId === undefined ? {} : { bloomFieldId }),
       ...(briefing.seam === undefined ? {} : { briefing: briefing.seam }),
       ...(movePlan === undefined ? {} : { movePlanId: movePlan.id }),
       ...(stress.healthLoss === 0
@@ -459,10 +487,16 @@ export function manageBeesTreat(
       data: { inventoryLotId, availableDoses: lot.quantity },
     };
   }
-  const treatmentCostCents =
+  const calibratedCostCents = calibratedVarroaTreatmentCentsPerHive();
+  const calibratedEfficacy = calibratedVarroaEfficacy();
+  const lotCostCents =
     lot.quantity === 1
       ? lot.valueCents
       : Math.round(lot.valueCents / lot.quantity);
+  const treatmentCostCents =
+    Number.isSafeInteger(lotCostCents) && lotCostCents > 0
+      ? Math.min(lotCostCents, calibratedCostCents)
+      : calibratedCostCents;
   if (
     !Number.isSafeInteger(treatmentCostCents) ||
     treatmentCostCents <= 0 ||
@@ -474,6 +508,9 @@ export function manageBeesTreat(
       data: { inventoryLotId, treatmentCostCents },
     };
   }
+  const miteLevelAfterTreatment =
+    Math.round(apiaryEntry.colony.miteLevel * (1 - calibratedEfficacy) * 1000) /
+    1000;
   const treatmentDays = rules.mite_treatment_days;
   const withdrawalTicks =
     (treatmentDays + rules.mite_post_treatment_withdrawal_days) * 4;
@@ -529,7 +566,7 @@ export function manageBeesTreat(
         : standingScore >= 30
           ? 'watch'
           : 'suspended';
-  const apiary = [...state.apiary];
+  const apiary: ApiaryTreatEntry[] = [...state.apiary];
   apiary[colonyIndex] = {
     ...apiaryEntry,
     colony: {
@@ -546,6 +583,7 @@ export function manageBeesTreat(
       immediateKnockdownApplied: false,
     },
     honeyWithdrawalUntilTick,
+    calibratedTreatmentEfficacyPct: Math.round(calibratedEfficacy * 100),
     ...(force
       ? {
           buyerStanding: {
@@ -555,6 +593,7 @@ export function manageBeesTreat(
             lastUpdateYearIndex: state.clock.yearIndex,
             lastUpdateDay: state.clock.day,
           },
+          forcedTreatmentPenalty: standingHit,
         }
       : {}),
   };
@@ -594,12 +633,23 @@ export function manageBeesTreat(
       ],
     );
   }
+  const treatedState = force
+    ? upsertApiarySeam({ ...state, apiary, inventory, ledger }, colonyId, {
+        colonyId,
+        forcedTreatmentPenalty: standingHit,
+      } as Parameters<typeof upsertApiarySeam>[2] & {
+        readonly forcedTreatmentPenalty: number;
+      })
+    : { ...state, apiary, inventory, ledger };
   return {
-    state: { ...state, apiary, inventory, ledger },
+    state: treatedState,
     code: 'OK',
     data: {
       colonyId,
       treatmentCostCents,
+      calibratedTreatmentCostCents: calibratedCostCents,
+      calibratedEfficacyPct: Math.round(calibratedEfficacy * 100),
+      miteLevelAfterTreatment,
       treatmentDays,
       withdrawalDays: treatmentDays + rules.mite_post_treatment_withdrawal_days,
       miteLevel: apiaryEntry.colony.miteLevel,
@@ -611,6 +661,7 @@ export function manageBeesTreat(
             condemnedHoneyKg: condemnedKg,
             condemnedValueCents,
             standingHit,
+            forcedTreatmentPenalty: standingHit,
             buyerStanding: apiary[colonyIndex]?.buyerStanding,
           }
         : {}),
@@ -1059,25 +1110,22 @@ export function manageBeesReposition(
     placementFactor: factor,
     placementConfigured: true,
   };
-  const withSeam =
-    briefing.seam === undefined
-      ? {
-          ...state,
-          apiary,
-          ledger,
-          finance: {
-            ...state.finance,
-            cashCents: accountBalanceCents(ledger, 'cash'),
-          },
-        }
-      : {
-          ...upsertApiarySeam({ ...state, apiary }, colonyId, briefing.seam),
-          ledger,
-          finance: {
-            ...state.finance,
-            cashCents: accountBalanceCents(ledger, 'cash'),
-          },
-        };
+  const withSeam = {
+    ...upsertApiarySeam({ ...state, apiary }, colonyId, {
+      ...(briefing.seam ?? {}),
+      ...(movePlan?.forageTarget !== undefined &&
+      state.fields.some((field) => field.id === movePlan.forageTarget)
+        ? { fieldId: movePlan.forageTarget }
+        : {}),
+      colonyId,
+      siteKind: site,
+    }),
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
   const next =
     movePlan === undefined && stress.healthLoss === 0
       ? withSeam
@@ -1103,6 +1151,7 @@ export function manageBeesReposition(
     data: {
       colonyId,
       site,
+      siteKind: site,
       placementFactor: factor,
       ...cost,
       ...(briefing.seam === undefined ? {} : { briefing: briefing.seam }),
@@ -1224,65 +1273,7 @@ export function manageBeesExtraction(
   };
 }
 
-export function manageBeesStorage(
-  state: FarmState,
-  input: Record<string, unknown>,
-  _context?: ToolInvocationContext,
-): ToolInvocationResult {
-  const moisturePct = numberArg(input, 'moisturePct', 17.5);
-  const suitability = dryStorageSuitability({
-    moisturePct,
-    tempC: numberArg(input, 'tempC', 20),
-    humidityPct: numberArg(input, 'humidityPct', 55),
-    days: numberArg(input, 'days', 180),
-  });
-  // Carryover economics live in the upkeep split (file-size limits).
-  const economics = honeyStorageEconomics(state, input);
-  const storageCostCents = economics.oversupply.storageCostCents;
-  if (storageCostCents <= 0) {
-    return {
-      state,
-      code: 'OK',
-      data: { moisturePct, ...suitability, ...economics },
-    };
-  }
-  if (state.finance.cashCents < storageCostCents) {
-    return {
-      state,
-      code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: storageCostCents },
-    };
-  }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
-    'Honey carryover storage',
-    [
-      {
-        accountId: 'storage',
-        direction: 'debit',
-        amountCents: storageCostCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: storageCostCents,
-      },
-    ],
-  );
-  return {
-    state: {
-      ...state,
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-    },
-    code: 'OK',
-    data: { moisturePct, ...suitability, ...economics, storageCostCents },
-  };
-}
+export { manageBeesStorage } from './registry-livestock-bees-storage.ts';
 
 export function manageBeesForage(
   state: FarmState,
@@ -1302,10 +1293,12 @@ export function manageBeesForage(
   };
   if (input['tMaxC'] === undefined) {
     try {
-      const wx = dailyWeather(
-        typeof context?.seed === 'string' ? context.seed : 'farmbench',
-        state.clock.day,
-      );
+      const wx = weatherForRunDay({
+        seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        climate: state.climate,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      });
       weather = {
         tMaxC: wx.tMaxC,
         tMinC: wx.tMinC,
@@ -1316,9 +1309,33 @@ export function manageBeesForage(
       // keep explicit defaults when the clock day is outside a weather year
     }
   }
+  const fieldById = new Map(state.fields.map((field) => [field.id, field]));
+  const bloomFieldIds = (state.apiarySeams ?? [])
+    .map((seam) => seam.fieldId)
+    .filter((fieldId): fieldId is string => fieldId !== undefined);
+  const bloomingFromFields = bloomFieldIds.some((fieldId) => {
+    const stand = fieldById.get(fieldId)?.cropStand;
+    if (stand === undefined) return false;
+    if (stand.stage === 'flowering') return true;
+    try {
+      return stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering';
+    } catch {
+      return false;
+    }
+  });
+  const blooming =
+    input['blooming'] === undefined
+      ? bloomingFromFields || apiaryBloomActive(state.clock.day)
+      : input['blooming'] !== false;
+  const smokeIndex =
+    state.extendedSystems?.workWindow?.today.smokeIndex ??
+    (input['smokeIndex'] === undefined
+      ? undefined
+      : numberArg(input, 'smokeIndex', 0));
   const index = forageIndex({
     ...weather,
-    blooming: input['blooming'] !== false,
+    blooming,
+    ...(smokeIndex === undefined ? {} : { smokeIndex }),
   });
   const geography = geographyForageFactor({
     distanceToBloomKm: numberArg(input, 'distanceToBloomKm', 0.5),
@@ -1329,7 +1346,15 @@ export function manageBeesForage(
   return {
     state,
     code: 'OK',
-    data: { forageIndex: index, geographyFactor: geography, weather },
+    data: {
+      forageIndex: index,
+      geographyFactor: geography,
+      weather,
+      blooming,
+      bloomFieldIds,
+      floraBasis: bloomingFromFields ? 'seam field bloom' : 'bloom calendar',
+      ...(smokeIndex === undefined ? {} : { smokeIndex }),
+    },
   };
 }
 
@@ -1352,30 +1377,51 @@ export function manageBeesStanding(
     }
   }
   const hasOverrides = Object.keys(overrides).length > 0;
-  const effective = { ...counters, ...overrides };
-  const standing = buyerStanding(effective);
-  const persistedStanding = {
-    score: standing.score,
-    band: standing.band,
-    ...effective,
-    lastUpdateYearIndex: state.clock.yearIndex,
-    lastUpdateDay: state.clock.day,
-  };
-  const apiary = hasOverrides
+  const settledStanding = buyerStanding(counters);
+  const overrideStanding = hasOverrides
+    ? buyerStanding({ ...counters, ...overrides })
+    : undefined;
+  const deliveredEvidence =
+    (overrides.deliveredContracts ?? 0) > counters.deliveredContracts;
+  const complianceWorsening =
+    overrideStanding !== undefined &&
+    overrideStanding.score < settledStanding.score;
+  const selfDeclaredPreferred =
+    overrideStanding !== undefined &&
+    overrideStanding.band === 'preferred' &&
+    settledStanding.band !== 'preferred';
+  const persist =
+    overrideStanding !== undefined &&
+    (complianceWorsening || deliveredEvidence) &&
+    !selfDeclaredPreferred;
+  const effective = persist ? overrideStanding : settledStanding;
+  const apiary = persist
     ? state.apiary.map((entry) => ({
         ...entry,
-        buyerStanding: persistedStanding,
+        buyerStanding: {
+          score: effective.score,
+          band: effective.band,
+          ...counters,
+          ...overrides,
+          lastUpdateYearIndex: state.clock.yearIndex,
+          lastUpdateDay: state.clock.day,
+        },
       }))
     : state.apiary;
   return {
     state: { ...state, apiary },
     code: 'OK',
     data: {
-      ...standing,
-      source: hasOverrides
-        ? 'caller override'
-        : 'settled contracts and residue history',
-      persisted: hasOverrides ? apiary.length : 0,
+      ...effective,
+      ...(hasOverrides ? { advisory: overrides } : {}),
+      source: persist
+        ? complianceWorsening
+          ? 'caller override (compliance hold persisted)'
+          : 'caller override (delivered-contract evidence persisted)'
+        : hasOverrides
+          ? 'caller override (advisory only)'
+          : 'settled contracts and residue history',
+      persisted: persist ? apiary.length : 0,
       colonies: apiary.map((entry) => ({
         colonyId: entry.colony.id,
         buyerStanding: entry.buyerStanding ?? derived,

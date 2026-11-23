@@ -1,17 +1,71 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
+import { binSafetyStatus } from '../../engine/bin-entry.ts';
+import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
+import { heatDamageShare } from '../../engine/drying.ts';
 import {
   addInfrastructureAsset,
   INFRASTRUCTURE_ASSET_KINDS,
   type InfrastructureAssetKind,
   inspectInfrastructureAsset,
+  protectAssetsFromFlood,
   repairInfrastructureAsset,
 } from '../../engine/infrastructure-assets.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { fuelDeliveryCostCents } from '../../engine/machinery.ts';
+import { storageAirForDay } from '../../engine/storage-logistics.ts';
+import {
+  effectiveDrainageCoefficientMmPerDay,
+  repairTileBlowout,
+  stormTileBlowoutProbability,
+  tileBlowoutRepairCostCents,
+} from '../../engine/tile-drainage.ts';
+import {
+  BURST_PIPE_REPAIR_COST_CENTS,
+  burstActive,
+  burstPipeOutcome,
+  clearBurstFromField,
+  hasIrrigationSystem,
+  WINTERISATION_DEADLINE_DAY,
+  winterisationStatus,
+} from '../../engine/water-rights.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
+
+/** Validates the confined-space gate arguments before recording an entry. */
+export function assertBinEntryInput(
+  input: Readonly<Record<string, unknown>>,
+): void {
+  if (
+    typeof input['oxygenPct'] !== 'number' ||
+    !Number.isFinite(input['oxygenPct'])
+  ) {
+    throw new RangeError('oxygenPct must be a finite number');
+  }
+  for (const key of ['crustedGrain', 'harnessUsed', 'standbyObserver']) {
+    if (input[key] !== undefined && typeof input[key] !== 'boolean') {
+      throw new RangeError(`${key} must be a boolean`);
+    }
+  }
+}
+
+/** Heat-damage share from the dryer controls, defaulting to the safe band. */
+export function dryingHeatShare(
+  input: Readonly<Record<string, unknown>>,
+  moisturePct: number,
+  availableHours: number,
+): number {
+  return heatDamageShare({
+    dryingTempC: numberArg(input, 'dryingTempC', 60),
+    moisturePct,
+    exposureHours: numberArg(input, 'exposureHours', availableHours),
+  });
+}
 
 /** Shared infrastructure tool entries constant used across registry construction. */
 export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
@@ -159,6 +213,475 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         code: 'OK',
         data: state.extendedSystems?.infrastructure?.assets ?? [],
       }),
+    },
+  },
+  {
+    order: 59.95,
+    tool: {
+      name: 'get_structure_status',
+      domain: 'operations',
+      action: 'get_structure_status',
+      phase: '*',
+      description:
+        'Read structure condition, storm/flood damage, resale value and the derated energy capacity factor; damaged structures use repair_structure.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          structures: state.structures.map((structure) => ({
+            id: structure.id,
+            name: structure.name,
+            condition: structure.condition,
+            capacity: structure.capacity,
+            capacityUnit: structure.capacityUnit,
+            resaleValueCents: structure.resaleValueCents,
+            capacityFactor: energyCapacityFactor(structure.condition),
+            stormDamagePct: structure.stormDamagePct ?? 0,
+            floodProtected: structure.floodProtected === true,
+            cause: structure.cause ?? null,
+            enablingTool: 'repair_structure',
+          })),
+        },
+      }),
+    },
+  },
+  {
+    order: 59.96,
+    tool: {
+      name: 'get_bin_safety_status',
+      domain: 'storage',
+      action: 'get_bin_safety_status',
+      phase: '*',
+      description:
+        "Read pre-entry dust/fire and mycotoxin risk per lot from the lot moisture plus today's weather temperature and humidity.",
+      invoke: (state, args, context) => {
+        let daily:
+          | {
+              readonly tMinC: number;
+              readonly tMaxC: number;
+              readonly relativeHumidityPct: number;
+            }
+          | undefined;
+        try {
+          const weather = weatherForRunDay({
+            seed: context?.seed ?? 'farmbench',
+            climate: state.climate,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          });
+          daily = {
+            tMinC: weather.tMinC,
+            tMaxC: weather.tMaxC,
+            relativeHumidityPct: weather.relativeHumidityPct,
+          };
+        } catch {
+          daily = undefined;
+        }
+        const air = storageAirForDay({}, daily);
+        const lotId = stringArgAny(asRecord(args), 'lotId', 'lot_id');
+        const lots =
+          lotId.length > 0
+            ? state.inventory.filter((lot) => lot.id === lotId)
+            : state.inventory;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            airSource: air.source,
+            airTemperatureC: air.airTemperatureC,
+            relativeHumidityPct: air.relativeHumidityPct,
+            lots: lots.map((lot) =>
+              binSafetyStatus(
+                lot,
+                lot.grainTemperatureC ?? air.airTemperatureC,
+                lot.grainHumidityPct ?? air.relativeHumidityPct,
+              ),
+            ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 59.97,
+    tool: {
+      name: 'get_winterisation_status',
+      domain: 'operations',
+      action: 'get_winterisation_status',
+      phase: '*',
+      description:
+        "Read each irrigated field's winterisation standing, day-280 deadline, days remaining, overdue state and burst repair cost.",
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          deadlineDay: WINTERISATION_DEADLINE_DAY,
+          burstRepairCostCents: BURST_PIPE_REPAIR_COST_CENTS,
+          enablingTool: 'winterise_irrigation',
+          fields: state.fields
+            .filter((field) =>
+              hasIrrigationSystem({
+                ...(state.water === undefined ? {} : { water: state.water }),
+                fieldId: field.id,
+                ...(field.pivotUniformityPct === undefined
+                  ? {}
+                  : { pivotUniformityPct: field.pivotUniformityPct }),
+              }),
+            )
+            .map((field) => {
+              const status = winterisationStatus({
+                ...(field.winterisedYearIndex === undefined
+                  ? {}
+                  : { winterisedYearIndex: field.winterisedYearIndex }),
+                ...(field.winterisedDay === undefined
+                  ? {}
+                  : { winterisedDay: field.winterisedDay }),
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+              });
+              return {
+                fieldId: field.id,
+                ...status,
+                daysUntil: Math.max(0, status.dueDay - state.clock.day),
+                winterisedDay: field.winterisedDay ?? null,
+                burstActive: burstActive(field, state.clock),
+                burstUntilDay: field.burstUntilDay ?? null,
+                enablingTool: burstActive(field, state.clock)
+                  ? 'repair_burst_pipe'
+                  : status.winterised
+                    ? null
+                    : 'winterise_irrigation',
+              };
+            }),
+        },
+      }),
+    },
+  },
+  {
+    order: 59.98,
+    tool: {
+      name: 'repair_burst_pipe',
+      domain: 'operations',
+      action: 'repair_burst_pipe',
+      phase: 'M/A/E',
+      description:
+        'Repair an irrigation system left out of service by a winter burst. Clears the burst-until stamp and posts the engine-derived repair bill through the ledger; winterise the field to avoid a repeat.',
+      invoke: (state, args) => {
+        const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const active = burstActive(field, state.clock);
+        const stamped = field.burstUntilDay !== undefined;
+        if (!active && !stamped) {
+          return { state, code: 'NO_IRRIGATION_NEEDED', data: { fieldId } };
+        }
+        const outcome = burstPipeOutcome({
+          winterised: false,
+          overdue: true,
+          coldSnap: true,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+        });
+        const repairCostCents = outcome.repairCostCents;
+        if (state.finance.cashCents < repairCostCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { fieldId, repairCostCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Burst irrigation pipe repair ${fieldId}`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: repairCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: repairCostCents,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            fields: state.fields.map((candidate) =>
+              candidate.id === fieldId
+                ? clearBurstFromField(candidate)
+                : candidate,
+            ),
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            fieldId,
+            repairCostCents,
+            settledFrom: 'burstPipeOutcome.repairCostCents',
+            enablingTool: 'winterise_irrigation',
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 59.99,
+    tool: {
+      name: 'refuel_generator',
+      domain: 'machinery',
+      action: 'refuel_generator',
+      phase: 'M/A/E',
+      description:
+        'Refuel an installed automatic-transfer generator from the yard diesel supply; posts the delivered fuel cost and raises the backup reserve without repurchasing the asset.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          litres: { type: 'number' },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const litres = numberArg(input, 'litres', 0);
+        if (!Number.isSafeInteger(litres) || litres <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'litres', litres },
+          };
+        }
+        const power = state.extendedSystems?.power;
+        if (power === undefined || power.generatorKw <= 0) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { reason: 'no installed automatic-transfer generator' },
+          };
+        }
+        const costCents = fuelDeliveryCostCents(litres);
+        if (
+          !Number.isSafeInteger(costCents) ||
+          costCents > state.finance.cashCents
+        ) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: costCents,
+              cashCents: state.finance.cashCents,
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Generator refuel ${litres}L`,
+          [
+            {
+              accountId: 'fuel_expense',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            extendedSystems: {
+              ...state.extendedSystems,
+              power: {
+                ...power,
+                generatorFuelL: power.generatorFuelL + litres,
+              },
+            },
+          },
+          code: 'OK',
+          data: {
+            litres,
+            costCents,
+            generatorFuelL: power.generatorFuelL + litres,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 60,
+    tool: {
+      name: 'protect_flood_assets',
+      domain: 'operations',
+      action: 'protect_flood_assets',
+      phase: 'M/A/E',
+      description:
+        'Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const assetId = stringArg(input, 'assetId');
+        const assetIds = assetId
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0);
+        if (assetIds.length === 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { assetId } };
+        }
+        const result = protectAssetsFromFlood(state, assetIds);
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            protectedMachineIds: result.protectedMachineIds,
+            protectedStructureIds: result.protectedStructureIds,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 60.01,
+    tool: {
+      name: 'get_drainage_status',
+      domain: 'operations',
+      action: 'get_drainage_status',
+      phase: '*',
+      description:
+        "Read tile installation, condition, effective drainage capacity, blowout state and today's storm-driven blowout probability per field.",
+      invoke: (state, args, context) => {
+        let rainMm = 0;
+        let windMs = 0;
+        try {
+          const weather = weatherForRunDay({
+            seed: context?.seed ?? 'farmbench',
+            climate: state.climate,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          });
+          rainMm = weather.precipMm;
+          windMs = weather.windMs;
+        } catch {
+          rainMm = 0;
+          windMs = 0;
+        }
+        const fieldId = stringArg(asRecord(args), 'fieldId');
+        return {
+          state,
+          code: 'OK',
+          data: {
+            rainMm,
+            windMs,
+            fields: state.fields
+              .filter((field) => field.drainage !== undefined)
+              .filter((field) => fieldId.length === 0 || field.id === fieldId)
+              .map((field) => {
+                const drainage = field.drainage;
+                if (drainage === undefined)
+                  return { fieldId: field.id, tileInstalled: false };
+                return {
+                  fieldId: field.id,
+                  tileInstalled: drainage.tileInstalled,
+                  tileBlowout: drainage.tileBlowout === true,
+                  tileConditionPct:
+                    drainage.tileCondition === undefined
+                      ? 1
+                      : Math.round(drainage.tileCondition * 100),
+                  effectiveDrainageMmPerDay:
+                    effectiveDrainageCoefficientMmPerDay(drainage),
+                  waterwayConditionPct: drainage.waterwayCondition ?? null,
+                  blowoutProbability: stormTileBlowoutProbability({
+                    rainMm,
+                    windMs,
+                    slopePct: 2,
+                    ...(drainage.tileCondition === undefined
+                      ? {}
+                      : { tileCondition: drainage.tileCondition }),
+                  }),
+                  enablingTool: 'repair_tile',
+                };
+              }),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 60.02,
+    tool: {
+      name: 'repair_tile',
+      domain: 'operations',
+      action: 'repair_tile',
+      phase: 'M/A/E',
+      description:
+        'Repair a blown tile run on a field, restoring drainage capacity and posting the engine-derived repair cost.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const index = state.fields.findIndex((field) => field.id === fieldId);
+        const field = state.fields[index];
+        if (field === undefined || field.drainage === undefined) {
+          return { state, code: 'NOT_FOUND', data: { fieldId } };
+        }
+        if (field.drainage.tileBlowout !== true) {
+          return { state, code: 'NO_BLOWOUT', data: { fieldId } };
+        }
+        const costCents = tileBlowoutRepairCostCents(field.drainage);
+        if (costCents > state.finance.cashCents) {
+          return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Repair tile ${fieldId}`,
+          [
+            {
+              accountId: 'structures',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        );
+        const fields = [...state.fields];
+        fields[index] = {
+          ...field,
+          drainage: repairTileBlowout(field.drainage),
+        };
+        return {
+          state: {
+            ...state,
+            fields,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            fieldId,
+            repairCostCents: costCents,
+            restoredDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
+              fields[index]?.drainage ?? field.drainage,
+            ),
+          },
+        };
+      },
     },
   },
 ];

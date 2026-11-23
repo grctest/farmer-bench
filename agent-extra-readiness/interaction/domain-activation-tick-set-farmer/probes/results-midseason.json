@@ -1,0 +1,190 @@
+{
+  "atDay180": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 181,
+      "phase": "morning",
+      "ticks": 720
+    },
+    "baselineDomains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "pivotDomains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "baselineSystems": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "pivotSystems": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "systemsEqual": true,
+    "assertThrows": false,
+    "gateThrows": false,
+    "capabilityEqualFlags": [
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "afterBeeActivation": {
+    "result": {
+      "ok": true,
+      "code": "OK"
+    },
+    "clock": {
+      "yearIndex": 0,
+      "day": 181,
+      "phase": "morning",
+      "ticks": 720
+    },
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "systems": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "systemsEqualPrePost": true,
+    "assertThrows": false,
+    "gateThrows": false,
+    "capabilityEqualFlags": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "colonyPlacementConfigured": false
+  },
+  "afterSecondEnterprise": {
+    "result": {
+      "ok": true,
+      "code": "OK"
+    },
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "systems": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "systemsEqualPrePost": true,
+    "assertThrows": false
+  },
+  "endOfYear": {
+    "advanceNote": null,
+    "baselineNote": null,
+    "pivotClock": {
+      "yearIndex": 1,
+      "day": 6,
+      "phase": "morning",
+      "ticks": 1480
+    },
+    "baselineClock": {
+      "yearIndex": 1,
+      "day": 6,
+      "phase": "morning",
+      "ticks": 1480
+    },
+    "pivotDomains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "baselineDomains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "systemsEqualEnd": true,
+    "pivotSystems": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "competitors",
+      "finance"
+    ],
+    "pivotAssertThrows": false,
+    "pivotGateThrows": false,
+    "pivotHash": "b76553fb018cbb1d32c3a0b52328bba0a8287843f90cd9a79a3b1c9410573501",
+    "baselineHash": "a29cccb25656fa34e48c1cacd75bc98d0f688c6a3555d0083e6583b08afa6683",
+    "cashPivot": 8944590,
+    "cashBaseline": 9182820
+  }
+}

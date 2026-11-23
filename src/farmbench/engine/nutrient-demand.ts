@@ -1,6 +1,11 @@
 /** Defines crop nutrient requirements and distributes demand across growth stages. */
 import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
-import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
+import {
+  k2oKgHaToElementalKKgHa,
+  nutrientSufficiency,
+  p2o5KgHaToElementalPKgHa,
+  phQualityFactor,
+} from './soil.ts';
 
 /** Named crop nutrient variant used across nutrient demand. */
 export type CropNutrient = 'nitrogen' | 'phosphorus' | 'potassium';
@@ -536,6 +541,82 @@ export function nutrientDemandForGddInterval(
 export function betaUptakePeak(shape: BetaUptakeShape): number {
   validateShape(shape);
   return (shape.alpha - 1) / (shape.alpha + shape.beta - 2);
+}
+
+/** Structured per-nutrient sufficiency row for a read tool or observation. */
+export interface NutrientSufficiencyRow {
+  readonly nutrient: CropNutrient;
+  readonly uptakeFraction: number;
+  readonly potentialUptakeKgHa: number;
+  readonly actualUptakeKgHa: number;
+  readonly betaPeakRelativeThermalTime: number;
+}
+
+/** Structured crop nutrient sufficiency profile. */
+export interface NutrientSufficiencyProfile {
+  readonly cropId: string;
+  readonly relativeThermalTime: number;
+  readonly rows: readonly NutrientSufficiencyRow[];
+  readonly limitingNutrient: CropNutrient;
+  readonly nutrientQuality: number;
+  readonly phQuality: number;
+}
+
+/**
+ * Single read-model for the sufficiency/uptake lens: per-nutrient uptake
+ * fractions, the Liebig-limiting nutrient, beta-peak timing and pH quality.
+ * Built from helpers so a read tool can expose the state the agent must act on.
+ */
+export function nutrientUptakeProfile(input: {
+  readonly cropId: string;
+  readonly actualUptakeKgHa: Readonly<Record<CropNutrient, number>>;
+  readonly yieldScale?: number;
+  readonly gddAccrued: number;
+  readonly gddTarget: number;
+  readonly soilPh: number;
+}): NutrientSufficiencyProfile | null {
+  const shapes = cropUptakeShapes(input.cropId);
+  if (shapes === null || input.gddTarget <= 0) return null;
+  const nutrients: readonly CropNutrient[] = [
+    'nitrogen',
+    'phosphorus',
+    'potassium',
+  ];
+  const rows: NutrientSufficiencyRow[] = [];
+  let limitingNutrient: CropNutrient = 'nitrogen';
+  let lowestFraction = Number.POSITIVE_INFINITY;
+  for (const nutrient of nutrients) {
+    const potential =
+      cropPotentialNutrientUptakeKgHa(
+        input.cropId,
+        nutrient,
+        input.yieldScale ?? 1,
+      ) ?? 0;
+    const actual = Math.max(0, input.actualUptakeKgHa[nutrient] ?? 0);
+    const uptakeFraction = nutrientSufficiency(actual, potential);
+    if (uptakeFraction < lowestFraction) {
+      lowestFraction = uptakeFraction;
+      limitingNutrient = nutrient;
+    }
+    rows.push({
+      nutrient,
+      uptakeFraction,
+      potentialUptakeKgHa: potential,
+      actualUptakeKgHa: actual,
+      betaPeakRelativeThermalTime: betaUptakePeak(shapes[nutrient]),
+    });
+  }
+  return {
+    cropId: input.cropId,
+    relativeThermalTime: Math.max(
+      0,
+      Math.min(1, input.gddAccrued / input.gddTarget),
+    ),
+    rows,
+    limitingNutrient,
+    nutrientQuality: lowestFraction,
+    phQuality: phQualityFactor(input.soilPh),
+  };
 }
 
 /** Validates the dimensions and values of the distribution parameters. */

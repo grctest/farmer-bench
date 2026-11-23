@@ -66,6 +66,7 @@ describe('calibration acceptance bands', () => {
     expect(deviations.map((result) => result.id).sort()).toEqual([
       'corn-gdd-to-maturity',
       'soil-denitrification-onset',
+      'soil-ph-optimum',
       'soybean-gdd-to-maturity',
       'soybean-planting-loss-late',
     ]);
@@ -82,17 +83,18 @@ describe('calibration acceptance bands', () => {
     );
     const evidence = calibrationEvidence(results);
     expect(evidence.metrics).toHaveLength(CALIBRATION_BANDS.length);
-    expect(evidence.documented).toHaveLength(4);
+    expect(evidence.documented).toHaveLength(5);
     expect([...evidence.accepted].sort()).toEqual([
       'corn-gdd-to-maturity',
       'soil-denitrification-onset',
+      'soil-ph-optimum',
       'soybean-gdd-to-maturity',
       'soybean-planting-loss-late',
     ]);
     expect(evidence.rejected).toEqual([]);
     // Physics truth stays false for accepted deviations; the waiver is separate.
     const outOfBand = evidence.metrics.filter((metric) => !metric.withinBand);
-    expect(outOfBand).toHaveLength(4);
+    expect(outOfBand).toHaveLength(5);
     for (const metric of outOfBand) {
       expect(metric.waived).toBe(true);
       expect(metric.decision).toBe('accept');

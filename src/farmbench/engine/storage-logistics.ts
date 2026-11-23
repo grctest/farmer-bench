@@ -1,9 +1,153 @@
 /** Manages inventory movement, storage capacity, and grain logistics across the farm. */
 import type { SimClock } from './clock.ts';
-import type { InventoryLotState, StructureState } from './state/types.ts';
+import type {
+  FarmState,
+  InventoryLotState,
+  StructureState,
+} from './state/types.ts';
+
+/** Neutral RH fallback matching the weather module's published neutral day. */
+const NEUTRAL_STORAGE_HUMIDITY_PCT = 65;
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly grainTemperatureC?: number;
+    readonly grainHumidityPct?: number;
+    readonly heatDamageShare?: number;
+    readonly lastAeratedDay?: number;
+    readonly lastAeratedYearIndex?: number;
+    readonly aerationEquilibriumTargetPct?: number;
+  }
+  interface StructureState {
+    readonly stormDamagePct?: number;
+    readonly lastStormDamageDay?: number;
+    readonly floodProtected?: boolean;
+    readonly fullResaleValueCents?: number;
+    readonly cause?: string;
+  }
+}
 
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
+/** Persists the equilibrium target and air used by an aeration run. */
+export function withAerationMetadata(
+  state: FarmState,
+  lotId: string,
+  air: StorageAir,
+  equilibriumMoisturePct: number,
+): FarmState {
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) =>
+      lot.id === lotId
+        ? {
+            ...lot,
+            lastAeratedDay: state.clock.day,
+            lastAeratedYearIndex: state.clock.yearIndex,
+            aerationEquilibriumTargetPct: equilibriumMoisturePct,
+            grainTemperatureC: air.airTemperatureC,
+            grainHumidityPct: air.relativeHumidityPct,
+          }
+        : lot,
+    ),
+  };
+}
+
+/** Resolved ambient air for a storage read or fan run. */
+export interface StorageAir {
+  readonly airTemperatureC: number;
+  readonly relativeHumidityPct: number;
+  readonly source: 'caller' | 'weather' | 'default';
+}
+
+/** Published weight conversions for root-capacity structures. */
+const CWT_PER_TONNE = 22.046226;
+const CWT_PER_SHORT_TON = 20;
+
+/** True when a lot/structure unit is a root-crop weight unit. */
+export function isRootWeightUnit(unit: string): boolean {
+  return unit === 'cwt' || unit === 't' || unit === 'short_ton';
+}
+
+/** Converts a root weight quantity to hundredweight for capacity checks. */
+export function rootQuantityCwt(quantity: number, unit: string): number {
+  if (unit === 't') return quantity * CWT_PER_TONNE;
+  if (unit === 'short_ton') return quantity * CWT_PER_SHORT_TON;
+  return quantity;
+}
+
+/** Converts hundredweight back into the structure's own capacity unit. */
+export function rootQuantityFromCwt(cwt: number, unit: string): number {
+  if (unit === 't') return cwt / CWT_PER_TONNE;
+  if (unit === 'short_ton') return cwt / CWT_PER_SHORT_TON;
+  return cwt;
+}
+
+/** Occupied hundredweight in one structure, excluding an in-flight lot. */
+export function rootOccupancyCwt(
+  inventory: readonly {
+    readonly id: string;
+    readonly quantity: number;
+    readonly unit: string;
+    readonly storageStructureId?: string;
+  }[],
+  structureId: string,
+  excludeLotId: string,
+): number {
+  return inventory
+    .filter(
+      (lot) =>
+        lot.id !== excludeLotId && lot.storageStructureId === structureId,
+    )
+    .reduce((sum, lot) => sum + rootQuantityCwt(lot.quantity, lot.unit), 0);
+}
+
+/**
+ * Resolves storage air from caller overrides, then the real daily weather,
+ * then the documented neutral fallback. Weather access is defensive so a
+ * session without a climate seam keeps the legacy neutral values.
+ */
+export function storageAirForDay(
+  overrides: {
+    readonly airTemperatureC?: unknown;
+    readonly relativeHumidityPct?: unknown;
+  } = {},
+  weather?: {
+    readonly tMinC: number;
+    readonly tMaxC: number;
+    readonly relativeHumidityPct: number;
+  },
+): StorageAir {
+  const weatherTemp =
+    weather !== undefined &&
+    Number.isFinite(weather.tMinC) &&
+    Number.isFinite(weather.tMaxC)
+      ? (weather.tMinC + weather.tMaxC) / 2
+      : undefined;
+  const weatherRh =
+    weather !== undefined && Number.isFinite(weather.relativeHumidityPct)
+      ? weather.relativeHumidityPct
+      : undefined;
+  const callerTemp = overrides.airTemperatureC;
+  const callerRh = overrides.relativeHumidityPct;
+  return {
+    airTemperatureC:
+      typeof callerTemp === 'number' && Number.isFinite(callerTemp)
+        ? callerTemp
+        : (weatherTemp ?? 20),
+    relativeHumidityPct:
+      typeof callerRh === 'number' && Number.isFinite(callerRh)
+        ? callerRh
+        : (weatherRh ?? NEUTRAL_STORAGE_HUMIDITY_PCT),
+    source:
+      callerTemp !== undefined || callerRh !== undefined
+        ? 'caller'
+        : weatherTemp !== undefined && weatherRh !== undefined
+          ? 'weather'
+          : 'default',
+  };
+}
+
 /**
  * T4 bin-prep economics (provisional — mirrors drying.ts; extension-service
  * magnitudes pending calibration). Fresh prep = swept/aerated within

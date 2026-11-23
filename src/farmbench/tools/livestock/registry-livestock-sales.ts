@@ -14,6 +14,8 @@ import {
   milkGrade,
   milkSettlementValueCents,
   milkSpoilageShare,
+  TANK_TEMP_SAFE_MAX_C,
+  tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
   matchingWithdrawalActive,
@@ -41,6 +43,7 @@ import {
   appendHerdMovement,
   defaultPremisesId,
 } from '../../engine/livestock-movements.ts';
+import { processorPickupFromSale } from '../../engine/livestock-processing.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
@@ -173,12 +176,30 @@ export function sellLivestockProduct(
     return { state, code: 'UNKNOWN_ID', data: { productId } };
   }
   const channel = stringArg(input, 'channel');
+  const schedulePickup =
+    input['schedulePickup'] === true || channel === 'processor';
+  const pickupDayArg = numberArg(input, 'pickupDay', 0);
+  if (
+    schedulePickup &&
+    (!Number.isSafeInteger(pickupDayArg) ||
+      (pickupDayArg !== 0 && pickupDayArg < state.clock.day))
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { pickupDay: pickupDayArg, earliestDay: state.clock.day },
+    };
+  }
   if (product.id === 'honey_extracted' && channel.length > 0) {
-    if (channel !== 'spot' && channel !== 'auction') {
+    if (
+      channel !== 'spot' &&
+      channel !== 'auction' &&
+      channel !== 'processor'
+    ) {
       return {
         state,
         code: 'VALIDATION_ERROR',
-        data: { channel, allowedChannels: ['spot', 'auction'] },
+        data: { channel, allowedChannels: ['spot', 'auction', 'processor'] },
       };
     }
     if (channel === 'auction') {
@@ -209,7 +230,12 @@ export function sellLivestockProduct(
       }
     }
   }
-  const saleChannel = product.id === 'honey_extracted' ? channel : '';
+  const saleChannel =
+    product.id === 'honey_extracted'
+      ? channel
+      : schedulePickup
+        ? 'processor'
+        : '';
   const unitsPerPriceUnit =
     product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
   const inventoryUnit =
@@ -378,11 +404,22 @@ export function sellLivestockProduct(
   // dump, warm-tank cooler block). The tank default reads the persisted
   // bulk-tank state the tick maintains; the caller override is for a
   // hand-thermometer reading on sale day.
+  const milkHeadTotal = welfareHerds.reduce(
+    (total, herd) => total + Math.max(1, herd.head),
+    0,
+  );
+  const milkTankTempC =
+    input['tankTempC'] === undefined
+      ? welfareHerds.length === 0
+        ? 3
+        : welfareHerds.reduce(
+            (total, herd) =>
+              total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
+            0,
+          ) / milkHeadTotal
+      : numberArg(input, 'tankTempC', 3);
   if (productId === 'milk' && welfareHerds.length > 0) {
-    const totalHead = welfareHerds.reduce(
-      (total, herd) => total + Math.max(1, herd.head),
-      0,
-    );
+    const totalHead = milkHeadTotal;
     const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
       welfareHerds.reduce(
         (total, herd) => total + pick(herd) * Math.max(1, herd.head),
@@ -406,10 +443,7 @@ export function sellLivestockProduct(
       },
       {
         withdrawalActive,
-        tankTempC:
-          input['tankTempC'] === undefined
-            ? average((herd) => herd.tankTempC ?? 3)
-            : numberArg(input, 'tankTempC', 3),
+        tankTempC: Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C),
         sccLimit: 400,
       },
     );
@@ -557,6 +591,7 @@ export function sellLivestockProduct(
   );
   let revenueCents = baseRevenueCents;
   let milkSpoilageShareApplied = 0;
+  let tankDumpShareApplied = 0;
   if (milkPricing !== undefined) {
     revenueCents = milkSettlementValueCents(
       baseRevenueCents,
@@ -565,20 +600,17 @@ export function sellLivestockProduct(
     const dairyHerds = welfareHerds.filter(
       (herd) => herd.speciesId === 'dairy_cow',
     );
-    const totalHead = dairyHerds.reduce(
-      (total, herd) => total + Math.max(1, herd.head),
-      0,
-    );
-    const tankTempC =
-      input['tankTempC'] === undefined
-        ? totalHead > 0
-          ? dairyHerds.reduce(
-              (total, herd) =>
-                total + (herd.tankTempC ?? 3) * Math.max(1, herd.head),
-              0,
-            ) / totalHead
-          : 3
-        : numberArg(input, 'tankTempC', 3);
+    const tankTempC = milkTankTempC;
+    const dumpShare = tankDumpShare(tankTempC);
+    if (dumpShare >= 1) {
+      return {
+        state,
+        code: 'COOLER_FAILURE',
+        data: { productId, tankTempC, tankDumpShare: dumpShare },
+      };
+    }
+    tankDumpShareApplied = dumpShare;
+    revenueCents = Math.round(revenueCents * (1 - dumpShare));
     const lastMilkOrdinals = dairyHerds
       .filter((herd) => herd.lastMilkDay !== undefined)
       .map(
@@ -640,8 +672,61 @@ export function sellLivestockProduct(
     };
   }
 
+  const requestedHead = numberArg(
+    input,
+    'head',
+    numberArg(input, 'headCount', 0),
+  );
+  let headRemoved =
+    Number.isSafeInteger(requestedHead) && requestedHead > 0
+      ? Math.min(requestedHead, quantity)
+      : inventoryUnit === 'head'
+        ? quantity
+        : 0;
+  const productSpecies = speciesForLivestockProduct(productId);
+  const herdIndex =
+    headRemoved > 0 && productSpecies !== null
+      ? state.livestock.findIndex(
+          (herd) =>
+            herd.speciesId === productSpecies && herd.head >= headRemoved,
+        )
+      : -1;
+  if (herdIndex < 0) headRemoved = 0;
+  const effectivePickupDay =
+    pickupDayArg !== 0 ? pickupDayArg : state.clock.day + 14;
+  const pickupItem = schedulePickup
+    ? processorPickupFromSale({
+        herdId: state.livestock[herdIndex]?.id ?? productId,
+        species: productSpecies ?? productId,
+        head: headRemoved > 0 ? headRemoved : quantity,
+        amountCents: revenueCents,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        scheduledCount: state.scheduled.length,
+        pickupDay: effectivePickupDay,
+      })
+    : null;
+  let livestock = state.livestock;
+  if (pickupItem !== null && headRemoved > 0 && herdIndex >= 0) {
+    const herd = state.livestock[herdIndex];
+    if (herd !== undefined) {
+      const remainingHead = herd.head - headRemoved;
+      livestock =
+        remainingHead <= 0
+          ? state.livestock.filter((_, index) => index !== herdIndex)
+          : state.livestock.map((candidate, index) =>
+              index === herdIndex
+                ? { ...candidate, head: remainingHead }
+                : candidate,
+            );
+    }
+  }
   const entries: LedgerEntry[] = [
-    { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+    {
+      accountId: pickupItem === null ? 'cash' : 'receivables',
+      direction: 'debit',
+      amountCents: revenueCents,
+    },
   ];
   if (bookValueCents > 0) {
     entries.push({
@@ -675,10 +760,17 @@ export function sellLivestockProduct(
         ...state,
         finance: {
           ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
+          cashCents:
+            pickupItem === null
+              ? accountBalanceCents(ledger, 'cash')
+              : state.finance.cashCents,
         },
         inventory,
         ledger,
+        livestock,
+        ...(pickupItem === null
+          ? {}
+          : { scheduled: [...state.scheduled, pickupItem] }),
       },
       'processor',
       revenueCents,
@@ -723,6 +815,19 @@ export function sellLivestockProduct(
             milkGrade: milkPricing.grade,
           }),
       ...(saleChannel.length > 0 ? { channel: saleChannel } : {}),
+      ...(tankDumpShareApplied > 0
+        ? { tankDumpShare: tankDumpShareApplied }
+        : {}),
+      ...(pickupItem === null
+        ? {}
+        : {
+            channel: 'processor' as const,
+            scheduledId: pickupItem.id,
+            pickupDay: effectivePickupDay,
+            dueDay: pickupItem.dueDay,
+            dueYearIndex: pickupItem.dueYearIndex,
+            headRemoved,
+          }),
     },
   };
 }

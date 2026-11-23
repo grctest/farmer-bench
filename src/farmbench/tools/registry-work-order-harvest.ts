@@ -34,6 +34,7 @@ export function createHarvestWorkOrder(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const trafficOverride = input['trafficOverride'] === true;
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
@@ -67,7 +68,7 @@ export function createHarvestWorkOrder(
       data: { fieldId, cropId: stand.cropId, stage: stand.stage },
     };
   }
-  if (!field.trafficable) {
+  if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
   const crop = context?.catalog?.crops.crops.find(
@@ -206,6 +207,7 @@ export function createHarvestWorkOrder(
     ...(typeof rotorSpeedRpm !== 'number' ? {} : { rotorSpeedRpm }),
     ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
     ...(typeof maturityAtCut !== 'number' ? {} : { maturityAtCut }),
+    ...(trafficOverride ? { trafficOverride: true as const } : {}),
   };
   // Frost gate (08 remainder 1.2): tender crops lifted into forecast frost
   // discount the grade instead of killing a stand, so the gate warns with an
@@ -292,8 +294,9 @@ function createZonedHarvestWorkOrder(
   fieldZones: readonly ZoneWithCrop[],
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const trafficOverride = input['trafficOverride'] === true;
   const fieldId = field.id;
-  if (!field.trafficable) {
+  if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
   }
   const scope = parseZoneScope(fieldZones, input);
@@ -341,7 +344,11 @@ function createZonedHarvestWorkOrder(
   }
   const firstZone = fieldZones.find((zone) => zone.id === bookedIds[0]);
   const cropId = firstZone?.cropStand?.cropId ?? firstZone?.cropId ?? 'corn';
-  const effectData: WorkOrderEffectData = { kind: 'harvest_crop', cropId };
+  const effectData: WorkOrderEffectData = {
+    kind: 'harvest_crop',
+    cropId,
+    ...(trafficOverride ? { trafficOverride: true as const } : {}),
+  };
   const zoneArg =
     bookedZones.length === 1
       ? { zoneId: bookedZones[0]?.id, zoneAcres: bookedZones[0]?.acres }

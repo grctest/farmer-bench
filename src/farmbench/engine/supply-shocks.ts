@@ -452,9 +452,7 @@ export function revalidateSupplyShockExposure(input: {
         day: input.clock.day,
         yearIndex: input.clock.yearIndex,
         phase: next.clock.phase,
-        code: isFuelDelivery
-          ? 'FUEL_RATIONED'
-          : 'SUPPLY_SHOCK_ORDER_RATIONED',
+        code: isFuelDelivery ? 'FUEL_RATIONED' : 'SUPPLY_SHOCK_ORDER_RATIONED',
         message: isFuelDelivery
           ? `Fuel delivery ${order.id} rationed to ${quantity} ${order.unit ?? 'L'} after ${shockCategory} rationing`
           : `Input order ${order.id} revalidated to ${quantity} ${order.unit ?? 'units'} after ${shockCategory} rationing`,

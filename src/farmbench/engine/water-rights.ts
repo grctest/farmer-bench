@@ -4,6 +4,7 @@ import { recordViolation } from './compliance.ts';
 import { isEventActive } from './events.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type { FieldState as FieldStateDecl } from './state/field-state.ts';
 import type {
   FarmState,
   FieldState,
@@ -17,6 +18,14 @@ import {
   variableIrrigationFactor,
   withIrrigationSettlement,
 } from './variable-irrigation.ts';
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly burstUntilDay?: number;
+  }
+}
+
+type PersistedFieldState = FieldStateDecl;
 
 /** Minimal catalog water-source contract used by the engine helpers. */
 export interface WaterSourceLike {
@@ -536,6 +545,14 @@ export const WINTERISATION_DEADLINE_DAY = 280;
 /** Provisional burst-pipe/pump repair bill when winterisation is skipped (cents). */
 export const BURST_PIPE_REPAIR_COST_CENTS = 65_000;
 
+/** Crop-year days an irrigation system stays out of service after a burst. */
+export const BURST_REPAIR_WINDOW_DAYS = 21;
+
+/** Absolute day used for persisted burst deadlines and activity checks. */
+function absoluteDay(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
 /** Structured winterisation status exchanged between water rights callers. */
 export interface WinterisationStatus {
   readonly winterised: boolean;
@@ -566,22 +583,77 @@ export function winterisationStatus(input: {
 export interface BurstPipeOutcome {
   readonly failed: boolean;
   readonly repairCostCents: number;
+  readonly burstUntilDay?: number;
 }
 
 /**
  * Burst-pipe/dead-pump consequence: an unwinterised system past the deadline
  * that meets a cold snap bursts and pays the spring repair bill instead of
- * planting. Doing winterisation is the only way to clear it.
+ * planting. A failed outcome carries the absolute day irrigation stays out of
+ * service so the Night tick can persist the break and the repair action can
+ * settle from the same cost authority.
  */
 export function burstPipeOutcome(input: {
   readonly winterised: boolean;
   readonly overdue: boolean;
   readonly coldSnap: boolean;
+  readonly day?: number;
+  readonly yearIndex?: number;
 }): BurstPipeOutcome {
   if (input.winterised || !input.overdue || !input.coldSnap) {
     return { failed: false, repairCostCents: 0 };
   }
-  return { failed: true, repairCostCents: BURST_PIPE_REPAIR_COST_CENTS };
+  const burstUntilDay =
+    input.day === undefined || input.yearIndex === undefined
+      ? undefined
+      : absoluteDay(input.yearIndex, input.day) + BURST_REPAIR_WINDOW_DAYS;
+  return {
+    failed: true,
+    repairCostCents: BURST_PIPE_REPAIR_COST_CENTS,
+    ...(burstUntilDay === undefined ? {} : { burstUntilDay }),
+  };
+}
+
+/** Sums burst outcomes from their own cost authority rather than a constant. */
+export function totalBurstRepairCostCents(
+  outcomes: readonly BurstPipeOutcome[],
+): number {
+  return outcomes.reduce(
+    (total, outcome) => total + Math.max(0, outcome.repairCostCents),
+    0,
+  );
+}
+
+/** Persists a failed burst outcome as a disabled-until stamp on a field. */
+export function applyBurstToField(
+  field: PersistedFieldState,
+  outcome: BurstPipeOutcome,
+): PersistedFieldState {
+  if (!outcome.failed || outcome.burstUntilDay === undefined) return field;
+  return {
+    ...field,
+    burstUntilDay: outcome.burstUntilDay,
+  };
+}
+
+/** True while a persisted burst still disables a field's irrigation. */
+export function burstActive(
+  field: PersistedFieldState,
+  clock: SimClock,
+): boolean {
+  const until = field.burstUntilDay;
+  return (
+    typeof until === 'number' && absoluteDay(clock.yearIndex, clock.day) < until
+  );
+}
+
+/** Clears the persisted burst stamp after a repair. */
+export function clearBurstFromField(
+  field: PersistedFieldState,
+): PersistedFieldState {
+  const { burstUntilDay: _cleared, ...rest } = field;
+  void _cleared;
+  return rest;
 }
 
 /**

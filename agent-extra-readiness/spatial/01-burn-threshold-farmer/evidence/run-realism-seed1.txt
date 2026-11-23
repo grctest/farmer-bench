@@ -1,0 +1,9 @@
+$ bun src/farmbench/cli.ts run --seed "1" --ruleset "realism_v1" --cellM "10"
+{"timestamp":"2026-11-22T21:37:02.882Z","level":"info","message":"run started","tool":"noop_loop"}
+{"timestamp":"2026-11-22T21:38:08.752Z","level":"info","message":"run completed","tool":"noop_loop"}
+{
+  "seed": "1",
+  "steps": 1460,
+  "finalHash": "f4f66a3bb3fac8a8aba47ee127b30d75fa67b7267835ec6b3d82a20e68909e43",
+  "navCents": 10707059
+}

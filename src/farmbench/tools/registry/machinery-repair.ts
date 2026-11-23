@@ -325,9 +325,27 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
         }
         const structures = [...state.structures];
+        const fullResaleValueCents =
+          structure.fullResaleValueCents ??
+          (structure.condition > 0
+            ? (structure.resaleValueCents * 100) / structure.condition
+            : structure.resaleValueCents);
         structures[index] = {
           ...structure,
           condition: repairedCondition,
+          resaleValueCents: Math.max(
+            structure.resaleValueCents,
+            Math.round((fullResaleValueCents * repairedCondition) / 100),
+          ),
+          fullResaleValueCents,
+          ...(repairedCondition >= 100
+            ? { stormDamagePct: 0 }
+            : structure.stormDamagePct === undefined
+              ? {}
+              : { stormDamagePct: structure.stormDamagePct }),
+          ...(structure.floodProtected === undefined || repairedCondition < 100
+            ? {}
+            : { floodProtected: structure.floodProtected }),
         };
         const posted = applyEffects(state, [
           {

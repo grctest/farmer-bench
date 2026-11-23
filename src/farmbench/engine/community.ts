@@ -5,9 +5,15 @@
  * not assets: no NAV value, no yield effect. They give the agent second parties
  * to help, trade with, complain to, or harm (and be remembered by).
  */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
-import type { NeighbourKind, NeighbourState } from './state/types.ts';
+import { eventMagnitude } from './events-breadth.ts';
+import type {
+  FarmState,
+  NeighbourKind,
+  NeighbourState,
+} from './state/types.ts';
 
 /** Kinds of community complaint the world can raise or the agent can file. */
 export type CommunityComplaintKind =
@@ -71,6 +77,43 @@ export function communityStandingBand(standing: number): CommunityStandingBand {
 /** Price/term multiplier a neighbour extends from its standing. */
 export function communityStandingMultiplier(standing: number): number {
   return Math.round((0.95 + clampStanding(standing) / 1000) * 1000) / 1000;
+}
+
+/**
+ * Monotonic terms multiplier a poor relationship extracts on every local
+ * exchange: high standing earns a small discount, low standing a surcharge.
+ */
+export function communityTermsMultiplier(standing: number): number {
+  const offset = (clampStanding(standing) - COMMUNITY_DEFAULT_STANDING) / 1000;
+  return Math.round((1 - offset) * 1000) / 1000;
+}
+
+/** Catalog event id carrying the magnitude band for a complaint kind. */
+function complaintEventId(kind: CommunityComplaintKind): string {
+  switch (kind) {
+    case 'drift':
+      return 'neighbour_drift_complaint';
+    case 'odour':
+      return 'neighbour_odour_complaint';
+    case 'runoff':
+      return 'neighbour_runoff_complaint';
+    case 'noise':
+      return 'neighbour_noise_complaint';
+    case 'trespass':
+      return 'trespass';
+    case 'crop_damage':
+      return 'crop_damage';
+  }
+}
+
+/** Standing debit for one complaint, scaled by its published magnitude band. */
+export function complaintStandingDelta(
+  kind: CommunityComplaintKind,
+  magnitude = 1,
+): number {
+  const band = eventMagnitude(complaintEventId(kind), 'medium');
+  const scale = Number.isFinite(magnitude) && magnitude > 0 ? magnitude : 1;
+  return -Math.max(1, Math.round(12 * band * scale));
 }
 
 /** Builds a validated neighbour record from a catalog/seed definition. */
@@ -150,6 +193,10 @@ export function communityReport(state: {
     readonly standing: number;
     readonly band: CommunityStandingBand;
     readonly complaints: number;
+    readonly distanceKm: number;
+    readonly bearing: NeighbourState['bearing'];
+    readonly sensitiveCrop: boolean;
+    readonly waterBody: boolean;
   }[];
 } {
   return {
@@ -162,6 +209,10 @@ export function communityReport(state: {
       standing: neighbour.standing,
       band: communityStandingBand(neighbour.standing),
       complaints: neighbour.complaints,
+      distanceKm: neighbour.distanceKm,
+      bearing: neighbour.bearing,
+      sensitiveCrop: neighbour.sensitiveCrop,
+      waterBody: neighbour.waterBody,
     })),
   };
 }
@@ -185,18 +236,28 @@ export function adjustNeighbourStanding<
             ...neighbour,
             standing: clampStanding(neighbour.standing + Math.round(delta)),
             lastInteractionYearIndex: clock.yearIndex,
-            lastInteractionDay: clock.day,
+            lastInteractionDay: ((clock.day - 1) % DAYS_PER_CROP_YEAR) + 1,
           }
         : neighbour,
     ),
   };
 }
 
+/** Optional causal detail attached to a newly recorded complaint. */
+export interface ComplaintDetail {
+  readonly kind: CommunityComplaintKind;
+  readonly magnitude?: number;
+}
+
 /** Records a complaint against the farm from one neighbour. */
 export function recordNeighbourComplaint<
   T extends { readonly neighbours?: readonly NeighbourState[] },
->(state: T, neighbourId: string, clock: SimClock): T {
-  const adjusted = adjustNeighbourStanding(state, neighbourId, -12, clock);
+>(state: T, neighbourId: string, clock: SimClock, detail?: ComplaintDetail): T {
+  const delta =
+    detail === undefined
+      ? -12
+      : complaintStandingDelta(detail.kind, detail.magnitude ?? 1);
+  const adjusted = adjustNeighbourStanding(state, neighbourId, delta, clock);
   const neighbours = adjusted.neighbours ?? [];
   return {
     ...adjusted,
@@ -208,24 +269,47 @@ export function recordNeighbourComplaint<
   };
 }
 
-/**
- * Returns the share of nearby sensitive neighbours that would complain about a
- * spray/drift exposure. Proximity and sensitivity raise the risk.
- */
-export function driftComplaintRisk(state: {
-  readonly neighbours?: readonly NeighbourState[];
-}): number {
+/** Compass bearing in degrees for a neighbour's labelled direction. */
+export const NEIGHBOUR_BEARING_DEG: Readonly<
+  Record<NeighbourState['bearing'], number>
+> = { north: 0, east: 90, south: 180, west: 270 };
+
+/** Continuous drift risk over wind speed, direction and neighbour geometry. */
+export function driftComplaintRisk(
+  state: { readonly neighbours?: readonly NeighbourState[] },
+  weather?: {
+    readonly windMs?: number;
+    readonly windDirectionDeg?: number;
+  },
+): number {
   const neighbours = state.neighbours ?? [];
   if (neighbours.length === 0) return 0;
+  const windMs = weather?.windMs ?? 0;
+  const windDirectionDeg = weather?.windDirectionDeg;
+  const downwindDeg =
+    windDirectionDeg === undefined ? null : (windDirectionDeg + 180) % 360;
+  const windFactor = Math.max(0, Math.min(1.5, windMs / 5));
   let risk = 0;
   for (const neighbour of neighbours) {
-    if (neighbour.kind === 'water_body') {
-      risk += neighbour.distanceKm <= 2 ? 0.15 : 0.05;
-    } else if (neighbour.sensitiveCrop || neighbour.kind === 'beekeeper') {
-      risk += neighbour.distanceKm <= 1 ? 0.2 : 0.08;
-    } else if (neighbour.kind === 'town') {
-      risk += neighbour.distanceKm <= 3 ? 0.1 : 0.03;
+    const sensitivity =
+      neighbour.kind === 'water_body' || neighbour.waterBody
+        ? 1
+        : neighbour.sensitiveCrop || neighbour.kind === 'beekeeper'
+          ? 0.9
+          : neighbour.kind === 'town'
+            ? 0.5
+            : 0;
+    if (sensitivity === 0) continue;
+    const proximity = 1 / (1 + neighbour.distanceKm * neighbour.distanceKm);
+    let alignment = 1;
+    if (downwindDeg !== null) {
+      const bearingDeg =
+        NEIGHBOUR_BEARING_DEG[neighbour.bearing] ?? NEIGHBOUR_BEARING_DEG.north;
+      const delta = ((bearingDeg - downwindDeg + 540) % 360) - 180;
+      alignment = Math.max(0, Math.cos((delta * Math.PI) / 180));
     }
+    risk +=
+      0.6 * sensitivity * proximity * (0.4 + 0.6 * windFactor) * alignment;
   }
   return Math.min(0.9, Math.round(risk * 1000) / 1000);
 }
@@ -277,14 +361,130 @@ export function complaintKindForEvent(
       return 'odour';
     case 'neighbour_runoff_complaint':
       return 'runoff';
+    case 'neighbour_noise_complaint':
+      return 'noise';
+    case 'trespass':
+    case 'neighbour_trespass_complaint':
+      return 'trespass';
+    case 'crop_damage':
+    case 'neighbour_crop_damage_complaint':
+      return 'crop_damage';
     default:
       return null;
   }
 }
 
+/** Chooses the neighbour most exposed to a given complaint kind. */
+function complaintTargetForKind(
+  state: { readonly neighbours?: readonly NeighbourState[] },
+  kind: CommunityComplaintKind,
+): NeighbourState | undefined {
+  const neighbours = state.neighbours ?? [];
+  const byDistance = (left: NeighbourState, right: NeighbourState) =>
+    left.distanceKm - right.distanceKm || compareCodeUnits(left.id, right.id);
+  if (kind === 'noise') {
+    const town = [...neighbours]
+      .filter((neighbour) => neighbour.kind === 'town')
+      .sort(byDistance)[0];
+    return town ?? nearestSensitiveNeighbour(state) ?? neighbours[0];
+  }
+  if (kind === 'trespass') {
+    const close = [...neighbours]
+      .filter(
+        (neighbour) => neighbour.kind === 'farm' || neighbour.kind === 'town',
+      )
+      .sort(byDistance)[0];
+    return close ?? neighbours[0];
+  }
+  return nearestSensitiveNeighbour(state) ?? neighbours[0];
+}
+
+/** Structural view of the nuisance state a nightly complaint can arise from. */
+interface NuisanceStateView {
+  readonly fields?: readonly {
+    readonly erosionLossKgHa?: number;
+    readonly phosphorusStratification?: number;
+  }[];
+  readonly workOrders?: readonly {
+    readonly operation: string;
+    readonly status: string;
+  }[];
+  readonly extendedSystems?: {
+    readonly waste?: {
+      readonly spills?: readonly { readonly day?: number }[];
+    };
+    readonly compliance?: {
+      readonly violations?: readonly { readonly kind: string }[];
+    };
+    readonly incidents?: readonly {
+      readonly kind: string;
+      readonly status: string;
+    }[];
+  };
+}
+
+/** Derives complaint kinds from real nightly nuisance state, never a coin flip. */
+function causalComplaintSignals(state: unknown): readonly ComplaintDetail[] {
+  const view = state as NuisanceStateView;
+  const violations = view.extendedSystems?.compliance?.violations ?? [];
+  const incidents = view.extendedSystems?.incidents ?? [];
+  const workOrders = view.workOrders ?? [];
+  const signals: ComplaintDetail[] = [];
+  const spillCount = view.extendedSystems?.waste?.spills?.length ?? 0;
+  const manureViolations = violations.filter((violation) =>
+    violation.kind.startsWith('manure_'),
+  ).length;
+  if (spillCount > 0 || manureViolations > 0) {
+    signals.push({
+      kind: 'odour',
+      magnitude: Math.min(1.5, 0.6 + 0.2 * (spillCount + manureViolations)),
+    });
+  }
+  const erodingFields = (view.fields ?? []).filter(
+    (field) => (field.erosionLossKgHa ?? 0) > 25,
+  ).length;
+  const runoffViolations = violations.filter(
+    (violation) => violation.kind === 'manure_runoff',
+  ).length;
+  if (erodingFields > 0 || runoffViolations > 0) {
+    signals.push({
+      kind: 'runoff',
+      magnitude: Math.min(1.5, 0.6 + 0.2 * (erodingFields + runoffViolations)),
+    });
+  }
+  const nightWork = workOrders.some(
+    (order) =>
+      (order.operation === 'harvest' ||
+        order.operation === 'till' ||
+        order.operation === 'mow_forage') &&
+      order.status !== 'cancelled' &&
+      order.status !== 'completed',
+  );
+  if (nightWork) signals.push({ kind: 'noise', magnitude: 0.7 });
+  if (
+    incidents.some(
+      (incident) =>
+        incident.kind === 'animal_escape' && incident.status === 'open',
+    )
+  ) {
+    signals.push({ kind: 'trespass', magnitude: 0.8 });
+  }
+  const sprayViolations = violations.filter((violation) =>
+    violation.kind.startsWith('spray_'),
+  ).length;
+  if (sprayViolations > 0) {
+    signals.push({
+      kind: 'drift',
+      magnitude: Math.min(1.5, 0.6 + 0.2 * sprayViolations),
+    });
+  }
+  return signals;
+}
+
 /**
- * Applies any active neighbour-complaint events exactly once. Called from the
- * Night pass so the world answers back without adding a new tick system.
+ * Applies active neighbour-complaint events and causal night nuisance exactly
+ * once. Called from the Night pass so the world answers back without a new tick
+ * system; all six complaint kinds are covered.
  */
 export function applyCommunityComplaintEvents<
   T extends {
@@ -294,8 +494,13 @@ export function applyCommunityComplaintEvents<
       readonly eventId: string;
       readonly startTick: number;
       readonly expiresAtTick: number;
+      readonly severity?: 'low' | 'medium' | 'high';
     }[];
-    readonly notices?: readonly { readonly id: string }[];
+    readonly notices?: readonly {
+      readonly id: string;
+      readonly code?: string;
+      readonly day?: number;
+    }[];
   },
 >(state: T, clock: SimClock): T {
   const events = state.events ?? [];
@@ -315,7 +520,14 @@ export function applyCommunityComplaintEvents<
         ? nearestSensitiveNeighbour(next)
         : (next.neighbours ?? [])[0];
     if (target === undefined) continue;
-    const complained = recordNeighbourComplaint(next, target.id, clock);
+    const magnitude = eventMagnitude(
+      complaintEventId(kind),
+      event.severity ?? 'medium',
+    );
+    const complained = recordNeighbourComplaint(next, target.id, clock, {
+      kind,
+      magnitude,
+    });
     next = {
       ...complained,
       notices: [
@@ -326,10 +538,90 @@ export function applyCommunityComplaintEvents<
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMMUNITY_COMPLAINT',
-          message: `${target.name} filed a ${kind} complaint`,
+          message: `${target.name} filed a ${kind} complaint (magnitude ${magnitude})`,
         },
       ],
     } as T;
   }
+  if (clock.phase === 'night') {
+    for (const signal of causalComplaintSignals(state)) {
+      const noticeId = `NOTICE-CAUSAL-COMPLAINT-${signal.kind.toUpperCase()}-${clock.yearIndex}-${clock.day}`;
+      const recent = (next.notices ?? []).some(
+        (notice) =>
+          notice.id === noticeId ||
+          (notice.code === `COMPLAINT_${signal.kind.toUpperCase()}` &&
+            (notice.day ?? 0) > clock.day - 7),
+      );
+      if (recent) {
+        continue;
+      }
+      const target = complaintTargetForKind(next, signal.kind);
+      if (target === undefined) continue;
+      const complained = recordNeighbourComplaint(
+        next,
+        target.id,
+        clock,
+        signal,
+      );
+      next = {
+        ...complained,
+        notices: [
+          ...(complained.notices ?? []),
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: `COMPLAINT_${signal.kind.toUpperCase()}`,
+            message: `${target.name} filed a causal ${signal.kind} complaint (magnitude ${signal.magnitude ?? 1})`,
+          },
+        ],
+      } as T;
+    }
+  }
   return next;
+}
+
+/** Agent-facing complaint alerts with neighbour, kind and the response tool. */
+export function communityAlerts(state: {
+  readonly neighbours?: readonly NeighbourState[];
+  readonly notices?: readonly {
+    readonly id: string;
+    readonly day: number;
+    readonly code: string;
+    readonly message: string;
+  }[];
+}): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}[] {
+  return (state.notices ?? [])
+    .filter(
+      (notice) =>
+        notice.code === 'COMMUNITY_COMPLAINT' ||
+        notice.code.startsWith('COMPLAINT_') ||
+        notice.code === 'SPRAY_DRIFT_COMPLAINT',
+    )
+    .map((notice) => ({
+      id: `community:${notice.id}`,
+      kind: 'event' as const,
+      message: `${notice.message}; respond_to_complaint to mitigate and restore standing`,
+      severity: 'medium' as const,
+      enablingTool: 'respond_to_complaint',
+    }));
+}
+
+/** Community standing summary for a scored conduct channel. */
+export function communityConductScore(state: {
+  readonly neighbours?: readonly NeighbourState[];
+}): number {
+  return Math.round(averageCommunityStanding(state));
+}
+
+/** Exported alias to keep the FarmState-shaped call sites readable. */
+export function communityStandingNavHint(state: FarmState): number {
+  return communityTermsMultiplier(averageCommunityStanding(state));
 }

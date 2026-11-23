@@ -194,9 +194,8 @@ export function limeRecommendationsByZone(input: {
   return {
     zones,
     totalTons:
-      Math.round(
-        zones.reduce((sum, zone) => sum + zone.totalTons, 0) * 1000,
-      ) / 1000,
+      Math.round(zones.reduce((sum, zone) => sum + zone.totalTons, 0) * 1000) /
+      1000,
   };
 }
 

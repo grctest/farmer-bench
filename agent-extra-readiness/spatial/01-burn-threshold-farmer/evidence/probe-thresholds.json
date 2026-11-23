@@ -1,0 +1,84 @@
+{
+  "constants": {
+    "N_BURN_RATIO_TRIGGER": 1.4,
+    "N_BURN_FLOOR": 0.3,
+    "N_BURN_SLOPE": 0.25,
+    "PK_BURN_RATIO_TRIGGER": 10,
+    "PK_BURN_FLOOR": 0.7,
+    "SPRAY_OVER_RATE_TRIGGER": 1.5,
+    "SPRAY_BURN_SLOPE": 0.4,
+    "SPRAY_DAMAGE_CAP": 0.5
+  },
+  "table": [
+    "N burn trigger | soilN/totalN > 1.4 | per cell",
+    "N burn curve | max(0.3, 1-(ratio-1.4)*0.25) | per cell",
+    "P/K burn trigger | soil/total > 10 && soil > 2000 kg/ha | per cell",
+    "P/K burn curve | max(0.7, 1-(ratio-10)*0.05) | per cell",
+    "Liebig quality | min(N,P,K sufficiency) × burns × fruit-set | per cell → per-zone distribution",
+    "Spray damage trigger | deposit/labelMax > 1.5 | per cell",
+    "Spray damage curve | min(0.5, prior + (over-1.5)*0.4 + largeWeedPenalty) | per cell → per-zone mean",
+    "Deposit | rate × (1+calibErr) × setupFactor × (1-driftLoss) | per cell",
+    "Sub-label share | 0.85 of label max | per cell/zone",
+    "Weed ladder | small→mechanical, medium→hoe (row crops), large→herbicide | per cell weed stage",
+    "REI/PHI/buffers/MOA/plant-back/tank-mix | legacy label magnitudes, zone-scoped state | per zone",
+    "q_day close | Π Qc^sc at Night only; zone=cell-mean; field=zone-weighted | per cell → zone → field"
+  ],
+  "burnDivergence": [
+    {
+      "ratio": 1.4,
+      "legacyScalar_burnFactorsForSoil": 1,
+      "liveGrid_nutrientCellTick": 1
+    },
+    {
+      "ratio": 1.6,
+      "legacyScalar_burnFactorsForSoil": 0.95,
+      "liveGrid_nutrientCellTick": 1
+    },
+    {
+      "ratio": 2,
+      "legacyScalar_burnFactorsForSoil": 0.85,
+      "liveGrid_nutrientCellTick": 1
+    },
+    {
+      "ratio": 2.5,
+      "legacyScalar_burnFactorsForSoil": 0.725,
+      "liveGrid_nutrientCellTick": 1
+    },
+    {
+      "ratio": 3,
+      "legacyScalar_burnFactorsForSoil": 0.6,
+      "liveGrid_nutrientCellTick": 0.9
+    },
+    {
+      "ratio": 5,
+      "legacyScalar_burnFactorsForSoil": 0.3,
+      "liveGrid_nutrientCellTick": 0.5
+    }
+  ],
+  "spray": [
+    {
+      "deposit": 1.4,
+      "legacy_sprayDamageForDeposit": 0,
+      "grid_sprayDepositCell": 0
+    },
+    {
+      "deposit": 1.5,
+      "legacy_sprayDamageForDeposit": 0,
+      "grid_sprayDepositCell": 0
+    },
+    {
+      "deposit": 2,
+      "legacy_sprayDamageForDeposit": 0.2,
+      "grid_sprayDepositCell": 0.2
+    }
+  ],
+  "qDayRollupHalfField": {
+    "inputCells": [
+      0.3,
+      1
+    ],
+    "zoneMean": 0.65,
+    "workedOnlyMean": 0.3,
+    "dilution": 0.35000000000000003
+  }
+}

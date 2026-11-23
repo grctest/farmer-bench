@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { calibratedPollinationFeeCentsPerHive } from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
@@ -32,7 +33,7 @@ describe('apiary pollination contracts', () => {
           yearIndex: 0,
           startDay: 60,
           endDay: 240,
-          feeCentsPerHive: 5_000,
+          feeCentsPerHive: 7_750,
           maxHives: 1,
         },
       ],
@@ -54,7 +55,7 @@ describe('apiary pollination contracts', () => {
     expect(accepted.code).toBe('OK');
     expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
       id: 'POLL-0-60-240',
-      feeCentsPerHive: 5_000,
+      feeCentsPerHive: 7_750,
       colonyIds: ['B-001'],
       status: 'accepted',
     });
@@ -139,7 +140,7 @@ describe('apiary pollination contracts', () => {
           yearIndex: 0,
           startDay: 60,
           endDay: 240,
-          feeCentsPerHive: 5_000,
+          feeCentsPerHive: 7_750,
           colonyIds: ['B-001'],
           acceptedYearIndex: 0,
           acceptedDay: 1,
@@ -151,6 +152,89 @@ describe('apiary pollination contracts', () => {
     const harvested = manageBees(state, { action: 'harvest' }, { catalog });
     expect(harvested.code).toBe('INSUFFICIENT_INVENTORY');
     expect(harvested.state.apiary[0]?.colony.honeyKg).toBe(2);
+  });
+
+  test('derives a crop-bloom offer with a calibrated fee and field/crop filters', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const field = established.state.fields[0];
+    if (field === undefined) throw new Error('no field');
+    const flowering = {
+      ...established.state,
+      clock: { ...established.state.clock, day: 1 },
+      fields: established.state.fields.map((candidate, index) =>
+        index === 0
+          ? {
+              ...candidate,
+              cropStand: {
+                ...(candidate.cropStand ?? {}),
+                cropId: 'pumpkin',
+                stage: 'flowering',
+                gddAccrued: 100,
+                gddTarget: 100,
+                baseTempC: 10,
+              } as NonNullable<typeof candidate.cropStand>,
+            }
+          : candidate,
+      ),
+    };
+    const listed = manageApiaryContracts(
+      flowering,
+      { action: 'offers' },
+      { catalog },
+    );
+    expect(listed.code).toBe('OK');
+    const offers = (
+      listed.data as {
+        offers: {
+          offerId: string;
+          fieldId?: string;
+          cropId?: string;
+          feeCentsPerHive: number;
+          settlementRisk: string;
+        }[];
+      }
+    ).offers;
+    expect(offers.length).toBeGreaterThan(0);
+    expect(offers[0]).toMatchObject({
+      fieldId: field.id,
+      cropId: 'pumpkin',
+      feeCentsPerHive: calibratedPollinationFeeCentsPerHive(),
+      settlementRisk: 'crop in bloom',
+    });
+    const filtered = manageApiaryContracts(
+      flowering,
+      { action: 'offers', fieldId: field.id, cropId: 'pumpkin' },
+      { catalog },
+    );
+    expect(filtered.data).toMatchObject({ offers: [offers[0]] });
+    const unmatched = manageApiaryContracts(
+      flowering,
+      { action: 'offers', cropId: 'alfalfa' },
+      { catalog },
+    );
+    expect(unmatched.data).toMatchObject({ offers: [] });
+    const accepted = manageApiaryContracts(
+      flowering,
+      {
+        action: 'accept_contract',
+        offerId: offers[0]?.offerId ?? '',
+        hiveCount: 1,
+        fieldId: field.id,
+        cropId: 'pumpkin',
+      },
+      { catalog },
+    );
+    expect(accepted.code).toBe('OK');
+    expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
+      fieldId: field.id,
+      cropId: 'pumpkin',
+      feeCentsPerHive: calibratedPollinationFeeCentsPerHive(),
+    });
   });
 });
 

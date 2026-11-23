@@ -17,8 +17,8 @@ import {
   chainSeasonStage,
   dutiesWithoutTools,
   LIFECYCLE_CHAINS,
-  PENDING_CATALOG_CHAINS,
   lifecycleChainNotices,
+  PENDING_CATALOG_CHAINS,
   walkChain,
 } from '../../../src/farmbench/engine/lifecycle-chains.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';

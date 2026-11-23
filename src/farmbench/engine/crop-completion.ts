@@ -7,6 +7,8 @@ import type { CropCatalog } from '../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import { activePollinationContractColonyIds } from './bees.ts';
+import { soybeanShatterBushelsPerAcre } from './calibrated-weather.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { applyHaulWorkOrder } from './crop-haul.ts';
@@ -48,6 +50,7 @@ import {
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
+import { PEST_PROFILES } from './pests.ts';
 import {
   advanceCropStandTick,
   createCropStand,
@@ -75,6 +78,7 @@ import {
   finalPlantingCoverage,
   MULCH_BONUS_CROPS,
   plantingDateYieldFactor,
+  shatterLossFactor,
   timingSlopeForCrop,
 } from './timing-curves.ts';
 import { germinationFactor, varietiesForCrop } from './varieties.ts';
@@ -86,6 +90,7 @@ import { dailyWeather } from './weather.ts';
 import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
+  diseaseSeverityYieldFactor,
   establishmentBonusPct,
   harvestedYield,
   yieldPotential,
@@ -93,8 +98,6 @@ import {
 
 /** Base harvest loss in percentage points before moisture/timing coupling. */
 const HARVEST_BASE_LOSS_PCT = 2;
-/** Moisture below which dry shatter loss accrues. */
-const DRY_SHATTER_MOISTURE_PCT = 12;
 /** Safe-moisture fallback when no handling profile publishes one. */
 const FALLBACK_SAFE_MOISTURE_PCT = 15;
 
@@ -356,6 +359,7 @@ function estimateHarvestMoisture(
   profile: GrainHandlingCatalog['profiles'][number] | undefined,
   completedClock: SimClock,
   seed: string | undefined,
+  drydownRateOverridePctPerDay?: number,
 ): number | null {
   if (
     profile?.handling_class !== 'grain' &&
@@ -391,10 +395,13 @@ function estimateHarvestMoisture(
   const humiditySeries = weatherDays.map(
     (weather) => weather.relativeHumidityPct,
   );
+  const drydownRatePctPerDay =
+    drydownRateOverridePctPerDay ??
+    midpoint(profile.field_drydown_rate_pct_per_day);
   if (humiditySeries.every((humidity) => humidity !== undefined)) {
     return estimateFieldHarvestMoistureWithHumidityPct({
       maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
-      drydownRatePctPerDay: midpoint(profile.field_drydown_rate_pct_per_day),
+      drydownRatePctPerDay,
       rewetPctPerMm: profile.field_rewet_pct_per_mm,
       baseTemperatureC: stand.baseTempC,
       weatherDays,
@@ -403,7 +410,7 @@ function estimateHarvestMoisture(
   }
   return estimateFieldHarvestMoisturePct({
     maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
-    drydownRatePctPerDay: midpoint(profile.field_drydown_rate_pct_per_day),
+    drydownRatePctPerDay,
     rewetPctPerMm: profile.field_rewet_pct_per_mm,
     baseTemperatureC: stand.baseTempC,
     weatherDays,
@@ -445,7 +452,9 @@ function applyPlantCompletion(
   _seed: string | undefined,
 ): FarmState {
   const replanting =
-    effectData.replant === true && field.cropStand?.stage === 'failed';
+    effectData.replant === true &&
+    (field.cropStand?.stage === 'failed' ||
+      field.cropStand?.replantRecommended === true);
   if (
     order.operation !== 'plant' ||
     (field.cropStand !== undefined && !replanting) ||
@@ -637,6 +646,9 @@ function applyPlantCompletion(
     gddTarget: effectData.varietyGddTarget ?? crop.gdd.to_maturity_c_days,
     plantingDay: completedClock.day,
     plantingYear: completedClock.yearIndex,
+    ...(crop.gdd.vernalization_included === true
+      ? { vernalizationIncluded: true }
+      : {}),
     populationFactor: effectData.populationFactor,
     seedQuality,
     soilClassMultiplier,
@@ -792,13 +804,21 @@ function applyHarvestCompletion(
       profile.crop_id === crop.id ||
       (crop.id === 'corn_early' && profile.crop_id === 'corn'),
   );
+  const fieldMicroclimate = (
+    field as FarmState['fields'][number] & {
+      readonly microclimate?: { readonly drydownRatePctPerDay?: number };
+    }
+  ).microclimate;
   const harvestMoisturePct = estimateHarvestMoisture(
     stand,
     handlingProfile,
     completedClock,
     seed,
+    fieldMicroclimate?.drydownRatePctPerDay,
   );
   const daysDelayed = harvestDelayDays(stand, completedClock);
+  // Wet/delay handling loss stays generic; dry shatter is disabled here and
+  // priced through the single calibrated curve below to avoid double-counting.
   const harvestLossPct =
     harvestMoisturePct === null
       ? 0
@@ -807,13 +827,28 @@ function applyHarvestCompletion(
           safeMoisturePct:
             handlingProfile?.safe_storage_moisture_pct?.max ??
             FALLBACK_SAFE_MOISTURE_PCT,
-          dryShatterMoisturePct: DRY_SHATTER_MOISTURE_PCT,
+          dryShatterMoisturePct: 0,
           daysDelayed,
           baseLossPct: HARVEST_BASE_LOSS_PCT,
         });
+  const calibratedShatterFactor =
+    harvestMoisturePct === null
+      ? 1
+      : crop.id === 'soybean'
+        ? Math.max(
+            0.5,
+            1 -
+              Math.min(
+                0.5,
+                soybeanShatterBushelsPerAcre(harvestMoisturePct) /
+                  Math.max(1, biologicalYieldPerAcre),
+              ),
+          )
+        : shatterLossFactor(harvestMoisturePct, daysDelayed);
+  const shatterLossPct = (1 - calibratedShatterFactor) * 100;
   const harvestedYieldPerAcre = harvestedYield(
     biologicalYieldPerAcre,
-    1 - harvestLossPct / 100,
+    (1 - harvestLossPct / 100) * calibratedShatterFactor,
     1,
   );
   const nutrientSettlement = settleCropNutrientsAtHarvest({
@@ -990,12 +1025,42 @@ function applyHarvestCompletion(
       if (timing.grade === 'sample' || timing.grade === 'US No. 2') {
         diseaseGrade = timing.grade;
       }
+    } else if (
+      (crop.id === 'corn' ||
+        crop.id === 'corn_early' ||
+        crop.id === 'soybean') &&
+      (stand.infectionPressure ?? 0) > 0
+    ) {
+      // Humidity-driven leaf-wetness infection now reaches the lot for the
+      // persona's corn/soybean crops, graded by the profile's published loss.
+      diseasePressure = Math.max(0, Math.min(1, stand.infectionPressure ?? 0));
+      const profile = Object.values(PEST_PROFILES).find(
+        (candidate) =>
+          candidate.kind === 'disease' &&
+          candidate.cropIds?.includes(crop.id) === true,
+      );
+      diseaseFactor = diseaseSeverityYieldFactor(
+        diseasePressure,
+        profile?.maxYieldLossPct,
+      );
+      diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
     }
     const bloomSpray = hasInsecticide && stand.cumulativeQuality < 1;
     beeHazardLoss = bloomSpray;
+    const foragingColonyIds = activePollinationContractColonyIds(
+      state.apiaryContracts,
+      completedClock.yearIndex,
+      completedClock.day,
+    );
+    const coloniesForaging = state.apiary.some(
+      (entry) =>
+        entry.colony.population > 0 &&
+        (foragingColonyIds.size === 0 ||
+          foragingColonyIds.has(entry.colony.id)),
+    );
     diseaseFactor *= beeHazardYieldFactor({
       sprayedAtBloom: bloomSpray,
-      coloniesForaging: false,
+      coloniesForaging,
     });
   }
   // forage maturity to feed value. Late alfalfa cuts trade
@@ -1078,6 +1143,30 @@ function applyHarvestCompletion(
       ...(rockOutcome.downtimeDays > 0
         ? { rockIngestionDowntimeDays: rockOutcome.downtimeDays }
         : {}),
+      ...(shatterLossPct > 0
+        ? { shatterLossPct: Math.round(shatterLossPct * 100) / 100 }
+        : {}),
+      ...(stand.crustLossPct === undefined
+        ? {}
+        : {
+            crustLossPct: stand.crustLossPct,
+            ...(stand.emergedPlantsPerAcre === undefined
+              ? {}
+              : { emergedPlantsPerAcre: stand.emergedPlantsPerAcre }),
+            replantRecommended: stand.replantRecommended === true,
+          }),
+      ...(stand.infectionPressure === undefined
+        ? {}
+        : { infectionPressure: stand.infectionPressure }),
+      ...(stand.soilLostKgHa === undefined
+        ? {}
+        : { soilLostKgHa: stand.soilLostKgHa }),
+      ...(field.compaction === undefined
+        ? {}
+        : { compactionAtHarvest: field.compaction }),
+      ...(field.lime?.status === undefined
+        ? {}
+        : { limeStatusAtHarvest: field.lime.status }),
     },
   });
   const lot =

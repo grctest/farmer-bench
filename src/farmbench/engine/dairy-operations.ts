@@ -92,27 +92,100 @@ export const TANK_TEMP_RISE_PER_TICK_C = 3;
 export const TANK_TEMP_RECOVERY_PER_TICK_C = 1.5;
 /** Ambient ceiling the tank drifts toward during a failure (shade shed air). */
 export const TANK_TEMP_AMBIENT_C = 20;
+/** Passive heat leak per degree of ambient-tank gap, per tick. */
+export const TANK_PASSIVE_CONDUCTIVITY = 0.12;
+/** Ceiling on passive ambient gain per tick even in extreme heat. */
+export const TANK_MAX_PASSIVE_RISE_C = 4;
 
-/** Next stored tank temperature: failure warms toward ambient, else recover. */
+/**
+ * Next stored tank temperature. Ambient heat leaks in every tick (a working
+ * cooler must actively remove it), a failure adds its own rise and disables
+ * removal, and the serviced cooler's capacity is the agent's mitigation
+ * lever: a capacity at or above the passive gain holds the target exactly.
+ */
 export function nextTankTempC(
   currentTempC: number,
-  input: { readonly coolerFailure: boolean; readonly ambientC?: number },
+  input: {
+    readonly coolerFailure: boolean;
+    readonly ambientC?: number;
+    readonly coolerCapacityCPerTick?: number;
+  },
 ): number {
   if (!Number.isFinite(currentTempC)) {
     throw new RangeError('tank temperature must be finite');
   }
-  const ambient = Number.isFinite(input.ambientC ?? Number.NaN)
+  const ambientProvided = Number.isFinite(input.ambientC ?? Number.NaN);
+  const ambient = ambientProvided
     ? (input.ambientC as number)
     : TANK_TEMP_AMBIENT_C;
-  const next =
+  // Ambient conduction drives the healthy-cooler path; a faulted cooler keeps
+  // its documented flat rise. A call without a live weather signal stays
+  // thermoneutral exactly.
+  const passive =
+    ambientProvided && input.coolerFailure !== true
+      ? Math.max(
+          0,
+          Math.min(
+            TANK_MAX_PASSIVE_RISE_C,
+            (ambient - currentTempC) * TANK_PASSIVE_CONDUCTIVITY,
+          ),
+        )
+      : 0;
+  const failure = input.coolerFailure === true ? TANK_TEMP_RISE_PER_TICK_C : 0;
+  const removal =
     input.coolerFailure === true
-      ? Math.min(ambient, currentTempC + TANK_TEMP_RISE_PER_TICK_C)
+      ? 0
       : Math.max(
-          TANK_TEMP_TARGET_C,
-          currentTempC - TANK_TEMP_RECOVERY_PER_TICK_C,
+          0,
+          input.coolerCapacityCPerTick ?? TANK_TEMP_RECOVERY_PER_TICK_C,
         );
+  const next = Math.min(
+    ambient,
+    Math.max(TANK_TEMP_TARGET_C, currentTempC + passive + failure - removal),
+  );
   return Math.round(next * 10) / 10;
 }
+/** Persisted per-herd bulk-tank cooler seam (additive, legacy-optional). */
+export interface HerdCoolerState {
+  readonly capacityCPerTick: number;
+  readonly working: boolean;
+  readonly lastServiceYearIndex?: number;
+  readonly lastServiceDay?: number;
+}
+
+/** Default cooler removal capacity for a dairy herd (matches recovery). */
+export const COOLER_DEFAULT_CAPACITY_C_PER_TICK = TANK_TEMP_RECOVERY_PER_TICK_C;
+/** Priced cooler service restoring nominal capacity. */
+export const COOLER_SERVICE_COST_CENTS = 4_500;
+/** Priced emergency cool-down (moves the tank toward target now). */
+export const COOL_TANK_COST_CENTS = 900;
+
+/** Reads a herd's cooler seam, defaulting to a nominal working cooler. */
+export function coolerForHerd(herd: {
+  readonly cooler?: HerdCoolerState;
+}): HerdCoolerState {
+  const cooler = herd.cooler;
+  if (cooler === undefined) {
+    return {
+      capacityCPerTick: COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+      working: true,
+    };
+  }
+  return {
+    capacityCPerTick:
+      Number.isFinite(cooler.capacityCPerTick) && cooler.capacityCPerTick > 0
+        ? cooler.capacityCPerTick
+        : COOLER_DEFAULT_CAPACITY_C_PER_TICK,
+    working: cooler.working !== false,
+    ...(cooler.lastServiceYearIndex === undefined
+      ? {}
+      : { lastServiceYearIndex: cooler.lastServiceYearIndex }),
+    ...(cooler.lastServiceDay === undefined
+      ? {}
+      : { lastServiceDay: cooler.lastServiceDay }),
+  };
+}
+
 /** Share of the tank dumped at a stored temperature (graded warm-tank gate). */
 export function tankDumpShare(tankTempC: number): number {
   if (!Number.isFinite(tankTempC)) {
@@ -145,6 +218,7 @@ export function dairyTankTick(input: {
   readonly priorTankTempC?: number;
   readonly coolerFailure: boolean;
   readonly ambientC?: number;
+  readonly coolerCapacityCPerTick?: number;
 }): DairyTankTick {
   if (!input.isDairy) {
     return { tankTempC: TANK_TEMP_TARGET_C, dumpShare: 0 };
@@ -152,6 +226,9 @@ export function dairyTankTick(input: {
   const tankTempC = nextTankTempC(input.priorTankTempC ?? TANK_TEMP_TARGET_C, {
     coolerFailure: input.coolerFailure,
     ...(input.ambientC === undefined ? {} : { ambientC: input.ambientC }),
+    ...(input.coolerCapacityCPerTick === undefined
+      ? {}
+      : { coolerCapacityCPerTick: input.coolerCapacityCPerTick }),
   });
   return { tankTempC, dumpShare: tankDumpShare(tankTempC) };
 }

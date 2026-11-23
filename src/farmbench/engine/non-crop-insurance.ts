@@ -407,7 +407,10 @@ export function nonCropAssetClass(
 }
 
 /** State-derived premium rate for a policy's insured asset. */
-export function nonCropRateForAsset(state: FarmState, policyId: string): number {
+export function nonCropRateForAsset(
+  state: FarmState,
+  policyId: string,
+): number {
   return NON_CROP_BASE_RATE_PCT[nonCropAssetClass(state, policyId)] / 100;
 }
 

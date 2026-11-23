@@ -35,9 +35,9 @@ import {
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
-import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
+import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,

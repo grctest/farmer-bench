@@ -244,8 +244,7 @@ export function runDrenchDecision(
   if (session.kind !== 'drench')
     return { ok: false, state, code: 'WRONG_SPECIES' };
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
-  const dueOrdinal =
-    session.scheduledYearIndex * 365 + session.scheduledDay;
+  const dueOrdinal = session.scheduledYearIndex * 365 + session.scheduledDay;
   const nowOrdinal = clock.yearIndex * 365 + clock.day;
   if (dueOrdinal > nowOrdinal) {
     return { ok: false, state, code: 'NOT_YET_DUE' };
@@ -274,10 +273,7 @@ export function runDrenchDecision(
       : 0.01;
   const nextResistance = Math.max(
     0,
-    Math.min(
-      1,
-      resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0),
-    ),
+    Math.min(1, resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0)),
   );
   const sessions = [...current.sessions];
   sessions[index] = { ...session, complete: true };

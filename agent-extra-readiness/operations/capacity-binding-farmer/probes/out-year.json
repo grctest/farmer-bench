@@ -1,0 +1,45 @@
+{
+  "year": {
+    "finalClock": {
+      "yearIndex": 1,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 1464
+    },
+    "stopNote": null,
+    "attempts": [
+      {
+        "day": 3,
+        "field": "F-001",
+        "code": "OK",
+        "woStatus": "active",
+        "seedDelta": -160000
+      },
+      {
+        "day": 3,
+        "field": "F-002",
+        "code": "QUEUED",
+        "woStatus": "queued",
+        "seedDelta": -160000
+      }
+    ],
+    "maxQueuedObserved": 1,
+    "totalWorkOrders": 2,
+    "statusCounts": {
+      "complete": 2
+    },
+    "finalSeedQty": 1680000,
+    "finalCash": 821458,
+    "fieldCrops": [
+      {
+        "id": "F-001",
+        "crop": "corn"
+      },
+      {
+        "id": "F-002",
+        "crop": "corn"
+      }
+    ],
+    "queuedOrdersRemaining": []
+  }
+}

@@ -49,6 +49,11 @@ import {
   sprayDamageForDeposit,
 } from './spatial-nutrients-spray-health.ts';
 import {
+  priceSprayStopBreach,
+  sprayTicketDriftMultiplier,
+  weatherForSprayStop,
+} from './spray-ticket-terms.ts';
+import {
   pollinatorNoticeActive,
   recordContamination,
   recordSprayResidue,
@@ -61,6 +66,7 @@ import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
   dailyWeather,
   driftDepositionFactor,
+  driftSetbackDistanceM,
   fieldLocationFromId,
   fieldWeather,
 } from './weather.ts';
@@ -74,6 +80,9 @@ export const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
 };
 /** Provisional straw-bedding price (cents/kg); mirrors products/bedding.json. */
 const STRAW_BEDDING_CENTS_PER_KG = 12;
+
+/** Provisional cost per rebook hour when a spray works through a stop cutoff. */
+const SPRAY_STOP_HOURLY_COST_CENTS = 1500;
 
 /** Minimum field residue (kg/ha) required to run the baler. Provisional. */
 export const MIN_BALE_RESIDUE_KG_HA = 300;
@@ -225,7 +234,7 @@ export function applyFertilizerWorkOrder(
     isNitrogenFertilizerProductId(effectData.productId) && soil.ph > 4.5
       ? {
           ...soil,
-          ph: Math.max(4.5, soil.ph - effectData.rateLbPerAcre * 0.0002),
+          ph: Math.max(4.5, soil.ph - effectData.rateLbPerAcre * 0.0015),
         }
       : soil;
   const ledger =
@@ -575,7 +584,10 @@ function applySprayWorkOrderCore(
         field.id,
         completedClock.day,
       );
-      const labelBufferM = label?.bufferM ?? 0;
+      const labelBufferM = driftSetbackDistanceM({
+        baseBufferM: label?.bufferM ?? 0,
+        windMs: local.windMs,
+      });
       const sourceM = fieldLocationFromId(field.id);
       const distM = Math.max(100, labelBufferM * 2);
       const rad = (local.windDirectionDeg * Math.PI) / 180;
@@ -734,14 +746,91 @@ function applySprayWorkOrderCore(
   if (sprayedField === undefined) {
     return { ...state, inventory, ledger, fields };
   }
-  const drifted = applySprayDriftComplaints(
-    { ...state, inventory, ledger, fields },
+  // Ticket precision halves/quarters drift odds, and a wind-scaled setback
+  // governs both efficacy and complaints. A worked-through stop cutoff is
+  // priced through the existing violation/complaint path plus a real rebook
+  // debit, so breaching a rain/wind cutoff is never score-neutral.
+  const ticketMultiplier = sprayTicketDriftMultiplier({
+    fieldId: order.fieldId,
+    effectData,
+  });
+  const stopWeather =
+    seed === undefined
+      ? undefined
+      : weatherForSprayStop({
+          seed,
+          fieldId: order.fieldId,
+          day: completedClock.day,
+        });
+  const stopPricing = priceSprayStopBreach({
+    state: { ...state, inventory, ledger, fields },
     order,
-    sprayedField,
+    field: sprayedField,
     effectData,
     completedClock,
     seed,
-  );
+    ...(stopWeather === undefined ? {} : { weather: stopWeather }),
+    driftMultiplier: ticketMultiplier,
+  });
+  const stopPenaltyCents = stopPricing.breached
+    ? stopPricing.stopCostHours * SPRAY_STOP_HOURLY_COST_CENTS
+    : 0;
+  let priced = stopPricing.breached
+    ? stopPricing.state
+    : applySprayDriftComplaints(
+        { ...state, inventory, ledger, fields },
+        order,
+        sprayedField,
+        effectData,
+        completedClock,
+        seed,
+        ticketMultiplier,
+      );
+  if (stopPricing.breached) {
+    const noticeId = `NOTICE-SPRAY-STOP-BREACH-${order.id}`;
+    if (!priced.notices.some((notice) => notice.id === noticeId)) {
+      priced = {
+        ...priced,
+        notices: [
+          ...priced.notices,
+          {
+            id: noticeId,
+            day: completedClock.day,
+            yearIndex: completedClock.yearIndex,
+            phase: completedClock.phase,
+            code: 'SPRAY_STOP_BREACH',
+            message: `Spray ${order.id} worked through ${stopPricing.reasons.join(', ')} cutoff on ${order.fieldId}`,
+          },
+        ],
+      };
+    }
+    const stopLedger = postLedgerEntry(
+      priced.ledger,
+      completedClock,
+      `Spray stop breach rebook (${order.id})`,
+      [
+        {
+          accountId: 'crop_protection',
+          direction: 'debit',
+          amountCents: stopPenaltyCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: stopPenaltyCents,
+        },
+      ],
+    );
+    priced = {
+      ...priced,
+      ledger: stopLedger,
+      finance: {
+        ...priced.finance,
+        cashCents: priced.finance.cashCents - stopPenaltyCents,
+      },
+    };
+  }
+  const drifted = priced;
   // Expired-stock violation: the booking gate blocks by default, but a
   // supervisor override still applies expired chemistry — the label violation
   // is recorded at completion instead of silently clearing.

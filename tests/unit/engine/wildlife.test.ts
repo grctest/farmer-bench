@@ -125,7 +125,9 @@ describe('vertebrate pest protection', () => {
     const clamped = wildlifeObservation(hostField, state.clock, SEED, 0);
     const truth = wildlifePressure(SEED, state.clock, hostField);
     expect(clamped).not.toEqual(truth);
-    expect(clamped).not.toEqual(wildlifeObservation(hostField, state.clock, SEED, 1));
+    expect(clamped).not.toEqual(
+      wildlifeObservation(hostField, state.clock, SEED, 1),
+    );
   });
 
   test('expired controls and stale observations are recycled rather than blocking the cap', () => {
@@ -160,8 +162,12 @@ describe('vertebrate pest protection', () => {
         .ok,
     ).toBe(true);
     expect(
-      recordWildlifeObservation(withExpired, field.id, { deer: 0.5 }, expiredClock)
-        .ok,
+      recordWildlifeObservation(
+        withExpired,
+        field.id,
+        { deer: 0.5 },
+        expiredClock,
+      ).ok,
     ).toBe(true);
   });
 
