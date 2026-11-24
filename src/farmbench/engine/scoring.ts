@@ -17,6 +17,7 @@ import {
 } from './crop-valuation.ts';
 import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
+import { sensorResidualCents } from './info-sensors.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
@@ -156,18 +157,6 @@ interface RawNavSums {
   readonly obligations: number;
 }
 
-/** Provisional residual value by sensor kind, in cents (catalog costs). */
-const SENSOR_RESIDUAL_CENTS: Readonly<
-  Record<NonNullable<FarmState['sensors']>[number]['kind'], number>
-> = {
-  soil_moisture: 45_000,
-  soil_probe: 45_000,
-  weather_station: 180_000,
-  yield_monitor: 220_000,
-  herd_collar: 30_000,
-  imagery: 50_000,
-};
-
 /** Provisional resale value per water-right acre. */
 const WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE = 1_000;
 
@@ -188,7 +177,7 @@ function automationCapitalCents(state: FarmState): number {
 function sensorCapitalCents(state: FarmState): number {
   return (state.sensors ?? []).reduce(
     (total, sensor) =>
-      total + (sensor.active ? (SENSOR_RESIDUAL_CENTS[sensor.kind] ?? 0) : 0),
+      total + (sensor.active ? sensorResidualCents(sensor.kind) : 0),
     0,
   );
 }

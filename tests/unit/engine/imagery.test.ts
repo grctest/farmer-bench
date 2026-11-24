@@ -7,9 +7,11 @@ import {
   applyImageryPrescription,
   imageryAdvice,
   imageryAlerts,
+  imageryFresh,
   isImageryProductId,
   orderImagery,
 } from '../../../src/farmbench/engine/imagery.ts';
+import { infoDate } from '../../../src/farmbench/engine/info-state.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -126,13 +128,40 @@ describe('precision imagery and decision support', () => {
     expect(unzoned.data?.enablingTool).toBe('soil_test');
     expect(unzoned.data?.args).toEqual({ samplingMode: 'precision_grid' });
     const later = { ...image, clock: { ...image.clock, day: 300 } };
-    expect(applyImageryPrescription(later, orderId, later.clock)).toEqual({
-      ok: false,
-      code: 'PRECONDITION_FAILED',
-    });
+    const expired = applyImageryPrescription(later, orderId, later.clock);
+    expect(expired.ok).toBe(false);
+    if (expired.ok) throw new TypeError('expected expiry rejection');
+    expect(expired.code).toBe('PRECONDITION_FAILED');
+    expect(expired.data?.enablingTool).toBe('order_imagery');
     expect(imageryAlerts(later)).toHaveLength(1);
+    expect(imageryAlerts(later)[0]?.enablingTool).toBe('order_imagery');
     expect(
       buildObservation(later).alerts.some((a) => a.id.startsWith('imagery:')),
+    ).toBe(true);
+  });
+
+  test('a refresh alert fires before expiry and names order_imagery', () => {
+    const image = ordered();
+    const order = image.extendedSystems?.imagery?.orders[0];
+    if (order === undefined) throw new TypeError('no order');
+    const current = infoDate(image.clock.yearIndex, image.clock.day);
+    expect(imageryFresh(order, current)).toBe(true);
+    const expiring = {
+      ...image,
+      clock: {
+        ...image.clock,
+        day: order.validUntilDay - 1,
+      },
+    };
+    const alerts = imageryAlerts(expiring);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.daysToExpiry).toBe(1);
+    expect(alerts[0]?.enablingTool).toBe('order_imagery');
+    expect(
+      imageryFresh(
+        order,
+        infoDate(expiring.clock.yearIndex, expiring.clock.day),
+      ),
     ).toBe(true);
   });
 

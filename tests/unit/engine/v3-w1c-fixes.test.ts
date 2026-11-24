@@ -179,10 +179,9 @@ describe('v3 W1c regressions', () => {
     );
     expect(processed.ok).toBe(true);
     if (!processed.ok) throw new TypeError('processing failed');
-    const source = processed.state.inventory.find(
-      (lot) => lot.id === 'LOT-MILK-FRAC',
-    );
-    expect(source?.quantity).toBe(0);
+    expect(
+      processed.state.inventory.some((lot) => lot.id === 'LOT-MILK-FRAC'),
+    ).toBe(false);
     const finished = processed.state.inventory.find((lot) =>
       lot.id.startsWith('VAL-LOT-'),
     );

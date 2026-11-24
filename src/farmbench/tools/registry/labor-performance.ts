@@ -1,5 +1,6 @@
 /** Tools for worker performance feedback, autonomy policy and conduct readouts. */
 // @lat: [[machinery-labor#Worker performance and coaching]]
+import { failedReviewWithholdingCents } from '../../engine/labor.ts';
 import {
   coachWorker,
   delegationQuality,
@@ -110,6 +111,15 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
         "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
       invoke: (state, args) => {
         const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
+        const worker = (state.labour?.workers ?? []).find(
+          (candidate) => candidate.id === workerId,
+        );
+        const failedTasks = (state.taskAssignments ?? []).filter(
+          (task) =>
+            task.workerId === workerId &&
+            task.status === 'failed' &&
+            task.reviewState !== 'reviewed_ok',
+        );
         return {
           state,
           code: 'OK',
@@ -117,6 +127,12 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             workerId,
             performance: workerPerformanceReport(state, workerId),
             delegationQuality: delegationQuality(state),
+            failedReviewTaskIds: failedTasks.map((task) => task.id),
+            reviewWithheldCents:
+              worker === undefined
+                ? 0
+                : failedReviewWithholdingCents(state, worker),
+            ...(failedTasks.length > 0 ? { enablingTool: 'verify_task' } : {}),
           },
         };
       },

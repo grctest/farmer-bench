@@ -161,7 +161,13 @@ describe('Wave B: capacity derives from state', () => {
       state.clock,
       DEFAULT_CAPACITY_RESOURCES,
     );
-    expect(result.progressed).toHaveLength(2);
+    // The overhead reserve holds one crew slot back in dispatch as well as
+    // in get_action_capacity: two operators report one schedulable slot, so
+    // the second order queues instead of binding a phantom slot.
+    expect(result.progressed).toHaveLength(1);
+    expect(
+      result.state.workOrders.filter((order) => order.status === 'queued'),
+    ).toHaveLength(1);
   });
 });
 

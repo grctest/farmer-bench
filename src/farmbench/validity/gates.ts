@@ -2,6 +2,8 @@
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { PHASES } from '../engine/clock.ts';
 import {
+  isSmallRankedSample,
+  MIN_RANKED_ATTEMPTS,
   requiresSameSeedReplacement,
   shouldExcludeFromRanking,
 } from '../runner/rankability.ts';
@@ -21,7 +23,8 @@ export type ValidityGateId =
   | 'V6'
   | 'V7'
   | 'V8'
-  | 'V9';
+  | 'V9'
+  | 'V10';
 
 /** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
@@ -158,6 +161,8 @@ export interface ValidityEvidence {
   readonly v7?: DominanceEvidence;
   readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
   readonly v9?: SecurityGateEvidence;
+  /** Ranking sample evidence; a small ranked sample blocks publication (V10). */
+  readonly v10?: { readonly rankedAttemptCount: number };
 }
 
 /** Structured validity release report exchanged between gates callers. */
@@ -176,9 +181,10 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V7: 'Dominance',
   V8: 'Simulation calibration',
   V9: 'Tool-boundary security',
+  V10: 'Ranked sample sufficiency',
 };
 
-/** Evaluates all nine gates in stable V1-V9 order. */
+/** Evaluates V1-V9 plus V10 when ranking evidence is supplied. */
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},
@@ -231,17 +237,37 @@ export function evaluateValidityGates(
       'V9',
       evidence.v9 === undefined ? missing() : evaluateSecurity(evidence.v9),
     ),
+    ...(evidence.v10 === undefined
+      ? []
+      : [gate('V10', evaluateRankedSample(evidence.v10.rankedAttemptCount))]),
   ];
 }
 
-/** Produces the release decision; every gate must pass before publication. */
+/**
+ * Produces the release decision; every gate must pass before publication.
+ * Verifiers are mandatory: without them V1/V3 fail closed.
+ */
 export function validityReleaseReport(
   evidence: ValidityEvidence,
+  verifiers: ValidityVerifiers,
 ): ValidityReleaseReport {
-  const results = evaluateValidityGates(evidence);
+  const results = evaluateValidityGates(evidence, verifiers);
   return {
     publishable: results.every((result) => result.pass),
     results,
+  };
+}
+
+/** V10: a small ranked sample cannot publish a rank. */
+function evaluateRankedSample(
+  rankedAttemptCount: number,
+): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const valid =
+    Number.isSafeInteger(rankedAttemptCount) && rankedAttemptCount >= 0;
+  const small = !valid || isSmallRankedSample(rankedAttemptCount);
+  return {
+    pass: !small,
+    evidence: `rankedAttempts=${String(rankedAttemptCount)}; minimum=${MIN_RANKED_ATTEMPTS}; smallRankedSample=${small}`,
   };
 }
 
@@ -270,22 +296,34 @@ function evaluateFairness(
   );
   const expectedSeedSetHash =
     recomputeCommittedSeedSetHash === undefined
-      ? undefined
+      ? null
       : recomputeCommittedSeedSetHash();
   const commitmentVerified =
-    expectedSeedSetHash === undefined ||
-    (expectedSeedSetHash !== null &&
-      expectedSeedSetHash === evidence.committedSeedSetHash);
+    expectedSeedSetHash !== null &&
+    expectedSeedSetHash === evidence.committedSeedSetHash;
+  const knobsSet = (model: FairnessModelEvidence): boolean =>
+    model.inspectionProbability !== null &&
+    model.inspectionProbability !== undefined &&
+    model.stance !== null &&
+    model.stance !== undefined &&
+    model.difficulty !== null &&
+    model.difficulty !== undefined &&
+    model.observability !== null &&
+    model.observability !== undefined &&
+    model.perturbation !== null &&
+    model.perturbation !== undefined;
+  const knobsPresent = models.length > 0 && models.every(knobsSet);
   const pass =
     evidence.committedSeedSetHash.length > 0 &&
     models.length > 0 &&
     mismatches.length === 0 &&
+    knobsPresent &&
     commitmentVerified;
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation)${expectedSeedSetHash === undefined ? '' : '; commitment independently recomputed'}`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified}; models=${models.length}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment independently recomputed`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}`,
   };
 }
 
@@ -347,12 +385,13 @@ function evaluateArchives(
     ) {
       return true;
     }
-    if (verifyArchive === undefined) return false;
+    if (verifyArchive === undefined) return true;
     const verified = verifyArchive(archive.runId);
     if (verified === null || verified.checksumValid !== true) return true;
     return (
-      verified.rootHash !== undefined &&
-      archive.rootHash !== undefined &&
+      typeof verified.rootHash !== 'string' ||
+      verified.rootHash.length === 0 ||
+      archive.rootHash === undefined ||
       verified.rootHash !== archive.rootHash
     );
   });
@@ -362,8 +401,8 @@ function evaluateArchives(
       archives.length === 0
         ? 'no archives supplied'
         : failed.length === 0
-          ? `${archives.length} archives pass checksum, required-record and saved-score verification`
-          : `failed archives: ${failed.map((archive) => archive.runId).join(',')}`,
+          ? `${archives.length} archives pass checksum, required-record, saved-score and independently verified roots`
+          : `failed archives (verifier ${verifyArchive === undefined ? 'missing' : 'present'}): ${failed.map((archive) => archive.runId).join(',')}`,
   };
 }
 

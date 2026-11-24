@@ -119,6 +119,17 @@ export function restoreSessionMutable(
   );
   session.reflectionTracker.lastPostingCount =
     snapshot.reflectionTracker.lastPostingCount;
+  // Guard counters are monotonic within a phase: a failed batch must not
+  // erase the strikes it just earned, or three failing batches never reach
+  // the 3-strike LIMIT_REACHED lock on the primary provider path.
+  for (const [key, count] of session.failureCounts) {
+    if ((snapshot.failureCounts.get(key) ?? 0) < count) {
+      snapshot.failureCounts.set(key, count);
+    }
+  }
+  for (const key of session.lockedCalls) {
+    snapshot.lockedCalls.add(key);
+  }
   session.failureCounts = snapshot.failureCounts;
   session.lockedCalls = snapshot.lockedCalls;
   session.idempotency = snapshot.idempotency;

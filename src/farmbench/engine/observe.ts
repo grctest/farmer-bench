@@ -281,6 +281,34 @@ export interface CrewReadinessObservation {
   } | null;
 }
 
+/** Grain-storage capacity and assigned-lot view for the active storage domain. */
+export interface StorageObservation {
+  /** True when at least one storage structure exists in state. */
+  readonly active: boolean;
+  readonly structures: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly capacity: number;
+    readonly capacityUnit: string;
+    readonly used: number;
+    readonly free: number;
+    readonly condition: number;
+    readonly binBaited?: boolean;
+    readonly enablingTool: string;
+  }[];
+  readonly lots: readonly {
+    readonly lotId: string;
+    readonly productId: string;
+    readonly quantity: number;
+    readonly unit: string;
+    readonly storageStructureId: string;
+    readonly moisturePct?: number | null;
+    readonly grade?: string | null;
+  }[];
+  /** Present when the storage domain is absent, so absence is explicit. */
+  readonly note?: string;
+}
+
 /** Compact per-herd care-due view derived from the same ledger as welfare. */
 export interface HerdCareObservation {
   readonly herdId: string;
@@ -311,11 +339,29 @@ export type WorkOrderObservation = Pick<
   | 'acres'
   | 'domain'
   | 'enterpriseId'
+  | 'pausedDay'
+  | 'pausedYearIndex'
+  | 'resumeConditions'
+  | 'stale'
+  | 'dueYearIndex'
 > & {
   /** Additive zone truth, absent in standard; populated by zoneWorkOrderSlice. */
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
   readonly doneAcres?: number;
+  /** Engine-derived gate truth for an already-bound operator, when one exists. */
+  readonly operatorQualified?: boolean;
+  readonly operatorFatigue?: number;
+  /** True when the current phase has field-usable daylight. */
+  readonly daylightLegal?: boolean;
+  /** Installed automation draw and whether backup generation can carry it. */
+  readonly automation?: {
+    readonly loadKw: number;
+    readonly withinBackup: boolean;
+  };
+  /** Remaining machine service hours and due flag, when a machine is bound. */
+  readonly machineHoursUntilService?: number;
+  readonly machineServiceDue?: boolean;
 };
 
 /** Structured alert observation exchanged between observe callers. */
@@ -746,6 +792,12 @@ export interface Observation {
   readonly workOrderCount: number;
   readonly noticeCount: number;
   readonly notices: readonly NoticeObservation[];
+  /** Notices omitted by the bounded, actionable-first notice slice. */
+  readonly noticesDropped?: number;
+  /** Count of notices carrying an enabling read/action tool. */
+  readonly actionableNotices?: number;
+  /** Grain-storage capacity and lots; explicit `active:false` when absent. */
+  readonly storage?: StorageObservation;
   readonly workOrderIds: readonly string[];
   /** Near-term payable wall computed from the same items as `get_upcoming_obligations`. */
   readonly cashFlow?: {
@@ -1100,6 +1152,9 @@ export function buildObservation(
     allAlerts,
     deadlines,
     notices,
+    noticesDropped,
+    actionableNotices,
+    storageView,
     dayEvents,
     postings,
     yesterday,
@@ -1146,6 +1201,9 @@ export function buildObservation(
     workOrderCount: workOrders.length,
     noticeCount: state.notices.length,
     notices,
+    ...(noticesDropped === 0 ? {} : { noticesDropped }),
+    ...(actionableNotices === 0 ? {} : { actionableNotices }),
+    storage: storageView,
     workOrderIds: workOrders.map((order) => order.id),
     cashFlow,
     pendingInputs,

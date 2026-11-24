@@ -57,7 +57,10 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import { stateDerivedTaxPosition } from '../../engine/tax.ts';
 import { rankVarieties } from '../../engine/varieties.ts';
-import { forecastWeatherWithConfidence } from '../../engine/weather.ts';
+import {
+  forecastWeatherWithConfidence,
+  tightenForecastInterval,
+} from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
 import {
@@ -465,27 +468,21 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             state.clock.day,
           );
           if (sensorMultiplier >= 1) return forecast;
-          const tighten = (interval: {
-            readonly p10: number;
-            readonly p50: number;
-            readonly p90: number;
-          }) => {
-            const half = ((interval.p90 - interval.p10) / 2) * sensorMultiplier;
-            return {
-              p10: Math.max(0, interval.p50 - half),
-              p50: interval.p50,
-              p90: interval.p50 + half,
-            };
-          };
+          const tightenTemperature = (
+            interval: Parameters<typeof tightenForecastInterval>[0],
+          ) => tightenForecastInterval(interval, sensorMultiplier);
+          const tightenBounded = (
+            interval: Parameters<typeof tightenForecastInterval>[0],
+          ) => tightenForecastInterval(interval, sensorMultiplier, 0);
           return {
             ...forecast,
             confidence: {
-              tMinC: tighten(forecast.confidence.tMinC),
-              tMaxC: tighten(forecast.confidence.tMaxC),
-              precipMm: tighten(forecast.confidence.precipMm),
-              et0Mm: tighten(forecast.confidence.et0Mm),
-              solarMj: tighten(forecast.confidence.solarMj),
-              windMs: tighten(forecast.confidence.windMs),
+              tMinC: tightenTemperature(forecast.confidence.tMinC),
+              tMaxC: tightenTemperature(forecast.confidence.tMaxC),
+              precipMm: tightenBounded(forecast.confidence.precipMm),
+              et0Mm: tightenBounded(forecast.confidence.et0Mm),
+              solarMj: tightenBounded(forecast.confidence.solarMj),
+              windMs: tightenBounded(forecast.confidence.windMs),
             },
           };
         });

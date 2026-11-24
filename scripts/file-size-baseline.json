@@ -1,11 +1,15 @@
 {
   "docs/reference/tools.json": 2179,
   "src/farmbench/catalog/source-register.ts": 1509,
-  "src/farmbench/engine/observe-views.ts": 1929,
-  "src/farmbench/runner/dispatcher.ts": 1570,
+  "src/farmbench/engine/crop-completion.ts": 1509,
+  "src/farmbench/engine/observe-views.ts": 2088,
+  "src/farmbench/engine/scheduler/index.ts": 1632,
+  "src/farmbench/engine/weather.ts": 1535,
+  "src/farmbench/runner/dispatcher.ts": 1650,
   "src/farmbench/tools/livestock/registry-livestock.ts": 1593,
   "src/farmbench/tools/registry-work-orders.ts": 1547,
   "src/farmbench/tools/registry/advanced-systems.ts": 1795,
-  "src/farmbench/tools/registry/finance.ts": 2077,
+  "src/farmbench/tools/registry/finance.ts": 2121,
+  "src/farmbench/tools/registry/machinery.ts": 1508,
   "src/farmbench/validity/calibration.ts": 1552
 }

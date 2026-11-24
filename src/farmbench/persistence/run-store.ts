@@ -1,10 +1,7 @@
 /** Persists farm state and run history in SQLite, including forward schema migrations. */
 import { Database } from 'bun:sqlite';
-import {
-  canonicalStringify,
-  canonicalStringifyCached,
-  sha256HexUtf8,
-} from '../core/canonical.ts';
+import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
 import { PHASES } from '../engine/clock.ts';
 import {
   type FarmOutcome,
@@ -27,7 +24,9 @@ import {
   persistLedgerAndEvents,
   persistTasksAndMemory,
   pruneSnapshots,
+  readEventRows,
   readLatestSnapshotImpl,
+  readLedgerRows,
   readSchemaVersion,
   readSnapshotImpl,
   writeSnapshotImpl,
@@ -168,6 +167,10 @@ export interface RunStore {
     gridSnapshots?: readonly GridSnapshotRecord[],
   ): void;
   readLatestSnapshot(runId: string): FarmState | null;
+  /** Reads normalized ledger/evidence rows, verifying each row hash. */
+  readLedgerEvidence(runId: string): readonly unknown[];
+  /** Reads normalized events, verifying each row hash. */
+  readEventEvidence(runId: string): readonly unknown[];
   /** Grid records stored with the newest state snapshot. */
   readLatestGridSnapshots(runId: string): readonly GridSnapshotRecord[];
   readSnapshotStates(
@@ -565,6 +568,12 @@ export function openRunStore(
     readLatestSnapshot(runId) {
       return readLatestSnapshotImpl(db, runId);
     },
+    readLedgerEvidence(runId) {
+      return readLedgerRows(db, runId);
+    },
+    readEventEvidence(runId) {
+      return readEventRows(db, runId);
+    },
     /** Returns grid records stored with the newest state snapshot. */
     readLatestGridSnapshots(runId) {
       return readLatestGridSnapshots(db, runId);
@@ -851,7 +860,7 @@ function assertCurrentSchema(db: Database): void {
 
 /** Persists the immutable opening state once per run. */
 function writeOpeningImpl(db: Database, runId: string, state: FarmState): void {
-  const stateJson = canonicalStringifyCached(state);
+  const stateJson = canonicalStringify(state);
   const stateHash = sha256HexUtf8(stateJson);
   const statement = db.prepare(
     'INSERT INTO run_opening (run_id, state_json, state_hash, created_at) VALUES (?, ?, ?, ?)',
@@ -908,7 +917,7 @@ function backfillOpeningStates(db: Database): void {
         decodeJsonArtifact(row.state_json, 'opening state snapshot'),
       );
       if (state.clock.ticks !== 0) continue;
-      const stateJson = canonicalStringifyCached(state);
+      const stateJson = canonicalStringify(state);
       const stateHash = sha256HexUtf8(stateJson);
       insert.run(row.run_id, stateJson, stateHash, new Date().toISOString());
     }
@@ -936,7 +945,7 @@ function backfillStateHashes(db: Database): void {
       const state = parsePersistedState(
         decodeJsonArtifact(row.state_json, 'state snapshot'),
       );
-      update.run(sha256HexUtf8(canonicalStringifyCached(state)), row.id);
+      update.run(sha256HexUtf8(canonicalStringify(state)), row.id);
     }
   } finally {
     update.finalize();
@@ -1143,7 +1152,10 @@ function commitPhaseImpl(
     // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
     // and relies on day logs/transcripts for intra-day replay.
     const takeSnapshot =
-      snapshotMode === 'phase' || tick === 0 || phase === 'night';
+      snapshotMode === 'phase' ||
+      tick === 0 ||
+      phase === 'night' ||
+      tick === TICKS_PER_CROP_YEAR;
     const snapshotId = takeSnapshot
       ? writeSnapshotImpl(db, runId, state, gridSnapshots?.())
       : null;
@@ -1165,15 +1177,19 @@ function appendDayLogImpl(
   tick: number,
   payload: unknown,
 ): number {
-  const statement = statementsFor(db).get(
-    'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
-  );
-  const result = statement.run(
-    runId,
-    day,
-    phase,
-    tick,
-    canonicalStringify(payload),
-  );
+  const statements = statementsFor(db);
+  const payloadJson = canonicalStringify(payload);
+  // Retrying a reflection resolution must not mint a second timeline id.
+  const existing = statements
+    .get(
+      'SELECT id FROM day_log WHERE run_id = ? AND day = ? AND phase = ? AND tick = ? AND payload_json = ? ORDER BY id LIMIT 1',
+    )
+    .get(runId, day, phase, tick, payloadJson) as { id: number } | null;
+  if (existing !== null) return existing.id;
+  const result = statements
+    .get(
+      'INSERT INTO day_log (run_id, day, phase, tick, payload_json) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(runId, day, phase, tick, payloadJson);
   return Number(result.lastInsertRowid);
 }

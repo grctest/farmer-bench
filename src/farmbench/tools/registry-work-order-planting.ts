@@ -60,6 +60,17 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 
+/**
+ * Seed is charged only when the persisted order actually holds a slot. A
+ * `QUEUED` order has no machine or operator yet, so the charge waits for the
+ * scheduler promotion that binds one.
+ */
+function isBoundWorkOrder(result: ToolInvocationResult): boolean {
+  if (result.code !== 'OK') return false;
+  const status = asRecord(result.data)['workOrderStatus'];
+  return status === 'active' || status === 'reserved';
+}
+
 /** Collects non-blocking agronomic warnings and rotation facts for a planting. */
 function collectPlantingWarnings(input: {
   readonly state: FarmState;
@@ -824,7 +835,8 @@ export function createPlantingWorkOrder(
   });
   if (
     seedCostCents === 0 ||
-    (result.code !== 'OK' && result.code !== 'QUEUED')
+    (result.code !== 'OK' && result.code !== 'QUEUED') ||
+    !isBoundWorkOrder(result)
   ) {
     return result;
   }
@@ -1125,7 +1137,12 @@ function createZonedPlantingWorkOrder(
   const result = maybeActivateCropWorkOrder(args, context, proposed, {
     requireRunnable: true,
   });
-  if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
+  if (
+    (result.code !== 'OK' && result.code !== 'QUEUED') ||
+    !isBoundWorkOrder(result)
+  ) {
+    return result;
+  }
   const posted =
     seedCostCents === 0
       ? result.state

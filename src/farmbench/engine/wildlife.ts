@@ -9,6 +9,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { economicThresholdPressure } from './pests.ts';
 import type {
   FieldState,
   WildlifeControlRecord,
@@ -134,6 +135,9 @@ export const WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30;
 /** Largest single-field damage share attributable to vertebrates. */
 export const MAX_WILDLIFE_DAMAGE_SHARE = 0.4;
 
+/** Provisional crop value used to price vertebrate pressure and controls. */
+export const WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100_000;
+
 /** True when a string names a published vertebrate pest. */
 export function isWildlifeId(value: string): value is WildlifeId {
   return Object.hasOwn(WILDLIFE_PROFILES, value);
@@ -237,6 +241,52 @@ export function controlEfficacy(
   );
 }
 
+/** Economic threshold and payback for one vertebrate control on a field. */
+export function wildlifeTreatmentDecision(
+  control: (typeof WILDLIFE_CONTROLS)[WildlifeControlId],
+  observedPressure: number,
+  cropValueCentsPerAcre: number = WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+): {
+  readonly treat: boolean;
+  readonly economicThreshold: number;
+  readonly preventableLossCentsPerAcre: number;
+  readonly netBenefitCentsPerAcre: number;
+} {
+  const targets = WILDLIFE_IDS.filter((id) =>
+    (control.targetIds as readonly string[]).includes(id),
+  );
+  const exposureDays = Math.max(
+    1,
+    ...targets.map((id) => {
+      const profile = WILDLIFE_PROFILES[id];
+      return Math.min(120, profile.vulnerableToDay - profile.vulnerableFromDay);
+    }),
+  );
+  const maxLossPct = Math.min(
+    1,
+    ...targets.map(
+      (id) => WILDLIFE_PROFILES[id].damagePerAnimalDay * exposureDays,
+    ),
+  );
+  const economicThreshold = economicThresholdPressure({
+    cropValueCentsPerAcre,
+    maxYieldLossPct: maxLossPct,
+    treatmentCostCentsPerAcre: control.costCentsPerAcre,
+    treatmentEfficacy: control.efficacy,
+  });
+  const preventableLossCentsPerAcre = Math.round(
+    observedPressure * cropValueCentsPerAcre * maxLossPct * control.efficacy,
+  );
+  const netBenefitCentsPerAcre =
+    preventableLossCentsPerAcre - control.costCentsPerAcre;
+  return {
+    treat: observedPressure >= economicThreshold && netBenefitCentsPerAcre > 0,
+    economicThreshold: Math.round(economicThreshold * 1000) / 1000,
+    preventableLossCentsPerAcre,
+    netBenefitCentsPerAcre,
+  };
+}
+
 /** Whole-field yield multiplier from vertebrate damage (1 when unmodelled). */
 export function wildlifeFieldFactor(
   field: FieldState,
@@ -246,11 +296,26 @@ export function wildlifeFieldFactor(
   const wildlife = field.wildlife;
   const daysPlanted = daysPlantedFor(field, clock);
   if (wildlife === undefined || daysPlanted < 0) return 1;
-  // Scout-only fields have no physical protection *and* no evidence that
-  // pressure was actually observed recently; applying full seeded damage from
-  // a bare observation creates loss the agent never had a chance to prevent.
-  if (wildlife.controls.length === 0) return 1;
+  // Damage follows the seeded pressure whenever the field carries a wildlife
+  // seam, whether or not a control is installed. A control only suppresses an
+  // existing loss; it never creates one.
   const pressure = wildlifePressure(seed, clock, field);
+  const cheapestControl = wildlife.controls.reduce<
+    (typeof WILDLIFE_CONTROLS)[WildlifeControlId] | undefined
+  >((cheapest, control) => {
+    const profile = WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+    if (profile === undefined) return cheapest;
+    return cheapest === undefined ||
+      profile.costCentsPerAcre < cheapest.costCentsPerAcre
+      ? profile
+      : cheapest;
+  }, undefined);
+  const pressureFloor = economicThresholdPressure({
+    cropValueCentsPerAcre: WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+    maxYieldLossPct: 1,
+    treatmentCostCentsPerAcre: cheapestControl?.costCentsPerAcre ?? 0,
+    treatmentEfficacy: cheapestControl?.efficacy ?? 1,
+  });
   let damage = 0;
   for (const id of WILDLIFE_IDS) {
     const profile = WILDLIFE_PROFILES[id];
@@ -260,6 +325,8 @@ export function wildlifeFieldFactor(
     ) {
       continue;
     }
+    const speciesPressure = pressure[id] ?? 0;
+    if (speciesPressure < pressureFloor) continue;
     let bestSuppression = 1;
     for (const control of wildlife.controls) {
       const controlProfile =
@@ -275,8 +342,7 @@ export function wildlifeFieldFactor(
         1 - controlEfficacy(control, clock),
       );
     }
-    damage +=
-      (pressure[id] ?? 0) * profile.damagePerAnimalDay * bestSuppression;
+    damage += speciesPressure * profile.damagePerAnimalDay * bestSuppression;
   }
   const capped = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage);
   return Math.round((1 - capped) * 1000) / 1000;
@@ -336,7 +402,12 @@ export function wildlifeCropDamageComplaint(
 
 /** Result of a wildlife action. */
 export type WildlifeResult =
-  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly costCents: number;
+      readonly data?: Readonly<Record<string, number | boolean>>;
+    }
   | { readonly ok: false; readonly code: string };
 
 /** Buys and records one wildlife control on a field. */
@@ -393,6 +464,10 @@ export function installWildlifeControl(
       observations: field.wildlife?.observations ?? [],
     },
   };
+  const decision = wildlifeTreatmentDecision(
+    profile,
+    observedWildlifePressure(field, clock),
+  );
   return {
     ok: true,
     costCents,
@@ -404,6 +479,12 @@ export function installWildlifeControl(
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
+    },
+    data: {
+      economicThreshold: decision.economicThreshold,
+      preventableLossCentsPerAcre: decision.preventableLossCentsPerAcre,
+      netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+      economicPayback: decision.treat,
     },
   };
 }

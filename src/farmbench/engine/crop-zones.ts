@@ -22,6 +22,7 @@ Lot rules (authoritative for this module):
  */
 
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
   type FieldHistoryRecord,
   rotationAcceptance,
@@ -386,6 +387,31 @@ export function validateZonePlant(
 
 // @lat: [[spatial-realism#Spatial realism#Field zones]]
 /**
+ * Priced valuation terms attached at zone planting. Tool-planted zone stands
+ * previously carried none, so `zoneCropValues` returned null and the entire
+ * zonal growing book marked at zero. The caller's catalog reference price
+ * (already on `ZonePlantInput`) is the single source; harvest cost follows the
+ * provisional rate shared with the whole-field planter.
+ */
+function zoneValuationFor(input: ZonePlantInput) {
+  const referencePriceCentsPerUnit = Number.isFinite(
+    input.referencePriceCentsPerUnit,
+  )
+    ? (input.referencePriceCentsPerUnit ?? 0)
+    : 0;
+  return {
+    kind: 'annual' as const,
+    referencePriceCentsPerUnit,
+    harvestCostCentsPerUnit: Math.round(
+      referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
+    ),
+    expectedCutsPerYear: 1,
+    standLifeYears: 1,
+    establishmentCostCentsPerAcre: 0,
+  };
+}
+
+/**
  * Plants a zone stand. Zone-scoped `ZONE_OCCUPIED` replaces the legacy
  * whole-field `FIELD_OCCUPIED`; a neighbor zone planting never blocks this
  * zone. Yield potential folds catalog max × soil fitness × planting date ×
@@ -442,6 +468,7 @@ export function plantZone(
     plantingFitness,
     yieldPotentialPerAcre: Math.round(potential * 1000) / 1000,
     yieldUnit: input.yieldUnit ?? 'bu',
+    valuation: zoneValuationFor(input),
   });
   return zones.map((zone) =>
     zone.id !== input.zoneId

@@ -217,6 +217,8 @@ describe('P2 precision agronomy wiring', () => {
       arrivalYearIndex: state.clock.yearIndex,
       arrivalDay: state.clock.day,
       dueDay: state.clock.day + template.dueDays,
+      expiresYearIndex: state.clock.yearIndex,
+      expiresDay: state.clock.day + template.dueDays,
       subject: template.subject,
       body: template.body,
       requiredAction: template.requiredAction,

@@ -14,8 +14,10 @@ import {
   defaultFuelCapacityL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
+  FUEL_TANK_RESERVE_L,
   fuelBulkDiscountRate,
   fuelDeliveryCostCents,
+  refuelTank,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
 import {
@@ -278,10 +280,16 @@ export const refuelToolEntry: OrderedToolDefinition = {
           ...machine,
           fuelCapacityL: capacity,
           fuelTankL:
-            Math.round((winterSwap ? tankBefore : tankBefore + fill) * 100) /
-            100,
+            Math.round(
+              refuelTank(
+                0,
+                winterSwap ? tankBefore : tankBefore + fill,
+                capacity,
+              ) * 100,
+            ) / 100,
           winterDiesel: grade === 'winter',
         };
+        const tankAfter = machines[index]?.fuelTankL ?? tankBefore;
         return {
           state: {
             ...state,
@@ -299,7 +307,15 @@ export const refuelToolEntry: OrderedToolDefinition = {
             costCents,
             source,
             grade,
-            fuelTankL: machines[index]?.fuelTankL ?? null,
+            fuelTankL: tankAfter,
+            fuelReserveL: FUEL_TANK_RESERVE_L,
+            usableL: Math.max(
+              0,
+              Math.round((tankAfter - FUEL_TANK_RESERVE_L) * 100) / 100,
+            ),
+            effectiveCentsPerL:
+              fill > 0 ? Math.round((costCents / fill) * 100) / 100 : 0,
+            ledgerPostingId: ledger.postings.at(-1)?.id ?? null,
             winterDiesel: grade === 'winter',
           },
         };
@@ -352,7 +368,11 @@ export const refuelToolEntry: OrderedToolDefinition = {
                   fuelCapacityL: capacity,
                   fuelTankL:
                     Math.round(
-                      (winterSwap ? tankBefore : tankBefore + fromYard) * 100,
+                      refuelTank(
+                        0,
+                        winterSwap ? tankBefore : tankBefore + fromYard,
+                        capacity,
+                      ) * 100,
                     ) / 100,
                   ...(fromYard > 0 || winterSwap
                     ? { winterDiesel: grade === 'winter' }
@@ -394,18 +414,38 @@ export const refuelToolEntry: OrderedToolDefinition = {
         next = order.state;
         delivery = order.delivery;
       }
+      const tankAfter = next.machinery.machines[index]?.fuelTankL ?? null;
+      const postedCostCents = consumedValueCents + (delivery?.costCents ?? 0);
       return {
         state: next,
         code: 'OK',
         data: {
           machineId,
           litres: fromYard,
-          costCents: delivery?.costCents ?? 0,
+          costCents: postedCostCents,
           source,
           grade,
           yardDrawnL: fromYard,
           delivery,
-          fuelTankL: next.machinery.machines[index]?.fuelTankL ?? null,
+          quotedDeliveryCents: delivery?.costCents ?? 0,
+          consumedBookCents: consumedValueCents,
+          effectiveCentsPerL:
+            fromYard > 0
+              ? Math.round((consumedValueCents / fromYard) * 100) / 100
+              : 0,
+          ledgerPostingId:
+            next.ledger.postings.at(-1)?.id ??
+            state.ledger.postings.at(-1)?.id ??
+            null,
+          fuelReserveL: FUEL_TANK_RESERVE_L,
+          usableL:
+            tankAfter === null
+              ? 0
+              : Math.max(
+                  0,
+                  Math.round((tankAfter - FUEL_TANK_RESERVE_L) * 100) / 100,
+                ),
+          fuelTankL: tankAfter,
           winterDiesel: next.machinery.machines[index]?.winterDiesel === true,
         },
       };

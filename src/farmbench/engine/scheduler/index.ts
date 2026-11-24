@@ -1,6 +1,7 @@
 /** Coordinates work-order planning, capacity checks, and scheduled execution. */
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { runNightAutomations } from '../automation.ts';
@@ -13,19 +14,24 @@ import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { workerAvailable } from '../labor.ts';
 import {
   applyMachineWear,
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  fuelBulkDiscountRate,
   type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
-  terrainFuelUplift,
   weatherWearMultiplier,
 } from '../machinery.ts';
+import { workOrderFuelBurnL } from '../machinery-system.ts';
 import {
+  absoluteDueDay,
   activateWorkOrder,
   advanceWorkOrder,
   boundMachineIds,
   boundOperatorIds,
   cancelWorkOrder,
   commitZone,
+  failWorkOrder,
   isOverdue,
   newlyCompletedZones,
   pauseWorkOrder,
@@ -49,33 +55,43 @@ import {
 } from '../task-assignments.ts';
 import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
+import { dailyWeather } from '../weather.ts';
 import {
   isOwnerUnavailable,
   ownerCapacityMultiplier,
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
+import { type WorkerSpecialtyId, withinSpendAuthority } from '../workforce.ts';
 import {
+  availableCrewHours,
   type CapacityResources,
   capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
   reservePhaseShareHours,
+  resolveOverheadReserveHours,
+  schedulableCrewSlots,
 } from './capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
+  applyResumeCancel,
+  autoResumeDecision,
   autoResumePlan,
   createResumeTelemetry,
   isPaused,
   isStale,
   nightlyOperatorRelease,
+  type ObservedConditions,
   OVERDUE_BUMP_CAP,
   overdueCancelDue,
   overdueDays,
+  pausedDays,
   reassignStaleMachine,
   recordIdlePausedHours,
   recordResume,
   releaseStaleMachine,
+  resumeWindowOpen,
 } from './carry-over.ts';
 import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
 
@@ -89,15 +105,7 @@ function failCropSettlement(
   return {
     ...state,
     workOrders: state.workOrders.map((candidate) =>
-      candidate.id === order.id
-        ? {
-            ...candidate,
-            status: 'failed' as const,
-            machineId: null,
-            operatorId: null,
-            pausedReason: reason,
-          }
-        : candidate,
+      candidate.id === order.id ? failWorkOrder(candidate, reason) : candidate,
     ),
     notices: [
       ...state.notices,
@@ -173,14 +181,39 @@ export function slipForOperator(
 }
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
+/** Minimum hired-hand skill for ordinary field work (below the 0.3 floor). */
+export const FIELD_WORK_MIN_SKILL = 0.5;
+
+/** Specialty an earned production specialty must match for an operation. */
+const SPECIALTY_FOR_OPERATION: Partial<
+  Record<WorkOrderState['operation'], WorkerSpecialtyId>
+> = {
+  spray: 'spray_hand',
+  till: 'machine_operator',
+  plant: 'machine_operator',
+  fertilize: 'machine_operator',
+  harvest: 'machine_operator',
+  haul: 'machine_operator',
+  transport_machine: 'machine_operator',
+  roll: 'machine_operator',
+  mulch: 'machine_operator',
+  stone_pick: 'machine_operator',
+  bale_straw: 'machine_operator',
+  mow_forage: 'machine_operator',
+  rake_forage: 'machine_operator',
+  bale_forage: 'machine_operator',
+  irrigate_run: 'machine_operator',
+  construct: 'machine_operator',
+};
+
 /**
  * True when the operator may run the operation (mirrors booking gates).
  *
- * Spray needs both the applicator cert and WPS handling; haul/transport
- * needs the skill floor and, past the farm exemption radius, a CDL driver.
- * The optional order supplies the haul destination for the CDL check
- * (undated/no-effect orders resolve to the elevator default, exactly like
- * the booking gate). An injured owner is unqualified for everything.
+ * Every hired hand must be rested, skilled for the work, carry the assigned
+ * production specialty when one is set, and stay within spend authority.
+ * Spray additionally needs both applicator certs; haul/transport needs the
+ * skill floor and a CDL past the farm exemption radius. The owner remains
+ * exempt from hired-hand certifications but not from fatigue or injury.
  */
 export function operatorQualifiedForOperation(
   state: FarmState,
@@ -188,18 +221,42 @@ export function operatorQualifiedForOperation(
   operation: WorkOrderState['operation'],
   order?: WorkOrderState,
 ): boolean {
-  // An injured owner cannot be booked, dispatched or resumed — mirrors the
-  // OPERATOR_EXHAUSTED-style activation block.
+  // An injured or exhausted owner cannot be booked, dispatched or resumed.
   if (operatorId === 'W-owner') {
-    return !isOwnerUnavailable(
-      state.extendedSystems?.ownerInjury,
-      state.extendedSystems?.ownerLifecycle,
-    );
+    if (
+      isOwnerUnavailable(
+        state.extendedSystems?.ownerInjury,
+        state.extendedSystems?.ownerLifecycle,
+      )
+    ) {
+      return false;
+    }
+    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
   }
   const worker = state.labour?.workers.find(
     (candidate) => candidate.id === operatorId,
   );
   if (worker === undefined || !worker.employed) return false;
+  // Fatigue and injury revoke an existing binding as well as a new one.
+  if (!workerAvailable(worker, worker.shiftHours)) return false;
+  if (worker.skill < FIELD_WORK_MIN_SKILL) return false;
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === operatorId,
+  );
+  const requiredSpecialty = SPECIALTY_FOR_OPERATION[operation];
+  if (
+    seam?.specialty !== undefined &&
+    requiredSpecialty !== undefined &&
+    seam.specialty !== requiredSpecialty
+  ) {
+    return false;
+  }
+  if (
+    order !== undefined &&
+    !withinSpendAuthority(state, operatorId, order.acres)
+  ) {
+    return false;
+  }
   const certifications = worker.certifications ?? [];
   if (operation === 'spray') {
     return (
@@ -211,9 +268,7 @@ export function operatorQualifiedForOperation(
     if (worker.skill < HAUL_MIN_SKILL) return false;
     const dest =
       order?.effectData?.kind === 'haul_grain' ? order.effectData.dest : null;
-    const exemptMiles =
-      (state.workerSeams ?? []).find((entry) => entry.workerId === operatorId)
-        ?.cdlExemptMiles ?? FARM_CDL_EXEMPT_MILES;
+    const exemptMiles = seam?.cdlExemptMiles ?? FARM_CDL_EXEMPT_MILES;
     return (
       cdlGateForHaul({
         distanceKm: haulDistanceKmForDest(dest ?? 'elevator'),
@@ -245,6 +300,38 @@ export function boundTruckSlots(orders: readonly WorkOrderState[]): number {
   ).length;
 }
 
+/**
+ * Engine-derived field conditions used to re-validate resume gates.
+ *
+ * Soil readings come from the order's field and wind/rain from the seeded
+ * weather generator. Never from tool arguments: a caller must not be able to
+ * fabricate conditions that clear an order's gates.
+ */
+export function observedConditionsForOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  clock: SimClock,
+  seed = 'farmbench',
+): ObservedConditions {
+  const soil = state.fields.find((field) => field.id === order.fieldId)?.soil;
+  const today = dailyWeather(seed, clock.day);
+  let rainNextTicks = 0;
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const day = ((clock.day + offset - 1) % 365) + 1;
+    rainNextTicks += dailyWeather(seed, day).precipMm;
+  }
+  return {
+    soilTempC: Number.isFinite(soil?.temperatureC)
+      ? (soil?.temperatureC as number)
+      : 10,
+    soilMoistureMm: Number.isFinite(soil?.waterMm)
+      ? (soil?.waterMm as number)
+      : 0,
+    windMps: today.windMs,
+    rainNextTicks,
+  };
+}
+
 /** True when an operator opted into working an untrafficable field. */
 function trafficOverrideFor(order: WorkOrderState): boolean {
   return (
@@ -259,6 +346,7 @@ export function runScheduler(
   completedClock: SimClock = state.clock,
   resources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
   crops?: CropCatalog,
+  seed = 'farmbench',
 ): SchedulerResult {
   if (!Number.isFinite(fieldHours) || fieldHours < 0) {
     throw new RangeError('field hours must be non-negative');
@@ -299,6 +387,7 @@ export function runScheduler(
     fieldHours,
     completedClock,
     effectiveResources,
+    seed,
   );
   // Resume telemetry: every paused order that came back to active through
   // the resume above is recorded; a tick with no resumes writes nothing.
@@ -326,19 +415,26 @@ export function runScheduler(
   // `standard` behaviour is bit-identical.
   let zoneFieldState: FarmState | null = null;
   const nonActiveOrders = orders.filter((order) => order.status !== 'active');
-  // Reserve note: the overhead reserve is enforced once at booking
-  // time in activate_work_order, which holds a crew slot back so booking at
-  // 100% of nominal queues instead of silently succeeding. This auto-dispatch
-  // path deliberately does not re-apply it: it only advances already-bound
-  // active orders and promotes queued orders into physically free crew/machine
-  // slots. Queued orders exist precisely because activation held them back,
-  // and promotion happens as slots free — re-holding a slot here would strand
-  // capacity without adding discipline.
+  // Single-source reserve: the same derived reserve the capacity tool reports
+  // bounds dispatch here. `schedulableCrewSlots` holds one slot back while the
+  // reserve is positive; `availableCrewHours` collapses dispatch entirely if
+  // no productive crew hours survive the reserve. Reporting and dispatch can
+  // no longer disagree about how many operators may be bound.
+  const reserveHours = resolveOverheadReserveHours(state, effectiveResources);
+  const schedulableCrew = schedulableCrewSlots(
+    effectiveResources.crew,
+    reserveHours,
+  );
+  const crewHoursBudget = availableCrewHours(
+    phaseCapacity(completedClock, effectiveResources),
+    reserveHours,
+  );
+  const bookingCrewSlots = crewHoursBudget > 0 ? schedulableCrew : 0;
   let availableSlots = Math.max(
     0,
     Math.min(
       effectiveResources.machines - boundMachineIds(nonActiveOrders).length,
-      effectiveResources.crew - boundOperatorIds(nonActiveOrders).length,
+      bookingCrewSlots - boundOperatorIds(nonActiveOrders).length,
     ),
   );
 
@@ -355,6 +451,38 @@ export function runScheduler(
       (boundOperator !== null &&
         (state.labour?.workers.some((worker) => worker.id === boundOperator) ??
           false));
+    // Fatigue is re-checked every tick for an already-bound operator. A hand
+    // who crossed the exhaustion cutoff mid-order pauses with zero progress
+    // instead of settling the whole order at nameplate rate.
+    let operatorExhausted = false;
+    if (boundOperator === 'W-owner') {
+      operatorExhausted =
+        (state.extendedSystems?.wellbeing?.fatigue ?? 0) >= 90;
+    } else {
+      const boundWorker =
+        boundOperator === null
+          ? undefined
+          : state.labour?.workers.find((worker) => worker.id === boundOperator);
+      operatorExhausted =
+        boundWorker !== undefined && boundWorker.fatigue >= 90;
+    }
+    if (operatorExhausted) {
+      const pausedOrder = pauseWorkOrder(
+        order,
+        'operator',
+        'operator_exhausted',
+        completedClock.day,
+        completedClock.yearIndex,
+      );
+      byId.set(order.id, pausedOrder);
+      paused.push(order.id);
+      effects.push({
+        type: 'emit',
+        code: 'WORK_ORDER_PAUSED',
+        message: `${order.id} paused: operator_exhausted`,
+      });
+      continue;
+    }
     if (
       knownOperator &&
       boundOperator !== null &&
@@ -445,8 +573,22 @@ export function runScheduler(
       machineWorkRateFactor(machine.condition) *
       (1 - slip) *
       ownerFactor;
+    // Route the mask-cap fallback note into the live effect stream: the
+    // documented `WORK_ORDER_MASK_RUN_CAP` fallback is otherwise invisible
+    // because only tests passed the `onNote` sink.
     const advanced = {
-      ...advanceWorkOrder(order, productiveHours, completedClock.ticks),
+      ...advanceWorkOrder(
+        order,
+        productiveHours,
+        completedClock.ticks,
+        (message) => {
+          effects.push({
+            type: 'emit',
+            code: 'WORK_ORDER_MASK_FALLBACK',
+            message,
+          });
+        },
+      ),
       lastProgressHours: hours,
     };
     // REALISM (work-order coverage): zone-complete commits fire in zone order as the
@@ -554,6 +696,7 @@ export function runScheduler(
         effectiveResources,
         usedMachineIds.size,
         usedOperatorIds.size,
+        bookingCrewSlots,
       );
       let machineId = machineIds.find(
         (candidate) => !usedMachineIds.has(candidate),
@@ -612,6 +755,7 @@ export function runScheduler(
             effectiveResources,
             usedMachineIds.size,
             usedOperatorIds.size,
+            bookingCrewSlots,
           );
           machineId = machineIds.find(
             (candidate) => !usedMachineIds.has(candidate),
@@ -694,15 +838,16 @@ export function runScheduler(
   return { state: next, effects, progressed, completedMachineIds };
 }
 
-/** Free crew/machine slots after existing bindings. */
+/** Free crew/machine slots after existing bindings and the overhead reserve. */
 function availableSlotsFor(
   resources: CapacityResources,
   usedMachines: number,
   usedOperators: number,
+  crewSlots = resources.crew,
 ): number {
   return Math.max(
     0,
-    Math.min(resources.machines - usedMachines, resources.crew - usedOperators),
+    Math.min(resources.machines - usedMachines, crewSlots - usedOperators),
   );
 }
 
@@ -754,6 +899,7 @@ function resumeWeatherPausedOrders(
   fieldHours: number,
   completedClock: SimClock,
   resources: CapacityResources,
+  seed: string,
 ): WorkOrderState[] {
   const orders = [...state.workOrders];
   if (fieldHours === 0 || state.pausedOrderCarryover?.enabled === false) {
@@ -780,7 +926,7 @@ function resumeWeatherPausedOrders(
         (candidate.status === 'paused_weather' ||
           candidate.status === 'paused_zone_blocked') &&
         candidate.machineId === null &&
-        isStale(candidate, completedClock.day),
+        isStale(candidate, completedClock.day, completedClock.yearIndex),
     ),
   )) {
     const freeMachineId = state.machinery.machines
@@ -795,7 +941,12 @@ function resumeWeatherPausedOrders(
     if (freeMachineId === undefined) break;
     byId.set(
       order.id,
-      reassignStaleMachine(order, freeMachineId, completedClock.day),
+      reassignStaleMachine(
+        order,
+        freeMachineId,
+        completedClock.day,
+        completedClock.yearIndex,
+      ),
     );
     usedMachineIds.add(freeMachineId);
   }
@@ -846,6 +997,21 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
+    // Re-validate against the order's own resume gates before every
+    // automatic resume. Engine-derived observations cannot be supplied or
+    // spoofed by the caller, so an unmet gate holds the order here.
+    const decision = autoResumeDecision(order, {
+      currentDay: completedClock.day,
+      currentYearIndex: completedClock.yearIndex,
+      windowOpen: resumeWindowOpen(
+        order,
+        completedClock.day,
+        completedClock.yearIndex,
+      ),
+      operatorAvailable: true,
+      observed: observedConditionsForOrder(state, order, completedClock, seed),
+    });
+    if (decision.action !== 'resume') continue;
 
     byId.set(
       order.id,
@@ -913,6 +1079,21 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
+    // The repaired-machine path is the one operator pause that may resume
+    // automatically, but it still obeys TTL, window and resume gates.
+    const decision = autoResumeDecision(order, {
+      currentDay: completedClock.day,
+      currentYearIndex: completedClock.yearIndex,
+      windowOpen: resumeWindowOpen(
+        order,
+        completedClock.day,
+        completedClock.yearIndex,
+      ),
+      operatorAvailable: true,
+      allowOperatorResume: true,
+      observed: observedConditionsForOrder(state, order, completedClock, seed),
+    });
+    if (decision.action !== 'resume') continue;
     byId.set(
       order.id,
       resumeWorkOrder(order, operatorId, completedClock.ticks),
@@ -962,11 +1143,19 @@ function forcedWorkWeatherContext(
   };
 }
 
-/** Posts fuel and wear for a completed or progressed work order. */
+/** Delivered-diesel price per litre, including the delivery fee and bulk tier. */
+function deliveredFuelPriceCentsPerL(litres: number): number {
+  const discount = fuelBulkDiscountRate(Math.max(0, litres));
+  return (
+    (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L) * (1 - discount)
+  );
+}
+
+/** Posts actual burn litres at the delivered price, plus wear, for an order. */
 export function postWorkOrderCosts(
   state: FarmState,
   order: WorkOrderState,
-  fuelLitresValue: number,
+  burnLitres: number,
   wearHoursValue: number,
   postingClock: SimClock = state.clock,
 ): FarmState {
@@ -977,7 +1166,9 @@ export function postWorkOrderCosts(
   );
   const fuelCents = Math.max(
     1,
-    Math.round(fuelLitresValue * 100 * fuelMultiplier),
+    Math.round(
+      burnLitres * deliveredFuelPriceCentsPerL(burnLitres) * fuelMultiplier,
+    ),
   );
   const wearCents = Math.max(0, Math.round(wearHoursValue * 100));
   const total = fuelCents + wearCents;
@@ -1005,6 +1196,58 @@ export function postWorkOrderCosts(
   );
 }
 
+/**
+ * Applies a night resume plan so re-validation changes state, not just
+ * telemetry. Cancellations book their sunk cost; resumes rebind a free,
+ * qualified operator to an order that still holds its machine. Holds and
+ * entries with no free operator are left for the next Night/tick.
+ */
+function applyResumeDecisionPlan(
+  state: FarmState,
+  plan: readonly {
+    readonly order: WorkOrderState;
+    readonly decision: ReturnType<typeof autoResumeDecision>;
+  }[],
+  clock: SimClock,
+): { readonly state: FarmState; readonly resumed: readonly WorkOrderState[] } {
+  let next = state;
+  const resumed: WorkOrderState[] = [];
+  for (const { order, decision } of plan) {
+    if (decision.action === 'cancel') {
+      next = applyResumeCancel(
+        next,
+        order,
+        decision.reason,
+        clock,
+        decision.sunkCostCents,
+      );
+      continue;
+    }
+    if (decision.action !== 'resume' || order.machineId === null) continue;
+    const used = new Set(
+      boundOperatorIds(
+        next.workOrders.filter((candidate) => candidate.id !== order.id),
+      ),
+    );
+    const operatorIds = availableOperatorIds(next, 1);
+    const operatorId = operatorIds.find(
+      (candidate) =>
+        !used.has(candidate) &&
+        operatorQualifiedForOperation(next, candidate, order.operation, order),
+    );
+    if (operatorId === undefined) continue;
+    const active = resumeWorkOrder(order, operatorId, clock.ticks);
+    next = {
+      ...next,
+      workOrders: next.workOrders.map((candidate) =>
+        candidate.id === order.id ? active : candidate,
+      ),
+    };
+    resumed.push(active);
+  }
+  return { state: next, resumed };
+}
+
 /** Structured scheduler system options exchanged between index callers. */
 export interface SchedulerSystemOptions {
   readonly resources: CapacityResources;
@@ -1020,7 +1263,11 @@ export function createSchedulerSystem(
     name: 'scheduler',
     run: (state, context) => {
       const completedClock = context.completedClock;
-      const capacity = phaseCapacity(completedClock, options.resources);
+      // Live resources (machines, crew, trucks and reserve) are derived once
+      // from state so the tick's capacity snapshot, the reserve hold and the
+      // scheduler dispatch all agree with `get_action_capacity`.
+      const resources = capacityResourcesForState(state, options.resources);
+      const capacity = phaseCapacity(completedClock, resources);
       const automation =
         completedClock.phase === 'night'
           ? runNightAutomations(
@@ -1061,13 +1308,24 @@ export function createSchedulerSystem(
           const ownerPaused =
             carried.status === 'paused_operator' &&
             carried.pausedReason === 'paused_owner_injury';
+          // The pause TTL applies to every paused status and uses absolute
+          // run days, so a pause that spans the year boundary still expires.
           if (
-            carried.status === 'paused_operator' &&
+            isPaused(carried) &&
             carried.pausedDay !== null &&
-            completedClock.day - carried.pausedDay >= AUTO_CANCEL_PAUSED_DAYS &&
+            pausedDays(carried, completedClock.day, completedClock.yearIndex) >=
+              AUTO_CANCEL_PAUSED_DAYS &&
             !(ownerPaused && ownerUnavailable)
           ) {
             carried = cancelWorkOrder(carried, 'stale_paused_order');
+            notices.push({
+              id: `NOTICE-STALE-PAUSED-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
+              day: completedClock.day,
+              yearIndex: completedClock.yearIndex,
+              phase: completedClock.phase,
+              code: 'STALE_PAUSED_ORDER',
+              message: `${carried.id} auto-cancelled after ${pausedDays(carried, completedClock.day, completedClock.yearIndex)} paused days`,
+            });
           }
           if (ownerPaused && carried.status === 'paused_operator') {
             carried = ownerUnavailable
@@ -1079,7 +1337,23 @@ export function createSchedulerSystem(
               : { ...carried, pausedReason: 'owner recovered' };
           }
           carried = nightlyOperatorRelease(carried);
-          carried = releaseStaleMachine(carried, completedClock.day);
+          carried = releaseStaleMachine(
+            carried,
+            completedClock.day,
+            completedClock.yearIndex,
+          );
+          // Anchor a dated order's due year the first Night it is observed
+          // overdue. The stored year keeps the absolute-day math correct
+          // across the crop-year boundary.
+          const due = absoluteDueDay(carried);
+          if (
+            carried.dueDay !== null &&
+            carried.dueYearIndex == null &&
+            due !== null &&
+            absoluteRunDay(completedClock.yearIndex, completedClock.day) >= due
+          ) {
+            carried = { ...carried, dueYearIndex: completedClock.yearIndex };
+          }
           if (isPaused(carried) && carried.machineId !== null) {
             idleWhilePausedHours += capacity.windowHours;
           }
@@ -1090,8 +1364,16 @@ export function createSchedulerSystem(
           // order auto-cancels with `overdue_window_closed` (same
           // sunk-cost-free style as the stale-pause cancel above), so
           // stalled work closes instead of pinning queue head forever.
-          if (isOverdue(carried, completedClock.day)) {
-            if (overdueCancelDue(carried, completedClock.day)) {
+          if (
+            isOverdue(carried, completedClock.day, completedClock.yearIndex)
+          ) {
+            if (
+              overdueCancelDue(
+                carried,
+                completedClock.day,
+                completedClock.yearIndex,
+              )
+            ) {
               carried = cancelWorkOrder(carried, 'overdue_window_closed');
               notices.push({
                 id: `NOTICE-OVERDUE-${carried.id}-${completedClock.yearIndex}-${completedClock.day}`,
@@ -1099,7 +1381,7 @@ export function createSchedulerSystem(
                 yearIndex: completedClock.yearIndex,
                 phase: completedClock.phase,
                 code: 'OVERDUE_ORDER',
-                message: `${carried.id} overdue ${overdueDays(carried, completedClock.day)} days; auto-cancelled`,
+                message: `${carried.id} overdue ${overdueDays(carried, completedClock.day, completedClock.yearIndex)} days; auto-cancelled`,
               });
             } else {
               const bumps = carried.overdueBumps ?? 0;
@@ -1130,21 +1412,49 @@ export function createSchedulerSystem(
           working,
           capacity.windowHours,
         );
+        const nightSeed =
+          typeof context.seed === 'string' ? context.seed : 'farmbench';
+        // Real window state and engine-derived observations feed the decision;
+        // no hardcoded `windowOpen: true` and no caller-supplied conditions.
         const resumePlan = autoResumePlan(workOrders, (order) => ({
           currentDay: completedClock.day,
-          windowOpen: true,
+          currentYearIndex: completedClock.yearIndex,
+          windowOpen: resumeWindowOpen(
+            order,
+            completedClock.day,
+            completedClock.yearIndex,
+          ),
           operatorAvailable:
             resumableOperators.length > 0 &&
             !(order.operatorId === 'W-owner' && ownerUnavailable),
+          observed: observedConditionsForOrder(
+            working,
+            order,
+            completedClock,
+            nightSeed,
+          ),
         }));
+        const applied = applyResumeDecisionPlan(
+          working,
+          resumePlan,
+          completedClock,
+        );
+        working = applied.state;
         const plannedResumes = resumePlan.filter(
           (entry) => entry.decision.action === 'resume',
         ).length;
-        if (idleWhilePausedHours > 0 || plannedResumes > 0) {
+        if (
+          idleWhilePausedHours > 0 ||
+          plannedResumes > 0 ||
+          applied.resumed.length > 0
+        ) {
           let telemetry =
             working.extendedSystems?.resumeTelemetry ?? createResumeTelemetry();
           if (idleWhilePausedHours > 0) {
             telemetry = recordIdlePausedHours(telemetry, idleWhilePausedHours);
+          }
+          for (const resumed of applied.resumed) {
+            telemetry = recordResume(telemetry, resumed);
           }
           if (plannedResumes > 0) {
             telemetry = { ...telemetry, plannedResumes };
@@ -1158,26 +1468,22 @@ export function createSchedulerSystem(
           };
         }
       }
-      // Overhead reserve in tick dispatch: booking already holds one crew
-      // slot; auto-dispatch additionally holds the phase share of the
-      // explicit daily reserve out of field hours, so less auto-progresses
-      // by design. Only an explicit override reserves here — the default
-      // path dispatches the full window.
-      const explicitReserve = options.resources.overheadReserveHours ?? 0;
-      const dispatchHours =
-        explicitReserve > 0
-          ? Math.max(
-              0,
-              capacity.fieldHours -
-                reservePhaseShareHours(explicitReserve, capacity.windowHours),
-            )
-          : capacity.fieldHours;
+      // The published daily reserve is applied on the default path too: the
+      // same figure the capacity tool reports is apportioned to this phase
+      // and held back from dispatch field hours.
+      const reserveHours = resolveOverheadReserveHours(state, resources);
+      const dispatchHours = Math.max(
+        0,
+        capacity.fieldHours -
+          reservePhaseShareHours(reserveHours, capacity.windowHours),
+      );
       const result = runScheduler(
         working,
         dispatchHours,
         completedClock,
-        options.resources,
+        resources,
         options.crops,
+        typeof context.seed === 'string' ? context.seed : 'farmbench',
       );
       let next = result.state;
       for (const progressed of result.progressed) {
@@ -1193,17 +1499,23 @@ export function createSchedulerSystem(
         const weather = trafficOverrideFor(order)
           ? forcedWorkWeatherContext(next, order)
           : undefined;
-        const fuelLitresValue =
-          progressed.hours *
-          12 *
-          tillageFactor *
-          (1 + terrainFuelUplift(weather));
+        const burnLitres =
+          workOrderFuelBurnL({
+            state: next,
+            machineId: order.machineId,
+            operation: order.operation,
+            hours: progressed.hours,
+            clock: completedClock,
+            fieldId: order.fieldId,
+            seed: typeof context.seed === 'string' ? context.seed : 'farmbench',
+            trafficOverride: trafficOverrideFor(order),
+          }) * tillageFactor;
         const wear =
           progressed.hours * tillageFactor * weatherWearMultiplier(weather);
         next = postWorkOrderCosts(
           next,
           order,
-          fuelLitresValue,
+          burnLitres,
           wear,
           completedClock,
         );
@@ -1260,7 +1572,9 @@ export function createSchedulerSystem(
           (candidate) => candidate.id === progressed.order.fieldId,
         );
         const deZoned =
-          deField?.zones !== undefined && deField.zones.length > 0;
+          next.runConfig?.rulesetId === 'realism_v1' &&
+          deField?.zones !== undefined &&
+          deField.zones.length > 0;
         const deGated =
           progressed.order.status === 'complete' &&
           progressed.order.effectData !== undefined &&

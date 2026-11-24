@@ -115,6 +115,8 @@ export interface ProviderDayResult {
   readonly contextTokens: number | null;
   readonly contextDegraded?: boolean;
   readonly contextError?: string;
+  /** Present when discovery fell below the usable prompt floor. */
+  readonly contextFloorChars?: number;
   readonly promptTemplateHash: string;
   readonly noActionResponses: number;
   readonly malformedResponses: number;
@@ -181,6 +183,13 @@ export interface ProviderDayOptions {
   readonly maxProviderRetries?: number;
   /** Delay between provider retries in milliseconds (default 0). */
   readonly providerRetryDelayMs?: number;
+  /**
+   * Floor for usable prompt characters. Tiny or misdiscovered windows are
+   * floored to this size and the prompt is truncated with an explicit marker
+   * rather than failing before any provider call. Overflow is only reported
+   * when even this floor cannot hold the critical alert/deadline payload.
+   */
+  readonly minPromptChars?: number;
   /** Reuse a context discovery result across days/attempts. */
   readonly contextWindow?: {
     readonly maxChars: number;
@@ -213,6 +222,9 @@ const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
+
+/** Default floor for the usable provider prompt window. */
+export const MIN_USABLE_PROMPT_CHARS = 4_000;
 
 /** Maximum response text retained in a transcript entry/provider turn. */
 export const MAX_RESPONSE_PREVIEW_CHARS = 4_096;
@@ -331,7 +343,11 @@ export async function runProviderDay(
           ? Math.floor(options.modelContextTokens * CHARS_PER_TOKEN)
           : undefined),
     ));
-  const maxChars = discovered.maxChars;
+  const floorChars = Math.max(
+    0,
+    Math.floor(options.minPromptChars ?? MIN_USABLE_PROMPT_CHARS),
+  );
+  const maxChars = Math.max(discovered.maxChars, floorChars);
   const transcript: TranscriptEntry[] = [];
   const phasesCompleted: string[] = [];
   let promptTokens = 0;
@@ -460,6 +476,9 @@ export async function runProviderDay(
       ...(discovered.error === undefined
         ? {}
         : { contextError: discovered.error }),
+      ...(floorChars > discovered.maxChars
+        ? { contextFloorChars: floorChars }
+        : {}),
       promptTemplateHash: PROMPT_TEMPLATE_HASH,
       noActionResponses,
       malformedResponses,
@@ -510,6 +529,7 @@ export async function runProviderDay(
           ...(options.maxTokens === undefined
             ? {}
             : { outputTokenReserve: options.maxTokens }),
+          minPromptChars: floorChars,
           includeToolSignatures: true,
         },
       );

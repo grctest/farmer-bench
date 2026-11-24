@@ -1,8 +1,10 @@
 /** Generates market conditions and executes commodity pricing and sale calculations. */
+import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
 
 /** Structured market close exchanged between markets callers. */
 export interface MarketClose {
@@ -618,19 +620,7 @@ export function sellSpotLot(
   if (!Number.isSafeInteger(cashCents)) {
     throw new RangeError('sale proceeds exceed the safe cash balance');
   }
-  const inventoryValueReduction =
-    quantity === lot.quantity
-      ? lot.valueCents
-      : Math.round((lot.valueCents * quantity) / lot.quantity);
-  const inventory = farm.inventory.map((item, index) =>
-    index === lotIndex
-      ? {
-          ...item,
-          quantity: item.quantity - quantity,
-          valueCents: Math.max(0, item.valueCents - inventoryValueReduction),
-        }
-      : item,
-  );
+  const inventory = consumeInventoryQuantity(farm.inventory, lotId, quantity);
   const proceedsAccount = settlementAccount === 'cash' ? 'cash' : 'receivables';
   const entries = [
     ...(revenueCents > 0
@@ -692,7 +682,8 @@ export function sellSpotLot(
 
 /** Checks the sale amounts invariant and throws if the state is inconsistent. */
 function assertSaleAmounts(quantity: number, priceCentsPerUnit: number): void {
-  if (!Number.isFinite(quantity) || quantity <= 0) {
+  assertNonNegativeInteger(quantity, 'sale quantity');
+  if (quantity === 0) {
     throw new RangeError('sale quantity must be positive');
   }
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {

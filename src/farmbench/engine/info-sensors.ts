@@ -215,3 +215,21 @@ export function marketSensorMultiplier(
 ): number {
   return sensorNoiseMultiplier(sensors, ['market_terminal'], null, current);
 }
+
+/**
+ * Residual value of a public sensor kind, derived from the same catalog that
+ * `buy_sensor` debits. Valuation must price an installed sensor at or below its
+ * purchase cost so buying one cannot mint net asset value.
+ */
+export function sensorResidualCents(kind: string): number {
+  const catalogId: Record<string, string> = {
+    soil_moisture: 'rain_gauge',
+    soil_probe: 'soil_moisture_probe',
+    weather_station: 'farm_weather_station',
+    yield_monitor: 'yield_monitor',
+    imagery: 'market_terminal',
+  };
+  const id = catalogId[kind];
+  if (id === undefined) return 0;
+  return sensorDefinition(id).costCents;
+}

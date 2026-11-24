@@ -10,6 +10,12 @@
 // @lat: [[information-programs#Physical letters and light triage]]
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
+import {
+  compareInfoDates,
+  type InfoDate,
+  infoDate,
+  infoNotExpired,
+} from './info-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published letter templates with provisional arrival/urgency bands. */
@@ -81,10 +87,34 @@ export interface LetterRecord {
   readonly body: string;
   readonly requiredAction: string;
   readonly reliability: 'low' | 'medium' | 'high';
+  /** Full dated expiry (same year as arrival); the letter is late after it. */
+  readonly expiresYearIndex: number;
+  readonly expiresDay: number;
+  /** Lot the postal lab report concerns, when one is available. */
+  readonly lotId?: string;
+  /** RFV carried in a postal lab report, when a test value is available. */
+  readonly testedValueRfv?: number;
   readonly opened: boolean;
   readonly flagged: boolean;
   readonly routedTo?: string;
   readonly dispatched?: boolean;
+}
+
+/** The dated expiry of a letter. */
+export function letterExpiry(letter: LetterRecord): InfoDate {
+  return infoDate(
+    letter.expiresYearIndex ?? letter.arrivalYearIndex,
+    letter.expiresDay ?? letter.dueDay,
+  );
+}
+
+/** Whether a letter is still within its response window. */
+export function letterFresh(letter: LetterRecord, current: InfoDate): boolean {
+  const expiry = letterExpiry(letter);
+  return infoNotExpired(
+    { expiresYearIndex: expiry.yearIndex, expiresDay: expiry.day },
+    current,
+  );
 }
 
 /** Optional farm-level mail state. */
@@ -104,7 +134,10 @@ export type LetterResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly letter: LetterRecord };
+      readonly data: {
+        readonly letter: LetterRecord;
+        readonly late?: boolean;
+      };
     }
   | { readonly ok: false; readonly code: string };
 
@@ -175,16 +208,40 @@ export function receiveLetters(
     const draw = uniform(seed, 'mail.arrival', state.clock.day, phase, index);
     const arrivalDay = Math.min(365, state.clock.day + Math.floor(draw * 7));
     const dueDay = Math.min(365, arrivalDay + template.dueDays);
+    const labFields =
+      templateId === 'lab_report'
+        ? {
+            lotId:
+              state.extendedSystems?.forage?.lots[0]?.id ??
+              `FORAGE-LOT-${state.clock.yearIndex}-${state.clock.day}`,
+            testedValueRfv:
+              Math.round(
+                (140 +
+                  uniform(
+                    seed,
+                    'mail.arrival',
+                    state.clock.day,
+                    phase,
+                    index + 7,
+                  ) *
+                    60) *
+                  10,
+              ) / 10,
+          }
+        : {};
     letters.push({
       id: `LETTER-${state.clock.yearIndex}-${state.clock.day}-${existing.length + index}`,
       templateId,
       arrivalYearIndex: state.clock.yearIndex,
       arrivalDay,
       dueDay,
+      expiresYearIndex: state.clock.yearIndex,
+      expiresDay: dueDay,
       subject: template.subject,
       body: template.body,
       requiredAction: template.requiredAction,
       reliability: template.reliability,
+      ...labFields,
       opened: false,
       flagged: false,
     });
@@ -259,6 +316,10 @@ export function letterDispatchRequest(
       letterId: letter.id,
       action: letter.requiredAction,
       reliability: letter.reliability,
+      ...(letter.lotId === undefined ? {} : { lotId: letter.lotId }),
+      ...(letter.testedValueRfv === undefined
+        ? {}
+        : { testedValueRfv: letter.testedValueRfv }),
     },
   };
 }
@@ -293,6 +354,10 @@ export function routeLetter(
   const index = letters.findIndex((letter) => letter.id === letterId);
   const target = letters[index];
   if (target === undefined) return { ok: false, code: 'DISPATCH_FAILED' };
+  const late = !letterFresh(
+    target,
+    infoDate(base.clock.yearIndex, base.clock.day),
+  );
   letters[index] = {
     ...target,
     routedTo: toolName,
@@ -302,30 +367,43 @@ export function routeLetter(
   return {
     ok: true,
     state: withLetters(base, letters),
-    data: { letter: letters[index] as LetterRecord },
+    data: { letter: letters[index] as LetterRecord, late },
   };
 }
 
-/** Due or unrouted letters needing attention. */
-export function lettersAlerts(state: FarmState): readonly {
+/** One mail-triage alert. */
+export interface LettersAlert {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
-}[] {
-  const now = state.clock.yearIndex * 365 + state.clock.day;
+  readonly enablingTool: 'manage_mail';
+  readonly daysToDue: number;
+}
+
+/** Due, overdue or unrouted letters needing attention. */
+export function lettersAlerts(state: FarmState): readonly LettersAlert[] {
+  const now = infoDate(state.clock.yearIndex, state.clock.day);
   return lettersFor(state)
     .filter((letter) => {
-      const arrival = letter.arrivalYearIndex * 365 + letter.arrivalDay;
-      return now >= arrival && letter.routedTo === undefined;
+      const arrival = infoDate(letter.arrivalYearIndex, letter.arrivalDay);
+      return (
+        compareInfoDates(now, arrival) >= 0 && letter.routedTo === undefined
+      );
     })
-    .map((letter) => ({
-      id: `letters:${letter.id}`,
-      kind: 'event' as const,
-      message: `Unrouted letter: ${letter.subject}`,
-      severity:
-        letter.flagged || now >= state.clock.yearIndex * 365 + letter.dueDay
-          ? ('high' as const)
-          : ('medium' as const),
-    }));
+    .map((letter) => {
+      const daysToDue = compareInfoDates(letterExpiry(letter), now);
+      const overdue = daysToDue < 0;
+      return {
+        id: `letters:${letter.id}`,
+        kind: 'event' as const,
+        message: overdue
+          ? `Overdue letter: ${letter.subject}`
+          : `Unrouted letter: ${letter.subject}`,
+        severity:
+          letter.flagged || overdue ? ('high' as const) : ('medium' as const),
+        enablingTool: 'manage_mail' as const,
+        daysToDue,
+      };
+    });
 }

@@ -3,6 +3,8 @@ import { errorMessage } from '../../core/errors.ts';
 
 import {
   AUTOMATION_ASSET_PROFILES,
+  automationLoadKw,
+  automationLoadWithinBackup,
   buyAutomationAsset,
   isAutomationAssetKind,
   serviceAutomationAsset,
@@ -672,15 +674,28 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_automation_status',
       phase: '*',
       description:
-        'Report installed automation assets, capital and maintenance costs, residual human labour and condition.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          assets: state.extendedSystems?.automationAssets?.assets ?? [],
-          profiles: AUTOMATION_ASSET_PROFILES,
-        },
-      }),
+        'Report installed automation assets, capital and maintenance costs, residual human labour, condition, service due state and total rated power load.',
+      invoke: (state) => {
+        const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+        const power = state.extendedSystems?.power;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            assets: assets.map((asset) => ({
+              ...asset,
+              wornOut: asset.conditionPct <= 0,
+              serviceDue: asset.conditionPct <= 10,
+              enablingTool:
+                asset.conditionPct <= 10 ? 'service_automation' : null,
+            })),
+            profiles: AUTOMATION_ASSET_PROFILES,
+            totalLoadKw: automationLoadKw(state),
+            backupCapacityKw: power?.generatorKw ?? 0,
+            loadWithinBackup: automationLoadWithinBackup(state),
+          },
+        };
+      },
     },
   },
   {

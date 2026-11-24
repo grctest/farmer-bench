@@ -16,6 +16,7 @@ import { creditPowerExportMeter, powerAvailable } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
 
 /** Published agritourism offerings (provisional bands). */
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
@@ -265,6 +266,11 @@ export const ENERGY_GRID_EXPORT_SHARE = 0.5;
 /** Published one-season digester capital and annual biogas payment. */
 export const DIGESTER_CAPITAL_CENTS = 2_000_000;
 export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_000_000;
+
+/** Digestate is a valued inventory coproduct, not a free soil-nutrient oracle. */
+export const DIGESTATE_PRODUCT_ID = 'digestate';
+export const DIGESTATE_KG_PER_HEAD_PER_SEASON = 10;
+export const DIGESTATE_VALUE_CENTS_PER_KG = 2;
 
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
@@ -934,7 +940,10 @@ export function settleBiogasRevenue(
   if (digester.lastSettledYearIndex === clock.yearIndex) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
-  const ledger = postLedgerEntry(
+  const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
+  const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
+  const digestateValueCents = digestateKg * DIGESTATE_VALUE_CENTS_PER_KG;
+  const revenueLedger = postLedgerEntry(
     state.ledger,
     clock,
     'Biogas contract settlement',
@@ -951,11 +960,39 @@ export function settleBiogasRevenue(
       },
     ],
   );
+  const ledger = postLedgerEntry(
+    revenueLedger,
+    clock,
+    'Digestate coproduct booked to inventory',
+    [
+      {
+        accountId: 'inventory',
+        direction: 'debit',
+        amountCents: digestateValueCents,
+      },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: digestateValueCents,
+      },
+    ],
+  );
+  const digestateLotId = `DIGESTATE-${digester.id}-${clock.yearIndex}`;
   return {
     ok: true,
-    revenueCents: digester.annualRevenueCents,
+    revenueCents: digester.annualRevenueCents + digestateValueCents,
     state: {
       ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: digestateLotId,
+          productId: DIGESTATE_PRODUCT_ID,
+          quantity: digestateKg,
+          unit: 'kg',
+          valueCents: digestateValueCents,
+        },
+      ],
       ledger,
       finance: {
         ...state.finance,
@@ -1006,22 +1043,77 @@ export function applyDigestate(
       },
     };
   }
-  const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
-  const nitrogenKgHa = Math.max(1, Math.round(head * 0.02));
+  const lot = state.inventory.find(
+    (candidate) =>
+      candidate.productId === DIGESTATE_PRODUCT_ID && candidate.quantity > 0,
+  );
+  if (lot === undefined) {
+    return {
+      ok: false,
+      code: 'NO_DIGESTATE_INPUT',
+      data: { enablingTool: 'settle_biogas_revenue' },
+    };
+  }
+  const appliedKg = Math.min(
+    lot.quantity,
+    Math.max(1, Math.round(field.acres)),
+  );
+  const consumedValueCents =
+    lot.quantity <= 0
+      ? 0
+      : Math.round((lot.valueCents * appliedKg) / lot.quantity);
+  const inventory = consumeInventoryQuantity(
+    state.inventory,
+    lot.id,
+    appliedKg,
+  );
+  const ledger =
+    consumedValueCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Digestate applied to ${fieldId}`,
+          [
+            {
+              accountId: 'fertilizer',
+              direction: 'debit' as const,
+              amountCents: consumedValueCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit' as const,
+              amountCents: consumedValueCents,
+            },
+          ],
+        )
+      : state.ledger;
+  const nitrogenKgHa = Math.max(1, Math.round(appliedKg * 0.075));
   const fields = [...state.fields];
   fields[index] = {
     ...field,
     soil: applyNutrients(field.soil, { nitrogenKgHa }),
-    residueKgHa: (field.residueKgHa ?? 0) + head * 0.5,
+    residueKgHa: (field.residueKgHa ?? 0) + Math.round(appliedKg * 0.25),
     lastDigestateDay: clock.day,
     lastDigestateYearIndex: clock.yearIndex,
   };
   return {
     ok: true,
     revenueCents: 0,
-    state: { ...state, fields },
+    state: {
+      ...state,
+      inventory,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      fields,
+    },
     data: {
       fieldId,
+      digestateLotId: lot.id,
+      digestateKg: appliedKg,
+      consumedValueCents,
       nitrogenKgHa,
       lastDigestateDay: clock.day,
       lastDigestateYearIndex: clock.yearIndex,

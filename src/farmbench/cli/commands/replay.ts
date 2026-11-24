@@ -1,5 +1,9 @@
 /** Replays a saved run and checks the regenerated state against its recorded result. */
 
+import {
+  gridSnapshotStatus,
+  restoreGridSnapshotsForReplay,
+} from '../../persistence/grid-snapshots.ts';
 import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import {
   cursorFrame,
@@ -96,6 +100,8 @@ export async function runReplay(
         }));
         const snapshots = store.listSnapshots(runId);
         const score = store.readRunScore(runId);
+        const gridStatus = gridSnapshotStatus(store.db, runId);
+        const gridReplay = restoreGridSnapshotsForReplay(store.db, runId);
         writeOutput(
           JSON.stringify(
             {
@@ -108,6 +114,12 @@ export async function runReplay(
               score,
               dayLogs,
               snapshots,
+              gridStatus,
+              gridReplay: {
+                snapshotId: gridStatus.snapshotId,
+                restoredFields: gridReplay.restored,
+                checksum: gridReplay.checksum,
+              },
             },
             null,
             2,

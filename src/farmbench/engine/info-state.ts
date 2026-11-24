@@ -139,6 +139,9 @@ export interface ForecastSubmission {
   readonly targetDay: number;
   readonly variable: ForecastVariable;
   readonly value: number;
+  /** Optional published 80% interval bounds, scored by `forecastIntervalCoverage`. */
+  readonly p10?: number;
+  readonly p90?: number;
 }
 
 /** Optional information-economy fields merged onto `extendedSystems.infoNetwork`. */

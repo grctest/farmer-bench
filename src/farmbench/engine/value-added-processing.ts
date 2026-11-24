@@ -260,6 +260,8 @@ export type ValueAddedResult =
         readonly costCents?: number;
         readonly processedKg?: number;
         readonly sourceLotId?: string;
+        readonly sourceValueCents?: number;
+        readonly outputValueCents?: number;
       };
     }
   | {
@@ -408,12 +410,18 @@ export function processValueAddedBatch(
   const consumedKg = rawLotQuantityKg(source.unit, consumedUnits);
   const outputKg = Math.max(1, Math.round(consumedKg * profile.yieldRatio));
   if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  // Value the finished lot at its published sale price rather than at the raw
-  // per-kg value: the raw-per-kg rule destroyed value on high-yield-loss lines
-  // (cheese turned 42,000c of milk into a 4,620c lot). The finished lot is now
-  // booked at what a conforming batch realises, so processing can pay for
-  // its own labour and energy.
-  const outputValueCents = Math.round(profile.salePriceCentsPerKg * outputKg);
+  // Provenance is the consumed lot's booked value. The published register
+  // price is what a conforming batch might *realise on sale*, not a licence to
+  // mint inventory value at booking time; without a valued source the batch
+  // cannot be booked at all.
+  if (!Number.isFinite(source.valueCents) || source.valueCents <= 0) {
+    return { ok: false, code: 'NO_PROVENANCE' };
+  }
+  const consumedValueCents =
+    consumedUnits >= source.quantity
+      ? source.valueCents
+      : Math.round((source.valueCents * consumedUnits) / source.quantity);
+  const outputValueCents = consumedValueCents + totalCostCents;
   const processedKgThisBatch = Math.round(consumedKg);
   const inventory = consumeInventoryQuantity(
     state.inventory,
@@ -433,28 +441,30 @@ export function processValueAddedBatch(
     spoiled: false,
     processedKg: processedKgThisBatch,
   };
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Value-added processing: ${profile.label}`,
-    [
-      {
-        accountId: 'labor',
-        direction: 'debit',
-        amountCents: labourCostCents,
-      },
-      {
-        accountId: 'utilities',
-        direction: 'debit',
-        amountCents: energyCostCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: totalCostCents,
-      },
-    ],
-  );
+  // Both lots live in the same `inventory` asset account, so the raw-to-made
+  // transfer is implicit in the lot rows. The only value that crosses the
+  // ledger boundary is the posted transformation cost, capitalised into the
+  // finished lot; no unposted register-price margin enters NAV.
+  const ledger =
+    totalCostCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Value-added processing: ${profile.label} (labour ${labourCostCents}c, energy ${energyCostCents}c)`,
+          [
+            {
+              accountId: 'inventory',
+              direction: 'debit' as const,
+              amountCents: totalCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: totalCostCents,
+            },
+          ],
+        )
+      : state.ledger;
   return {
     ok: true,
     state: recordChainAudit(
@@ -508,6 +518,8 @@ export function processValueAddedBatch(
       costCents: totalCostCents,
       processedKg: processedKgThisBatch,
       sourceLotId: source.id,
+      sourceValueCents: consumedValueCents,
+      outputValueCents,
     },
   };
 }

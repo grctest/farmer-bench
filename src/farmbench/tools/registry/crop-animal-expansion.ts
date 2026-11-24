@@ -18,6 +18,7 @@ import {
   shearWool,
   stockFishPond,
 } from '../../engine/animal-enterprises.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   buildPostharvestLine,
   isPostharvestLineId,
@@ -500,9 +501,22 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         phase: 'M/A/E',
         description: 'Sell fish lots at the published provisional price.',
         invoke: (state, args) => {
+          const input = asRecord(args);
+          const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
+          const lien = lienSaleGuard(
+            state.programsState?.applications ?? [],
+            requestedLot.length > 0 ? requestedLot : 'fish',
+          );
+          if (!lien.allowed) {
+            return {
+              state,
+              code: 'SALE_REQUIRES_LIEN_RELEASE',
+              data: { reason: lien.reason, enablingTool: 'release_lien' },
+            };
+          }
           const result = sellFish(
             state,
-            numberArg(asRecord(args), 'quantityLb', 0),
+            numberArg(input, 'quantityLb', 0),
             state.clock,
           );
           return result.ok

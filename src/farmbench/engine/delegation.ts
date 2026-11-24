@@ -459,6 +459,9 @@ export function delegateWorkOrder(
     (candidate) => candidate.id === workerId && candidate.employed,
   );
   if (worker === undefined) return { ok: false, code: 'UNKNOWN_WORKER' };
+  if (worker.fatigue >= 90 || worker.injury !== undefined) {
+    return { ok: false, code: 'OPERATOR_EXHAUSTED' };
+  }
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
   }

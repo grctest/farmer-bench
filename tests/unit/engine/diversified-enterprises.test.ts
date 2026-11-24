@@ -89,8 +89,8 @@ describe('diversified enterprises', () => {
     if (!settled.ok) throw new TypeError('biogas failed');
     expect(settleBiogasRevenue(settled.state, rich.clock).ok).toBe(false);
     const fieldId = built.state.fields[0]?.id ?? 'F-001';
-    const nitrogenBefore = built.state.fields[0]?.soil.nitrogenKgHa ?? 0;
-    const applied = applyDigestate(built.state, fieldId, rich.clock);
+    const nitrogenBefore = settled.state.fields[0]?.soil.nitrogenKgHa ?? 0;
+    const applied = applyDigestate(settled.state, fieldId, rich.clock);
     expect(applied.ok).toBe(true);
     if (!applied.ok) throw new TypeError('digestate failed');
     expect(applied.state.fields[0]?.soil.nitrogenKgHa ?? 0).toBeGreaterThan(

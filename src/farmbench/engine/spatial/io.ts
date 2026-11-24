@@ -5,13 +5,13 @@
  * archive checksum cover the grid (see 12-architecture snapshot rules).
  * Headland handling: `zone acres < field acres` leaves cells unworked —
  * `headlandMask` marks them so roll-ups can exclude or down-weight them.
- * The Night-close bench (`benchNightClose`) reports ms + MB to parallel execution.
+ * Night close itself lives in `kernels.ts#closeDayCell` (the single canonical
+ * arithmetic); this module only serializes its result.
  */
 import { DirtyChunks, type GridRef, hashCells } from './grid.ts';
 import {
   allocFieldGrid,
   type FieldGrid,
-  gridMemoryBytes,
   LAYER_NAMES,
   type LayerName,
   QUALITY_CHANNELS,
@@ -158,62 +158,4 @@ export function workedMean(data: Float32Array, worked: Float32Array): number {
   }
   if (count === 0) throw new RangeError('no worked cells in mask');
   return sum / count;
-}
-
-/** Structured night close bench exchanged between io callers. */
-export interface NightCloseBench {
-  readonly cells: number;
-  readonly chunks: number;
-  readonly dirtyChunks: number;
-  readonly ms: number;
-  readonly memoryMB: number;
-  readonly hash: string;
-}
-
-// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
-/**
- * Benchmarks a Night close over `cells` worth of synthetic work: runs the
- * per-cell close arithmetic (`q_day = prod Q_c^s_c`) across every dirty
- * chunk and hashes the result. Reports ms + live MB to parallel execution.
- */
-export function benchNightClose(
-  field: FieldGrid,
-  dirty: DirtyChunks,
-  sensitivities: Readonly<Record<string, number>>,
-): NightCloseBench {
-  const started = performance.now();
-  const channels = [...QUALITY_CHANNELS];
-  const ordered = dirty.dirtyList();
-  for (const chunkId of ordered) {
-    void chunkId;
-  }
-  // Real Night-close arithmetic per cell: Q_c means then q_day product.
-  // Iterates chunk-by-chunk in id order so sharding cannot change results.
-  for (let cellIndex = 0; cellIndex < field.grid.cells; cellIndex += 1) {
-    let qDay = 1;
-    for (const channel of channels) {
-      const acc = field.runningDayQ[channel][cellIndex] ?? 0;
-      const channelWeight =
-        channel === 'thermal'
-          ? (field.tickWeightThermal[cellIndex] ?? 0)
-          : (field.tickWeight[cellIndex] ?? 0);
-      const weight =
-        channel === 'thermal' && channelWeight <= 1e-9
-          ? 1
-          : Math.max(1e-9, channelWeight);
-      const mean = acc / weight;
-      qDay *= Math.max(0, Math.min(1, mean)) ** (sensitivities[channel] ?? 0);
-    }
-    field.qDay[cellIndex] = qDay;
-  }
-  const hash = hashCells(field.grid, [field.qDay]);
-  const ms = performance.now() - started;
-  return {
-    cells: field.grid.cells,
-    chunks: field.grid.chunks,
-    dirtyChunks: dirty.dirtyCount,
-    ms,
-    memoryMB: gridMemoryBytes(field) / (1024 * 1024),
-    hash,
-  };
 }

@@ -10,12 +10,17 @@ import {
 import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import {
   applyRunConfigToState,
+  isCanonicalStandardConfig,
   type RunConfigSelection,
   resolveRunConfig,
 } from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
 import { computeNav, forcedLiquidationNav, isBankrupt } from './scoring.ts';
 import { migrateLegacySoilState } from './soil.ts';
+import {
+  assertNoCatalogReferences,
+  detachCatalogReferences,
+} from './state/catalog-reference.ts';
 import { assertStateInvariants } from './state/invariants.ts';
 import type { NavBasis } from './state/nav.ts';
 import type { FarmState, RunConfigState } from './state/types.ts';
@@ -30,8 +35,6 @@ import { runTick } from './tick.ts';
 
 /** Cached stateless system sets keyed by catalog identity + competitor flag. */
 const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
-/** Cached snapshot by run-state identity; engine states are immutable. */
-const SNAPSHOT_CACHE = new WeakMap<FarmState, RunSnapshot>();
 /** Cached NAV-only view, so NAV callers do not pay for a full state hash. */
 const NAV_CACHE = new WeakMap<FarmState, RunNavSnapshot>();
 const SYSTEM_SET_CACHE_LIMIT = 16;
@@ -89,14 +92,23 @@ export interface RunSnapshot {
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   const catalog = options.catalog ?? (await loadCatalogBundle());
+  // Selecting the canonical standard defaults explicitly (including --cellM 10)
+  // must not stamp config provenance onto hashed state: it stays bit-identical
+  // to a default run. Only non-default selections reach applyRunConfigToState.
+  const explicitSpatial =
+    options.spatial !== undefined &&
+    ((options.spatial.cellM !== undefined && options.spatial.cellM !== 10) ||
+      options.spatial.zonesEnabled === true ||
+      options.spatial.gridEnabled === true);
   const explicitConfig =
     options.runConfig !== undefined ||
     options.difficulty !== undefined ||
     options.observability !== undefined ||
     options.perturbationProfile !== undefined ||
-    options.rulesetId !== undefined ||
-    options.spatial !== undefined ||
-    options.livestockDetail !== undefined ||
+    (options.rulesetId !== undefined && options.rulesetId !== 'standard') ||
+    explicitSpatial ||
+    (options.livestockDetail !== undefined &&
+      options.livestockDetail !== 'herd') ||
     (options.profileIds !== undefined && options.profileIds.length > 0);
   // Resolve the run config first: the starting state must be built with the
   // resolved ruleset/spatial parameters, otherwise a realism_v1 run carries
@@ -136,7 +148,10 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ? {}
       : { cellM: config.spatial.cellM }),
   });
-  if (config !== undefined) {
+  if (
+    config !== undefined &&
+    (!isCanonicalStandardConfig(config) || options.difficulty !== undefined)
+  ) {
     state = applyRunConfigToState(state, config, catalog);
   }
   if (
@@ -152,6 +167,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     };
   }
   assertStateInvariants(state);
+  assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);
   return {
     seed: options.seed,
@@ -199,6 +215,9 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
       'run snapshot catalog hash does not match loaded catalog',
     );
   }
+  // Check before cloning: structuredClone would detach shared catalog objects
+  // and hide an embedded-reference bug from the caller.
+  assertNoCatalogReferences(options.state, catalog);
   const cloned = structuredClone(options.state);
   const state: FarmState = {
     ...cloned,
@@ -208,6 +227,7 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
     })),
   };
   assertStateInvariants(state);
+  assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);
   return {
     seed: options.seed,
@@ -235,6 +255,7 @@ export function endPhase(
   expected?: readonly TickSystemName[],
   options: RunTickOptions = {},
 ): FarmRun {
+  assertNoCatalogReferences(run.state, run.catalog);
   const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}:${run.state.runConfig?.rulesetId ?? 'standard'}`;
   const cached =
     systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
@@ -276,16 +297,14 @@ export function endPhase(
   ) {
     return run;
   }
-  return {
-    ...run,
-    state: runTick(
-      run.state,
-      resolvedSystems,
-      { seed: run.seed },
-      resolvedExpected,
-      { validate },
-    ),
-  };
+  const advanced = detachCatalogReferences(
+    runTick(run.state, resolvedSystems, { seed: run.seed }, resolvedExpected, {
+      validate,
+    }),
+    run.catalog,
+  );
+  assertNoCatalogReferences(advanced, run.catalog);
+  return { ...run, state: advanced };
 }
 
 // @lat: [[design-decisions#Design decisions#Immutable state]]
@@ -310,21 +329,17 @@ export function navSnapshot(run: FarmRun): RunNavSnapshot {
 }
 
 export function snapshot(run: FarmRun): RunSnapshot {
-  const cached = SNAPSHOT_CACHE.get(run.state);
-  if (cached !== undefined) return cached;
   const nav = navSnapshot(run);
-  const snap: RunSnapshot = {
+  return {
     clock: run.state.clock,
     stateHash: stateHash(run.state),
     navCents: nav.navCents,
     navBasis: nav.navBasis,
   };
-  SNAPSHOT_CACHE.set(run.state, snap);
-  return snap;
 }
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
-/** Hashes the complete canonical state. */
+/** Hashes the current canonical state without a stale identity cache. */
 export function stateHash(state: FarmState): string {
   return canonicalHashCached(state);
 }

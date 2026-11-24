@@ -1,5 +1,6 @@
 /** Defines agent tools for acquiring, operating, repairing, and fueling machinery. */
 
+import { nextSequenceNumber } from '../../core/ids.ts';
 import {
   bookContractor,
   CONTRACTOR_CANCELLATION_PCT,
@@ -10,6 +11,11 @@ import {
   contractorWeekQuote,
   nextWeekWithCapacity,
 } from '../../engine/contractor-capacity.ts';
+import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantCapex,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
 import { applyCropWorkOrderCompletion } from '../../engine/crop-completion.ts';
 import { applyFieldOperationCompletion } from '../../engine/crop-operations.ts';
 import { applyEffects } from '../../engine/effects.ts';
@@ -21,6 +27,7 @@ import {
 } from '../../engine/equipment-acquisition.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   applyMachineWear,
   auctionSettlement,
@@ -69,6 +76,16 @@ import { repairToolEntries } from './machinery-repair.ts';
 
 const PROVISIONAL_EQUIPMENT_LOAN_RATE_BPS = 800;
 const PROVISIONAL_EQUIPMENT_LOAN_TERM_DAYS = 365;
+
+/** Next unpadded machine id, derived from issued ids so selling cannot reuse one. */
+function nextMachineId(
+  machines: readonly { readonly machineId: string }[],
+): string {
+  return `M-${nextSequenceNumber(
+    'machine',
+    machines.map((machine) => machine.machineId),
+  )}`;
+}
 
 const CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'combine_harvest',
@@ -326,16 +343,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           optionsAdjust.priceCents;
         const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment);
         const requestedMachineId = stringArg(input, 'machineId');
-        let nextMachineNumber = state.machinery.machines.length + 1;
-        while (
-          requestedMachineId.length === 0 &&
-          state.machinery.machines.some(
-            (item) => item.machineId === `M-${nextMachineNumber}`,
-          )
-        ) {
-          nextMachineNumber += 1;
-        }
-        const machineId = requestedMachineId || `M-${nextMachineNumber}`;
+        const machineId =
+          requestedMachineId || nextMachineId(state.machinery.machines);
         if (
           state.machinery.machines.some((item) => item.machineId === machineId)
         ) {
@@ -468,7 +477,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           cashAlreadyPosted: true,
         });
         return {
-          state: acquired,
+          state: withCovenantCapex(acquired, costCents),
           code: 'OK',
           data: {
             ...machine,
@@ -508,6 +517,21 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (machine === undefined) {
           return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          machineId,
+        );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              machineId,
+              reason: lien.reason,
+              enablingTool: 'release_lien',
+            },
+          };
         }
         if (boundMachineIds(state.workOrders).includes(machineId)) {
           return {
@@ -700,16 +724,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ? Math.ceil(optionsAdjust.priceCents / 12)
             : 0);
         const requestedMachineId = stringArg(input, 'machineId');
-        let nextMachineNumber = state.machinery.machines.length + 1;
-        while (
-          requestedMachineId.length === 0 &&
-          state.machinery.machines.some(
-            (item) => item.machineId === `M-${nextMachineNumber}`,
-          )
-        ) {
-          nextMachineNumber += 1;
-        }
-        const machineId = requestedMachineId || `M-${nextMachineNumber}`;
+        const machineId =
+          requestedMachineId || nextMachineId(state.machinery.machines);
         if (
           state.machinery.machines.some((item) => item.machineId === machineId)
         ) {

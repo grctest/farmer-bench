@@ -6,11 +6,7 @@
  * Owner: persistence/snapshot-storage.ts.
  */
 import type { Database } from 'bun:sqlite';
-import {
-  canonicalStringify,
-  canonicalStringifyCached,
-  sha256HexUtf8,
-} from '../core/canonical.ts';
+import { canonicalStringify, sha256HexUtf8 } from '../core/canonical.ts';
 import { errorMessage } from '../core/errors.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
 import { assertStateInvariants } from '../engine/state/invariants.ts';
@@ -71,9 +67,19 @@ export function writeSnapshotImpl(
 ): number {
   persistLedgerAndEvents(db, runId, state);
   // One serialization feeds both the stored JSON and its integrity hash
-  // (canonicalHash = sha256 over the canonical string).
-  const stateJson = canonicalStringifyCached(state);
+  // (canonicalHash = sha256 over the canonical string). Serialize without the
+  // identity cache so an in-place mutation can never yield a stale digest.
+  const stateJson = canonicalStringify(state);
   const stateHash = sha256HexUtf8(stateJson);
+  // Reflection resolution and retries can re-commit the same state at the same
+  // tick. Reuse the existing row so neither snapshots nor derived timeline ids
+  // are duplicated.
+  const existing = statementsFor(db)
+    .get(
+      'SELECT id FROM state_snapshot WHERE run_id = ? AND tick = ? AND state_hash = ? ORDER BY id LIMIT 1',
+    )
+    .get(runId, state.clock.ticks, stateHash) as { id: number } | null;
+  if (existing !== null) return existing.id;
   const statement = db.prepare(
     'INSERT INTO state_snapshot (run_id, tick, state_json, state_hash, created_at, year_index, day, phase) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
@@ -153,38 +159,62 @@ export function persistLedgerAndEvents(
   const eventStart =
     state.events.length < watermarks.eventCount ? 0 : watermarks.eventCount;
   const statements = statementsFor(db);
+  // Migration v3 backfills normalized rows before v10 introduces row hashes.
+  const hasRowHashes = readSchemaVersion(db) >= 10;
   const insertPosting = statements.get(
-    'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING',
+    hasRowHashes
+      ? 'INSERT INTO ledger (run_id, posting_id, tick, payload_json, row_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING'
+      : 'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, posting_id) DO NOTHING',
   );
   const readPosting = statements.get(
-    'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+    hasRowHashes
+      ? 'SELECT payload_json, row_hash FROM ledger WHERE run_id = ? AND posting_id = ?'
+      : 'SELECT payload_json, NULL AS row_hash FROM ledger WHERE run_id = ? AND posting_id = ?',
   );
   const insertEvent = statements.get(
-    'INSERT INTO events (run_id, event_id, start_tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING',
+    hasRowHashes
+      ? 'INSERT INTO events (run_id, event_id, start_tick, payload_json, row_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING'
+      : 'INSERT INTO events (run_id, event_id, start_tick, payload_json) VALUES (?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING',
   );
   const readEvent = statements.get(
-    'SELECT payload_json FROM events WHERE run_id = ? AND event_id = ?',
+    hasRowHashes
+      ? 'SELECT payload_json, row_hash FROM events WHERE run_id = ? AND event_id = ?'
+      : 'SELECT payload_json, NULL AS row_hash FROM events WHERE run_id = ? AND event_id = ?',
   );
   for (const posting of state.ledger.postings.slice(postingStart)) {
     const payload = canonicalStringify(posting);
-    const result = insertPosting.run(runId, posting.id, posting.tick, payload);
+    const payloadHash = sha256HexUtf8(payload);
+    const result = hasRowHashes
+      ? insertPosting.run(runId, posting.id, posting.tick, payload, payloadHash)
+      : insertPosting.run(runId, posting.id, posting.tick, payload);
     if (result.changes === 0) {
       const existing = readPosting.get(runId, posting.id) as {
         payload_json: string;
+        row_hash: string | null;
       } | null;
-      if (existing?.payload_json !== payload) {
+      if (
+        existing?.payload_json !== payload ||
+        (existing.row_hash !== null && existing.row_hash !== payloadHash)
+      ) {
         throw new Error(`ledger posting ${posting.id} changed after commit`);
       }
     }
   }
   for (const event of state.events.slice(eventStart)) {
     const payload = canonicalStringify(event);
-    const result = insertEvent.run(runId, event.id, event.startTick, payload);
+    const payloadHash = sha256HexUtf8(payload);
+    const result = hasRowHashes
+      ? insertEvent.run(runId, event.id, event.startTick, payload, payloadHash)
+      : insertEvent.run(runId, event.id, event.startTick, payload);
     if (result.changes === 0) {
       const existing = readEvent.get(runId, event.id) as {
         payload_json: string;
+        row_hash: string | null;
       } | null;
-      if (existing?.payload_json !== payload) {
+      if (
+        existing?.payload_json !== payload ||
+        (existing.row_hash !== null && existing.row_hash !== payloadHash)
+      ) {
         throw new Error(`event ${event.id} changed after commit`);
       }
     }
@@ -197,6 +227,60 @@ export function persistLedgerAndEvents(
       state.events.length,
     );
   }
+}
+
+/** Decodes and verifies one ledger/event row against its stored digest. */
+function parseHashedRow(
+  row: { readonly payload_json: string; readonly row_hash?: string | null },
+  label: string,
+): unknown {
+  const decoded = decodeJsonArtifact(row.payload_json, label);
+  const stored = row.row_hash ?? null;
+  if (stored === null) return decoded;
+  const recomputed = sha256HexUtf8(canonicalStringify(decoded));
+  if (stored !== recomputed) {
+    throw new PersistedDataError(
+      'ROW_HASH_MISMATCH',
+      `${label} payload does not match its stored digest`,
+    );
+  }
+  return decoded;
+}
+
+/** Verifies one stored ledger posting at read time. */
+function parseLedgerRow(row: {
+  readonly payload_json: string;
+  readonly row_hash?: string | null;
+}): unknown {
+  return parseHashedRow(row, 'ledger posting');
+}
+
+/** Verifies one stored event row at read time. */
+function parseEventRow(row: {
+  readonly payload_json: string;
+  readonly row_hash?: string | null;
+}): unknown {
+  return parseHashedRow(row, 'event');
+}
+
+/** Reads all ledger postings for a run, verifying every per-row digest. */
+export function readLedgerRows(db: Database, runId: string): unknown[] {
+  const rows = statementsFor(db)
+    .get(
+      'SELECT payload_json, row_hash FROM ledger WHERE run_id = ? ORDER BY tick, posting_id',
+    )
+    .all(runId) as { payload_json: string; row_hash: string | null }[];
+  return rows.map((row) => parseLedgerRow(row));
+}
+
+/** Reads all normalized events for a run, verifying every per-row digest. */
+export function readEventRows(db: Database, runId: string): unknown[] {
+  const rows = statementsFor(db)
+    .get(
+      'SELECT payload_json, row_hash FROM events WHERE run_id = ? ORDER BY start_tick, event_id',
+    )
+    .all(runId) as { payload_json: string; row_hash: string | null }[];
+  return rows.map((row) => parseEventRow(row));
 }
 
 /**
@@ -248,7 +332,7 @@ export function parseSnapshotRow(row: {
   const state = parsePersistedState(
     decodeJsonArtifact(row.state_json, 'state snapshot'),
   );
-  const recomputed = sha256HexUtf8(canonicalStringifyCached(state));
+  const recomputed = sha256HexUtf8(canonicalStringify(state));
   const stored = row.state_hash ?? null;
   if (stored !== null && stored !== recomputed) {
     throw new PersistedDataError(

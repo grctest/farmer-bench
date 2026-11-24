@@ -26,6 +26,21 @@ export function assertSafeInteger(value: number, name = 'value'): number {
   return value === 0 ? 0 : value;
 }
 
+/**
+ * Validates a non-negative integer physical quantity before it is written into
+ * farm state. Money may be signed; inventory, herd head counts and contract
+ * deliveries may not, and canonical state rejects fractional quantities.
+ */
+export function assertNonNegativeInteger(
+  value: number,
+  name = 'quantity',
+): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 /** Adds two safe integers and checks the result for overflow. */
 export function addSafeIntegers(
   left: number,

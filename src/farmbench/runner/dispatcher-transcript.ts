@@ -2,13 +2,19 @@
 
 import { canonicalHash } from '../core/canonical.ts';
 import { PHASES } from '../engine/clock.ts';
-import type { Observation, TranscriptObservation } from '../engine/observe.ts';
+import {
+  type Observation,
+  observationDelta,
+  type TranscriptObservation,
+} from '../engine/observe.ts';
 import { findTool } from '../tools/registry.ts';
 import { isReadOnlyTool } from '../tools/registry-types.ts';
 import type { ToolSession } from './dispatcher.ts';
 import {
   DAYS_PER_CROP_YEAR,
+  MAX_CRITICAL_RESULT_PREVIEW_CHARS,
   MAX_TOOL_RESULT_BYTES,
+  MAX_TOOL_RESULT_PREVIEW_CHARS,
   MAX_TRANSCRIPT_ENTRIES,
 } from './limits.ts';
 import {
@@ -36,12 +42,29 @@ export function currentDayTranscript(
   return entries.slice(start);
 }
 
+/** Last projected observation per session, used as the delta baseline. */
+const LAST_PROJECTED_OBSERVATION = new WeakMap<ToolSession, Observation>();
+
+/** Resolves the optional get_observation `mode` argument. */
+export function observationModeFromArgs(args: unknown): 'full' | 'delta' {
+  return args !== null &&
+    typeof args === 'object' &&
+    (args as { mode?: unknown }).mode === 'delta'
+    ? 'delta'
+    : 'full';
+}
+
 // @lat: [[runner-internals#Runner internals#Turn transcripts]]
-/** Observation with session context. */
+/**
+ * Observation with session context. `mode:'delta'` returns only changes since
+ * the last projected get_observation for this session; the default keeps the
+ * full-view contract unchanged.
+ */
 export function observationWithSessionContext(
   session: ToolSession,
   name: string,
   data: unknown,
+  mode: 'full' | 'delta' = 'full',
 ): unknown {
   const tool = findTool(name);
   if (tool === undefined || !isReadOnlyTool(tool)) return data;
@@ -62,10 +85,13 @@ export function observationWithSessionContext(
       ...(transcript.length === 0 ? {} : { transcript }),
     },
   };
-  return applyObservability(withTranscript, {
+  const projected = applyObservability(withTranscript, {
     level: session.observability,
     seed: session.run.seed,
   });
+  const previous = LAST_PROJECTED_OBSERVATION.get(session) ?? null;
+  LAST_PROJECTED_OBSERVATION.set(session, projected);
+  return mode === 'delta' ? observationDelta(previous, projected) : projected;
 }
 
 /** Record transcript entry. */
@@ -133,6 +159,49 @@ export function estimateJsonBytes(
   return bytes;
 }
 
+/**
+ * Extracts the decision-critical slice of an oversized read result so a
+ * bounded preview never silently drops deadlines or wake-worthy alerts.
+ */
+function decisionCriticalPreview(
+  data: unknown,
+): Record<string, unknown> | undefined {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return undefined;
+  }
+  const record = data as Record<string, unknown>;
+  const critical: Record<string, unknown> = {};
+  if (Array.isArray(record['deadlines']) && record['deadlines'].length > 0) {
+    critical['deadlines'] = record['deadlines'].slice(0, 8);
+  }
+  if (Array.isArray(record['alerts'])) {
+    const wakeWorthy = record['alerts']
+      .filter(
+        (alert) =>
+          alert !== null &&
+          typeof alert === 'object' &&
+          ((alert as { severity?: unknown }).severity === 'high' ||
+            (alert as { severity?: unknown }).severity === 'critical'),
+      )
+      .slice(0, 8);
+    if (wakeWorthy.length > 0) critical['alerts'] = wakeWorthy;
+  }
+  if (record['cashFlow'] !== undefined) {
+    critical['cashFlow'] = record['cashFlow'];
+  }
+  if (Array.isArray(record['herdCare'])) {
+    const due = record['herdCare'].filter(
+      (herd) =>
+        herd !== null &&
+        typeof herd === 'object' &&
+        Array.isArray((herd as { due?: unknown }).due) &&
+        (herd as { due: unknown[] }).due.length > 0,
+    );
+    if (due.length > 0) critical['herdCare'] = due.slice(0, 8);
+  }
+  return Object.keys(critical).length === 0 ? undefined : critical;
+}
+
 /** Bounds oversized read payloads without returning the raw state object. */
 export function boundToolResultData(data: unknown): unknown {
   if (estimateJsonBytes(data) <= MAX_TOOL_RESULT_BYTES) return data;
@@ -144,11 +213,23 @@ export function boundToolResultData(data: unknown): unknown {
   }
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= MAX_TOOL_RESULT_BYTES) return data;
+  const critical = decisionCriticalPreview(data);
+  const criticalText =
+    critical === undefined
+      ? ''
+      : `CRITICAL: ${JSON.stringify(critical)}\n`.slice(
+          0,
+          MAX_CRITICAL_RESULT_PREVIEW_CHARS,
+        );
   return {
     truncated: true,
     bytes,
     limit: MAX_TOOL_RESULT_BYTES,
     digest: canonicalHash(data),
-    preview: text.slice(0, Math.min(2_000, MAX_TOOL_RESULT_BYTES)),
+    ...(critical === undefined ? {} : { critical }),
+    preview: `${criticalText}${text.slice(
+      0,
+      Math.max(0, MAX_TOOL_RESULT_PREVIEW_CHARS - criticalText.length),
+    )}`,
   };
 }

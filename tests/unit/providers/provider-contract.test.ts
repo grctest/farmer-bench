@@ -349,21 +349,38 @@ describe('provider session contracts', () => {
     expect(provider.invocations).toBe(0);
   });
 
-  test('blocks overflow explicitly and records prompt parity mismatches', async () => {
-    const overflowRun = await createRun({ seed: 'session-overflow' });
-    const overflowSession = createSession(overflowRun);
-    const overflowEvents: ProviderAttemptEvent[] = [];
-    const overflow = await runProviderDay(
-      overflowSession,
-      new ScriptedProvider([{ calls: [] }]),
+  test('floors a tiny window, truncates explicitly, and only overflows when the floor is off', async () => {
+    const flooredRun = await createRun({ seed: 'session-overflow' });
+    const flooredProvider = new ScriptedProvider([{ calls: [] }]);
+    const floored = await runProviderDay(
+      createSession(flooredRun),
+      flooredProvider,
       {
         model: 'm',
         maxObservationChars: 10,
-        observer: (event) => overflowEvents.push(event),
       },
     );
+    expect(floored.outcome).toBe('completed');
+    expect(flooredProvider.invocations).toBeGreaterThan(0);
+    expect(floored.contextFloorChars).toBeGreaterThan(10);
+    expect(flooredProvider.requests[0]?.prompt).toContain('PROMPT TRUNCATED');
+    for (const request of flooredProvider.requests) {
+      expect(request.prompt).toContain('"deadlines"');
+    }
+
+    const overflowRun = await createRun({ seed: 'session-overflow' });
+    const overflowSession = createSession(overflowRun);
+    const overflowEvents: ProviderAttemptEvent[] = [];
+    const overflowProvider = new ScriptedProvider([{ calls: [] }]);
+    const overflow = await runProviderDay(overflowSession, overflowProvider, {
+      model: 'm',
+      maxObservationChars: 10,
+      minPromptChars: 0,
+      observer: (event) => overflowEvents.push(event),
+    });
     expect(overflow.outcome).toBe('context_overflow');
     expect(overflow.failureClass).toBe('context_overflow');
+    expect(overflowProvider.invocations).toBe(0);
     expect(overflow.transcript[0]?.errorCode).toBe('CONTEXT_OVERFLOW');
     expect(overflow.transcript[0]?.channel).toBe('none');
     expect(overflowEvents.map((event) => event.status)).toEqual([

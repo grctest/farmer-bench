@@ -1,6 +1,7 @@
 /** Machinery auction tools: listings, seeded settlement, reserves and relists . */
 import { applyEffects } from '../../engine/effects.ts';
 import { accountBalanceCents } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionHammerWithReserve,
@@ -152,6 +153,22 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'UNKNOWN_MACHINE',
             data: { machineId: listing.machineId },
+          };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          machine.machineId,
+        );
+        if (!lien.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              listingId,
+              machineId: machine.machineId,
+              reason: lien.reason,
+              enablingTool: 'release_lien',
+            },
           };
         }
         const seed =
@@ -325,6 +342,22 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               listingId,
               status: listing.status,
               reason: 'only a not_sold listing can be relisted',
+            },
+          };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          listing.machineId,
+        );
+        if (!lien.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              reason: lien.reason,
+              enablingTool: 'release_lien',
             },
           };
         }

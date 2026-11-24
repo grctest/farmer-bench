@@ -209,9 +209,8 @@ describe('specialty settlement consumes inventory', () => {
     const { ignoredArgs: _p, ...plainRest } = plainData;
     expect(absurdRest).toEqual(plainRest);
     expect(
-      runAbsurd.run.state.inventory.find((lot) => lot.id === 'LOT-S1')
-        ?.quantity,
-    ).toBe(0);
+      runAbsurd.run.state.inventory.some((lot) => lot.id === 'LOT-S1'),
+    ).toBe(false);
   }, 120_000);
 });
 

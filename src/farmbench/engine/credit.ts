@@ -671,3 +671,47 @@ export function creditYearAndDay(absolute: number): {
     day: (absolute % 365) + 1,
   };
 }
+
+/** Funds key watched by the published `capex_cap` covenant. */
+export const COVENANT_CAPEX_FUNDS_KEY = 'capex_cents';
+/** Application marker watched by the published `no_new_debt` covenant. */
+export const COVENANT_NEW_DEBT_MARKER = 'new_debt_without_consent';
+/** Application marker watched by the `no_collateral_sale_without_consent` covenant. */
+export const COVENANT_COLLATERAL_SALE_MARKER =
+  'collateral_sold_without_consent';
+
+/** Adds a covenant input marker without disturbing unrelated programs state. */
+export function withCovenantMarker(
+  state: FarmState,
+  marker: string,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) return state;
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications, marker],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Accumulates capital expenditure for the published capex covenant. */
+export function withCovenantCapex(
+  state: FarmState,
+  amountCents: number,
+): FarmState {
+  if (!Number.isFinite(amountCents) || amountCents <= 0) return state;
+  const funds = state.programsState?.funds ?? {};
+  return {
+    ...state,
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: {
+        ...funds,
+        [COVENANT_CAPEX_FUNDS_KEY]:
+          (funds[COVENANT_CAPEX_FUNDS_KEY] ?? 0) + Math.round(amountCents),
+      },
+    },
+  };
+}

@@ -5,6 +5,7 @@ export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
 
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
+import { toScaledInteger } from '../core/units.ts';
 import {
   CONTRACT_FEE_BANDS,
   FORWARD_TERM_BANDS,
@@ -969,6 +970,9 @@ export function settleDueForwardContracts(
         );
         paidQuantity = Math.min(remaining, scaleSettlement.paidQuantityBu);
       }
+      // Inventory holds integer quantities; elevator shrink produces floats,
+      // so round delivered gross quantity before it reaches the sale ledger.
+      quantity = toScaledInteger(quantity, 1, 'forward delivery quantity');
       const feeRate =
         handlingProfile?.elevator_drying_fee_cents_per_bu_per_point;
       const dryingFeeCentsForLot =

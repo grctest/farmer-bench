@@ -91,6 +91,47 @@ export function compareBaselines(
   });
 }
 
+/** Recompute options for the strict baseline release gate. */
+export interface RecomputedBaselineOptions {
+  readonly days?: number;
+  /** Override the survivalist recompute; null explicitly disables it (fails closed). */
+  readonly recomputeSurvivalistNav?:
+    | ((seed: string) => Promise<number | null>)
+    | null;
+}
+
+/** Supplied heuristic NAVs may differ from the recompute by at most one cent. */
+export const HEURISTIC_NAV_TOLERANCE_CENTS = 1;
+
+/**
+ * Committed operator baselines for seed 1, recomputed from the shipped engine.
+ * These are drift sentinels: the strict gate re-runs every row before it passes.
+ */
+export const COMMITTED_BASELINE_GATE_INPUT: {
+  readonly baselines: readonly OperatorBaseline[];
+  readonly survivalistNavBySeed: Readonly<Record<string, number>>;
+} = {
+  baselines: [
+    {
+      driverId: 'null',
+      seed: '1',
+      navCents: 19_358_948,
+      finalHash:
+        'f7cc8a0ef9ffeb29bc80518202ba0f2758889c5c65ac52faab4adf55785d5d85',
+      outcome: 'completed',
+    },
+    {
+      driverId: 'cash_out',
+      seed: '1',
+      navCents: 15_653_920,
+      finalHash:
+        'ea7b2eb623de47ea4667b6d4b5d29a2ea5a6586933bcde02dac9078a80584e36',
+      outcome: 'completed',
+    },
+  ],
+  survivalistNavBySeed: { '1': 21_840_453 },
+};
+
 /** Structured baseline release gate exchanged between baselines callers. */
 export interface BaselineReleaseGate {
   readonly pass: boolean;
@@ -206,14 +247,16 @@ export async function evaluateRecomputedBaselineReleaseGate(
     readonly baselines: readonly OperatorBaseline[];
     readonly survivalistNavBySeed: Readonly<Record<string, number>>;
   },
-  options: { readonly days?: number } = {},
+  options: RecomputedBaselineOptions = {},
 ): Promise<BaselineReleaseGate> {
   const days = options.days ?? 365;
   const mismatches: string[] = [];
+  const seeds = new Set<string>(Object.keys(input.survivalistNavBySeed));
   for (const baseline of input.baselines) {
     if (baseline.driverId !== 'null' && baseline.driverId !== 'cash_out') {
       continue;
     }
+    seeds.add(baseline.seed);
     const measured = await runLifecycleDriver(
       baseline.driverId,
       baseline.seed,
@@ -228,10 +271,58 @@ export async function evaluateRecomputedBaselineReleaseGate(
       );
     }
   }
-  const gate = evaluateBaselineReleaseGate(input);
+  const { verifiedNav, failures: heuristicFailures } =
+    await recomputeHeuristicNavs(input, seeds, days, options);
+  const gate = evaluateBaselineReleaseGate({
+    ...input,
+    survivalistNavBySeed: verifiedNav,
+  });
   return {
     ...gate,
-    pass: gate.pass && mismatches.length === 0,
-    failures: [...mismatches, ...gate.failures],
+    pass:
+      gate.pass && mismatches.length === 0 && heuristicFailures.length === 0,
+    failures: [...mismatches, ...heuristicFailures, ...gate.failures],
   };
+}
+
+/** Recomputes every heuristic NAV; supplied numbers are claims, not truth. */
+async function recomputeHeuristicNavs(
+  input: {
+    readonly survivalistNavBySeed: Readonly<Record<string, number>>;
+  },
+  seeds: ReadonlySet<string>,
+  days: number,
+  options: RecomputedBaselineOptions,
+): Promise<{
+  readonly verifiedNav: Readonly<Record<string, number>>;
+  readonly failures: readonly string[];
+}> {
+  const verifiedNav: Record<string, number> = {};
+  const failures: string[] = [];
+  for (const seed of seeds) {
+    if (options.recomputeSurvivalistNav === null) {
+      failures.push(`${seed}: heuristic recompute unavailable`);
+      continue;
+    }
+    const measured =
+      options.recomputeSurvivalistNav === undefined
+        ? (await runLifecycleDriver('survivalist', seed, days)).navCents
+        : await options.recomputeSurvivalistNav(seed);
+    if (measured === null || !Number.isFinite(measured)) {
+      failures.push(`${seed}: heuristic recompute unavailable`);
+      continue;
+    }
+    const supplied = input.survivalistNavBySeed[seed];
+    if (supplied === undefined) {
+      continue;
+    }
+    if (Math.abs(supplied - measured) > HEURISTIC_NAV_TOLERANCE_CENTS) {
+      failures.push(
+        `${seed} heuristic mismatch (supplied nav=${supplied}c; recomputed nav=${measured}c)`,
+      );
+      continue;
+    }
+    verifiedNav[seed] = measured;
+  }
+  return { verifiedNav, failures };
 }

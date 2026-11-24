@@ -20,10 +20,16 @@ describe('precision zones under standard rules', () => {
     expect(tested.code).toBe('OK');
     const zones = (
       tested.data as {
-        managementZones?: readonly { readonly id: string }[];
+        managementZones?: readonly {
+          readonly id: string;
+          readonly yieldPotentialPct?: number;
+        }[];
       }
     ).managementZones;
     expect(zones !== undefined && zones.length > 0).toBe(true);
+    for (const zone of zones ?? []) {
+      expect(zone.yieldPotentialPct).toBeLessThanOrEqual(100);
+    }
     const zoneIds = (zones ?? []).map((zone) => zone.id);
     const firstZone = zoneIds[0];
     if (firstZone === undefined) throw new TypeError('missing zone');

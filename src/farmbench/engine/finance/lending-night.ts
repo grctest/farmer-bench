@@ -20,6 +20,7 @@ import {
 } from '../coop-system.ts';
 import {
   applyOverdraftDistress,
+  COVENANT_CAPEX_FUNDS_KEY,
   creditRateSpreadPct,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
@@ -117,7 +118,18 @@ export function covenantsNight(
   ctx: FinanceNightContext,
 ): FarmState {
   const clock = ctx.clock;
-  let next = checkLenderCovenants(state, clock, computeNav(state).total);
+  const funds = state.programsState?.funds ?? {};
+  const checked =
+    clock.day === 1 && funds[COVENANT_CAPEX_FUNDS_KEY] !== undefined
+      ? {
+          ...state,
+          programsState: {
+            applications: state.programsState?.applications ?? [],
+            funds: { ...funds, [COVENANT_CAPEX_FUNDS_KEY]: 0 },
+          },
+        }
+      : state;
+  let next = checkLenderCovenants(checked, clock, computeNav(checked).total);
   next = rolloverOperatingLine(next, clock);
   next = applyOverdraftDistress(next, clock);
   next = advanceWasteNightTick(next, clock);

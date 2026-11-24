@@ -22,6 +22,7 @@ import {
   type ReferencePolicyEvidence,
   type SecurityGateEvidence,
   type ValidityEvidence,
+  type ValidityVerifiers,
   validityReleaseReport,
 } from './gates.ts';
 
@@ -76,17 +77,21 @@ export function buildValidityEvidence(
   };
 }
 
-/** True only when every V1-V9 section is present and passes. */
-export function validityEvidenceComplete(evidence: ValidityEvidence): boolean {
-  const report = validityReleaseReport(evidence);
-  return report.publishable && report.results.length === 9;
+/** True only when every supplied section is present and passes. */
+export function validityEvidenceComplete(
+  evidence: ValidityEvidence,
+  verifiers: ValidityVerifiers = {},
+): boolean {
+  const report = validityReleaseReport(evidence, verifiers);
+  return report.publishable && report.results.length >= 9;
 }
 
 /** Summarizes missing gate sections for a CI artifact. */
 export function missingEvidenceSections(
   evidence: ValidityEvidence,
+  verifiers: ValidityVerifiers = {},
 ): readonly string[] {
-  return validityReleaseReport(evidence)
+  return validityReleaseReport(evidence, verifiers)
     .results.filter((result) => !result.pass)
     .map((result) => result.id);
 }

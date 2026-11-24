@@ -112,10 +112,15 @@ describe('soil-test tools', () => {
     });
     const credited = (submitted.data as { appliedNitrateCreditKgHa?: number })
       .appliedNitrateCreditKgHa;
-    expect(credited !== undefined && credited > 0).toBe(true);
+    // The report is still pending at submission, so no nitrate credit is
+    // applied yet; it is only consumed once results become available.
+    expect(credited).toBe(0);
+    expect(
+      (submitted.data as { resultAvailable?: boolean }).resultAvailable,
+    ).toBe(false);
     const soilAfter = session.run.state.fields[0]?.soil;
     expect(soilAfter?.nitrateNitrogenKgHa).toBeCloseTo(
-      originalSoil.nitrateNitrogenKgHa + (credited ?? 0),
+      originalSoil.nitrateNitrogenKgHa,
       2,
     );
     expect(soilAfter?.phosphorusKgHa).toBe(originalSoil.phosphorusKgHa);
@@ -187,9 +192,21 @@ describe('soil-test tools', () => {
         ],
       },
     ]);
+    // The nitrate credit is consumed lazily by rate recommendations once the
+    // lab result is available; it is never written into the raw soil pool.
+    expect(session.run.state.fields[0]?.soil?.nitrateNitrogenKgHa).toBeCloseTo(
+      originalSoil.nitrateNitrogenKgHa,
+      2,
+    );
+    const recommendation = await invokeTool(
+      session,
+      'get_corn_mrtn_n_rate_band',
+      { previous_crop: 'soybean', field_id: 'F-001' },
+    );
+    expect(recommendation.code).toBe('OK');
     expect(
-      (session.run.state.fields[0]?.soil?.nitrateNitrogenKgHa ?? 0) >
-        originalSoil.nitrateNitrogenKgHa,
+      (recommendation.data as { nitrateCredit: { available: boolean } })
+        .nitrateCredit.available,
     ).toBe(true);
     assertStateInvariants(session.run.state);
   });

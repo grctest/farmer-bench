@@ -13,10 +13,16 @@ import type { FarmState } from '../engine/state/types.ts';
 // @lat: [[provenance-integrity#Provenance and integrity#Snapshot integrity]]
 /** Raised when persisted evidence is malformed or fails its integrity check. */
 export class PersistedDataError extends Error {
-  readonly code: 'INVALID_PERSISTED_DATA' | 'STATE_HASH_MISMATCH';
+  readonly code:
+    | 'INVALID_PERSISTED_DATA'
+    | 'STATE_HASH_MISMATCH'
+    | 'ROW_HASH_MISMATCH';
 
   constructor(
-    code: 'INVALID_PERSISTED_DATA' | 'STATE_HASH_MISMATCH',
+    code:
+      | 'INVALID_PERSISTED_DATA'
+      | 'STATE_HASH_MISMATCH'
+      | 'ROW_HASH_MISMATCH',
     message: string,
   ) {
     super(message);

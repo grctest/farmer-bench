@@ -364,15 +364,25 @@ export function pestTreatmentDecision(input: {
   );
   const pressure = Math.max(0, Math.min(1, input.pressure));
   const stageFactor = input.stageSusceptible === false ? 0 : 1;
-  const fullLossCents =
-    input.cropValueCentsPerAcre * profile.maxYieldLossPct * stageFactor;
   const preventableLossPct =
     Math.min(1, pressure * profile.maxYieldLossPct * efficacy) * stageFactor;
-  const preventableLossCentsPerAcre = fullLossCents * pressure * efficacy;
-  const economicThreshold =
-    fullLossCents * efficacy <= 0
-      ? 1
-      : Math.max(0, Math.min(1, cost / (fullLossCents * efficacy)));
+  // Both published helpers are the single source of truth for the economics:
+  // the threshold is where preventable loss covers treatment cost, and the
+  // loss band prices the untreated/treated difference at the current pressure.
+  const economicThreshold = economicThresholdPressure({
+    cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+    maxYieldLossPct: profile.maxYieldLossPct * stageFactor,
+    treatmentCostCentsPerAcre: cost,
+    treatmentEfficacy: efficacy,
+  });
+  const preventableLossCentsPerAcre =
+    pestLossBand({
+      profile,
+      cropValueCentsPerAcre: input.cropValueCentsPerAcre,
+      pressure,
+      treatmentCostCentsPerAcre: cost,
+      efficacy,
+    }).preventableLossCentsPerAcre * stageFactor;
   return {
     economicThreshold: Math.round(economicThreshold * 1000) / 1000,
     currentPressure: pressure,
@@ -486,6 +496,8 @@ export interface PestLossBand {
   readonly preventableLossPct: number;
   readonly untreatedLossCentsPerAcre: number;
   readonly treatedLossCentsPerAcre: number;
+  /** Untreated minus treated loss in cents; the band a treatment can save. */
+  readonly preventableLossCentsPerAcre: number;
   readonly treatmentCostCentsPerAcre: number;
   readonly netBenefitCentsPerAcre: number;
 }
@@ -542,6 +554,8 @@ export function pestLossBand(input: {
     preventableLossPct,
     untreatedLossCentsPerAcre,
     treatedLossCentsPerAcre,
+    preventableLossCentsPerAcre:
+      untreatedLossCentsPerAcre - treatedLossCentsPerAcre,
     treatmentCostCentsPerAcre: cost,
     netBenefitCentsPerAcre:
       untreatedLossCentsPerAcre - treatedLossCentsPerAcre - cost,

@@ -70,6 +70,7 @@ import {
   stoneDamageProbability,
   withOrganicMatter,
 } from './soil.ts';
+import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -762,7 +763,7 @@ function applyHarvestCompletion(
   ) {
     throw new TypeError(`harvest work order ${order.id} cannot be applied`);
   }
-  const stand = field.cropStand;
+  const rawStand = field.cropStand;
   const isCoverTermination =
     crop.id === 'cover_mix' ||
     (crop.yield_ceiling === null && crop.base_price === null);
@@ -787,14 +788,34 @@ function applyHarvestCompletion(
     };
     return { ...state, fields };
   }
-  if (stand.stage !== 'mature') {
+  if (rawStand.stage !== 'mature') {
     throw new TypeError(
       `harvest work order ${order.id} completed before maturity`,
     );
   }
-  if (crop.base_price === null || crop.base_price.unit !== stand.yieldUnit) {
+  if (crop.base_price === null || crop.base_price.unit !== rawStand.yieldUnit) {
     throw new TypeError(`crop ${crop.id} has no compatible reference price`);
   }
+  // Canonical grid truth enters settlement here: closed q_day is a quality
+  // multiplier on both realized yield and the graded value factor. Standard
+  // runs have no gridQuality seam, so factor 1 returns the original stand.
+  const gridFactor = gridQualityFactorFor(state, field.id);
+  const stand =
+    gridFactor === 1
+      ? rawStand
+      : {
+          ...rawStand,
+          cumulativeQuality: Math.max(
+            0,
+            Math.min(1, rawStand.cumulativeQuality * gridFactor),
+          ),
+          ...(rawStand.biologicalYieldPerAcre === undefined
+            ? {}
+            : {
+                biologicalYieldPerAcre:
+                  rawStand.biologicalYieldPerAcre * gridFactor,
+              }),
+        };
 
   const biologicalYieldPerAcre = biologicalYield(
     stand.yieldPotentialPerAcre,

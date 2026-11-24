@@ -6,10 +6,12 @@ import { createNeighbourState } from './community.ts';
 import { assertFieldZones } from './field-zones.ts';
 import { createLeaseAgreement } from './lease-engine.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
+import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil, type SoilState } from './soil.ts';
 import { initialStoneLoadForTexture } from './soil-grading.ts';
+import { gridGeometryFor } from './spatial/grid.ts';
 import type {
   RulesetId,
   SpatialCellM,
@@ -282,13 +284,14 @@ export function buildGridRefForField(input: {
   ) {
     throw new RangeError('field dimensions must be finite and positive');
   }
+  const geometry = gridGeometryFor(input.widthM, input.lengthM, cellM);
   return {
     fieldId: input.fieldId,
     cellM,
     originEastingM: 0,
     originNorthingM: 0,
-    widthCells: Math.max(1, Math.ceil(input.widthM / cellM)),
-    heightCells: Math.max(1, Math.ceil(input.lengthM / cellM)),
+    widthCells: geometry.cols,
+    heightCells: geometry.rows,
     chunkCells: 64,
   };
 }
@@ -338,20 +341,10 @@ export function buildStartingState(
     },
   ];
 
-  const fuelCapacityByMachine = new Map(
-    catalog.equipment.machines.map((machine) => [
-      machine.id,
-      machine.fuel_capacity_l,
-    ]),
-  );
-  const openingFuelledMachineId =
-    catalog.equipment.starting_fleet[0]?.machine_id;
+  const equipmentView = { machines: catalog.equipment.machines };
   const machines: MachineState[] = catalog.equipment.starting_fleet.map(
     (machine) => {
-      const capacity =
-        machine.machine_id === openingFuelledMachineId
-          ? (fuelCapacityByMachine.get(machine.machine_id) ?? null)
-          : null;
+      const capacity = fuelCapacityFor(machine.machine_id, equipmentView);
       return {
         machineId: machine.machine_id,
         equipmentId: machine.machine_id,

@@ -38,10 +38,19 @@ describe('security and release checks', () => {
       'lint',
       'architecture',
       'catalog',
+      'validity-gates',
       'golden',
       'cli-help',
       'smoke',
     ]);
+    const validityIndex = RELEASE_COMMANDS.findIndex(
+      (step) => step.name === 'validity-gates',
+    );
+    const goldenIndex = RELEASE_COMMANDS.findIndex(
+      (step) => step.name === 'golden',
+    );
+    expect(validityIndex).toBeLessThan(goldenIndex);
+    expect(RELEASE_COMMANDS[validityIndex]?.command).toContain('--baseline');
     expect(RELEASE_COMMANDS.some((step) => step.name === 'golden')).toBe(true);
     expect(RELEASE_COMMANDS.some((step) => step.name === 'smoke')).toBe(true);
   });
@@ -66,6 +75,29 @@ describe('security and release checks', () => {
       ) as Record<string, unknown>;
       expect(release).toMatchObject({ dryRun: true, version: result.version });
       expect(release['checks']).toHaveLength(RELEASE_COMMANDS.length);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test('release workflow fails closed when the validity gate is non-zero', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'farmbench-release-gate-'));
+    try {
+      const executed: string[] = [];
+      const result = await runReleaseWorkflow({
+        cwd,
+        write: () => {},
+        execute: async (command) => {
+          const joined = command.join(' ');
+          executed.push(joined);
+          return joined.includes('validity:gates') ? 1 : 0;
+        },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.blockedBy).toBe('validity-gates');
+      expect(executed.some((command) => command.includes('tests/golden'))).toBe(
+        false,
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

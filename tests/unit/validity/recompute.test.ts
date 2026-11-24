@@ -15,6 +15,7 @@ import { runLifecycleDriver } from '../../../src/farmbench/runner/lifecycle-driv
 import { createRunResultRecord } from '../../../src/farmbench/runner/results.ts';
 import {
   evaluateRecomputedBaselineReleaseGate,
+  HEURISTIC_NAV_TOLERANCE_CENTS,
   type OperatorBaseline,
 } from '../../../src/farmbench/validity/baselines.ts';
 import {
@@ -226,6 +227,7 @@ describe('evidence is verified, not trusted', () => {
   });
 
   test('baselines are recomputed and fabricated evidence is rejected', async () => {
+    expect(HEURISTIC_NAV_TOLERANCE_CENTS).toBe(1);
     const measured = await runLifecycleDriver('null', 'baseline-seed', 1);
     const baseline: OperatorBaseline = {
       driverId: 'null',
@@ -234,12 +236,16 @@ describe('evidence is verified, not trusted', () => {
       finalHash: measured.finalHash,
       outcome: measured.outcome,
     };
+    // The heuristic is backed by an injected recompute artifact (production
+    // uses the default runLifecycleDriver('survivalist', ...) recompute).
+    const heuristicNav = measured.navCents + 1_000_000;
+    const recomputeSurvivalistNav = async () => heuristicNav;
     const survivalistNavBySeed = {
-      'baseline-seed': measured.navCents + 1,
+      'baseline-seed': heuristicNav,
     };
     const honest = await evaluateRecomputedBaselineReleaseGate(
       { baselines: [baseline], survivalistNavBySeed },
-      { days: 1 },
+      { days: 1, recomputeSurvivalistNav },
     );
     expect(honest.pass).toBe(true);
     const fabricated = await evaluateRecomputedBaselineReleaseGate(
@@ -247,11 +253,38 @@ describe('evidence is verified, not trusted', () => {
         baselines: [{ ...baseline, navCents: baseline.navCents + 999_999 }],
         survivalistNavBySeed,
       },
-      { days: 1 },
+      { days: 1, recomputeSurvivalistNav },
     );
     expect(fabricated.pass).toBe(false);
     expect(
       fabricated.failures.some((failure) => failure.includes('mismatch')),
+    ).toBe(true);
+
+    const fabricatedHeuristic = await evaluateRecomputedBaselineReleaseGate(
+      {
+        baselines: [baseline],
+        survivalistNavBySeed: {
+          'baseline-seed': heuristicNav + 999_999,
+        },
+      },
+      { days: 1, recomputeSurvivalistNav },
+    );
+    expect(fabricatedHeuristic.pass).toBe(false);
+    expect(
+      fabricatedHeuristic.failures.some((failure) =>
+        failure.includes('heuristic mismatch'),
+      ),
+    ).toBe(true);
+
+    const unavailable = await evaluateRecomputedBaselineReleaseGate(
+      { baselines: [baseline], survivalistNavBySeed },
+      { days: 1, recomputeSurvivalistNav: null },
+    );
+    expect(unavailable.pass).toBe(false);
+    expect(
+      unavailable.failures.some((failure) =>
+        failure.includes('heuristic recompute unavailable'),
+      ),
     ).toBe(true);
   }, 180_000);
 

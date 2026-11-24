@@ -59,8 +59,28 @@ export function runProvenanceFromConfig(
   };
 }
 
-/** Reads run provenance from a farm state's optional run-config seam. */
+/** Non-enumerable seam: descriptive labels stay out of canonical farm state. */
+const STATE_PROVENANCE_KEY = '__farmbenchRunProvenance';
+
+/** Narrows an unknown value to a complete run-provenance record. */
+function isRunProvenance(value: unknown): value is RunProvenance {
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record['rulesetId'] === 'string' &&
+    typeof record['difficulty'] === 'string' &&
+    typeof record['observabilityLevel'] === 'string' &&
+    typeof record['perturbationProfile'] === 'string' &&
+    Array.isArray(record['profileIds'])
+  );
+}
+
+/** Reads run provenance from a farm state's optional out-of-band seam. */
 export function runProvenanceFromState(state: FarmState): RunProvenance {
+  const direct = (state as unknown as Record<string, unknown>)[
+    STATE_PROVENANCE_KEY
+  ];
+  if (isRunProvenance(direct)) return direct;
   return runProvenanceFromConfig(state.runConfig);
 }
 
@@ -91,31 +111,34 @@ export function mergeRunProvenance(
 }
 
 /**
- * Stamps provenance labels onto a state without changing capital, mechanics or
- * any other farm field. The older `missing` observability experiment is stored
- * in the result provenance but not forced into the state seam, whose published
- * union only carries full/noisy/delayed.
+ * Records provenance labels out of band so identical seed/actions keep the
+ * same canonical hash. The labels remain readable via `runProvenanceFromState`
+ * and are persisted in run manifests/envelopes, never in hashed farm state.
  */
 export function applyRunProvenanceToState(
   state: FarmState,
   provenance: RunProvenance,
 ): FarmState {
-  const existing = state.runConfig;
-  return {
-    ...state,
-    runConfig: {
-      ...existing,
-      rulesetId: provenance.rulesetId,
-      difficulty: provenance.difficulty,
-      ...(provenance.observabilityLevel === 'missing'
-        ? existing?.observability === undefined
-          ? {}
-          : { observability: existing.observability }
-        : { observability: provenance.observabilityLevel }),
-      perturbationProfile: provenance.perturbationProfile,
-      profileIds: provenance.profileIds,
-    },
+  const existing = runProvenanceFromState(state);
+  const merged: RunProvenance = {
+    rulesetId: provenance.rulesetId ?? existing.rulesetId,
+    difficulty: provenance.difficulty ?? existing.difficulty,
+    observabilityLevel:
+      provenance.observabilityLevel ?? existing.observabilityLevel,
+    perturbationProfile:
+      provenance.perturbationProfile ?? existing.perturbationProfile,
+    profileIds: uniqueProfileIds([
+      ...existing.profileIds,
+      ...provenance.profileIds,
+    ]),
   };
+  Object.defineProperty(state, STATE_PROVENANCE_KEY, {
+    value: merged,
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  });
+  return state;
 }
 
 /** True when an explicit option was supplied and therefore should be stamped. */

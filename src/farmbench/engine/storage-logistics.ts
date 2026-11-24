@@ -363,10 +363,10 @@ export function consumeInventoryQuantity(
     );
   }
   const take = Math.min(quantity, lot.quantity);
-  const reduction =
-    take >= lot.quantity
-      ? lot.valueCents
-      : Math.round((lot.valueCents * take) / lot.quantity);
+  if (take >= lot.quantity) {
+    return inventory.filter((candidate) => candidate.id !== lotId);
+  }
+  const reduction = Math.round((lot.valueCents * take) / lot.quantity);
   return inventory.map((candidate) =>
     candidate.id === lotId
       ? {

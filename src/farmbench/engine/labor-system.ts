@@ -17,7 +17,11 @@ import {
   ownerOffFarmIncomeCents,
 } from './household-system.ts';
 import type { WorkerInjuryState, WorkerState } from './labor.ts';
-import { settleWorkerPay, updateWorkerDay } from './labor.ts';
+import {
+  failedReviewWithholdingCents,
+  settleWorkerPay,
+  updateWorkerDay,
+} from './labor.ts';
 import {
   advanceLabourComplianceNight,
   ppeHazardFactor,
@@ -539,9 +543,10 @@ function runNightDomainPasses(
   state: FarmState,
   clock: FarmState['clock'],
   seed: string,
+  delegationAdvanced = false,
 ): FarmState {
   let next = advanceOwnerIllnessNight(state, clock, seed);
-  next = advanceDelegationNight(next, seed);
+  if (!delegationAdvanced) next = advanceDelegationNight(next, seed);
   next = rollWorkerReliabilityNight(next);
   next = advanceWorkerPerformanceNight(next);
   next = advanceIncidentsNight(next, clock);
@@ -604,6 +609,28 @@ export function createLaborSystem(): TickSystem {
         }
         return alone;
       }
+      // Delegation must close overdue critical tasks before payroll settles:
+      // otherwise failed reviews still pay in full and no notice surfaces.
+      const delegationNight =
+        isNight && state.labour !== undefined
+          ? advanceDelegationNight(state, seed)
+          : state;
+      const justFailedTaskIds = new Set(
+        (delegationNight.taskAssignments ?? [])
+          .filter(
+            (task) =>
+              task.status === 'failed' &&
+              state.taskAssignments?.find((before) => before.id === task.id)
+                ?.status !== 'failed',
+          )
+          .map((task) => task.id),
+      );
+      const reviewFailedState = {
+        ...delegationNight,
+        taskAssignments: (delegationNight.taskAssignments ?? []).filter(
+          (task) => justFailedTaskIds.has(task.id),
+        ),
+      };
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
       let injuries = 0;
@@ -615,7 +642,8 @@ export function createLaborSystem(): TickSystem {
         readonly daysLost: number;
         readonly covered: boolean;
       }[] = [];
-      const workers = state.labour.workers.map((worker) => {
+      const delegationLabour = delegationNight.labour ?? state.labour;
+      const workers = delegationLabour.workers.map((worker) => {
         if (!worker.employed) {
           return worker;
         }
@@ -768,8 +796,30 @@ export function createLaborSystem(): TickSystem {
         if (!isNight) {
           return next;
         }
-        const settled = settleWorkerPay(next);
+        const failedPayCents = failedReviewWithholdingCents(
+          reviewFailedState,
+          next,
+        );
+        const settled = settleWorkerPay(
+          next,
+          failedPayCents > 0 ? failedPayCents : undefined,
+        );
         wagesPayable += settled.amountCents;
+        if (settled.notice !== undefined) {
+          notices.push({
+            id: uniqueNoticeId(
+              `NOTICE-${settled.notice.code}-${worker.id}-${clock.yearIndex}-${clock.day}`,
+              notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: settled.notice.code,
+            message:
+              `${worker.id}: ${settled.notice.withheldCents}c withheld on failed critical work; ` +
+              `${settled.notice.enablingTool} releases the review hold`,
+          });
+        }
         return settled.worker;
       });
 
@@ -907,7 +957,7 @@ export function createLaborSystem(): TickSystem {
             };
 
       let next: FarmState = {
-        ...state,
+        ...delegationNight,
         labour: {
           workers,
           wagesPayableCents: wagesPayable,
@@ -940,7 +990,7 @@ export function createLaborSystem(): TickSystem {
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator, seed);
       if (isNight) {
-        next = runNightDomainPasses(next, clock, seed);
+        next = runNightDomainPasses(next, clock, seed, isNight);
       }
       if (isNight && next.extendedSystems?.household !== undefined) {
         next = applyHouseholdNight(next, clock);

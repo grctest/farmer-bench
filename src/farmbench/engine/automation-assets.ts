@@ -303,6 +303,30 @@ export function useAutomationAsset(
   };
 }
 
+/**
+ * Rated electrical draw of the serviced automation fleet, in kW.
+ *
+ * `powerKw` is a published profile field; this is its single consumer. The
+ * Night pass uses it to size backup generation and the status tool reports it
+ * so an agent can see whether another high-draw asset can be added safely.
+ */
+export function automationLoadKw(state: FarmState): number {
+  return (state.extendedSystems?.automationAssets?.assets ?? [])
+    .filter((asset) => asset.conditionPct > 0)
+    .reduce(
+      (total, asset) =>
+        total + (AUTOMATION_ASSET_PROFILES[asset.kind]?.powerKw ?? 0),
+      0,
+    );
+}
+
+/** True when backup generation can carry the current automation load. */
+export function automationLoadWithinBackup(state: FarmState): boolean {
+  const power = state.extendedSystems?.power;
+  if (power === undefined || power.gridUp) return true;
+  return power.generatorKw >= automationLoadKw(state);
+}
+
 /** Number of serviced security cameras that are installed and powered. */
 export function installedSecurityCameras(state: FarmState): number {
   return (state.extendedSystems?.automationAssets?.assets ?? []).filter(

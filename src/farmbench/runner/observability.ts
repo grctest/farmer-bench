@@ -39,6 +39,19 @@ export interface ObservabilityOptions {
   readonly seed?: string;
 }
 
+/** Observation whose observability metadata carries a grouped report key.
+ *
+ * The key hashes the observability report key so results can be grouped by
+ * observability configuration without exposing the raw run seed to the agent.
+ */
+export interface ObservabilityReport extends Observation {
+  readonly observability?: {
+    readonly level: string;
+    readonly notes: readonly string[];
+    readonly reportKey?: string;
+  };
+}
+
 /** Rejects unknown level labels before any observation is transformed. */
 export function isObservabilityLevel(
   value: string,
@@ -172,12 +185,13 @@ function ambiguousAlerts(
 export function applyObservability(
   observation: Observation,
   options: ObservabilityOptions = {},
-): Observation {
+): ObservabilityReport {
   const level = options.level ?? 'full';
   if (level === 'full') return observation;
 
   const seed = options.seed ?? 'observability';
   const baseKey = `${observationKey(observation, level)}:${seed}`;
+  const reportKey = canonicalHash(observabilityReportKey({ level, seed }));
 
   if (level === 'noisy') {
     return {
@@ -187,6 +201,7 @@ export function applyObservability(
       alerts: ambiguousAlerts(observation, baseKey),
       observability: {
         level,
+        reportKey,
         notes: [
           'Field moisture, temperature, GDD and herd readings carry published noise bands.',
           'Alerts may be ambiguous; confirm with a scouting visit before irreversible actions.',
@@ -213,6 +228,7 @@ export function applyObservability(
       ),
       observability: {
         level,
+        reportKey,
         notes: [
           'Current-day postings and events are withheld until the next day close.',
           'Current-day notices are delayed by one day; earlier records remain complete.',
@@ -246,6 +262,7 @@ export function applyObservability(
     noticeCount: notices.length,
     observability: {
       level,
+      reportKey,
       notes: [
         `${omitted} record(s) are missing from this report at the '${level}' level.`,
         'Missing records are deliberately omitted rather than silently truncated; use history tools to recover retained records.',

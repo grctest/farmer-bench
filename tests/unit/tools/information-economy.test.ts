@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { scoutingTruth } from '../../../src/farmbench/engine/scouting.ts';
 import {
   createSession,
@@ -59,6 +60,32 @@ describe('information economy', () => {
     expect(data.installed[0]?.fieldId).toBe(fieldId);
   });
 
+  test('buying a sensor never mints NAV (seed 1)', async () => {
+    const session = await sessionFor('1');
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) throw new Error('starting field missing');
+    const before = computeNav(session.run.state).total;
+    for (const sensorId of [
+      'yield_monitor',
+      'farm_weather_station',
+      'soil_moisture_probe',
+      'rain_gauge',
+      'market_terminal',
+    ]) {
+      const probe = createSession(await createRun({ seed: '1' }));
+      const startingNav = computeNav(probe.run.state).total;
+      const result = await invokeTool(probe, 'buy_sensor', {
+        sensorId,
+        fieldId,
+      });
+      expect(result.code, sensorId).toBe('OK');
+      expect(computeNav(probe.run.state).total, sensorId).toBeLessThanOrEqual(
+        startingNav,
+      );
+    }
+    expect(before).toBeGreaterThan(0);
+  });
+
   test('a weather station tightens forecast confidence without exposing truth', async () => {
     const session = await sessionFor('stream-b-weather-sensor');
     const baseline = await invokeTool(session, 'get_weather_forecast', {
@@ -83,6 +110,34 @@ describe('information economy', () => {
     };
     expect(improved.code).toBe('OK');
     expect(intervalWidth(improved)).toBeLessThan(intervalWidth(baseline));
+  });
+
+  test('sensor-tightened tMinC keeps a signed p10 below zero', async () => {
+    const session = await sessionFor('1');
+    setClock(session, 0, 15);
+    const bought = await invokeTool(session, 'buy_sensor', {
+      sensorId: 'farm_weather_station',
+    });
+    expect(bought.code).toBe('OK');
+    const forecast = await invokeTool(session, 'get_weather_forecast', {
+      days: 3,
+    });
+    expect(forecast.code).toBe('OK');
+    const data = forecast.data as {
+      forecasts: readonly {
+        confidence: {
+          tMinC: { p10: number; p50: number; p90: number };
+          precipMm: { p10: number; p90: number };
+        };
+      }[];
+    };
+    const tMinC = data.forecasts[0]?.confidence.tMinC;
+    expect(tMinC).toBeDefined();
+    expect(tMinC?.p10).toBeLessThan(0);
+    expect(tMinC?.p90).toBeGreaterThanOrEqual(0);
+    expect(tMinC?.p10).toBeLessThanOrEqual(tMinC?.p90 ?? Number.NaN);
+    const precip = data.forecasts[0]?.confidence.precipMm;
+    expect(precip?.p10).toBeGreaterThanOrEqual(0);
   });
 
   test('paid advice costs money and time, and advertises its lag', async () => {
@@ -301,6 +356,65 @@ describe('information economy', () => {
     };
     expect(scoredData.verified).toBe(1);
     expect(scoredData.meanAbsoluteError).not.toBeNull();
+  });
+
+  test('free advice is derived from the settled position and carries a dated expiry', async () => {
+    const session = await sessionFor('stream-b-free-advice');
+    const result = await invokeTool(session, 'get_advice', {});
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      advice: string;
+      lines: readonly string[];
+      expiresAt: { yearIndex: number; day: number };
+      freshnessDays: number;
+    };
+    expect(data.lines.length).toBeGreaterThan(0);
+    expect(data.advice).toBe(data.lines.join(' '));
+    expect(data.freshnessDays).toBeGreaterThan(0);
+    expect(data.expiresAt.day).toBeGreaterThan(0);
+  });
+
+  test('a paid scout visit writes a treatment decision the spray gate can read', async () => {
+    const session = await sessionFor('stream-b-scout-treatment');
+    const fieldId = session.run.state.fields[0]?.id;
+    if (fieldId === undefined) throw new Error('starting field missing');
+    const result = await invokeTool(session, 'scout_field_visit', {
+      fieldId,
+      focus: 'pest',
+    });
+    expect(result.code).toBe('OK');
+    const observation = session.run.state.fields[0]?.scoutingHistory?.[0];
+    expect(observation?.treatment).toBeDefined();
+    expect(observation?.treatment?.treat).toBeTypeOf('boolean');
+  });
+
+  test('forecast intervals are validated and coverage is scored', async () => {
+    const session = await sessionFor('stream-b-interval');
+    const inverted = await invokeTool(session, 'submit_forecast', {
+      variable: 'tMinC',
+      targetDay: 3,
+      value: 0,
+      p10: 2,
+      p90: -2,
+    });
+    expect(inverted.code).toBe('VALIDATION_ERROR');
+    const submitted = await invokeTool(session, 'submit_forecast', {
+      variable: 'tMinC',
+      targetDay: 3,
+      value: 0,
+      p10: -5,
+      p90: 5,
+    });
+    expect(submitted.code).toBe('OK');
+    const scored = await invokeTool(session, 'get_forecast_calibration', {});
+    const data = scored.data as {
+      intervalCoverage: {
+        submissions: number;
+        verifiedIntervals: number;
+        coverage: number | null;
+      };
+    };
+    expect(data.intervalCoverage.submissions).toBe(1);
   });
 
   test('attending an event costs cash and time and grants a knowledge flag', async () => {

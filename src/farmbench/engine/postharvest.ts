@@ -235,14 +235,17 @@ export function processHarvestLot(
     grade: profile.grade,
     ...(lot.seedLotId === undefined ? {} : { seedLotId: lot.seedLotId }),
   };
-  const rawLot: InventoryLotState = {
-    ...lot,
-    quantity: Math.max(0, lot.quantity - consumedKg),
-    valueCents: remainingValue,
-  };
+  const fullyConsumed = consumedKg >= lot.quantity;
+  const rawLot: InventoryLotState | null = fullyConsumed
+    ? null
+    : {
+        ...lot,
+        quantity: lot.quantity - consumedKg,
+        valueCents: remainingValue,
+      };
   const inventory = [
     ...state.inventory.slice(0, index),
-    rawLot,
+    ...(rawLot === null ? [] : [rawLot]),
     gradedLot,
     ...state.inventory.slice(index + 1),
   ];

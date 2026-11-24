@@ -483,6 +483,31 @@ export function waterStressForCell(soil: SoilState): number {
 /* ---------------- Fertilizer per zone (no mean-dilution) ---------------- */
 
 /**
+ * Full-rate-equivalent cap for a partially worked pass. A 2x rate over half
+ * a field must not deposit twice the full-rate concentration on the covered
+ * half: the worked fraction scales the rate used by every zone application.
+ * Omitted fraction keeps the caller's explicit rate (legacy/precision
+ * prescriptions are unaffected).
+ */
+export function coverageCappedRate(
+  rate: number,
+  workedFraction?: number,
+): number {
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new RangeError('rate must be finite and non-negative');
+  }
+  if (workedFraction === undefined) return rate;
+  if (
+    !Number.isFinite(workedFraction) ||
+    workedFraction < 0 ||
+    workedFraction > 1
+  ) {
+    throw new RangeError('workedFraction must be within [0, 1]');
+  }
+  return rate * Math.min(1, workedFraction);
+}
+
+/**
  * Full-rate application for covered zones only. Unlike the legacy
  * field wrapper (rate × treatedAreaFraction), untouched zones keep their
  * soil — the clean half of a half-field pass never dilutes.
@@ -506,6 +531,8 @@ export function applyFertilizerToZones(
     readonly yearIndex: number;
     readonly day: number;
     readonly nitrogenEfficacy?: number;
+    /** Worked fraction of the pass; caps the rate at full-rate equivalent. */
+    readonly workedFraction?: number;
   },
 ): {
   readonly zones: readonly ZonePlot[];
@@ -514,8 +541,13 @@ export function applyFertilizerToZones(
   if (input.rateLbPerAcre <= 0 || !Number.isFinite(input.rateLbPerAcre)) {
     throw new RangeError('fertilizer rate must be finite and positive');
   }
+  const effectiveRate = coverageCappedRate(
+    input.rateLbPerAcre,
+    input.workedFraction,
+  );
+  if (!(effectiveRate > 0)) return { zones, log: [] };
   const targets = new Set(input.targetZoneIds);
-  const base = fertilizerZoneApplication(input.productId, input.rateLbPerAcre);
+  const base = fertilizerZoneApplication(input.productId, effectiveRate);
   const application: NutrientApplication =
     input.nitrogenEfficacy !== undefined &&
     input.nitrogenEfficacy !== 1 &&
@@ -542,7 +574,7 @@ export function applyFertilizerToZones(
     workOrderId: input.workOrderId,
     productId: input.productId,
     kind: 'fertilizer' as const,
-    ratePerAcre: input.rateLbPerAcre,
+    ratePerAcre: effectiveRate,
     rateUnit: 'lb/ac',
     yearIndex: input.yearIndex,
     day: input.day,
@@ -772,6 +804,8 @@ export interface ZoneSprayInput {
   readonly scouted?: boolean;
   readonly tool?: WeedTool;
   readonly cropId?: string;
+  /** Worked fraction of the pass; caps the rate at full-rate equivalent. */
+  readonly workedFraction?: number;
 }
 
 /** Zone-scoped spray: full deposit on covered zones, untouched zones clean. */
@@ -784,13 +818,17 @@ export function applySprayToZones(
 } {
   const label = CROP_PROTECTION_LABELS[input.productId];
   const targets = new Set(input.targetZoneIds);
+  const effectiveRate = coverageCappedRate(
+    input.rateLPerAcre,
+    input.workedFraction,
+  );
   const setupFactor = sprayerCoverageFactor({});
   const scoutingFactor = scoutingEfficacyFactor(input.scouted ?? true);
   const driftTransport =
     input.driftLossFactor === undefined && input.windMs !== undefined
       ? sprayDriftTransport({
           windMs: input.windMs,
-          rateLPerAcre: input.rateLPerAcre,
+          rateLPerAcre: effectiveRate,
         })
       : null;
   const driftLossFactor =
@@ -798,7 +836,7 @@ export function applySprayToZones(
   const next = zones.map((zone) => {
     if (!targets.has(zone.id)) return zone;
     const outcome = sprayOutcomeForCell({
-      rateLPerAcre: input.rateLPerAcre,
+      rateLPerAcre: effectiveRate,
       productId: input.productId,
       ...(input.calibrationErrorPct === undefined
         ? {}
@@ -849,7 +887,7 @@ export function applySprayToZones(
   const log: ZoneApplicationLogEntry[] = [...targets].map((zoneId) => {
     const zone = zones.find((candidate) => candidate.id === zoneId);
     const deposit = sprayDepositLPerAcre({
-      rateLPerAcre: input.rateLPerAcre,
+      rateLPerAcre: effectiveRate,
       ...(input.calibrationErrorPct === undefined
         ? {}
         : { calibrationErrorPct: input.calibrationErrorPct }),
@@ -863,7 +901,7 @@ export function applySprayToZones(
       workOrderId: input.workOrderId,
       productId: input.productId,
       kind: 'spray' as const,
-      ratePerAcre: input.rateLPerAcre,
+      ratePerAcre: effectiveRate,
       rateUnit: 'L/ac',
       yearIndex: input.yearIndex,
       day: input.day,
@@ -977,6 +1015,8 @@ export function applyManureToZones(
     readonly distanceToWellM?: number;
     readonly distanceToHouseM?: number;
     readonly hoursToIncorporation?: number;
+    /** Worked fraction of the pass; caps the mass at full-rate equivalent. */
+    readonly workedFraction?: number;
   },
 ): {
   readonly zones: readonly ZonePlot[];
@@ -986,9 +1026,10 @@ export function applyManureToZones(
   readonly efficacyFactor: number;
 } {
   const targets = new Set(input.targetZoneIds);
+  const effectiveKg = coverageCappedRate(input.manureKg, input.workedFraction);
   const calc = calculateManureNutrients({
     speciesId: input.speciesId,
-    manureKg: input.manureKg,
+    manureKg: effectiveKg,
     acres: input.targetAcres,
     fieldAcres: input.fieldAcres,
     applicationMethod: input.applicationMethod,
@@ -1057,7 +1098,7 @@ export function applyManureToZones(
     workOrderId: input.workOrderId,
     productId: `manure:${input.speciesId}`,
     kind: 'manure' as const,
-    ratePerAcre: Math.round((input.manureKg / input.targetAcres) * 100) / 100,
+    ratePerAcre: Math.round((effectiveKg / input.targetAcres) * 100) / 100,
     rateUnit: 'kg/ac',
     yearIndex: input.yearIndex,
     day: input.day,

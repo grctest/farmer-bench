@@ -247,12 +247,16 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   'priceCentsPerBu',
   'adult',
   'bred',
+  'wageCentsPerHour',
+  'wage_cents_per_hour',
+  'ownerHours',
+  'owner_hours',
   ...ENV_READINESS_HANDLER_ARG_KEYS,
 ];
 
 /** Broad closed key set used for generated-schema validation. */
 export const ALL_TOOL_ARG_KEYS: readonly string[] = [
-  ...new Set([...raw.all, ...V3_HANDLER_ARG_KEYS]),
+  ...new Set([...raw.all, ...V3_HANDLER_ARG_KEYS, 'dry_run']),
 ];
 
 /**

@@ -2,6 +2,7 @@
 
 import { recordViolation } from '../../engine/compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
@@ -44,6 +45,18 @@ function sellBulkLot(
   const lot = state.inventory[index];
   if (lot === undefined || lot.unit !== 'kg') {
     return { state, code: 'UNKNOWN_ID', data: { inventoryLotId: lotId } };
+  }
+  const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
+  if (!lien.allowed) {
+    return {
+      state,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        inventoryLotId: lotId,
+        reason: lien.reason,
+        enablingTool: 'release_lien',
+      },
+    };
   }
   const product = context?.catalog?.products.products.find(
     (candidate) => candidate.id === lot.productId,

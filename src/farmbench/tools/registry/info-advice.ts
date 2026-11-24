@@ -1,8 +1,11 @@
 /** Defines the priced advice tool, including lag, subscriptions and fidelity. */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import { advisorAdvice } from '../../engine/advisories.ts';
 import {
+  adjustedRiskRate,
   adviceObservation,
+  adviceQualityMultiplier,
   adviceSource,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
@@ -11,6 +14,7 @@ import {
   weatherSensorMultiplier,
 } from '../../engine/info-sensors.ts';
 import {
+  addInfoDays,
   type InfoEconomyExtension,
   offsetInfoDays,
 } from '../../engine/info-state.ts';
@@ -33,6 +37,9 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+/** Published number of days an advice read stays current after purchase. */
+export const ADVICE_FRESHNESS_DAYS = 3;
+
 /** Shared info advice tool entries constant used across info advice calculations. */
 export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -75,16 +82,20 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             ) === 0,
         }));
         if (sourceId.length === 0) {
+          const report = advisorAdvice({
+            cashCents: state.finance.cashCents,
+            fieldCount: state.fields.length,
+          });
           return {
             state,
             code: 'OK',
             data: {
-              advice:
-                state.finance.cashCents < 0
-                  ? 'Cash is negative; review spending and credit.'
-                  : 'Monitor weather, fields, and equipment condition.',
-              cashCents: state.finance.cashCents,
-              fieldCount: state.fields.length,
+              advice: report.lines.join(' '),
+              lines: report.lines,
+              cashCents: report.cashCents,
+              fieldCount: report.fieldCount,
+              expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
+              freshnessDays: ADVICE_FRESHNESS_DAYS,
               sources,
             },
           };
@@ -159,9 +170,18 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           source.kind,
           current,
         );
+        // Every published fidelity signal reaches the actual read: sensor and
+        // subscription hardware, the source's published accuracy/bias/conflict
+        // quality, and the owner's held knowledge flags all tighten the noise.
         const fidelityMultiplier = Math.max(
           0.15,
-          Math.min(1, sensorMultiplier * subscriptionMultiplier),
+          Math.min(
+            1,
+            sensorMultiplier *
+              subscriptionMultiplier *
+              adviceQualityMultiplier(source.id) *
+              adjustedRiskRate(1, info.knowledgeFlags ?? []),
+          ),
         );
         const stalenessMultiplier = 1 + lagDays * 0.15;
         const noise =
@@ -182,8 +202,6 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           fidelityMultiplier *
           stalenessMultiplier;
         const observation = adviceObservation(source.id, truth, noise);
-        const { truth: _hiddenTruth, ...publishedObservation } = observation;
-        void _hiddenTruth;
         const ledger =
           visitCostCents <= 0
             ? state.ledger
@@ -243,11 +261,13 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             lagDays,
             publishedLagDays: source.lagDays,
             observedAt: offsetInfoDays(current, -lagDays),
+            expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
+            freshnessDays: ADVICE_FRESHNESS_DAYS,
             accuracy: source.accuracy,
             bias: source.bias,
             conflictOfInterest: source.sellsRecommendation,
             observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
-            observation: publishedObservation,
+            observation,
           },
         };
       },

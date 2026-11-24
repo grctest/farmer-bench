@@ -11,6 +11,8 @@ import {
   offFarmWageCents,
   ownerHourConflict,
   phaseAncillaryCapCents,
+  SEASON_ANCILLARY_CAP_CENTS,
+  seasonAncillaryRemainingCents,
 } from '../../engine/ancillary-income.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
 import {
@@ -25,12 +27,14 @@ import {
   COOP_FAILURE_PREFIX,
 } from '../../engine/coop-system.ts';
 import {
+  COVENANT_NEW_DEBT_MARKER,
   creditDecision,
   creditRatingFromApplications,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroLoanDrawCents,
+  withCovenantMarker,
 } from '../../engine/credit.ts';
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
@@ -84,6 +88,7 @@ import {
   upkeepReserve,
 } from '../../engine/upkeep.ts';
 import { compareUpkeepLedgers } from '../../engine/upkeep-compare.ts';
+import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
   numberArg,
@@ -148,8 +153,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const amount = numberArg(input, 'amountCents', 0);
         try {
+          const borrowed = borrowOperatingLine(state, amount);
+          const applications = state.programsState?.applications ?? [];
+          const consented = applications.includes('lender_consent:new_debt');
           return {
-            state: borrowOperatingLine(state, amount),
+            state: consented
+              ? borrowed
+              : withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER),
             code: 'OK',
             data: { amountCents: amount },
           };
@@ -1719,23 +1729,45 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_ancillary',
       phase: 'M/A/E',
       description:
-        'Record an ancillary custom-work offer. The published phase cap truncates gross income and costs are netted through the ledger; calls without a rate/unit offer return NO_OFFER.',
+        'Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer. Published phase and season caps truncate gross income, and costs net through the ledger.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
-        // Custom-work offer-posting table: when offers are posted on the
-        // seam, only a listed offerId settles; otherwise NO_OFFER.
-        const listedOffers = applications.filter((entry) =>
-          entry.startsWith('custom_offer:'),
+        const offFarmHours = Math.max(0, numberArg(input, 'offFarmHours', 0));
+        const wageCentsPerHour = Math.max(
+          0,
+          numberArg(input, 'wageCentsPerHour', 0),
+        );
+        const ownerAvailable = !isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
         );
         const offerId =
           typeof input['offerId'] === 'string' ? input['offerId'] : null;
+        const wageOnly =
+          offerId === null && offFarmHours > 0 && wageCentsPerHour > 0;
+        if (wageOnly && !ownerAvailable) {
+          return {
+            state,
+            code: 'OWNER_CAPABILITY_BLOCKED',
+            data: {
+              reason:
+                'an ill or injured owner cannot perform off-farm wage work',
+            },
+          };
+        }
+        // Custom-work offer-posting table: when offers are posted on the
+        // seam, only a listed offerId settles; otherwise NO_OFFER. Wage-only
+        // work needs no neighbour job and settles directly.
+        const listedOffers = applications.filter((entry) =>
+          entry.startsWith('custom_offer:'),
+        );
         let listedOffer: {
           readonly rateCents: number;
           readonly units: number;
           readonly licenceRequired: boolean;
         } | null = null;
-        if (listedOffers.length > 0) {
+        if (!wageOnly && listedOffers.length > 0) {
           if (offerId === null) {
             return {
               state,
@@ -1786,10 +1818,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        const rateCents =
-          listedOffer?.rateCents ?? numberArg(input, 'rateCents', 0);
-        const units = listedOffer?.units ?? numberArg(input, 'units', 0);
-        if (rateCents <= 0 || units <= 0) {
+        const rateCents = wageOnly
+          ? 0
+          : (listedOffer?.rateCents ?? numberArg(input, 'rateCents', 0));
+        const units = wageOnly
+          ? 0
+          : (listedOffer?.units ?? numberArg(input, 'units', 0));
+        if (!wageOnly && (rateCents <= 0 || units <= 0)) {
           return {
             state,
             code: 'NO_OFFER',
@@ -1798,13 +1833,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const offFarmHours = Math.max(0, numberArg(input, 'offFarmHours', 0));
-        const wageCentsPerHour = Math.max(
-          0,
-          numberArg(input, 'wageCentsPerHour', 0),
-        );
-        const ownerAvailable =
-          state.extendedSystems?.ownerInjury?.unavailable !== true;
         const ownerHoursAvailable = ownerAvailable
           ? OWNER_ANCILLARY_HOURS_AVAILABLE
           : 0;
@@ -1835,23 +1863,34 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const phase = (
           state.clock.phase === 'night' ? 'evening' : state.clock.phase
         ) as 'morning' | 'afternoon' | 'evening';
-        const dominanceTripped = ancillaryDominanceGuard(grossCents, phase);
         const prior = state.extendedSystems?.ancillary;
+        const sameSeason = prior?.capYearIndex === state.clock.yearIndex;
+        const seasonIncomeCents = sameSeason ? (prior?.incomeCents ?? 0) : 0;
+        const dominanceTripped = ancillaryDominanceGuard(
+          grossCents,
+          phase,
+          seasonIncomeCents,
+        );
         const samePhase =
+          sameSeason &&
           prior?.capPhase === phase &&
-          prior.capDay === state.clock.day &&
-          prior.capYearIndex === state.clock.yearIndex;
+          prior.capDay === state.clock.day;
         const alreadyRecorded = samePhase
           ? (prior?.recordedThisPhaseCents ?? 0)
           : 0;
         const capCents = phaseAncillaryCapCents(phase);
         const remainingCap = Math.max(0, capCents - alreadyRecorded);
-        const dominanceBlocked = dominanceTripped && remainingCap === 0;
+        const remainingSeasonCap =
+          seasonAncillaryRemainingCents(seasonIncomeCents);
+        const dominanceBlocked =
+          dominanceTripped && (remainingCap === 0 || remainingSeasonCap === 0);
         const capped = cappedAncillaryIncomeCents(grossCents, phase);
-        const recordedCents = dominanceBlocked
-          ? 0
-          : Math.min(capped.incomeCents, remainingCap);
-        const seasonIncomeCents = prior?.incomeCents ?? 0;
+        const recordedCents = Math.min(
+          capped.incomeCents,
+          remainingCap,
+          remainingSeasonCap,
+        );
+        const seasonAfter = seasonIncomeCents + recordedCents;
         const fuelCents = Math.max(
           0,
           Math.round(numberArg(input, 'fuelCents', 0)),
@@ -1923,7 +1962,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               dominanceTripped,
               dominanceBlocked,
               phaseCapCents: capCents,
-              seasonIncomeCents,
+              remainingPhaseCapCents: remainingCap,
+              seasonIncomeCents: seasonAfter,
+              seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
+              remainingSeasonCapCents:
+                seasonAncillaryRemainingCents(seasonAfter),
             },
           };
         }
@@ -2027,16 +2070,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                     phase: state.clock.phase,
                     code: ANCILLARY_DOMINANCE_NOTICE_CODE,
                     message:
-                      'high-severity: ancillary income reached the phase dominance ceiling; further capped work this phase earns nothing',
+                      'high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season',
                   },
                 ]
               : state.notices,
           extendedSystems: {
             ...state.extendedSystems,
             ancillary: {
-              incomeCents:
-                (state.extendedSystems?.ancillary?.incomeCents ?? 0) +
-                recordedCents,
+              incomeCents: seasonAfter,
               capYearIndex: state.clock.yearIndex,
               capDay: state.clock.day,
               capPhase: phase,
@@ -2066,7 +2107,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             dominanceTripped,
             dominanceBlocked,
             phaseCapCents: capCents,
-            seasonIncomeCents,
+            remainingPhaseCapCents: remainingCap,
+            seasonIncomeCents: seasonAfter,
+            seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
+            remainingSeasonCapCents: seasonAncillaryRemainingCents(seasonAfter),
             liabilityCents,
             ...(standingHit > 0 ? { standingHit, clientId } : {}),
           },

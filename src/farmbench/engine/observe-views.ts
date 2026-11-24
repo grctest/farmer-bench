@@ -20,6 +20,10 @@ import {
   varroaSeasonFactor,
 } from './apiary-quality.ts';
 import {
+  automationLoadKw,
+  automationLoadWithinBackup,
+} from './automation-assets.ts';
+import {
   apiaryAlerts,
   apiaryBloomActive,
   deriveSplitReady,
@@ -90,6 +94,7 @@ import { assessColdWetNewborn } from './livestock-ration.ts';
 import {
   auctionHammerWithReserve,
   machineBookValueCents,
+  machineHoursUntilService,
   machineSaleQuoteCents,
 } from './machinery.ts';
 import { manureAlerts } from './manure-storage.ts';
@@ -110,6 +115,7 @@ import type {
   NoticeObservation,
   ObservationOptions,
   SalesObservation,
+  StorageObservation,
   WorkOrderObservation,
 } from './observe.ts';
 import {
@@ -138,7 +144,10 @@ import {
 } from './parcel-transfers.ts';
 import { perennialBlockAlerts } from './perennial-blocks.ts';
 import { poultryAlerts } from './poultry.ts';
-import { powerExportQuoteCents } from './power-system.ts';
+import {
+  installedAutomationLoadKw,
+  powerExportQuoteCents,
+} from './power-system.ts';
 import { predationAlerts } from './predation.ts';
 import { visibleProfitOpportunities } from './profit-opportunities.ts';
 import {
@@ -146,8 +155,13 @@ import {
   zoneWorkOrderSlice,
 } from './realism/zone-observation.ts';
 import { reputationBand, reputationPriceMultiplier } from './reputation.ts';
-import { capacityResourcesForState } from './scheduler/capacity.ts';
+import {
+  capacityResourcesForState,
+  isTruckMachine,
+  phaseCapacity,
+} from './scheduler/capacity.ts';
 import { operatorQualifiedForOperation } from './scheduler/index.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { WORK_ORDER_OPERATIONS } from './scheduler/work-orders.ts';
 import { environmentalQualityBreakdown } from './scoring.ts';
 import { shopAlerts } from './shop.ts';
@@ -184,6 +198,9 @@ import { wildlifeAlerts } from './wildlife.ts';
 import { assessWorkWindow, workWindowAlerts } from './work-windows.ts';
 import { workerPerformanceReport } from './worker-performance.ts';
 import { standingDutyAlerts } from './workforce.ts';
+
+/** Maximum rows surfaced in the bounded grain-storage slice. */
+const MAX_STORAGE_SLICE_ROWS = 25;
 
 /** Maximum rows surfaced in any one sales decision slice. */
 const SALES_SLICE_LIMIT = 4;
@@ -228,6 +245,61 @@ function boundSalesSlices(
   return Object.keys(slices).length === 0
     ? undefined
     : (slices as SalesObservation);
+}
+
+/**
+ * Projects grain-storage structures and assigned lots into a bounded slice.
+ * Absence of the storage domain is reported explicitly instead of silently
+ * omitting the section.
+ */
+function grainStorageView(state: FarmState): StorageObservation {
+  const structures = state.structures ?? [];
+  const lots = state.inventory ?? [];
+  const structureRows = structures
+    .slice(0, MAX_STORAGE_SLICE_ROWS)
+    .map((structure) => {
+      const assigned = lots.filter(
+        (lot) =>
+          lot.storageStructureId === structure.id &&
+          lot.unit === structure.capacityUnit,
+      );
+      const used = assigned.reduce((total, lot) => total + lot.quantity, 0);
+      return {
+        id: structure.id,
+        name: structure.name,
+        capacity: structure.capacity,
+        capacityUnit: structure.capacityUnit,
+        used,
+        free: Math.max(0, structure.capacity - used),
+        condition: structure.condition,
+        ...(structure.binBaited === undefined
+          ? {}
+          : { binBaited: structure.binBaited }),
+        enablingTool: 'store_grain',
+      };
+    });
+  const lotRows = lots
+    .filter((lot) => lot.storageStructureId !== undefined)
+    .slice(0, MAX_STORAGE_SLICE_ROWS)
+    .map((lot) => ({
+      lotId: lot.id,
+      productId: lot.productId,
+      quantity: lot.quantity,
+      unit: lot.unit,
+      storageStructureId: lot.storageStructureId as string,
+      ...(lot.moisturePct === undefined
+        ? {}
+        : { moisturePct: lot.moisturePct }),
+      ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+    }));
+  return {
+    active: structures.length > 0,
+    structures: structureRows,
+    lots: lotRows,
+    ...(structures.length === 0
+      ? { note: 'no storage structures (storage domain inactive)' }
+      : {}),
+  };
 }
 
 /**
@@ -788,6 +860,52 @@ function winterisationFreezeForecast(input: {
   };
 }
 
+function workOrderGateView(
+  state: FarmState,
+  order: WorkOrderState,
+): Partial<WorkOrderObservation> {
+  const operatorId = order.operatorId;
+  const operatorFatigue =
+    operatorId === 'W-owner'
+      ? state.extendedSystems?.wellbeing?.fatigue
+      : state.labour?.workers.find((worker) => worker.id === operatorId)
+          ?.fatigue;
+  const machine =
+    order.machineId === null
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === order.machineId,
+        );
+  const serviceHours =
+    machine === undefined ? undefined : machineHoursUntilService(machine);
+  return {
+    ...(operatorId === null
+      ? {}
+      : {
+          operatorQualified: operatorQualifiedForOperation(
+            state,
+            operatorId,
+            order.operation,
+            order,
+          ),
+          ...(operatorFatigue === undefined ? {} : { operatorFatigue }),
+        }),
+    daylightLegal:
+      phaseCapacity(state.clock, capacityResourcesForState(state)).fieldHours >
+      0,
+    automation: {
+      loadKw: automationLoadKw(state),
+      withinBackup: automationLoadWithinBackup(state),
+    },
+    ...(serviceHours === undefined
+      ? {}
+      : {
+          machineHoursUntilService: serviceHours,
+          machineServiceDue: serviceHours <= 0,
+        }),
+  };
+}
+
 export function buildObservationContext(
   state: FarmState,
   options: ObservationOptions,
@@ -980,6 +1098,7 @@ export function buildObservationContext(
               : { cause: powerSeam.cause }),
             outageDaysRemaining: powerSeam.outageDaysRemaining,
             generatorFuelL: powerSeam.generatorFuelL,
+            installedAutomationLoadKw: installedAutomationLoadKw(state),
           },
     binDustRisk: state.inventory
       .filter(
@@ -1503,9 +1622,19 @@ export function buildObservationContext(
         pausedReason: order.pausedReason,
         priority: order.priority,
         dueDay: order.dueDay,
+        ...(order.dueYearIndex === undefined
+          ? {}
+          : { dueYearIndex: order.dueYearIndex }),
+        pausedDay: order.pausedDay,
+        pausedYearIndex: order.pausedYearIndex,
+        ...(order.stale === undefined ? {} : { stale: order.stale }),
+        ...(order.resumeConditions === undefined
+          ? {}
+          : { resumeConditions: order.resumeConditions }),
         machineId: order.machineId,
         operatorId: order.operatorId,
         acres: order.acres,
+        ...workOrderGateView(state, order),
         ...(order.domain === undefined ? {} : { domain: order.domain }),
         ...(order.enterpriseId === undefined
           ? {}
@@ -1575,9 +1704,22 @@ export function buildObservationTail(
                 : order.status === 'queued'
                   ? `${order.operation} order ${order.id} is queued (priority ${order.priority}, due ${order.dueDay ?? 'unscheduled'}) — free a machine/operator slot or call get_action_capacity`
                   : order.status === 'paused_weather'
-                    ? `${order.operation} order ${order.id} is paused by weather — check conditions and call activate_work_order to resume`
+                    ? `${order.operation} order ${order.id} is paused by weather — check conditions and call resume_work_order to re-validate gates`
                     : (order.pausedReason ?? order.status),
         status: order.status,
+        ...(() => {
+          const gates: string[] = [];
+          if (order.operatorQualified === false)
+            gates.push('operator not qualified');
+          if (order.daylightLegal === false) gates.push('no field daylight');
+          if (order.machineServiceDue === true)
+            gates.push('machine service due');
+          if (order.automation?.withinBackup === false) {
+            gates.push('automation load exceeds backup');
+          }
+          if (order.resumeConditions !== undefined) gates.push('resume gates');
+          return gates.length === 0 ? {} : { requires: gates.join('; ') };
+        })(),
         ...(() => {
           const enablingTool =
             order.status === 'proposed'
@@ -1590,7 +1732,7 @@ export function buildObservationTail(
                   : order.status === 'queued'
                     ? 'get_action_capacity'
                     : order.status === 'paused_weather'
-                      ? 'activate_work_order'
+                      ? 'resume_work_order'
                       : undefined;
           return enablingTool === undefined ? {} : { enablingTool };
         })(),
@@ -1697,22 +1839,32 @@ export function buildObservationTail(
   ].sort(
     (left, right) => left.daysUntil - right.daysUntil || byId(left, right),
   );
-  const notices = state.notices
-    .slice(-MAX_OBSERVED_NOTICES)
-    .map((notice): NoticeObservation => {
-      const enablingTool = noticeEnablingTool(notice.code);
-      return {
-        id: notice.id,
-        code: notice.code,
-        message: notice.message,
-        day: notice.day,
-        yearIndex: notice.yearIndex ?? state.clock.yearIndex,
-        phase: notice.phase,
-        date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
-        ...(enablingTool === undefined ? {} : { enablingTool }),
-      };
-    })
-    .sort(byId);
+  const allNotices = state.notices.map((notice): NoticeObservation => {
+    const enablingTool = noticeEnablingTool(notice.code);
+    return {
+      id: notice.id,
+      code: notice.code,
+      message: notice.message,
+      day: notice.day,
+      yearIndex: notice.yearIndex ?? state.clock.yearIndex,
+      phase: notice.phase,
+      date: resolveDate(state.clock.yearIndex, notice.day, notice.phase),
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+    };
+  });
+  const actionableNotices = allNotices.filter(
+    (notice) => notice.enablingTool !== undefined,
+  );
+  const passiveNotices = allNotices.filter(
+    (notice) => notice.enablingTool === undefined,
+  );
+  const keptActionable = actionableNotices.slice(-MAX_OBSERVED_NOTICES);
+  const passiveRoom = MAX_OBSERVED_NOTICES - keptActionable.length;
+  const notices = [
+    ...keptActionable,
+    ...(passiveRoom > 0 ? passiveNotices.slice(-passiveRoom) : []),
+  ].sort(byId);
+  const noticesDropped = allNotices.length - notices.length;
 
   const dayEvents = state.events
     .filter(
@@ -1811,9 +1963,13 @@ export function buildObservationTail(
       .length,
     machineSlots: capacityResources.machines,
     crewSlots: capacityResources.crew,
+    serviceableTrucks: state.machinery.machines.filter((machine) =>
+      isTruckMachine(machine, clock.yearIndex, clock.day),
+    ).length,
   };
   const visibleOpportunities = visibleProfitOpportunities(state);
   const salesView = buildSalesObservationSlices(state);
+  const storageView = grainStorageView(state);
   const ponds =
     state.extendedSystems?.aquaculture === undefined
       ? undefined
@@ -1907,6 +2063,9 @@ export function buildObservationTail(
     allAlerts,
     deadlines,
     notices,
+    noticesDropped,
+    actionableNotices: actionableNotices.length,
+    storageView,
     dayEvents,
     postings,
     yesterday,

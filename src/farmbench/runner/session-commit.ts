@@ -9,7 +9,14 @@
 
 import type { FarmRun } from '../engine/facade.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
-import { snapshotFieldGrid } from '../engine/spatial/grid-tick.ts';
+import {
+  gridLiveChecksum,
+  snapshotFieldGrid,
+} from '../engine/spatial/grid-tick.ts';
+import {
+  liveRollupCacheStats,
+  rollupCacheStats,
+} from '../engine/spatial/parallel/rollup-cache.ts';
 import type {
   CommitPhaseResult,
   RunCheckpoint,
@@ -33,6 +40,22 @@ export function snapshotSessionGrid(
     });
   }
   return records;
+}
+
+/**
+ * Live (per-session) spatial telemetry: the world's own roll-up cache plus a
+ * checksum that changes whenever any raster in that world diverges.
+ */
+export function sessionSpatialTelemetry(session: ToolSession): {
+  readonly checksum: string;
+  readonly rollupCache: ReturnType<typeof rollupCacheStats>;
+  readonly scopes: ReturnType<typeof liveRollupCacheStats>;
+} {
+  return {
+    checksum: gridLiveChecksum(session.gridWorld),
+    rollupCache: rollupCacheStats(session.gridWorld.rollupCache),
+    scopes: liveRollupCacheStats(),
+  };
 }
 
 /** Merges newly created row IDs into the session's durable watermarks. */

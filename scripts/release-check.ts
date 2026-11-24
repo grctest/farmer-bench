@@ -6,6 +6,7 @@ import {
   SCHEMA_VERSION,
   VERSION,
 } from '../src/farmbench/version.ts';
+import { RELEASE_COMMANDS } from './release.ts';
 
 export interface ReleaseCheckResult {
   readonly ok: boolean;
@@ -63,6 +64,22 @@ export async function runReleaseCheck(
     if (typeof scripts[script] !== 'string') {
       failures.push(`package.json is missing required script ${script}`);
     }
+  }
+  const validityIndex = RELEASE_COMMANDS.findIndex(
+    (step) => step.name === 'validity-gates',
+  );
+  const goldenIndex = RELEASE_COMMANDS.findIndex(
+    (step) => step.name === 'golden',
+  );
+  if (
+    validityIndex < 0 ||
+    goldenIndex < 0 ||
+    validityIndex >= goldenIndex ||
+    !RELEASE_COMMANDS[validityIndex]?.command.includes('--baseline')
+  ) {
+    failures.push(
+      'release workflow must run validity-gates with --baseline before golden',
+    );
   }
   const changelog = await readFile(join(root, 'CHANGELOG.md'), 'utf8');
   if (!/^## Unreleased/m.test(changelog)) {

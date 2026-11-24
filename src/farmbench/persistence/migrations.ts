@@ -189,4 +189,17 @@ CREATE INDEX IF NOT EXISTS idx_day_log_run
  ON day_log (run_id, id);
 `,
   },
+  {
+    // PF-P0: per-row digests make ledger/event evidence tamper-evident, and
+    // dedup indexes keep retries from minting duplicate snapshots/timeline ids.
+    version: 10,
+    sql: `
+ALTER TABLE ledger ADD COLUMN row_hash TEXT;
+ALTER TABLE events ADD COLUMN row_hash TEXT;
+CREATE INDEX IF NOT EXISTS idx_state_snapshot_dedup
+  ON state_snapshot (run_id, tick, state_hash);
+CREATE INDEX IF NOT EXISTS idx_day_log_dedup
+  ON day_log (run_id, tick, phase, payload_json);
+ `,
+  },
 ] as const;

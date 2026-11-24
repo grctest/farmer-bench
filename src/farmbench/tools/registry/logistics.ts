@@ -1,5 +1,9 @@
 /** Defines agent tools for transporting, storing, and moving farm inventory. */
 
+import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
 import { clampStanding } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
@@ -38,6 +42,7 @@ import {
 } from '../../engine/elevator.ts';
 import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   gradeDiscountFromPriceCents,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
@@ -685,6 +690,17 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const lot = state.inventory[lotIndex];
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          lotId,
+        );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: { lotId, reason: lien.reason, enablingTool: 'release_lien' },
+          };
         }
         if (lot.storageStructureId !== 'elevator') {
           return {

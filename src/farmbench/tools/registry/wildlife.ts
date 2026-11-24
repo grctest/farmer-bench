@@ -10,6 +10,7 @@ import {
   recordWildlifeObservation,
   WILDLIFE_CONTROLS,
   wildlifeObservation,
+  wildlifeTreatmentDecision,
 } from '../../engine/wildlife.ts';
 import {
   asRecord,
@@ -127,6 +128,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                 controlId,
                 costCents: result.costCents,
                 targets: WILDLIFE_CONTROLS[controlId].targetIds,
+                ...(result.data ?? {}),
               },
             }
           : { state, code: result.code, data: { fieldId, controlId } };
@@ -158,11 +160,30 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             observedPressure: observedWildlifePressure(field),
             lastObservation: wildlife?.observations.at(-1)?.values ?? null,
-            controls: (wildlife?.controls ?? []).map((control) => ({
-              id: control.id,
-              controlId: control.controlId,
-              efficacy: controlEfficacy(control, state.clock),
-            })),
+            controls: (wildlife?.controls ?? []).map((control) => {
+              const profile = isWildlifeControlId(control.controlId)
+                ? WILDLIFE_CONTROLS[control.controlId]
+                : undefined;
+              const decision =
+                profile === undefined
+                  ? null
+                  : wildlifeTreatmentDecision(
+                      profile,
+                      observedWildlifePressure(field),
+                    );
+              return {
+                id: control.id,
+                controlId: control.controlId,
+                efficacy: controlEfficacy(control, state.clock),
+                ...(decision === null
+                  ? {}
+                  : {
+                      economicThreshold: decision.economicThreshold,
+                      economicPayback: decision.treat,
+                      netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+                    }),
+              };
+            }),
           },
         };
       },

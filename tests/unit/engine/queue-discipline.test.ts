@@ -119,11 +119,13 @@ describe('queue discipline', () => {
     expect(result.preemptedIds).toEqual(['LOW']);
     const preempted = result.orders.find((entry) => entry.id === 'LOW');
     expect(preempted).toMatchObject({
-      status: 'paused_operator',
+      status: 'queued',
       machineId: null,
       operatorId: null,
       stale: true,
-      pausedDay: 12,
+      pausedReason: expect.stringContaining(
+        'preempted by higher-priority order INCOMING',
+      ),
     });
     expect(result.orders.find((entry) => entry.id === 'EQUAL')?.status).toBe(
       'active',
@@ -220,7 +222,7 @@ describe('queue discipline', () => {
     expect(
       result.state.workOrders.find((entry) => entry.id === 'LOW-LIVE'),
     ).toMatchObject({
-      status: 'paused_operator',
+      status: 'queued',
       machineId: null,
       operatorId: null,
       stale: true,
@@ -304,12 +306,14 @@ describe('queue discipline', () => {
       status: 'cancelled',
       pausedReason: 'stale_paused_order',
     });
+    // The pause TTL now applies to every paused status (not only operator
+    // pauses), so a 29-day-old weather pause also expires at the night pass.
     expect(
       next.workOrders.find((entry) => entry.id === 'OLD-WEATHER'),
     ).toMatchObject({
-      status: 'paused_weather',
+      status: 'cancelled',
+      pausedReason: 'stale_paused_order',
       machineId: null,
-      stale: true,
     });
   });
 

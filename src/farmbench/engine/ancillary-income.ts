@@ -1,12 +1,13 @@
-// @intentional-unwired: gross math is shared with record_ancillary_income; other helpers in this module are public API only.
 /**
  * Ancillary and off-farm income as time and liability trade-offs.
  *
  * Every source here consumes owner or worker hours, machine hours or risk, and
- * none may exceed a published per-phase cap, so ancillary income can buffer a
- * bad crop year but can never dominate the benchmark. Late custom work damages
- * standing and carries a liability claim; an injured owner stops the off-farm
- * wage along with field work.
+ * is bounded by both a published per-phase cap and a season ceiling, so
+ * ancillary income can buffer a bad crop year but can never dominate the
+ * benchmark. Late custom work damages standing and carries a liability claim;
+ * an injured or ill owner stops the off-farm wage along with field work.
+ * The helpers here are shared by `record_ancillary_income` and re-exported for
+ * API consumers.
  */
 
 /** Phases in which ancillary income is capped. */
@@ -24,6 +25,21 @@ const PHASE_CAP_CENTS: Record<AncillaryPhase, number> = {
   evening: 4500,
   night: 3000,
 };
+
+/**
+ * Season ceiling on all ancillary income combined. Four phase caps per day
+ * would otherwise earn many times the whole farm's annual profit; this ceiling
+ * is the guarantee that off-farm work remains a buffer, not a strategy.
+ */
+export const SEASON_ANCILLARY_CAP_CENTS = 4_000_000;
+
+/** Remaining season headroom after the income already booked this year. */
+export function seasonAncillaryRemainingCents(
+  seasonIncomeCents: number,
+): number {
+  requireNonNegative(seasonIncomeCents, 'season income');
+  return Math.max(0, SEASON_ANCILLARY_CAP_CENTS - seasonIncomeCents);
+}
 
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /** Returns the published ancillary income cap for a phase. */
@@ -174,8 +190,13 @@ export function customWorkStandingHit(
 export function ancillaryDominanceGuard(
   grossCents: number,
   phase: AncillaryPhase,
+  seasonIncomeCents = 0,
+  seasonCapCents = SEASON_ANCILLARY_CAP_CENTS,
 ): boolean {
-  return grossCents >= phaseAncillaryCapCents(phase);
+  return (
+    grossCents >= phaseAncillaryCapCents(phase) ||
+    seasonIncomeCents >= seasonCapCents
+  );
 }
 
 /** Require non negative. */

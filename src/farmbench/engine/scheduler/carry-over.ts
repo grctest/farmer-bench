@@ -9,8 +9,18 @@
  * auto-cancelled with `WEATHER_WINDOW_CLOSED` so a paused order can never
  * execute a stale instruction.
  */
+import { absoluteRunDay } from '../../core/calendar.ts';
+import { uniqueNoticeId } from '../../core/ids.ts';
+import type { SimClock } from '../clock.ts';
+import { postLedgerEntry } from '../ledger.ts';
+import type { FarmState } from '../state/types.ts';
 import type { WorkOrderState } from './work-orders.ts';
-import { isOverdue, sortWorkOrders } from './work-orders.ts';
+import {
+  absoluteDueDay,
+  cancelWorkOrder,
+  isOverdue,
+  sortWorkOrders,
+} from './work-orders.ts';
 
 // @lat: [[scheduler#Work scheduling#Carry-over and resume]]
 /** Days a machine stays committed to a paused order before it goes stale. */
@@ -151,21 +161,42 @@ export function isPaused(order: WorkOrderState): boolean {
   );
 }
 
-/** Returns how many days an order has been paused (0 when not paused). */
-export function pausedDays(order: WorkOrderState, currentDay: number): number {
+/**
+ * Returns how many days an order has been paused (0 when not paused).
+ *
+ * With `currentYearIndex` supplied the age crosses year boundaries using
+ * absolute run days. The two-argument form keeps the legacy same-crop-year
+ * subtraction for callers/tests that do not know the current year.
+ */
+export function pausedDays(
+  order: WorkOrderState,
+  currentDay: number,
+  currentYearIndex?: number,
+): number {
   if (!Number.isSafeInteger(currentDay) || currentDay < 0) {
     throw new RangeError('current day must be a non-negative safe integer');
   }
-  if (order.pausedDay === null) return 0;
-  return Math.max(0, currentDay - order.pausedDay);
+  if (order.pausedDay === null || order.pausedYearIndex === null) return 0;
+  if (currentYearIndex === undefined) {
+    return Math.max(0, currentDay - order.pausedDay);
+  }
+  return Math.max(
+    0,
+    absoluteRunDay(currentYearIndex, currentDay) -
+      absoluteRunDay(order.pausedYearIndex, order.pausedDay),
+  );
 }
 
 /** Reports whether a paused order has passed the machine-hold window. */
-export function isStale(order: WorkOrderState, currentDay: number): boolean {
+export function isStale(
+  order: WorkOrderState,
+  currentDay: number,
+  currentYearIndex?: number,
+): boolean {
   if (!isPaused(order)) {
     return false;
   }
-  return pausedDays(order, currentDay) > MACHINE_HOLD_DAYS;
+  return pausedDays(order, currentDay, currentYearIndex) > MACHINE_HOLD_DAYS;
 }
 
 /**
@@ -177,8 +208,14 @@ export function isStale(order: WorkOrderState, currentDay: number): boolean {
 export function releaseStaleMachine(
   order: WorkOrderState,
   currentDay: number,
+  currentYearIndex?: number,
 ): WorkOrderState {
-  if (!isStale(order, currentDay) || order.machineId === null) return order;
+  if (
+    !isStale(order, currentDay, currentYearIndex) ||
+    order.machineId === null
+  ) {
+    return order;
+  }
   return { ...order, machineId: null, stale: true };
 }
 
@@ -194,6 +231,7 @@ export function reassignStaleMachine(
   order: WorkOrderState,
   machineId: string,
   currentDay: number,
+  currentYearIndex?: number,
 ): WorkOrderState {
   if (!isPaused(order)) {
     throw new TypeError(`cannot reassign a ${order.status} work order`);
@@ -201,7 +239,12 @@ export function reassignStaleMachine(
   if (machineId.length === 0) {
     throw new RangeError('machine id must be non-empty');
   }
-  if (!isStale(order, currentDay) || order.machineId !== null) return order;
+  if (
+    !isStale(order, currentDay, currentYearIndex) ||
+    order.machineId !== null
+  ) {
+    return order;
+  }
   return { ...order, machineId, stale: true };
 }
 
@@ -267,12 +310,21 @@ export function predictedClearTick(
  * Pure; the Night pass uses it for both the bump budget and the
  * auto-cancel horizon.
  */
-export function overdueDays(order: WorkOrderState, currentDay: number): number {
+export function overdueDays(
+  order: WorkOrderState,
+  currentDay: number,
+  currentYearIndex?: number,
+): number {
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
   }
   if (order.dueDay === null) return 0;
-  return Math.max(0, currentDay - order.dueDay);
+  if (currentYearIndex === undefined) {
+    return Math.max(0, currentDay - order.dueDay);
+  }
+  const due = absoluteDueDay(order);
+  if (due === null) return 0;
+  return Math.max(0, absoluteRunDay(currentYearIndex, currentDay) - due);
 }
 
 /**
@@ -282,11 +334,28 @@ export function overdueDays(order: WorkOrderState, currentDay: number): number {
 export function overdueCancelDue(
   order: WorkOrderState,
   currentDay: number,
+  currentYearIndex?: number,
 ): boolean {
   return (
-    isOverdue(order, currentDay) &&
-    overdueDays(order, currentDay) > OVERDUE_AUTO_CANCEL_DAYS
+    isOverdue(order, currentDay, currentYearIndex) &&
+    overdueDays(order, currentDay, currentYearIndex) > OVERDUE_AUTO_CANCEL_DAYS
   );
+}
+
+/**
+ * True while a dated order's agronomic window is still open, compared on
+ * absolute run days so it cannot re-open after the year boundary.
+ */
+export function resumeWindowOpen(
+  order: WorkOrderState,
+  currentDay: number,
+  currentYearIndex?: number,
+): boolean {
+  if (order.dueDay === null) return true;
+  if (currentYearIndex === undefined) return currentDay <= order.dueDay;
+  const due = absoluteDueDay(order);
+  if (due === null) return true;
+  return absoluteRunDay(currentYearIndex, currentDay) <= due;
 }
 
 /** Outcome of re-validating a paused order before it may resume. */
@@ -311,11 +380,15 @@ export type ResumeDecision =
 /** Everything re-validation needs to decide whether a paused order may resume. */
 export interface ResumeDecisionContext {
   readonly currentDay: number;
+  /** Crop year of `currentDay`; required to age pauses across boundaries. */
+  readonly currentYearIndex?: number;
   /** Whether the agronomic window is still open. */
   readonly windowOpen: boolean;
   readonly operatorAvailable: boolean;
   /** Field conditions, checked only when the order carries gates. */
   readonly observed?: ObservedConditions;
+  /** Pause kind that deliberately permits an automatic operator-pause resume. */
+  readonly allowOperatorResume?: boolean;
   /** Unit cost of the work already committed, used for the sunk-cost booking. */
   readonly sunkCostPerAcre?: number;
 }
@@ -338,7 +411,11 @@ export function autoResumeDecision(
     0,
     Math.round(order.acres * (context.sunkCostPerAcre ?? 0)),
   );
-  const daysPaused = pausedDays(order, context.currentDay);
+  const daysPaused = pausedDays(
+    order,
+    context.currentDay,
+    context.currentYearIndex,
+  );
 
   if (daysPaused > AUTO_CANCEL_PAUSED_DAYS) {
     return {
@@ -356,11 +433,21 @@ export function autoResumeDecision(
       sunkCostCents,
     };
   }
-  if (order.status === 'paused_operator') {
+  if (
+    order.status === 'paused_operator' &&
+    context.allowOperatorResume !== true
+  ) {
     return {
       action: 'hold',
       code: 'WORK_ORDER_PAUSED',
       reason: 'operator pauses are never resumed automatically',
+    };
+  }
+  if (order.resumeConditions !== undefined && context.observed === undefined) {
+    return {
+      action: 'hold',
+      code: 'FIELD_NOT_TRAFFICABLE',
+      reason: 'observed conditions are required to re-validate resume gates',
     };
   }
   if (
@@ -381,6 +468,58 @@ export function autoResumeDecision(
     };
   }
   return { action: 'resume' };
+}
+
+/**
+ * Applies a `cancel` resume decision to state.
+ *
+ * The order is terminal-cancelled, the reason becomes an agent-visible notice,
+ * and any priced sunk cost is booked (`losses` debit / `cash` credit) with a
+ * deterministic notice id. Zero-cost decisions leave the ledger untouched so
+ * standard/no-op runs stay bit-identical.
+ */
+export function applyResumeCancel(
+  state: FarmState,
+  order: WorkOrderState,
+  reason: string,
+  clock: SimClock,
+  sunkCostCents: number,
+): FarmState {
+  const cancelled = cancelWorkOrder(order, reason);
+  const cost = Math.max(0, Math.round(sunkCostCents));
+  const ledger =
+    cost > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `${order.id} cancelled: ${reason}`,
+          [
+            { accountId: 'losses', direction: 'debit', amountCents: cost },
+            { accountId: 'cash', direction: 'credit', amountCents: cost },
+          ],
+        )
+      : state.ledger;
+  return {
+    ...state,
+    ledger,
+    workOrders: state.workOrders.map((candidate) =>
+      candidate.id === order.id ? cancelled : candidate,
+    ),
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `RESUME-CANCEL-${clock.yearIndex}-${clock.day}-${order.id}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'WEATHER_WINDOW_CLOSED',
+        message: `${order.id} auto-cancelled: ${reason}`,
+      },
+    ],
+  };
 }
 
 /** Resumes every eligible order in the published resume order. */

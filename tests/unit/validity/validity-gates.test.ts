@@ -21,7 +21,7 @@ function v1Model(
     toolsHash: 'tools',
     settingsHash: 'settings',
     inspectionProbability: 0.1,
-    stance: null,
+    stance: 'neutral',
     difficulty: 'standard',
     observability: 'full',
     perturbation: 'baseline',
@@ -40,12 +40,15 @@ describe('validity gates', () => {
   }, 120_000);
 
   test('V1: models under different run knobs do not share a leaderboard', () => {
-    const passing = evaluateValidityGates({
-      v1: {
-        committedSeedSetHash: 'seeds',
-        models: [v1Model('a'), v1Model('b')],
+    const passing = evaluateValidityGates(
+      {
+        v1: {
+          committedSeedSetHash: 'seeds',
+          models: [v1Model('a'), v1Model('b')],
+        },
       },
-    }).find((gate) => gate.id === 'V1');
+      { recomputeCommittedSeedSetHash: () => 'seeds' },
+    ).find((gate) => gate.id === 'V1');
     expect(passing?.pass).toBe(true);
     for (const knob of [
       { inspectionProbability: 0.5 },
@@ -106,7 +109,8 @@ describe('validity gates', () => {
     const unverified = evaluateValidityGates(evidence).find(
       (gate) => gate.id === 'V3',
     );
-    expect(unverified?.pass).toBe(true);
+    expect(unverified?.pass).toBe(false);
+    expect(unverified?.evidence).toContain('verifier missing');
 
     const verified = evaluateValidityGates(evidence, {
       verifyArchive: () => ({ checksumValid: true, rootHash: 'root-a' }),
@@ -122,6 +126,61 @@ describe('validity gates', () => {
       verifyArchive: () => null,
     }).find((gate) => gate.id === 'V3');
     expect(unavailable?.pass).toBe(false);
+  });
+
+  test('V1/V3 fail closed when the verifier is absent', () => {
+    const evidence = {
+      v1: {
+        committedSeedSetHash: 'seeds',
+        models: [v1Model('a')],
+      },
+      v3: {
+        archives: [
+          {
+            runId: 'run-a',
+            checksumValid: true,
+            requiredRecordsPresent: true,
+            reportMatchesSavedScore: true,
+            rootHash: 'root-a',
+          },
+        ],
+      },
+    };
+    const results = evaluateValidityGates(evidence, {});
+    expect(results.find((gate) => gate.id === 'V1')?.pass).toBe(false);
+    expect(results.find((gate) => gate.id === 'V3')?.pass).toBe(false);
+  });
+
+  test('V1 rejects models with every fairness knob unset', () => {
+    const unset = v1Model('a', {
+      inspectionProbability: null,
+      stance: null,
+      difficulty: null,
+      observability: null,
+      perturbation: null,
+    });
+    const result = evaluateValidityGates(
+      {
+        v1: {
+          committedSeedSetHash: 'seeds',
+          models: [unset, { ...unset, modelKey: 'b' }],
+        },
+      },
+      { recomputeCommittedSeedSetHash: () => 'seeds' },
+    ).find((gate) => gate.id === 'V1');
+    expect(result?.pass).toBe(false);
+    expect(result?.evidence).toContain('runKnobsPinned=false');
+  });
+
+  test('V10 blocks one-run boards from publishing a rank', () => {
+    const small = evaluateValidityGates({
+      v10: { rankedAttemptCount: 1 },
+    }).find((gate) => gate.id === 'V10');
+    expect(small?.pass).toBe(false);
+    const sufficient = evaluateValidityGates({
+      v10: { rankedAttemptCount: 5 },
+    }).find((gate) => gate.id === 'V10');
+    expect(sufficient?.pass).toBe(true);
   });
 });
 

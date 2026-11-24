@@ -1,5 +1,6 @@
 /** Defines work-order lifecycle state and operations for queueing and execution. */
 
+import { absoluteRunDay } from '../../core/calendar.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
 import { rasterizePasses, workedFraction } from '../spatial/coverage.ts';
@@ -285,8 +286,14 @@ export interface WorkOrderState {
   readonly reiAcknowledgedBy?: string;
   readonly priority: number;
   readonly createdTick: number;
-  /** Absolute crop-year day the order is due; absent when undated. */
+  /** Crop-year day the order is due; absent when undated. */
   readonly dueDay: number | null;
+  /**
+   * Crop year the due day belongs to. The Night pass anchors this the first
+   * time a dated order becomes overdue, so an absolute-day comparison keeps
+   * working after the year boundary instead of resetting to day 1.
+   */
+  readonly dueYearIndex?: number | null;
   readonly status: WorkOrderStatus;
   readonly progressPct: number;
   readonly totalDistanceKm: number;
@@ -326,6 +333,7 @@ export interface CreateWorkOrderInput {
   readonly domain?: WorkOrderDomain;
   readonly priority?: number;
   readonly dueDay?: number | null;
+  readonly dueYearIndex?: number | null;
   readonly createdTick: number;
   readonly machineId?: string | null;
   readonly operatorId?: string | null;
@@ -421,6 +429,9 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     operatorId: input.operatorId ?? null,
     priority: input.priority ?? 0,
     dueDay: input.dueDay ?? null,
+    ...(input.dueYearIndex === undefined
+      ? {}
+      : { dueYearIndex: input.dueYearIndex }),
     createdTick: input.createdTick,
     status: 'proposed',
     progressPct: 0,
@@ -842,7 +853,7 @@ export function advanceWorkOrder(
       lastProgressTick: tick,
       lastProgressHours: hours,
     };
-    return progressPct >= 100 ? completeWorkOrder(next) : next;
+    return isOrderCoverageComplete(next) ? completeWorkOrder(next) : next;
   }
   let remainingAcres = hours * order.areaRateAcH;
   if (!(remainingAcres > 0)) {
@@ -859,7 +870,6 @@ export function advanceWorkOrder(
   let doneAcres = order.coverage.doneAcres;
   const orderRemaining = Math.max(0, order.acres - doneAcres);
   remainingAcres = Math.min(remainingAcres, orderRemaining);
-  const applied = remainingAcres;
   for (const zone of zones) {
     if (remainingAcres <= 0) break;
     const done = (zoneProgress[zone.id] ?? 0) / 100;
@@ -873,7 +883,6 @@ export function advanceWorkOrder(
       (zoneProgress[zone.id] ?? 0) + (fill / zone.acres) * 100,
     );
   }
-  void applied;
   // Snap float residue at the boundary so a fully-worked order completes
   // exactly like the legacy path (1-zone ≡ legacy).
   if (order.acres - doneAcres < 1e-9) {
@@ -897,7 +906,15 @@ export function advanceWorkOrder(
     // Sanity: mask-implied acres must track acres-exact progress within
     // one cell of quantization; acres math stays authoritative either way.
     const impliedAcres = workedFraction(mask) * order.acres;
-    void impliedAcres;
+    const cellAcres = (grid.cellM * grid.cellM) / ACRES_TO_SQM;
+    const tolerance = Math.max(cellAcres * 4, order.acres * 0.01);
+    if (Math.abs(impliedAcres - doneAcres) > tolerance) {
+      noteMaskFallback(
+        order.id,
+        `mask ${impliedAcres.toFixed(3)} acres disagrees with ${doneAcres.toFixed(3)} worked acres`,
+        onNote,
+      );
+    }
     const encoded = encodeMaskRuns(grid, mask);
     if (encoded.length > WORK_ORDER_MASK_RUN_CAP) {
       noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote);
@@ -931,7 +948,7 @@ export function advanceWorkOrder(
     lastProgressHours: hours,
   };
   assertCoverageInvariants(next);
-  return progressPct >= 100 ? completeWorkOrder(next) : next;
+  return isOrderCoverageComplete(next) ? completeWorkOrder(next) : next;
 }
 
 /** Coverage grid columns (per-mille bands per zone row). */
@@ -1027,7 +1044,7 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
   ) {
     throw new RangeError('coverage doneAcres must be within [0, orderAcres]');
   }
-  const derived = (doneAcres / order.acres) * 100;
+  const derived = derivedProgressPct(order);
   if (Math.abs(derived - order.progressPct) > 1e-6 && order.acres > 0) {
     throw new RangeError('progressPct must equal doneAcres/orderAcres*100');
   }
@@ -1159,24 +1176,46 @@ const TERMINAL_ORDER_STATUSES: ReadonlySet<WorkOrderStatus> = new Set([
   'failed',
 ]);
 
+/**
+ * Absolute zero-based run day of an order's due date, when dated.
+ *
+ * An unanchored due date is treated as belonging to crop year 0, which is the
+ * legacy behaviour; the Night pass anchors `dueYearIndex` the first time the
+ * order is observed overdue.
+ */
+export function absoluteDueDay(order: WorkOrderState): number | null {
+  if (order.dueDay === null) return null;
+  return absoluteRunDay(order.dueYearIndex ?? 0, order.dueDay);
+}
+
 /** True when a dated order is past due and still unfinished. */
-export function isOverdue(order: WorkOrderState, currentDay: number): boolean {
+export function isOverdue(
+  order: WorkOrderState,
+  currentDay: number,
+  currentYearIndex?: number,
+): boolean {
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
   }
-  return (
-    order.dueDay !== null &&
-    currentDay > order.dueDay &&
-    !TERMINAL_ORDER_STATUSES.has(order.status)
-  );
+  if (order.dueDay === null) return false;
+  const overdue =
+    currentYearIndex === undefined
+      ? currentDay > order.dueDay
+      : absoluteRunDay(currentYearIndex, currentDay) >
+        (absoluteDueDay(order) as number);
+  return overdue && !TERMINAL_ORDER_STATUSES.has(order.status);
 }
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
 /**
- * Preempts lower-priority active orders holding the incoming order's
- * machine: preempted orders pause with the machine released for immediate
- * reassignment and are marked stale, so resuming them follows the same
- * free-machine path as hold expiry. Operator pauses never auto-resume.
+ * Preempts lower-priority active orders holding the incoming order's machine.
+ *
+ * The displaced order returns to the deterministic queue with its bindings
+ * released and a reason note. `selectNextQueuedOrder` rebinds it to the next
+ * free machine/operator once the urgent order clears, so preemption defers
+ * work instead of destroying it. No paused state is used here: paused orders
+ * need an explicit resume, which is exactly the path that used to strand
+ * preempted work forever.
  */
 export function preemptForHigherPriority(
   orders: readonly WorkOrderState[],
@@ -1203,13 +1242,10 @@ export function preemptForHigherPriority(
     }
     preemptedIds.push(order.id);
     return {
-      ...order,
-      status: 'paused_operator' as const,
-      pausedReason: `preempted by higher-priority order ${incoming.id}`,
-      pausedDay: currentDay,
-      pausedYearIndex: currentYearIndex,
-      machineId: null,
-      operatorId: null,
+      ...queueWorkOrder(
+        order,
+        `preempted by higher-priority order ${incoming.id} (day ${currentYearIndex}:${currentDay})`,
+      ),
       stale: true,
     };
   });

@@ -20,7 +20,6 @@ import {
   combineRotorLossPct,
   crackedGrainDockPct,
   dayOrdinal,
-  defaultFuelCapacityL,
   FUEL_TANK_RESERVE_L,
   fullConditionValueCents,
   isFreezingSeason,
@@ -61,6 +60,20 @@ export interface MachineryEquipmentView {
 /** Structured machinery system options exchanged between machinery system callers. */
 export interface MachinerySystemOptions {
   readonly equipment?: MachineryEquipmentView;
+}
+
+/**
+ * Catalog equipment view published by the machinery system factory. Cost
+ * posting runs in an earlier tick system that has no catalog of its own, so
+ * the shared burn helper reads the same rates the tank draw uses.
+ */
+let activeEquipmentView: MachineryEquipmentView | undefined;
+
+/** Publishes the active catalog equipment view for shared fuel accounting. */
+function registerEquipmentView(
+  equipment: MachineryEquipmentView | undefined,
+): void {
+  activeEquipmentView = equipment;
 }
 
 /** Fallback burn rates (L/h) by equipment kind when the catalog is silent. */
@@ -127,6 +140,7 @@ function workWeatherContext(
 export function createMachinerySystem(
   options: MachinerySystemOptions = {},
 ): TickSystem {
+  registerEquipmentView(options.equipment);
   return {
     name: 'machinery',
     run: (state, context) => {
@@ -386,23 +400,61 @@ function fuelRateLPerHour(
   return 12;
 }
 
-/** Capacity for a machine tank: catalog litres, else a kind fallback. */
+/**
+ * Capacity for a machine tank, in catalogue litres.
+ *
+ * The catalogue marks implements that burn through a tractor with a null
+ * capacity; those stay out of the on-board fuel regime. A kind-based default
+ * must not manufacture a tank for them.
+ */
 export function fuelCapacityFor(
   equipmentId: string | undefined,
   equipment: MachineryEquipmentView | undefined,
 ): number | null {
   const catalog = equipment?.machines.find((item) => item.id === equipmentId);
-  if (catalog !== undefined) {
-    if (
-      catalog.fuel_capacity_l !== undefined &&
-      catalog.fuel_capacity_l !== null
-    ) {
-      return catalog.fuel_capacity_l;
-    }
-    if (catalog.kind === 'header' || catalog.kind === 'tillage') return null;
-    return defaultFuelCapacityL(catalog.kind);
-  }
-  return null;
+  return catalog?.fuel_capacity_l ?? null;
+}
+
+/** Structured input for the shared work-order fuel-burn calculation. */
+export interface WorkOrderBurnInput {
+  readonly state: FarmState;
+  readonly machineId: string | null;
+  readonly operation: string;
+  readonly hours: number;
+  readonly clock: SimClock;
+  readonly fieldId?: string | null;
+  readonly seed?: string;
+  readonly equipment?: MachineryEquipmentView;
+  readonly trafficOverride?: boolean;
+}
+
+/**
+ * Litres burned by a progressed work order, priced nowhere but shared with
+ * the machinery tick's tank draw so fuel cost and physical burn agree.
+ */
+export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
+  const { state, machineId, operation, hours, clock } = input;
+  if (machineId === null || !Number.isFinite(hours) || hours <= 0) return 0;
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (machine === undefined || machine.outOfService === true) return 0;
+  const weather = workWeatherContext(
+    state,
+    input.seed ?? 'farmbench',
+    clock,
+    input.fieldId ?? null,
+    input.trafficOverride ?? false,
+  );
+  const uplift = Math.min(
+    1,
+    regimeFuelUplift(machine, operation, clock) + terrainFuelUplift(weather),
+  );
+  return machineFuelBurnL(
+    hours,
+    fuelRateLPerHour(machine, input.equipment ?? activeEquipmentView),
+    uplift,
+  );
 }
 
 /** Whether the farm holds a spare-parts lot for the dealer queue. */

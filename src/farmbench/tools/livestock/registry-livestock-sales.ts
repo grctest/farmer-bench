@@ -1,5 +1,6 @@
 /** Livestock acquisition and product-sale handlers (split from registry-livestock for file-size limits). */
 
+import { createId, nextSequenceNumber } from '../../core/ids.ts';
 import {
   buyerChannelGate,
   buyerStandingPremiumPct,
@@ -1156,7 +1157,7 @@ export function buyLivestock(
         : herd,
     );
   } else {
-    herdId = `H-${String(state.livestock.length + 1).padStart(3, '0')}`;
+    herdId = createId('herd', nextSequenceNumber('herd', state.livestock));
     const newHerd = {
       id: herdId,
       speciesId,

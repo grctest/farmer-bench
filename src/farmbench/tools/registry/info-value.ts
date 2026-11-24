@@ -5,6 +5,7 @@ import { infoDate } from '../../engine/info-state.ts';
 import { activeSubscriptions } from '../../engine/info-subscriptions.ts';
 import { forecastCalibrationReport } from '../../engine/marketing-plan.ts';
 import { stripTrialEstimate } from '../../engine/strip-trials.ts';
+import { forecastIntervalCoverage } from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -104,11 +105,18 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
             trialEstimates: (info.stripTrials ?? []).map((trial) =>
               stripTrialEstimate(trial, state.clock, seed),
             ),
-            forecastCalibration: forecastCalibrationReport(
-              info.forecastSubmissions,
-              state.clock,
-              seed,
-            ),
+            forecastCalibration: {
+              ...forecastCalibrationReport(
+                info.forecastSubmissions,
+                state.clock,
+                seed,
+              ),
+              intervalCoverage: forecastIntervalCoverage(
+                info.forecastSubmissions,
+                state.clock,
+                seed,
+              ),
+            },
           },
         };
       },

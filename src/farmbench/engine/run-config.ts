@@ -296,6 +296,30 @@ export function resolveRunConfig(
   };
 }
 
+/**
+ * True when a resolved config only restates canonical standard defaults.
+ * Such a config must not be stamped onto hashed farm state: an explicitly
+ * selected standard run has to stay bit-identical to the default opening.
+ */
+export function isCanonicalStandardConfig(config: RunConfigState): boolean {
+  const canonicalProfiles = new Set([
+    'difficulty:standard',
+    'observability:full',
+  ]);
+  return (
+    config.rulesetId === 'standard' &&
+    (config.difficulty ?? 'standard') === 'standard' &&
+    (config.observability ?? 'full') === 'full' &&
+    config.perturbationProfile === undefined &&
+    config.spatial?.cellM === 10 &&
+    config.spatial?.zonesEnabled === false &&
+    config.spatial?.gridEnabled === false &&
+    (config.livestock?.detail ?? 'herd') === 'herd' &&
+    (config.profileIds ?? []).every((id) => canonicalProfiles.has(id)) &&
+    (config.shockFrequencyMultiplier ?? 1) === 1
+  );
+}
+
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */
 export function shockFrequencyMultiplierFor(
   config: RunConfigState | undefined,

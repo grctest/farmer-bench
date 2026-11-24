@@ -1,5 +1,8 @@
 /** Runs deterministic farm years, or delegates `--driver ai` to a model season. */
 
+import { sha256HexUtf8 } from '../../core/canonical.ts';
+import { clockAtTick } from '../../engine/clock.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { createLogger } from '../../logging.ts';
 import {
   type FarmBenchEnvironment,
@@ -72,6 +75,94 @@ const RUN_SPECS = [
     '--livestock-detail must be one of herd, cohort, individual.',
   ),
 ];
+
+/** Deterministic run id for a scored CLI driver invocation. */
+function scoredRunId(driver: string, seed: string): string {
+  const label = `${driver}-${seed}`
+    .replace(/[^A-Za-z0-9_-]/g, '-')
+    .slice(0, 80);
+  return `${label}-${sha256HexUtf8(`${driver}\0${seed}`).slice(0, 8)}`;
+}
+
+/**
+ * Persists a scored run through the normal run-store/manifest/archive path.
+ *
+ * This is a side effect only: the CLI result envelope printed by `runRunCommand`
+ * is never modified, and a storage failure cannot change the run's exit status.
+ */
+async function persistScoredRun(
+  driver: string,
+  seed: string,
+  result: {
+    readonly ticks: number;
+    readonly score?: import('../../engine/scoring.ts').FarmScoreBreakdown;
+    readonly finalState?: FarmState;
+  },
+  environment: FarmBenchEnvironment,
+  runConfig: {
+    readonly rulesetId?: import('../../engine/state/types.ts').RulesetId;
+    readonly spatial?: Partial<
+      import('../../engine/state/types.ts').SpatialConfig
+    >;
+  },
+): Promise<void> {
+  const settings = loadSettings(environment);
+  const { createRun } = await import('../../engine/facade.ts');
+  const { createManagedRun } = await import('../../persistence/run-manager.ts');
+  const { writeRunManifest } = await import(
+    '../../persistence/run-manifest.ts'
+  );
+  const { writeRunArchiveManifest } = await import(
+    '../../persistence/archive.ts'
+  );
+  const opening = await createRun({
+    seed,
+    ...(runConfig.rulesetId === undefined
+      ? {}
+      : { rulesetId: runConfig.rulesetId }),
+    ...(runConfig.spatial === undefined ? {} : { spatial: runConfig.spatial }),
+  });
+  const runId = scoredRunId(driver, seed);
+  const opened = await createManagedRun(
+    { dataDir: settings.dataDir },
+    {
+      provider: 'scripted',
+      modelKey: 'local',
+      runId,
+      seed,
+      catalogHash: opening.catalogHash,
+      state: opening.state,
+    },
+  );
+  try {
+    opened.store.writeSnapshot(runId, opening.state);
+    const terminalClock = clockAtTick(result.ticks);
+    const terminalState = result.finalState ?? {
+      ...opening.state,
+      clock: terminalClock,
+    };
+    opened.store.commitPhase(
+      runId,
+      terminalClock.day,
+      terminalClock.phase,
+      result.ticks,
+      { kind: 'scored_run_completion' },
+      terminalState,
+    );
+    if (result.score !== undefined) {
+      opened.store.scoreRunAtStop(runId, result.score.outcome);
+    }
+    await writeRunManifest(
+      opened.directory,
+      runId,
+      terminalState,
+      opening.catalogHash,
+    );
+    await writeRunArchiveManifest(opened.directory, runId);
+  } finally {
+    await opened.close();
+  }
+}
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
 /** Runs deterministic farm years, or a one-attempt model season for `ai`. */
@@ -226,6 +317,31 @@ export async function runRunCommand(
               : { livestockDetail: livestockDetailId }),
           });
     logger.log('info', 'run completed', { tool: driver });
+    if (driver === 'scripted_farm_year') {
+      try {
+        await persistScoredRun(
+          driver,
+          seed,
+          {
+            ticks: 'ticks' in result ? result.ticks : result.steps,
+            ...('score' in result ? { score: result.score } : {}),
+            ...('finalState' in result && result.finalState !== undefined
+              ? { finalState: result.finalState as FarmState }
+              : {}),
+          },
+          environment,
+          {
+            ...(rulesetId === undefined ? {} : { rulesetId }),
+            ...(spatial === undefined ? {} : { spatial }),
+          },
+        );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'unknown error';
+        logger.log('warn', `scored run persistence failed: ${reason}`, {
+          tool: driver,
+        });
+      }
+    }
     writeOutput(
       JSON.stringify(
         provenance === undefined

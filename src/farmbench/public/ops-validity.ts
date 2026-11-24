@@ -39,6 +39,7 @@ export type {
   ValidityGateId,
   ValidityGateResult,
   ValidityReleaseReport,
+  ValidityVerifiers,
 } from '../validity/gates.ts';
 export {
   evaluateValidityGates,

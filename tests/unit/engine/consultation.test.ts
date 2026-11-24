@@ -186,6 +186,21 @@ describe('professional consultations', () => {
     expect(() => assertStateInvariants(invalid)).toThrow();
   });
 
+  test('a specialist rejects topics outside their scope', async () => {
+    const state = await base();
+    const mismatched = requestConsultation(
+      state,
+      'vet',
+      'finance',
+      'A sufficiently detailed brief about the balance sheet',
+      state.clock,
+    );
+    expect(mismatched.ok).toBe(false);
+    if (mismatched.ok) throw new TypeError('expected scope rejection');
+    expect(mismatched.code).toBe('VALIDATION_ERROR');
+    expect(consultationsFor(mismatched.state)).toHaveLength(0);
+  });
+
   test('consultation tools are reachable through the dispatcher', async () => {
     const run = await createRun({ seed: 'consultation-tools' });
     const session = createSession(run);

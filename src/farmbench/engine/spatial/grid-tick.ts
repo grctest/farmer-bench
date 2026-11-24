@@ -37,13 +37,16 @@
  * - LOD: `decideLOD` guards before alloc; a downgrade ALWAYS appends a
  *   `GRID_LOD_DOWNGRADE` notice (visible in the Morning briefing via
  *   `buildObservation`), never silent.
- * - Roll-up cache (§H/H1): dirty-chunk writes bump the global roll-up
- *   cache via `markRollupDirty` so §H readers recompute once, then hit.
+ * - Roll-up cache (§H/H1): dirty-chunk writes bump this world's scoped
+ *   roll-up cache via `markRollupDirty`; zone commits invalidate every live
+ *   world cache, so §H readers recompute once, then hit without cross-run
+ *   staleness.
  */
 
 import { TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { recordFallbackWarning } from '../../core/fallback-warnings.ts';
 import type { SimClock } from '../clock.ts';
+import { fieldRollupCropId, type ZoneWithCrop } from '../crop-zones.ts';
 import { isEventActive } from '../events.ts';
 import {
   cropNutrientYieldScale,
@@ -58,11 +61,12 @@ import {
   weatherForRunDay,
 } from '../weather.ts';
 import {
-  CHUNK_CELLS,
   cellsOfChunk,
   chunkCellRange,
+  createGridRef,
   DirtyChunks,
   type GridRef,
+  gridGeometryFor,
   hashCells,
 } from './grid.ts';
 import { type GridSnapshot, restoreGrid, snapshotGrid } from './io.ts';
@@ -78,6 +82,7 @@ import {
   allocFieldGrid,
   type FieldGrid,
   fieldMean,
+  gridMemoryBytes,
   LAYER_NAMES,
   type LayerName,
   QUALITY_CHANNELS,
@@ -160,6 +165,74 @@ export interface GridFieldStats {
   readonly checksum: string;
 }
 
+/** Closed quality truth for one field, consumed by scoring and settlement. */
+export interface GridQualityField {
+  readonly qDay: number;
+  readonly qDayByZone: Readonly<Record<string, number>>;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly checksum: string;
+}
+
+/** Canonical state seam carrying grid quality into scoring/settlement. */
+export interface GridQualityState {
+  readonly fields: Readonly<Record<string, GridQualityField>>;
+}
+
+declare module '../state/types.ts' {
+  interface ExtendedFarmSystems {
+    readonly gridQuality?: GridQualityState;
+  }
+}
+
+/**
+ * Grid closes have to reach the canonical scoring path; the diagnostic
+ * `lastGridTickStats()` array alone never affects NAV. The seam is only
+ * written by grid-enabled runs (never by `standard`).
+ */
+export function gridQualityFactorFor(
+  state: FarmState,
+  fieldId: string,
+  zoneId?: string,
+): number {
+  const fieldQuality = state.gridQuality?.fields[fieldId];
+  if (fieldQuality === undefined) return 1;
+  const value =
+    zoneId === undefined
+      ? fieldQuality.qDay
+      : (fieldQuality.qDayByZone[zoneId] ?? fieldQuality.qDay);
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Live checksum over every raster in a world (or the shared default). Any
+ * per-cell divergence changes it; callers can compare across sessions to
+ * prove that zone commits / tick writes landed in the right world.
+ */
+export function gridLiveChecksum(world?: GridWorld): string {
+  const store = resolveStore(world);
+  const keys = [...store.keys()].sort();
+  let hash = 0x811c9dc5;
+  for (const key of keys) {
+    const entry = store.get(key);
+    // Hash live bytes, not the nightly cached checksum: a dropped zone write
+    // must change this value immediately.
+    const live =
+      entry === undefined
+        ? ''
+        : hashCells(
+            entry.field.grid,
+            LAYER_NAMES.map((name) => entry.field.layers[name]),
+          );
+    for (const character of `${key}:${live}`) {
+      hash ^= character.charCodeAt(0);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 /** Last tick's per-field stats (diagnostics; reset with the store). */
 let lastStats: readonly GridFieldStats[] = [];
 
@@ -238,10 +311,11 @@ function allocSoilsForField(field: FarmState['fields'][number]): AllocSoils {
 
 /**
  * V1 zone -> cell-range strips (rectangles, full-width horizontal bands in
- * zone order, acres-proportional). The last zone takes the remainder rows;
- * leftover rows when zone acres < field acres are headland (unworked,
- * excluded from every strip). A zone squeezed to zero rows contributes no
- * cells (neutral in roll-ups).
+ * zone order). Rows are apportioned by acreage with largest-remainder
+ * rounding, so no zone (including the last) can absorb another zone's rows
+ * or the headland. Remainder rows for a partially zoned field stay
+ * unassigned (headland) at the tail; a zone rounded to zero rows contributes
+ * no cells (neutral in roll-ups).
  */
 export function zoneStripsForField(
   field: FieldGrid,
@@ -250,29 +324,47 @@ export function zoneStripsForField(
 ): Readonly<Record<string, readonly ZoneStrip[]>> {
   const out: Record<string, readonly ZoneStrip[]> = {};
   if (!(fieldAcres > 0)) throw new RangeError('field acres must be positive');
+  const weights = zones.map((zone) =>
+    Number.isFinite(zone.acres)
+      ? Math.max(0, Math.min(fieldAcres, zone.acres))
+      : 0,
+  );
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  const usableRows =
+    weightTotal <= 0
+      ? 0
+      : Math.min(
+          field.grid.rows,
+          Math.floor((field.grid.rows * weightTotal) / fieldAcres),
+        );
+  const exact = weights.map((weight) =>
+    weightTotal > 0 ? (usableRows * weight) / weightTotal : 0,
+  );
+  const allocation = exact.map((value) => Math.floor(value));
+  let remainder =
+    usableRows - allocation.reduce((sum, value) => sum + value, 0);
+  const byRemainder = zones
+    .map((_, index) => index)
+    .filter((index) => (weights[index] ?? 0) > 0)
+    .sort((left, right) => {
+      const leftFraction = (exact[left] ?? 0) - (allocation[left] ?? 0);
+      const rightFraction = (exact[right] ?? 0) - (allocation[right] ?? 0);
+      return rightFraction - leftFraction || left - right;
+    });
+  for (const index of byRemainder) {
+    if (remainder <= 0) break;
+    allocation[index] = (allocation[index] ?? 0) + 1;
+    remainder -= 1;
+  }
   let row = 0;
   for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
     const zone = zones[zoneIndex];
     if (zone === undefined) continue;
-    const isLast = zoneIndex === zones.length - 1;
-    const share = Math.max(0, Math.min(1, zone.acres / fieldAcres));
-    const rows = isLast
-      ? Math.max(0, field.grid.rows - row)
-      : Math.min(
-          field.grid.rows - row,
-          Math.max(0, Math.floor(field.grid.rows * share)),
-        );
+    const rows = allocation[zoneIndex] ?? 0;
     out[zone.id] =
       rows <= 0
         ? []
-        : [
-            {
-              startRow: row,
-              startCol: 0,
-              rows,
-              cols: field.grid.cols,
-            },
-          ];
+        : [{ startRow: row, startCol: 0, rows, cols: field.grid.cols }];
     row += rows;
   }
   return out;
@@ -297,11 +389,10 @@ export function ensureFieldGrid(input: {
 }): GridFieldEntry {
   const maxGridMB = input.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const key = storeKey(input.seed, input.fieldId);
-  const base1mCells =
-    Math.max(1, Math.ceil(input.widthM / 1)) *
-    Math.max(1, Math.ceil(input.lengthM / 1));
+  const geometry1m = gridGeometryFor(input.widthM, input.lengthM, 1);
+  const base1mCells = geometry1m.cells;
   const estCellsFor = (cellM: 1 | 5 | 10): number =>
-    Math.max(1, Math.floor(base1mCells / (cellM * cellM)));
+    gridGeometryFor(input.widthM, input.lengthM, cellM).cells;
   const decision = decideLOD({
     base1mCells,
     layers: GRID_ESTIMATE_LAYERS,
@@ -313,7 +404,9 @@ export function ensureFieldGrid(input: {
   if (
     existing !== undefined &&
     existing.cellM === decision.cellM &&
-    existing.field.grid.cells === estCellsFor(decision.cellM)
+    existing.field.grid.cells === estCellsFor(decision.cellM) &&
+    gridMemoryMBForEstimate(existing.field.grid.cells, existing.field) <=
+      maxGridMB
   ) {
     return existing;
   }
@@ -368,9 +461,53 @@ function refreshChecksum(entry: GridFieldEntry): string {
   return checksum;
 }
 
-/** A field is cropped when it carries a live (non-failed) stand. */
+/**
+ * The crop driving this field's grid truth: a live field stand or, for
+ * zone-planted realism fields, the first live zone stand (zones are ordered
+ * and stable). Mixed-zone crops use their shared rollup crop id when present;
+ * per-zone demand divergence is deferred, but Night close must still run for
+ * every zone-planted field.
+ */
+function activeCropForField(field: FarmState['fields'][number]): {
+  readonly cropId: string;
+  readonly baseTempC: number;
+  readonly yieldPotentialPerAcre: number;
+  readonly yieldUnit: string;
+} | null {
+  const stand = field.cropStand;
+  if (stand !== undefined && stand.stage !== 'failed') {
+    return {
+      cropId: stand.cropId,
+      baseTempC: stand.baseTempC,
+      yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
+      yieldUnit: stand.yieldUnit,
+    };
+  }
+  const zones = (field.zones ?? []) as readonly ZoneWithCrop[];
+  for (const zone of zones) {
+    const zoneStand = zone.cropStand;
+    if (zoneStand === undefined || zoneStand.stage === 'failed') continue;
+    return {
+      cropId: zoneStand.cropId,
+      baseTempC: zoneStand.baseTempC ?? 10,
+      yieldPotentialPerAcre: zoneStand.yieldPotentialPerAcre ?? 100,
+      yieldUnit: zoneStand.yieldUnit ?? 'bu',
+    };
+  }
+  const rollupCropId = fieldRollupCropId(zones);
+  return rollupCropId === null
+    ? null
+    : {
+        cropId: rollupCropId,
+        baseTempC: 10,
+        yieldPotentialPerAcre: 100,
+        yieldUnit: 'bu',
+      };
+}
+
+/** A field is cropped when it carries a live field or zone-planted stand. */
 function isCroppedField(field: FarmState['fields'][number]): boolean {
-  return field.cropStand !== undefined && field.cropStand.stage !== 'failed';
+  return activeCropForField(field) !== null;
 }
 
 /**
@@ -687,6 +824,9 @@ export function applyGridTickToState(
   });
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
+  const qualityFields: Record<string, GridQualityField> = {
+    ...(state.gridQuality?.fields ?? {}),
+  };
   for (const field of state.fields) {
     if (field.gridRef === undefined || field.zones === undefined) continue;
     const cellM = field.gridRef.cellM;
@@ -735,6 +875,13 @@ export function applyGridTickToState(
           day: clock.day,
         };
         refreshChecksum(entry);
+        qualityFields[field.id] = {
+          qDay: closed.fieldQDay,
+          qDayByZone: closed.qDayByZone,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          checksum: entry.checksum,
+        };
         stats.push({
           fieldId: field.id,
           cellM: entry.cellM,
@@ -778,14 +925,14 @@ export function applyGridTickToState(
       entry.dirty.markAll();
     }
     if (entry.dirty.dirtyCount > 0) {
-      const stand = field.cropStand;
+      const activeCrop = activeCropForField(field);
       const totals =
-        stand === undefined
+        activeCrop === null
           ? null
           : nutrientTotalsForStand(
-              stand.cropId,
-              stand.yieldPotentialPerAcre,
-              stand.yieldUnit,
+              activeCrop.cropId,
+              activeCrop.yieldPotentialPerAcre,
+              activeCrop.yieldUnit,
             );
       updateDirtyChunks({
         entry,
@@ -798,8 +945,8 @@ export function applyGridTickToState(
         windMs: local.windMs,
         hailActive: isEventActive(state.events, 'hail', clock.ticks),
         fieldId: field.id,
-        cropId: stand?.cropId ?? null,
-        baseTempC: stand?.baseTempC ?? 10,
+        cropId: activeCrop?.cropId ?? null,
+        baseTempC: activeCrop?.baseTempC ?? 10,
         ...(options.world === undefined ? {} : { world: options.world }),
         totals,
       });
@@ -824,8 +971,9 @@ export function applyGridTickToState(
     });
   }
   lastStats = stats;
-  if (notices.length === 0) return state;
-  return { ...state, notices: [...state.notices, ...notices] };
+  const gridQuality: GridQualityState = { fields: qualityFields };
+  if (notices.length === 0) return { ...state, gridQuality };
+  return { ...state, notices: [...state.notices, ...notices], gridQuality };
 }
 
 /** Full-season nutrient totals for a stand (null: no demand profile). */
@@ -888,8 +1036,16 @@ export function gridMoistureMean(
   return fieldMean(entry.field, 'moistureMm');
 }
 
-/** Estimated live memory for one field grid in MB (LOD input parity). */
-export function gridMemoryMBForEstimate(cells: number): number {
+/**
+ * Estimated live memory for one field grid in MB (LOD input parity). With a
+ * resident `FieldGrid`, the exact SoA byte count is used instead of the layer
+ * estimate so the LOD guard can verify an already-allocated grid.
+ */
+export function gridMemoryMBForEstimate(
+  cells: number,
+  field?: FieldGrid,
+): number {
+  if (field !== undefined) return gridMemoryBytes(field) / 1_048_576;
   return estimateGridMB(cells, GRID_ESTIMATE_LAYERS);
 }
 
@@ -903,6 +1059,9 @@ export function gridMemoryMBForEstimate(cells: number): number {
 export interface GridTickSnapshot extends GridSnapshot {
   readonly thermalUnweighted: number[];
   readonly thermalCount: number[];
+  /** Persistence wire format: per-layer dirty-chunk deltas beside the base. */
+  readonly kind?: 'grid-chunk-delta-v1';
+  readonly deltas?: readonly GridChunkDelta[];
 }
 
 /** Snapshot record plus the seed needed to restore it into a run world. */
@@ -997,7 +1156,39 @@ export interface GridChunkDelta {
   readonly delta: GridDelta;
 }
 
-/** Encodes the dirty grid-chunk slices of one layer (sorted, deterministic). */
+/**
+ * Packs dirty chunk slices into one compact Float32 vector and runs the
+ * shared codec over that vector (one logical chunk). The shared `encodeDelta`
+ * assumes uniform chunk spans, so feeding it 2D grid chunk ids directly
+ * over-allocates (or underflows) at 5/10 m where edge chunks are short; the
+ * explicit `chunkLens` here is the authoritative geometry on restore.
+ */
+function encodeChunkSlices(
+  grid: GridRef,
+  data: Readonly<Float32Array>,
+  gridChunks: readonly number[],
+): {
+  readonly chunkLens: readonly number[];
+  readonly delta: GridDelta;
+} {
+  const chunkLens = gridChunks.map((chunkId) => {
+    const range = chunkCellRange(grid, chunkId);
+    return range.rows * range.cols;
+  });
+  const total = chunkLens.reduce((sum, len) => sum + len, 0);
+  const packed = new Float32Array(total);
+  let writeOffset = 0;
+  for (const chunkId of gridChunks) {
+    for (const cellIndex of cellsOfChunk(grid, chunkId)) {
+      packed[writeOffset++] = data[cellIndex] ?? 0;
+    }
+  }
+  const delta =
+    total === 0 ? encodeDelta(packed, [], 1) : encodeDelta(packed, [0], total);
+  return { chunkLens, delta };
+}
+
+/** Encodes the dirty grid-chunk slices of one live layer (sorted, deterministic). */
 export function encodeFieldDelta(
   seed: string,
   fieldId: string,
@@ -1007,28 +1198,52 @@ export function encodeFieldDelta(
   const entry = resolveStore(world).get(storeKey(seed, fieldId));
   if (entry === undefined) throw new RangeError(`no live grid for ${fieldId}`);
   const gridChunks = entry.dirty.dirtyList();
-  const cellsPerChunk = CHUNK_CELLS * CHUNK_CELLS;
-  const chunkLens = gridChunks.map((chunkId) => {
-    const range = chunkCellRange(entry.field.grid, chunkId);
-    return range.rows * range.cols;
-  });
-  const total = chunkLens.reduce((sum, len) => sum + len, 0);
-  const packed = new Float32Array(total);
-  let writeOffset = 0;
-  const data = entry.field.layers[layer];
-  for (const chunkId of gridChunks) {
-    for (const cellIndex of cellsOfChunk(entry.field.grid, chunkId)) {
-      packed[writeOffset++] = data[cellIndex] ?? 0;
-    }
-  }
-  const packedIds = gridChunks.map((_, chunkIndex) => chunkIndex);
-  const delta = encodeDelta(packed, packedIds, cellsPerChunk);
+  const { chunkLens, delta } = encodeChunkSlices(
+    entry.field.grid,
+    entry.field.layers[layer],
+    gridChunks,
+  );
   return {
     kind: 'grid-chunk-delta-v1',
     fieldId,
     layer,
     cells: entry.field.grid.cells,
-    cellsPerChunk,
+    cellsPerChunk: delta.chunkCells,
+    gridChunks,
+    chunkLens,
+    delta,
+  };
+}
+
+/**
+ * Same delta wire format from a persisted (full) snapshot record. Used by the
+ * persistence layer so `grid-chunk-delta-v1` is the stored representation for
+ * every dirty layer, with the base rasters retained only for clean chunks.
+ */
+export function encodeRecordFieldDelta(
+  record: GridSnapshot,
+  layer: LayerName,
+): GridChunkDelta {
+  const grid = createGridRef(
+    record.fieldId,
+    record.widthM,
+    record.heightM,
+    record.cellM as 1 | 5 | 10,
+  );
+  const dirty = new DirtyChunks(grid.chunks);
+  dirty.restore(Uint8Array.from(record.dirtyBits));
+  const gridChunks = dirty.dirtyList();
+  const data = Float32Array.from(record.layers[layer] ?? []);
+  if (data.length !== grid.cells) {
+    throw new RangeError('snapshot layer is mis-sized for delta encoding');
+  }
+  const { chunkLens, delta } = encodeChunkSlices(grid, data, gridChunks);
+  return {
+    kind: 'grid-chunk-delta-v1',
+    fieldId: record.fieldId,
+    layer,
+    cells: grid.cells,
+    cellsPerChunk: delta.chunkCells,
     gridChunks,
     chunkLens,
     delta,

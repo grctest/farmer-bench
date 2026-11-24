@@ -8,6 +8,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { lienSaleGuard } from './lender.ts';
 import { sellSpotLot } from './markets.ts';
 import type { FieldState, PerennialBlockState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -483,6 +484,10 @@ export function sellPerennialFruitLot(
     lot.quantity <= 0
   ) {
     return { ok: false, code: 'NO_SUCH_LOT' };
+  }
+  const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
+  if (!lien.allowed) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
   }
   const priceCentsPerUnit = Math.round(lot.valueCents / lot.quantity);
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {

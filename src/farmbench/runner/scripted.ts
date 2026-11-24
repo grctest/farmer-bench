@@ -159,6 +159,8 @@ export interface ScriptedRunResult {
   readonly livestockSalesRevenueCents: number;
   readonly layerHead: number;
   readonly layerHealthPct: number;
+  /** Non-enumerable terminal state for run persistence; excluded from JSON output. */
+  readonly finalState?: FarmState;
 }
 
 /** Runs a scripted whole-farm lifecycle through consecutive crop years. */
@@ -241,6 +243,9 @@ export async function runScriptedFarmYears(
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
   const rejectedCropLotIds = new Set<string>();
+  const harvestedLotRecords: Array<
+    (typeof session.run.state.inventory)[number]
+  > = [];
   const cropSaleAttempts = new Map<string, number>();
   const cropYears: string[] = [];
   const initialTicks = session.run.state.clock.ticks;
@@ -631,6 +636,15 @@ export async function runScriptedFarmYears(
       if (!morningEnd.ok) {
         throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
       }
+      for (const lot of session.run.state.inventory) {
+        if (
+          lot.harvestReport !== undefined &&
+          !existingCropLotIds.has(lot.id) &&
+          !harvestedLotRecords.some((record) => record.id === lot.id)
+        ) {
+          harvestedLotRecords.push(lot);
+        }
+      }
 
       const offFarmIncome = await invoke('record_ancillary_income', {
         rateCents: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
@@ -786,24 +800,33 @@ export async function runScriptedFarmYears(
           );
         }
       }
+      for (const lot of session.run.state.inventory) {
+        if (
+          lot.harvestReport !== undefined &&
+          !existingCropLotIds.has(lot.id) &&
+          !harvestedLotRecords.some((record) => record.id === lot.id)
+        ) {
+          harvestedLotRecords.push(lot);
+        }
+      }
     }
 
     if (bankruptcyReason(session.run.state) !== null) {
       break;
     }
 
-    const yearCropLots = session.run.state.inventory.filter(
-      (lot) =>
-        lot.productId === crop.id &&
-        lot.harvestReport !== undefined &&
-        !existingCropLotIds.has(lot.id),
+    const yearCropLots = harvestedLotRecords.filter(
+      (lot) => lot.productId === crop.id && !existingCropLotIds.has(lot.id),
     );
     if (
       !planted ||
       !harvestStarted ||
       yearCropLots.length === 0 ||
       yearCropLots.some(
-        (lot) => lot.quantity > 0 && !rejectedCropLotIds.has(lot.id),
+        (lot) =>
+          lot.quantity > 0 &&
+          !soldCropLotIds.has(lot.id) &&
+          !rejectedCropLotIds.has(lot.id),
       )
     ) {
       const finalField = session.run.state.fields.find(
@@ -840,9 +863,8 @@ export async function runScriptedFarmYears(
   }
 
   const cropRotationIds = new Set<string>(SCRIPTED_CROP_ROTATION);
-  const cropLots = session.run.state.inventory.filter(
-    (lot) =>
-      cropRotationIds.has(lot.productId) && lot.harvestReport !== undefined,
+  const cropLots = harvestedLotRecords.filter((lot) =>
+    cropRotationIds.has(lot.productId),
   );
   const harvestedCropLots = cropLots.length;
   const harvestedCropQuantity = cropLots.reduce(
@@ -857,8 +879,8 @@ export async function runScriptedFarmYears(
       ),
     0,
   );
-  const soldCropLots = cropLots.filter(
-    (lot) => soldCropLotIds.has(lot.id) && lot.quantity === 0,
+  const soldCropLots = cropLots.filter((lot) =>
+    soldCropLotIds.has(lot.id),
   ).length;
   const rejectedCropLots = cropLots.filter((lot) =>
     rejectedCropLotIds.has(lot.id),
@@ -876,7 +898,7 @@ export async function runScriptedFarmYears(
   const cleanState = sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
   const finalHash = stateHash(cleanState);
-  return {
+  const result: ScriptedRunResult = {
     seed,
     completedYears,
     cropYears,
@@ -901,6 +923,11 @@ export async function runScriptedFarmYears(
     layerHead: finalHerd.head,
     layerHealthPct: finalHerd.healthPct ?? 100,
   };
+  Object.defineProperty(result, 'finalState', {
+    value: session.run.state,
+    enumerable: false,
+  });
+  return result;
 }
 
 /** Runs one complete scripted farm year. */

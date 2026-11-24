@@ -535,6 +535,7 @@ export interface PenSpreadPlan {
     readonly distanceToWellM?: number;
     readonly distanceToHouseM?: number;
     readonly hoursToIncorporation?: number;
+    readonly workedFraction?: number;
   };
   /** True during the Dec 21–Apr 1 provisional winter ban (still books). */
   readonly winterBan: boolean;
@@ -567,6 +568,7 @@ export function penManureZoneSpread(input: {
   readonly distanceToWellM?: number;
   readonly distanceToHouseM?: number;
   readonly hoursToIncorporation?: number;
+  readonly workedFraction?: number;
 }): PenSpreadPlan {
   if (!Number.isFinite(input.storageDays) || input.storageDays <= 0) {
     throw new RangeError('storage days must be finite and positive');
@@ -600,31 +602,35 @@ export function penManureZoneSpread(input: {
   if (input.groundFrozen === true || input.groundSaturated === true) {
     warnings.push('ground_block:frozen_or_saturated_do_not_spread');
   }
+  const spreadInput: PenSpreadPlan['spreadInput'] = {
+    fieldId: input.fieldId,
+    workOrderId: input.workOrderId,
+    speciesId: input.speciesId,
+    manureKg,
+    targetZoneIds: input.targetZoneIds,
+    targetAcres: input.targetAcres,
+    fieldAcres: input.fieldAcres,
+    applicationMethod: input.applicationMethod,
+    yearIndex: input.yearIndex,
+    day: input.day,
+    ...(input.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: input.distanceToWaterM }),
+    ...(input.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: input.distanceToWellM }),
+    ...(input.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: input.distanceToHouseM }),
+    ...(input.hoursToIncorporation === undefined
+      ? {}
+      : { hoursToIncorporation: input.hoursToIncorporation }),
+    ...(input.workedFraction === undefined
+      ? {}
+      : { workedFraction: input.workedFraction }),
+  };
   return {
-    spreadInput: {
-      fieldId: input.fieldId,
-      workOrderId: input.workOrderId,
-      speciesId: input.speciesId,
-      manureKg,
-      targetZoneIds: input.targetZoneIds,
-      targetAcres: input.targetAcres,
-      fieldAcres: input.fieldAcres,
-      applicationMethod: input.applicationMethod,
-      yearIndex: input.yearIndex,
-      day: input.day,
-      ...(input.distanceToWaterM === undefined
-        ? {}
-        : { distanceToWaterM: input.distanceToWaterM }),
-      ...(input.distanceToWellM === undefined
-        ? {}
-        : { distanceToWellM: input.distanceToWellM }),
-      ...(input.distanceToHouseM === undefined
-        ? {}
-        : { distanceToHouseM: input.distanceToHouseM }),
-      ...(input.hoursToIncorporation === undefined
-        ? {}
-        : { hoursToIncorporation: input.hoursToIncorporation }),
-    },
+    spreadInput,
     winterBan,
     setbackBreach: setback.breach,
     warnings,

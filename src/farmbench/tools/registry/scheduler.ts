@@ -13,22 +13,27 @@ import {
   capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   overheadReserveHoursForState,
+  ownerHoursForState,
   phaseCapacity,
   resolveOverheadReserveHours,
   schedulableCrewSlots,
 } from '../../engine/scheduler/capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
+  applyResumeCancel,
   autoResumeDecision,
   clearResumeConditions,
   createResumeTelemetry,
   isPaused,
   predictedClearTick,
+  recordPriorityOverride,
   recordResume,
   reorderWorkOrder,
+  resumeWindowOpen,
   setResumeConditions,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
+import { observedConditionsForOrder } from '../../engine/scheduler/index.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import {
   activateWorkOrder,
@@ -39,6 +44,7 @@ import {
   pauseWorkOrder,
   reserveWorkOrder,
   resumeWorkOrder,
+  workOrderCoverageView,
 } from '../../engine/scheduler/work-orders.ts';
 import {
   VERIFY_CHECK_KINDS,
@@ -213,6 +219,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
             availableCrewHours: availableCrewHours(capacity, reserve),
+            ...ownerHoursForState(state),
             crew: effectiveCrew,
             effectiveCrew,
             machines: resources.machines,
@@ -267,15 +274,63 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Bind an owned machine and available operator to activate or resume a work order.',
-      invoke: (state, args, context) =>
-        activateOperationWorkOrder(
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+          'orderId',
+        );
+        const paused = state.workOrders.find(
+          (order) => order.id === workOrderId && isPaused(order),
+        );
+        if (paused !== undefined) {
+          const decision = autoResumeDecision(
+            paused,
+            resumeContextFor(state, paused, resumeSeed(context)),
+          );
+          if (decision.action !== 'resume') {
+            if (decision.action === 'cancel') {
+              const cancelled = applyResumeCancel(
+                state,
+                paused,
+                decision.reason,
+                state.clock,
+                decision.sunkCostCents,
+              );
+              return {
+                state: cancelled,
+                code: 'WEATHER_WINDOW_CLOSED',
+                data: {
+                  workOrderId,
+                  action: 'cancel',
+                  reason: decision.reason,
+                  sunkCostCents: decision.sunkCostCents,
+                },
+              };
+            }
+            return {
+              state,
+              code: decision.code,
+              data: {
+                workOrderId,
+                action: decision.action,
+                reason: decision.reason,
+              },
+            };
+          }
+        }
+        return activateOperationWorkOrder(
           state,
           args,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
           context?.catalog?.equipment
             ? { equipment: context.catalog.equipment }
             : undefined,
-        ),
+        );
+      },
     },
   },
   {
@@ -408,8 +463,20 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const reordered = reorderWorkOrder(order, priority);
         const workOrders = [...state.workOrders];
         workOrders[index] = reordered;
+        const telemetry = recordPriorityOverride(
+          state.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
+          reordered,
+          order.priority,
+        );
         return {
-          state: { ...state, workOrders },
+          state: {
+            ...state,
+            workOrders,
+            extendedSystems: {
+              ...state.extendedSystems,
+              resumeTelemetry: telemetry,
+            },
+          },
           code: 'OK',
           data: {
             ...reordered,
@@ -829,6 +896,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   zoneProgress: prior.zoneProgress,
+                  coverage: workOrderCoverageView(prior),
                 }),
             checkKind,
             finding: outcome.finding,
@@ -854,7 +922,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const workOrderId = stringArgAny(
           input,
@@ -896,11 +964,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           );
           return { state, code: 'OK', data: { allowed } };
         }
-        const decision = autoResumeDecision(order, {
-          currentDay: state.clock.day,
-          windowOpen: order.dueDay === null || state.clock.day <= order.dueDay,
-          operatorAvailable: order.operatorId !== null,
-        });
+        const decision = autoResumeDecision(
+          order,
+          resumeContextFor(state, order, resumeSeed(context)),
+        );
         return {
           state,
           code: 'OK',
@@ -990,7 +1057,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Re-validate a paused work order against its resume gates and activate it when eligible. Needs machineId and operatorId bindings.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const workOrderId = stringArgAny(
           input,
@@ -1017,6 +1084,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             data: { workOrderId, reason: 'order is not paused' },
           };
         }
+        if (hasCallerObserved(input) && input['dry_run'] !== true) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              workOrderId,
+              reason:
+                'observed field conditions are engine-derived and cannot be supplied by the caller',
+            },
+          };
+        }
         const machineId = stringArgAny(input, 'machineId', 'machine_id');
         const operatorId = stringArgAny(input, 'operatorId', 'operator');
         if (operatorId.length === 0) {
@@ -1026,14 +1104,30 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             data: { workOrderId },
           };
         }
-        const observed = observedFromArgs(input);
-        const decision = autoResumeDecision(order, {
-          currentDay: state.clock.day,
-          windowOpen: order.dueDay === null || state.clock.day <= order.dueDay,
-          operatorAvailable: true,
-          ...(observed === undefined ? {} : { observed }),
-        });
+        const decision = autoResumeDecision(
+          order,
+          resumeContextFor(state, order, resumeSeed(context)),
+        );
         if (decision.action !== 'resume') {
+          if (decision.action === 'cancel') {
+            const cancelled = applyResumeCancel(
+              state,
+              order,
+              decision.reason,
+              state.clock,
+              decision.sunkCostCents,
+            );
+            return {
+              state: cancelled,
+              code: 'WEATHER_WINDOW_CLOSED',
+              data: {
+                workOrderId,
+                action: 'cancel',
+                reason: decision.reason,
+                sunkCostCents: decision.sunkCostCents,
+              },
+            };
+          }
           return {
             state,
             code: decision.code,
@@ -1041,9 +1135,6 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               workOrderId,
               action: decision.action,
               reason: decision.reason,
-              ...(decision.action === 'cancel'
-                ? { sunkCostCents: decision.sunkCostCents }
-                : {}),
             },
           };
         }
@@ -1053,6 +1144,28 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'NO_MACHINE',
             data: { workOrderId },
+          };
+        }
+        const equipment = context?.catalog?.equipment;
+        if (
+          !resumableMachineFor(
+            state,
+            workOrderId,
+            boundMachine,
+            order.operation,
+            equipment === undefined
+              ? undefined
+              : { machines: equipment.machines },
+          )
+        ) {
+          return {
+            state,
+            code: 'NO_MACHINE',
+            data: {
+              workOrderId,
+              machineId: boundMachine,
+              reason: 'not serviceable, claimed, or capable',
+            },
           };
         }
         const resumed = resumeWorkOrder(
@@ -1083,15 +1196,93 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   },
 ];
 
-/** Builds observed resume conditions from optional tool arguments. */
-function observedFromArgs(input: Readonly<Record<string, unknown>>) {
-  const values = {
-    soilTempC: numberArg(input, 'soilTempC', Number.NaN),
-    soilMoistureMm: numberArg(input, 'soilMoistureMm', Number.NaN),
-    windMps: numberArg(input, 'windMps', Number.NaN),
-    rainNextTicks: numberArg(input, 'rainNextTicks', Number.NaN),
+/** Observation keys a caller might try to supply to bypass resume gates. */
+const OBSERVED_ARG_KEYS = [
+  'soilTempC',
+  'soilMoistureMm',
+  'windMps',
+  'rainNextTicks',
+] as const;
+
+/** True when the caller tried to supply observed field conditions. */
+function hasCallerObserved(input: Readonly<Record<string, unknown>>): boolean {
+  return OBSERVED_ARG_KEYS.some((key) => Object.hasOwn(input, key));
+}
+
+/**
+ * Engine-derived re-validation context shared by every resume entry point.
+ *
+ * `currentDay` remains a crop-year day with an explicit year index so the
+ * pause TTL and window checks use absolute run days without reinterpreting a
+ * caller's absolute number as a crop-year coordinate.
+ */
+function resumeContextFor(
+  state: FarmState,
+  order: WorkOrderState,
+  seed: string,
+) {
+  return {
+    currentDay: state.clock.day,
+    currentYearIndex: state.clock.yearIndex,
+    windowOpen: resumeWindowOpen(order, state.clock.day, state.clock.yearIndex),
+    operatorAvailable: true,
+    // Manual resume/activate calls may lift an operator pause; the automatic
+    // Night path does not. TTL, window and resume gates still apply.
+    allowOperatorResume: true,
+    observed: observedConditionsForOrder(state, order, state.clock, seed),
   };
-  return Object.values(values).some((value) => !Number.isFinite(value))
-    ? undefined
-    : values;
+}
+
+/** Seed used by resume reads and rewrites (stable for canonical runs). */
+function resumeSeed(context?: { readonly seed?: unknown }): string {
+  return typeof context?.seed === 'string' ? context.seed : 'farmbench';
+}
+
+/**
+ * A resume may only rebind an owned, delivered, serviceable, unclaimed machine
+ * capable of the order's operation. A stale order must never come back on a
+ * fabricated or broken binding.
+ */
+function resumableMachineFor(
+  state: FarmState,
+  workOrderId: string,
+  machineId: string,
+  operation: WorkOrderState['operation'],
+  equipment?: {
+    readonly machines?: readonly {
+      readonly id: string;
+      readonly capabilities?: readonly string[];
+    }[];
+  },
+): boolean {
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (
+    machine === undefined ||
+    machine.condition <= 0 ||
+    machine.outOfService === true
+  ) {
+    return false;
+  }
+  const claimedByOther = state.workOrders.some(
+    (order) =>
+      order.id !== workOrderId &&
+      order.machineId === machineId &&
+      (order.status === 'active' ||
+        order.status === 'reserved' ||
+        order.status === 'paused_weather' ||
+        order.status === 'paused_operator' ||
+        order.status === 'paused_zone_blocked'),
+  );
+  if (claimedByOther) return false;
+  const profile = equipment?.machines?.find(
+    (candidate) => candidate.id === machine.equipmentId,
+  );
+  const capabilities = profile?.capabilities ?? [];
+  // A bare transport-only tractor is a generic power unit and may pull any
+  // implement. A machine with a specific field capability (planter, sprayer,
+  // harvester) may only resume work it can actually perform.
+  const specific = capabilities.filter((cap) => cap !== 'transport_machine');
+  return specific.length === 0 || capabilities.includes(operation);
 }

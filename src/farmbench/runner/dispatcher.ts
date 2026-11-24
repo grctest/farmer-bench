@@ -38,10 +38,7 @@ import {
   type GridWorld,
   restoreFieldGrid,
 } from '../engine/spatial/grid-tick.ts';
-import {
-  globalRollupCache,
-  rollupCacheStats,
-} from '../engine/spatial/parallel/rollup-cache.ts';
+import { assertNoCatalogReferences } from '../engine/state/catalog-reference.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -76,6 +73,7 @@ import {
 } from '../tools/tool-codes.ts';
 import {
   boundToolResultData,
+  observationModeFromArgs,
   observationWithSessionContext,
   recordTranscriptEntry,
 } from './dispatcher-transcript.ts';
@@ -85,6 +83,7 @@ import {
   type ReflectionTracker,
   recordReflectionActivity,
 } from './reflection.ts';
+import { sessionSpatialTelemetry } from './session-commit.ts';
 import {
   restoreSessionMutable,
   snapshotPhaseFor,
@@ -363,6 +362,7 @@ export function createSession(
   persistence?: SessionPersistence,
   options: SessionOptions = {},
 ): ToolSession {
+  assertNoCatalogReferences(run.state, run.catalog);
   if (run.state.extendedSystems?.marketRhythm === undefined) {
     const extended = run.state.extendedSystems;
     if (extended === undefined) {
@@ -375,9 +375,10 @@ export function createSession(
       };
     }
   }
+  const sessionRun = run;
   phaseCapacity(
-    run.state.clock,
-    capacityResourcesForState(run.state, capacityResources),
+    sessionRun.state.clock,
+    capacityResourcesForState(sessionRun.state, capacityResources),
   );
   const gridWorld = createGridWorld();
   for (const { seed, record } of options.gridSnapshots ?? []) {
@@ -386,26 +387,26 @@ export function createSession(
   const systemOptions: StandardSystemOptions = {
     resources: capacityResources,
     ...catalogSystemOptions(
-      run.catalog,
-      run.state.runConfig?.rulesetId ?? 'standard',
+      sessionRun.catalog,
+      sessionRun.state.runConfig?.rulesetId ?? 'standard',
     ),
-    animals: run.catalog.animals,
-    apiary: run.catalog.apiary,
-    crops: run.catalog.crops,
-    events: run.catalog.events,
-    grainHandling: run.catalog.grainHandling,
+    animals: sessionRun.catalog.animals,
+    apiary: sessionRun.catalog.apiary,
+    crops: sessionRun.catalog.crops,
+    events: sessionRun.catalog.events,
+    grainHandling: sessionRun.catalog.grainHandling,
     ...(options.inspectionProbability === undefined
       ? {}
       : { inspectionProbability: options.inspectionProbability }),
-    ...(run.catalog.competitors === undefined
+    ...(sessionRun.catalog.competitors === undefined
       ? {}
       : {
-          competitors: createCompetitorSystem(run.catalog.competitors),
+          competitors: createCompetitorSystem(sessionRun.catalog.competitors),
         }),
     gridWorld,
   };
   return {
-    run,
+    run: sessionRun,
     ...(persistence === undefined ? {} : { persistence }),
     gridWorld,
     horizonEndAbsoluteDay: options.horizonEndAbsoluteDay ?? null,
@@ -438,7 +439,7 @@ export function createSession(
     toolNameCache: null,
     observability:
       options.observability === undefined
-        ? (run.state.runConfig?.observability ?? 'full')
+        ? (sessionRun.state.runConfig?.observability ?? 'full')
         : parseObservabilityLevel(options.observability),
   };
 }
@@ -491,7 +492,6 @@ function availableToolsForSession(session: ToolSession) {
     ) {
       return true;
     }
-    if (tool.name === 'get_observation') return false;
     return tool.readOnly === true || tool.name.startsWith('get_');
   });
 }
@@ -512,8 +512,17 @@ export interface SessionOperatorTelemetry {
   readonly unfinishedWorkOrderIds: readonly string[];
   readonly capacityResources: CapacityResources;
   readonly transcriptLength: number;
-  /** Process roll-up cache evidence (memo-only; never changes math). */
-  readonly rollupCache: ReturnType<typeof rollupCacheStats>;
+  /** Run seed the spatial telemetry is scoped to. */
+  readonly seed: string;
+  /** World/seed-scoped roll-up cache evidence (memo-only; never changes math). */
+  readonly rollupCache: ReturnType<
+    typeof sessionSpatialTelemetry
+  >['rollupCache'];
+  /** Per-session spatial evidence: live checksum and all live cache scopes. */
+  readonly spatial: {
+    readonly checksum: string;
+    readonly scopes: ReturnType<typeof sessionSpatialTelemetry>['scopes'];
+  };
 }
 
 /**
@@ -538,6 +547,7 @@ export function sessionOperatorTelemetry(
   const phase = sessionPhase(session);
   const maxRounds = maxRoundsForPhase(phase);
   const diagnostics = workOrderDiagnostics(session.run.state);
+  const spatial = sessionSpatialTelemetry(session);
   return {
     phase,
     roundsUsed: session.roundsUsed,
@@ -548,7 +558,9 @@ export function sessionOperatorTelemetry(
     unfinishedWorkOrderIds: diagnostics.unfinishedWorkOrderIds,
     capacityResources: session.capacityResources,
     transcriptLength: session.transcript.length,
-    rollupCache: rollupCacheStats(globalRollupCache),
+    seed: session.run.seed,
+    rollupCache: spatial.rollupCache,
+    spatial: { checksum: spatial.checksum, scopes: spatial.scopes },
   };
 }
 
@@ -849,7 +861,12 @@ async function invokeToolInternal(
   const tick = session.run.state.clock.ticks;
   const round = session.roundsUsed + 1;
   const result = invokeToolCore(session, name, args, cacheKey, countRound);
-  const projected = observationWithSessionContext(session, name, result.data);
+  const projected = observationWithSessionContext(
+    session,
+    name,
+    result.data,
+    observationModeFromArgs(args),
+  );
   const data = boundToolResultData(projected);
   const final: ToolEnvelope =
     data === result.data
@@ -1184,6 +1201,36 @@ export function invokeToolCore(
     return result;
   }
 
+  // A plain end_phase can cross midnight (evening -> night -> morning, or
+  // night -> morning). Hold the clock at the declared horizon so callers
+  // cannot advance the run past its final absolute day by stepping phases.
+  if (
+    name === 'end_phase' &&
+    !session.reflectionPhase &&
+    session.horizonEndAbsoluteDay !== null &&
+    asRecord(args)?.['wake_in_days'] === undefined &&
+    (session.run.state.clock.phase === 'evening' ||
+      session.run.state.clock.phase === 'night') &&
+    absoluteRunDay(
+      session.run.state.clock.yearIndex,
+      session.run.state.clock.day,
+    ) >= session.horizonEndAbsoluteDay
+  ) {
+    const result = rejectedToolEnvelope(
+      session,
+      'LIMIT_REACHED',
+      {
+        tool: name,
+        reason: 'attempt horizon reached',
+        horizonEndAbsoluteDay: session.horizonEndAbsoluteDay,
+        enablingTool: 'end_day',
+      },
+      { chargeRound: false },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
+
   if (name === 'end_day' && !session.reflectionPhase) {
     const clock = session.run.state.clock;
     const nextAbsoluteDay = absoluteRunDay(clock.yearIndex, clock.day) + 1;
@@ -1261,6 +1308,28 @@ export function invokeToolCore(
   }
 
   if (name === 'rest_until_fit') {
+    // The dispatcher owns this tool's multi-day sleep path, so the generic
+    // `withDryRun` wrapper never sees it. Reject the flag rather than
+    // silently advancing live state behind a preview promise.
+    if (asRecord(args)['dry_run'] === true) {
+      const result = rejectedToolEnvelope(
+        session,
+        'VALIDATION_ERROR',
+        {
+          tool: name,
+          issues: [
+            {
+              path: '/dry_run',
+              message:
+                'rest_until_fit advances live state and does not support dry_run',
+            },
+          ],
+        },
+        { chargeRound: countRound },
+      );
+      if (callId !== undefined) session.idempotency.set(callId, result);
+      return result;
+    }
     const before = ownerRecoveryGuidance(session.run.state);
     const recoveryNights = before.owner.recoveryDaysRemaining;
     const request = clampSleepToHorizon(session, {
@@ -1304,18 +1373,29 @@ export function invokeToolCore(
   // stable code, agent-input shape errors become VALIDATION_ERROR, and true
   // programming failures become HARNESS_ERROR with the message preserved.
   let result: ToolInvocationResult;
+  const toolContext = {
+    catalog: session.run.catalog,
+    capacityResources: capacityResourcesForState(
+      session.run.state,
+      session.capacityResources,
+    ),
+    seed: session.run.seed,
+    includeYesterday: shouldIncludeYesterday(session),
+    gridWorld: session.gridWorld,
+    rollupCache: session.gridWorld.rollupCache,
+    ...(session.persistence === undefined
+      ? {}
+      : {
+          db: (session.persistence.store as RunStore).db,
+          runId: session.persistence.runId,
+        }),
+  };
   try {
-    result = tool.invoke(session.run.state, normalizeToolArgKeys(args), {
-      catalog: session.run.catalog,
-      capacityResources: capacityResourcesForState(
-        session.run.state,
-        session.capacityResources,
-      ),
-      seed: session.run.seed,
-      includeYesterday: shouldIncludeYesterday(session),
-      gridWorld: session.gridWorld,
-      rollupCache: session.gridWorld.rollupCache,
-    });
+    result = tool.invoke(
+      session.run.state,
+      normalizeToolArgKeys(args),
+      toolContext,
+    );
   } catch (error) {
     const classified = classifyToolError(error);
     if (classified.harness) {

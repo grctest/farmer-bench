@@ -4,6 +4,10 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 
 import { STORY_COUNTY_LAND } from '../../engine/calibrated-finance.ts';
 import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
+import {
   CROP_SHARE_KIND,
   createLeaseAgreement,
   cropShareSettlement,
@@ -13,6 +17,7 @@ import {
   leaseStructureSettlement,
 } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   grazingLeaseCents,
   parcelCapitalGainCents,
@@ -321,6 +326,21 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (held === undefined) {
           return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          parcelId,
+        );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              parcelId,
+              reason: lien.reason,
+              enablingTool: 'release_lien',
+            },
+          };
         }
         if (held.tenure !== 'owned') {
           return {

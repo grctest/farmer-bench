@@ -1,12 +1,17 @@
 /** Tools for purchased imagery readings and prescription advice. */
 // @lat: [[crops#Precision imagery and decision support]]
+
 import {
   applyImageryPrescription,
   imageryAdvice,
   imageryAlerts,
+  imageryDaysToExpiry,
+  imageryExpiry,
+  imageryFresh,
   isImageryProductId,
   orderImagery,
 } from '../../engine/imagery.ts';
+import { infoDate } from '../../engine/info-state.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -74,19 +79,26 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report imagery readings, derived input advice and stale-reading alerts. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          orders: (state.extendedSystems?.imagery?.orders ?? []).map(
-            (order) => ({
-              ...order,
-              advice: imageryAdvice(order),
-            }),
-          ),
-          stale: imageryAlerts(state).length,
-        },
-      }),
+      invoke: (state) => {
+        const today = infoDate(state.clock.yearIndex, state.clock.day);
+        return {
+          state,
+          code: 'OK' as const,
+          data: {
+            orders: (state.extendedSystems?.imagery?.orders ?? []).map(
+              (order) => ({
+                ...order,
+                expiresAt: imageryExpiry(order),
+                daysToExpiry: imageryDaysToExpiry(order, today),
+                fresh: imageryFresh(order, today),
+                advice: imageryAdvice(order),
+              }),
+            ),
+            stale: imageryAlerts(state).length,
+            enablingTool: 'order_imagery',
+          },
+        };
+      },
     },
   },
 ];

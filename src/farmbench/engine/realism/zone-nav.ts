@@ -12,6 +12,7 @@ import {
   growingCropValueCents,
   perennialStandValueCents,
 } from '../crop-valuation.ts';
+import type { CropStand } from '../phenology.ts';
 import type { FarmState } from '../state/types.ts';
 
 // @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
@@ -23,35 +24,46 @@ export function zoneCropValues(
   // Zone stands are the finer truth when present (no double count with the
   // field stand; standard fields without zones are legacy).
   const zones = (field.zones ?? []) as readonly {
+    readonly id: string;
     readonly acres: number;
-    readonly cropStand?: {
-      readonly stage: string;
-      readonly valuation?: { readonly kind: string };
-    };
+    readonly cropStand?: CropStand;
   }[];
   const zoneStands = zones.filter(
-    (zone) =>
-      zone.cropStand !== undefined &&
-      zone.cropStand.stage !== 'failed' &&
-      zone.cropStand.valuation !== undefined,
+    (zone) => zone.cropStand !== undefined && zone.cropStand.stage !== 'failed',
   );
   if (zoneStands.length === 0) {
     return null;
   }
+  const quality = state.gridQuality?.fields[field.id];
+  const fieldValuation = field.cropStand?.valuation;
   let growing = 0;
   let perennial = 0;
   for (const zone of zoneStands) {
-    const zoneStand = zone.cropStand as Parameters<
-      typeof growingCropValueCents
-    >[0];
-    if (zoneStand.valuation?.kind === 'perennial') {
-      perennial += perennialStandValueCents(
-        zoneStand,
+    const zoneStand = zone.cropStand as CropStand;
+    // Zone plantings always attach terms now; older tool-planted stands can
+    // borrow the compatible field stand's terms instead of marking at zero.
+    const valuation =
+      zoneStand.valuation ??
+      (fieldValuation !== undefined &&
+      field.cropStand?.cropId === zoneStand.cropId
+        ? fieldValuation
+        : undefined);
+    if (valuation === undefined) continue;
+    const priced: CropStand = { ...zoneStand, valuation };
+    const zoneQuality = quality?.qDayByZone[zone.id] ?? quality?.qDay;
+    const factor =
+      zoneQuality === undefined || !Number.isFinite(zoneQuality)
+        ? 1
+        : Math.max(0, Math.min(1, zoneQuality));
+    if (valuation.kind === 'perennial') {
+      const value = perennialStandValueCents(
+        priced,
         zone.acres,
         state.clock.yearIndex,
       );
+      perennial += Math.round(value * factor);
     } else {
-      growing += growingCropValueCents(zoneStand, zone.acres);
+      growing += Math.round(growingCropValueCents(priced, zone.acres) * factor);
     }
   }
   return { growing, perennial };

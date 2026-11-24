@@ -57,11 +57,15 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
         const coveredHands = employed.filter((worker) =>
           isCovered(worker.id),
         ).length;
+        // Night settlement zeroes payAccruedCents; the premium must be priced
+        // from the pay actually settled (or still accrued for same-day calls).
+        const settledPayCents = (worker: (typeof employed)[number]): number =>
+          Math.max(0, worker.lastSettledPayCents ?? worker.payAccruedCents);
         const coveredPayCents = employed
           .filter((worker) => isCovered(worker.id))
-          .reduce((total, worker) => total + worker.payAccruedCents, 0);
+          .reduce((total, worker) => total + settledPayCents(worker), 0);
         const totalPayCents = employed.reduce(
-          (total, worker) => total + worker.payAccruedCents,
+          (total, worker) => total + settledPayCents(worker),
           0,
         );
         const coveredShare =
@@ -156,6 +160,11 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
             premiumCents,
             remainingPayableCents: remaining,
             coveredHands,
+            payBasisCents: totalPayCents,
+            reviewWithheldCents: employed.reduce(
+              (total, worker) => total + (worker.withheldPayCents ?? 0),
+              0,
+            ),
           },
         };
       },

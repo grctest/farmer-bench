@@ -24,6 +24,8 @@ describe('hidden truth stays inside the engine', () => {
       result.data as { observation: Record<string, unknown> }
     ).observation;
     expect(observation['truth']).toBeUndefined();
+    expect(observation['error']).toBeUndefined();
+    expect(observation['errorBand']).toBeDefined();
     expect(observation['value']).toBeDefined();
     expect(observation['accuracy']).toBeDefined();
   });

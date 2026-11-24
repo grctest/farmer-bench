@@ -210,7 +210,7 @@ describe('G2 exploit, dominance and validity evidence', () => {
     expect(evidence.v6).toBeDefined();
     expect(evidence.v7).toBeDefined();
     expect(evidence.v9).toBeDefined();
-    const incomplete = validityReleaseReport(evidence);
+    const incomplete = validityReleaseReport(evidence, {});
     expect(incomplete.publishable).toBe(false);
     expect(
       incomplete.results

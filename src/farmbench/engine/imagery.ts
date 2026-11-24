@@ -7,6 +7,12 @@
  */
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import {
+  compareInfoDates,
+  type InfoDate,
+  infoDate,
+  infoNotExpired,
+} from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { setVariableIrrigation } from './variable-irrigation.ts';
@@ -66,8 +72,38 @@ export interface ImageryOrder {
   readonly orderedYearIndex: number;
   readonly orderedDay: number;
   readonly validUntilDay: number;
+  /** Calendar year in which `validUntilDay` falls (for full-date freshness). */
+  readonly validUntilYearIndex?: number;
   readonly values: ImageryValues;
   readonly confidence: number;
+}
+
+/** Number of days before expiry that a refresh alert starts firing. */
+export const IMAGERY_EXPIRY_WARNING_DAYS = 2;
+
+/** The full dated expiry of an imagery reading. */
+export function imageryExpiry(order: ImageryOrder): InfoDate {
+  return infoDate(
+    order.validUntilYearIndex ?? order.orderedYearIndex,
+    order.validUntilDay,
+  );
+}
+
+/** Whether a reading is still usable on the current date. */
+export function imageryFresh(order: ImageryOrder, current: InfoDate): boolean {
+  const expiry = imageryExpiry(order);
+  return infoNotExpired(
+    { expiresYearIndex: expiry.yearIndex, expiresDay: expiry.day },
+    current,
+  );
+}
+
+/** Days until expiry; negative once the reading has lapsed. */
+export function imageryDaysToExpiry(
+  order: ImageryOrder,
+  current: InfoDate,
+): number {
+  return compareInfoDates(imageryExpiry(order), current);
 }
 
 /** Optional farm-level imagery state. */
@@ -156,6 +192,7 @@ export function orderImagery(
     orderedYearIndex: clock.yearIndex,
     orderedDay: clock.day,
     validUntilDay: Math.min(365, clock.day + profile.revisitDays),
+    validUntilYearIndex: clock.yearIndex,
     values,
     confidence,
   };
@@ -222,11 +259,19 @@ export function applyImageryPrescription(
     (entry) => entry.id === orderId,
   );
   if (order === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const current = infoDate(clock.yearIndex, clock.day);
   if (
     order.orderedYearIndex !== clock.yearIndex ||
-    clock.day > order.validUntilDay
+    !imageryFresh(order, current)
   ) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        reason: 'imagery reading has expired; re-order before prescribing',
+        enablingTool: 'order_imagery',
+      },
+    };
   }
   const field = state.fields.find(
     (candidate) => candidate.id === order.fieldId,
@@ -292,23 +337,36 @@ export function applyImageryPrescription(
   };
 }
 
-/** Alerts for imagery readings that have gone stale. */
-export function imageryAlerts(state: FarmState): readonly {
+/** One imagery freshness alert, naming the tool that can resolve it. */
+export interface ImageryAlert {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
-}[] {
-  const now = state.clock.yearIndex * 365 + state.clock.day;
+  readonly enablingTool: 'order_imagery';
+  readonly daysToExpiry: number;
+}
+
+/**
+ * Alerts for readings that are about to lapse or have already gone stale.
+ *
+ * An alert fires in the days *before* expiry too, so an agent can refresh the
+ * reading in time; every alert names `order_imagery` as the enabling tool.
+ */
+export function imageryAlerts(state: FarmState): readonly ImageryAlert[] {
+  const now = infoDate(state.clock.yearIndex, state.clock.day);
   return (state.extendedSystems?.imagery?.orders ?? [])
-    .filter((order) => {
-      const valid = order.orderedYearIndex * 365 + order.validUntilDay;
-      return now > valid;
-    })
-    .map((order) => ({
+    .map((order) => ({ order, days: imageryDaysToExpiry(order, now) }))
+    .filter(({ days }) => days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS)
+    .map(({ order, days }) => ({
       id: `imagery:${order.id}`,
       kind: 'event' as const,
-      message: `Imagery reading for ${order.fieldId} is stale`,
-      severity: 'low' as const,
+      message:
+        days < 0
+          ? `Imagery reading for ${order.fieldId} is stale`
+          : `Imagery reading for ${order.fieldId} expires in ${days} day(s)`,
+      severity: days < 0 ? ('low' as const) : ('medium' as const),
+      enablingTool: 'order_imagery' as const,
+      daysToExpiry: days,
     }));
 }

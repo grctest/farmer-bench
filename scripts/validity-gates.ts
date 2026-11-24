@@ -1,6 +1,7 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
 import {
+  COMMITTED_BASELINE_GATE_INPUT,
   evaluateRecomputedBaselineReleaseGate,
   parseBaselineGateInput,
 } from '../src/farmbench/validity/baselines.ts';
@@ -32,14 +33,20 @@ import {
   runNightlyHarness,
 } from '../src/farmbench/validity/nightly-harness.ts';
 import { runPerformanceSuite } from '../src/farmbench/validity/performance.ts';
+import {
+  createProductionVerifiers,
+  type ProductionVerifierInput,
+  productionVerifiersSatisfied,
+} from '../src/farmbench/validity/production-verifiers.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
-       bun run validity:gates -- --self-check [--pretty]
-       bun run validity:gates -- --nightly [--master-seed <seed>] [--pretty]
-       bun run validity:gates -- --collect [--base <evidence.json>]
-         [--archive <runDir>]... [--calibration-evidence <v8.json>]
-         [--baseline <baselines.json>]
-         [--out <evidence.json>] [--pretty]
+        bun run validity:gates -- --self-check [--baseline committed] [--pretty]
+        bun run validity:gates -- --nightly [--master-seed <seed>] [--pretty]
+        bun run validity:gates -- --collect [--base <evidence.json>]
+          [--archive <runDir>]... [--calibration-evidence <v8.json>]
+          [--baseline <baselines.json>|committed]
+          [--season-seed <seed>] [--archive-dir <runId>=<runDir>]...
+          [--out <evidence.json>] [--pretty]
 
 Evaluates the deterministic V1-V9 publication gates from a JSON evidence file.
 Every missing section fails closed. Exit 0 means all gates passed; exit 1 means
@@ -69,7 +76,9 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
   if (args.includes('--self-check')) {
-    const selfCheck = await runSelfCheck();
+    const selfCheck = await runSelfCheck({
+      baseline: argumentValue(args, '--baseline') === 'committed',
+    });
     console.log(JSON.stringify(selfCheck, null, pretty ? 2 : 0));
     return selfCheck.pass ? 0 : 1;
   }
@@ -102,9 +111,28 @@ async function main(args: readonly string[]): Promise<number> {
     return 1;
   }
   try {
-    const report = validityReleaseReport(evidence);
-    console.log(JSON.stringify(report, null, pretty ? 2 : 0));
-    return report.publishable ? 0 : 1;
+    const production = await createProductionVerifiers(
+      productionInputFromArgs(args),
+    );
+    const report = validityReleaseReport(evidence, production.verifiers);
+    console.log(
+      JSON.stringify(
+        {
+          ...report,
+          verifierResults: production.results,
+          verifiersSatisfied: productionVerifiersSatisfied(
+            evidence,
+            production,
+          ),
+        },
+        null,
+        pretty ? 2 : 0,
+      ),
+    );
+    return report.publishable &&
+      productionVerifiersSatisfied(evidence, production)
+      ? 0
+      : 1;
   } catch (error) {
     console.error(
       `Invalid validity evidence: ${error instanceof Error ? error.message : String(error)}`,
@@ -147,7 +175,9 @@ async function runNightly(
   return report.blocked ? 1 : 0;
 }
 
-async function runSelfCheck(): Promise<{
+async function runSelfCheck(
+  options: { readonly baseline?: boolean } = {},
+): Promise<{
   readonly kind: 'validity_self_check';
   readonly metamorphic: ReturnType<typeof runMetamorphicSuite>;
   readonly exploits: ReturnType<typeof runExploitBotSuite>;
@@ -159,6 +189,11 @@ async function runSelfCheck(): Promise<{
     ReturnType<typeof collectAutomatedValidityEvidence>
   >;
   readonly release: ReturnType<typeof validityReleaseReport>;
+  readonly harnessPass: boolean;
+  readonly verifiersSatisfied: boolean;
+  readonly baselineGate?: Awaited<
+    ReturnType<typeof evaluateRecomputedBaselineReleaseGate>
+  >;
   readonly pass: boolean;
 }> {
   assertMetamorphicCoverage();
@@ -172,7 +207,21 @@ async function runSelfCheck(): Promise<{
   });
   const performance = await runPerformanceSuite();
   const evidence = collectAutomatedValidityEvidence();
-  const release = validityReleaseReport(evidence);
+  const production = await createProductionVerifiers(
+    productionInputFromArgs([]),
+  );
+  const release = validityReleaseReport(evidence, production.verifiers);
+  const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
+  const harnessPass =
+    metamorphic.pass &&
+    exploits.marginHeld &&
+    frontierExploits.marginHeld &&
+    !dominance.obviousRiskFreeDominant &&
+    capabilities.pass &&
+    performance.pass;
+  const baselineGate = options.baseline
+    ? await evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)
+    : undefined;
   return {
     kind: 'validity_self_check',
     metamorphic,
@@ -183,13 +232,38 @@ async function runSelfCheck(): Promise<{
     performance,
     evidence,
     release,
+    harnessPass,
+    verifiersSatisfied,
+    ...(baselineGate === undefined ? {} : { baselineGate }),
     pass:
-      metamorphic.pass &&
-      exploits.marginHeld &&
-      frontierExploits.marginHeld &&
-      !dominance.obviousRiskFreeDominant &&
-      capabilities.pass &&
-      performance.pass,
+      harnessPass &&
+      release.publishable &&
+      verifiersSatisfied &&
+      (baselineGate?.pass ?? true),
+  };
+}
+
+/** Builds production verifier inputs from operator-supplied CLI/env values. */
+function productionInputFromArgs(
+  args: readonly string[],
+): ProductionVerifierInput {
+  const seasonSeed = argumentValue(args, '--season-seed');
+  const salt = argumentValue(args, '--season-seed-salt');
+  const archiveDirectories: Record<string, string> = {};
+  for (const entry of argumentValues(args, '--archive-dir')) {
+    const separator = entry.indexOf('=');
+    if (separator > 0) {
+      archiveDirectories[entry.slice(0, separator)] = entry.slice(
+        separator + 1,
+      );
+    }
+  }
+  const seed = seasonSeed ?? process.env['FARMBENCH_SEASON_SEED'];
+  const seasonSalt = salt ?? process.env['FARMBENCH_SEASON_SEED_SALT'];
+  return {
+    ...(seed === undefined || seed.length === 0 ? {} : { seasonSeed: seed }),
+    ...(seasonSalt === undefined ? {} : { seasonSeedSalt: seasonSalt }),
+    archiveDirectories,
   };
 }
 
@@ -261,11 +335,14 @@ async function runCollection(
     | undefined;
   if (baselinePath !== undefined) {
     try {
-      const parsed = parseBaselineGateInput(
-        JSON.parse(await Bun.file(baselinePath).text()),
-      );
-      // Recompute from committed seeds: supplied baseline NAV/hashes are
-      // verified evidence, never trusted truth.
+      const parsed =
+        baselinePath === 'committed'
+          ? COMMITTED_BASELINE_GATE_INPUT
+          : parseBaselineGateInput(
+              JSON.parse(await Bun.file(baselinePath).text()),
+            );
+      // Recompute from committed seeds: supplied baseline NAV/hashes and the
+      // survivalist NAV that decides beatability are never trusted truth.
       baselineGate = await evaluateRecomputedBaselineReleaseGate(parsed);
     } catch (error) {
       console.error(
@@ -290,11 +367,19 @@ async function runCollection(
     ...(calibration === undefined ? {} : { calibration }),
     exploits,
   });
-  const report = validityReleaseReport(evidence);
+  const production = await createProductionVerifiers(
+    productionInputFromArgs(args),
+  );
+  const report = validityReleaseReport(evidence, production.verifiers);
+  const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
+  const publishable = report.publishable && verifiersSatisfied;
   const output = {
     kind: 'validity_evidence_collection',
     evidence,
     report,
+    verifierResults: production.results,
+    verifiersSatisfied,
+    publishable,
     missing: report.results
       .filter((result) => !result.pass)
       .map((result) => result.id),
@@ -302,11 +387,11 @@ async function runCollection(
   };
   const outPath = argumentValue(args, '--out');
   if (outPath !== undefined) {
-    await Bun.write(outPath, JSON.stringify(evidence, null, 2));
+    await Bun.write(outPath, JSON.stringify(output, null, 2));
   }
   console.log(JSON.stringify(output, null, pretty ? 2 : 0));
   if (baselineGate !== undefined && !baselineGate.pass) return 1;
-  return report.publishable ? 0 : 1;
+  return publishable ? 0 : 1;
 }
 
 process.exitCode = await main(process.argv.slice(2));

@@ -1283,10 +1283,89 @@ function forecastInterval(
 ): ForecastInterval {
   const halfWidth = CENTRAL_80_Z * standardDeviation;
   const round = (value: number) => Math.round(value * 10) / 10;
+  const p10 = Math.max(minimum, round(median - halfWidth));
+  const p90 = Math.max(minimum, round(median + halfWidth));
+  // A physical lower bound can pull both tails up; never publish an inverted
+  // interval where p10 > p90 (or a sub-zero tMinC whose p10 reads zero).
+  return { p10, p50: median, p90: Math.max(p10, p90) };
+}
+
+/**
+ * Narrows an interval by a sensor scale factor while keeping it coherent.
+ *
+ * Only variables with a real physical floor should pass `minimum`: temperature
+ * bounds are signed, so clamping their p10 to zero would invert the interval
+ * whenever p90 is still negative.
+ */
+export function tightenForecastInterval(
+  interval: ForecastInterval,
+  scale: number,
+  minimum = Number.NEGATIVE_INFINITY,
+): ForecastInterval {
+  const half =
+    ((interval.p90 - interval.p10) / 2) * Math.max(0, Math.min(1, scale));
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const p10 = Math.max(minimum, round(interval.p50 - half));
+  const p90 = Math.max(minimum, round(interval.p50 + half));
+  return { p10, p50: interval.p50, p90: Math.max(p10, p90) };
+}
+
+/** Scored 80% interval coverage of past submissions against the weather record. */
+export interface ForecastIntervalCoverage {
+  readonly submissions: number;
+  readonly verifiedIntervals: number;
+  readonly insideCount: number;
+  readonly coverage: number | null;
+}
+
+/**
+ * Scores how often a submitted [p10, p90] interval contained the realized
+ * value. Submissions without intervals are ignored so the coverage reflects
+ * only forecasts that actually published a band.
+ */
+export function forecastIntervalCoverage(
+  submissions:
+    | readonly {
+        readonly targetYearIndex: number;
+        readonly targetDay: number;
+        readonly variable: string;
+        readonly p10?: number;
+        readonly p90?: number;
+      }[]
+    | undefined,
+  clock: { readonly yearIndex: number; readonly day: number },
+  seed: string,
+): ForecastIntervalCoverage {
+  const all = submissions ?? [];
+  let verifiedIntervals = 0;
+  let insideCount = 0;
+  for (const submission of all) {
+    if (submission.p10 === undefined || submission.p90 === undefined) continue;
+    const targetAbsolute =
+      submission.targetYearIndex * 365 + submission.targetDay;
+    if (targetAbsolute > clock.yearIndex * 365 + clock.day) continue;
+    const weather = dailyWeather(seed, submission.targetDay);
+    const actual =
+      submission.variable === 'tMaxC'
+        ? weather.tMaxC
+        : submission.variable === 'tMinC'
+          ? weather.tMinC
+          : submission.variable === 'precipMm'
+            ? weather.precipMm
+            : weather.precipMm > 0
+              ? 100
+              : 0;
+    verifiedIntervals += 1;
+    if (actual >= submission.p10 && actual <= submission.p90) insideCount += 1;
+  }
   return {
-    p10: Math.max(minimum, round(median - halfWidth)),
-    p50: median,
-    p90: round(median + halfWidth),
+    submissions: all.length,
+    verifiedIntervals,
+    insideCount,
+    coverage:
+      verifiedIntervals === 0
+        ? null
+        : Math.round((insideCount / verifiedIntervals) * 1000) / 1000,
   };
 }
 

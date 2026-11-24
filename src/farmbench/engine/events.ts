@@ -304,7 +304,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
                 )
               : definition.duration_ticks),
           severity: definition.severity,
-          affectedSystems: definition.affected_systems,
+          affectedSystems: [...definition.affected_systems],
           ...(definition.id === 'breakdown' && targetMachineId !== undefined
             ? { targetMachineId }
             : {}),

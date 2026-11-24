@@ -532,7 +532,7 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
       },
       2,
       state.clock,
-      { crew: 3, machines: 3, trucks: 2 },
+      { crew: 3, machines: 3, trucks: 2, overheadReserveHours: 0 },
     );
     const spray = dispatched.state.workOrders.find(
       (order) => order.id === 'WO-SPRAY-GO',

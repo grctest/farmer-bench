@@ -8,6 +8,7 @@ import {
   digesterNavDeltaCents,
   diversifiedDisposalProceedsCents,
   energyConversionQuote,
+  settleBiogasRevenue,
   settleEnergyContracts,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import {
@@ -217,7 +218,10 @@ describe('P0 biogas integrity', () => {
     expect(built.data?.['navDeltaCents']).toBe(digesterNavDeltaCents());
 
     const fieldId = openField(built.state);
-    const first = applyDigestate(built.state, fieldId, built.state.clock);
+    const settled = settleBiogasRevenue(built.state, built.state.clock);
+    expect(settled.ok).toBe(true);
+    if (!settled.ok) return;
+    const first = applyDigestate(settled.state, fieldId, built.state.clock);
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     const second = applyDigestate(first.state, fieldId, built.state.clock);

@@ -64,12 +64,38 @@ export function generatorUsable(state: FarmState): boolean {
   );
 }
 
-/** True when power reaches automated equipment. */
+/** Rated kW draw by automation asset kind, mirrored from asset profiles. */
+export const AUTOMATION_POWER_KW: Readonly<Record<string, number>> = {
+  auto_feeder: 3,
+  robotic_milker: 6,
+  auto_scraper: 2,
+  ventilation_controller: 4,
+  irrigation_controller: 2,
+  grain_dryer_controller: 8,
+  egg_collector: 2,
+  generator_auto_transfer: 0,
+  security_camera: 0.5,
+};
+
+/** Rated draw of serviced automation assets; zero when none are installed. */
+export function installedAutomationLoadKw(state: FarmState): number {
+  return (state.extendedSystems?.automationAssets?.assets ?? [])
+    .filter((asset) => asset.conditionPct > 0)
+    .reduce(
+      (total, asset) => total + (AUTOMATION_POWER_KW[asset.kind] ?? 0),
+      0,
+    );
+}
+
+/** True when power reaches automated equipment at the installed load. */
 export function powerAvailable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return true;
   if (power.gridUp) return true;
-  return generatorUsable(state);
+  return (
+    generatorUsable(state) &&
+    power.generatorKw >= installedAutomationLoadKw(state)
+  );
 }
 
 /** Marks the grid down for a bounded number of nights. */

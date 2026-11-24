@@ -21,6 +21,12 @@ export const MAX_TRANSCRIPT_ENTRIES = 5_000;
 /** Largest agent-visible tool result payload before a bounded summary. */
 export const MAX_TOOL_RESULT_BYTES = 512 * 1024;
 
+/** Maximum preview chars retained when a tool result is bounded. */
+export const MAX_TOOL_RESULT_PREVIEW_CHARS = 2_000;
+
+/** Preview chars reserved for decision-critical fields (deadlines, alerts). */
+export const MAX_CRITICAL_RESULT_PREVIEW_CHARS = 1_200;
+
 /** Frozen crop-year length (days) used by the clock and date helpers. */
 export { DAYS_PER_CROP_YEAR, TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 

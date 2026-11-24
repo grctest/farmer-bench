@@ -56,6 +56,7 @@ import {
   stripTrialEstimate,
 } from '../../engine/strip-trials.ts';
 import { varietiesForCrop } from '../../engine/varieties.ts';
+import { forecastIntervalCoverage } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -1064,9 +1065,31 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'forecastValue', Number.NaN),
         );
         const info = readInfo(state);
+        const intervalKeys = ['p10', 'p90'] as const;
+        const p10Arg = input[intervalKeys[0] as string];
+        const p90Arg = input[intervalKeys[1] as string];
+        const hasInterval =
+          typeof p10Arg === 'number' &&
+          Number.isFinite(p10Arg) &&
+          typeof p90Arg === 'number' &&
+          Number.isFinite(p90Arg);
+        if (
+          (typeof p10Arg === 'number' && !Number.isFinite(p10Arg)) ||
+          (typeof p90Arg === 'number' && !Number.isFinite(p90Arg)) ||
+          (hasInterval && (p10Arg as number) > (p90Arg as number))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'p10/p90',
+              reason: 'interval bounds must be finite with p10 <= p90',
+            },
+          };
+        }
         let submission: ReturnType<typeof createForecastSubmission>;
         try {
-          submission = createForecastSubmission({
+          const base = createForecastSubmission({
             id: `FC-${state.clock.yearIndex}-${state.clock.day}-${(info.forecastSubmissions?.length ?? 0) + 1}`,
             clock: state.clock,
             targetYearIndex,
@@ -1074,6 +1097,13 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             variable,
             value,
           });
+          submission = hasInterval
+            ? {
+                ...base,
+                p10: p10Arg as number,
+                p90: p90Arg as number,
+              }
+            : base;
         } catch (error) {
           return {
             state,
@@ -1097,11 +1127,18 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             submission,
             pending: submissions.length,
-            calibration: forecastCalibrationReport(
-              submissions,
-              state.clock,
-              'farmbench',
-            ),
+            calibration: {
+              ...forecastCalibrationReport(
+                submissions,
+                state.clock,
+                'farmbench',
+              ),
+              intervalCoverage: forecastIntervalCoverage(
+                submissions,
+                state.clock,
+                'farmbench',
+              ),
+            },
           },
         };
       },
@@ -1132,6 +1169,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             ...report,
+            intervalCoverage: forecastIntervalCoverage(
+              info.forecastSubmissions,
+              state.clock,
+              seed,
+            ),
             errors: includeErrors ? report.errors : report.errors.slice(0, 10),
           },
         };

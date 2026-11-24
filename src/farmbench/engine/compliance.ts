@@ -1,6 +1,7 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { recordFallbackWarning } from '../core/fallback-warnings.ts';
+import { toScaledInteger } from '../core/units.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
@@ -57,8 +58,18 @@ export function completedFertilizerApplications(
         );
       }
       const appliedAt = clockAtTick(order.lastProgressTick);
-      const quantityLb = order.acres * order.effectData.rateLbPerAcre;
-      if (!Number.isFinite(quantityLb) || quantityLb <= 0) {
+      const rawQuantityLb = order.acres * order.effectData.rateLbPerAcre;
+      if (!Number.isFinite(rawQuantityLb) || rawQuantityLb <= 0) {
+        throw new TypeError(
+          `completed fertilizer work order ${order.id} has an invalid quantity`,
+        );
+      }
+      const quantityLb = toScaledInteger(
+        rawQuantityLb,
+        1,
+        `fertilizer work order ${order.id} quantityLb`,
+      );
+      if (quantityLb === 0) {
         throw new TypeError(
           `completed fertilizer work order ${order.id} has an invalid quantity`,
         );

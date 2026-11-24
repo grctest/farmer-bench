@@ -308,7 +308,7 @@ describe('markets', () => {
       shortfallQuantity: 0,
       settlementCents: grossRevenue - dryingFee,
     });
-    expect(settled.inventory[0]?.quantity).toBe(0);
+    expect(settled.inventory.some((lot) => lot.quantity <= 0)).toBe(false);
     expect(accountBalanceCents(settled.ledger, 'storage')).toBe(dryingFee);
     expect(accountBalanceCents(settled.ledger, 'crop_sales')).toBe(
       grossRevenue,
@@ -387,7 +387,7 @@ describe('markets', () => {
       deliveredQuantity: 2,
       shortfallQuantity: 0,
     });
-    expect(closed.inventory[0]?.quantity).toBe(0);
+    expect(closed.inventory.some((lot) => lot.quantity <= 0)).toBe(false);
     assertLedgerBalanced(closed.ledger);
   });
 
@@ -428,7 +428,9 @@ describe('markets', () => {
       status: 'settled',
       deliveredQuantity: 2,
     });
-    expect(afterAfternoon.inventory[0]?.quantity).toBe(0);
+    expect(afterAfternoon.inventory.some((lot) => lot.quantity <= 0)).toBe(
+      false,
+    );
     expect(afterAfternoon.ledger.postings.at(-1)?.phase).toBe('afternoon');
     assertLedgerBalanced(afterAfternoon.ledger);
   });

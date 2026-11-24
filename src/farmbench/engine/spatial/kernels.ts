@@ -27,6 +27,8 @@
  * moistureMm and 1e-6 on quality channels.
  */
 
+import { burnFactorsForSoil } from '../spatial-nutrients-spray-health.ts';
+
 // @lat: [[spatial-internals#Spatial internals#Cell kernels]]
 /** Absolute tolerance for per-cell equality vs the scalar oracle. */
 export const CELL_EPSILON = 1e-4;
@@ -123,9 +125,9 @@ function sufficiency(actual: number, demand: number): number {
 }
 
 /**
- * Per-cell Liebig + burn. Mirrors `applyCropNutrientUptake` thresholds:
- * N burn above 2.5x total demand (0.3 floor), P/K burn above 10x (0.7
- * floor). Because burn is evaluated per cell, a burnt half-field collapses
+ * Per-cell Liebig + burn. Thresholds come from `burnFactorsForSoil` (the
+ * canonical 1.4x/0.25 N and 25x/1500kg P/K rules). Because burn is per cell,
+ * a burnt half-field collapses
  * only its own `nutrientQuality` while the clean half is untouched — the
  * legacy whole-field mean applied one burn factor to every acre.
  */
@@ -147,30 +149,29 @@ export function nutrientCellTick(
   );
   const sP = sufficiency(uptakeP, input.demandP);
   const sK = sufficiency(uptakeK, input.demandK);
-  let burnN = 1;
-  if (totalDemandN > 0) {
-    const ratio = input.nitrogenKgHa / totalDemandN;
-    if (ratio > 2.5) burnN = Math.max(0.3, 1 - (ratio - 2.5) * 0.2);
-  }
-  let burnP = 1;
-  if (totalDemandP > 0 && input.phosphorusKgHa / totalDemandP > 10) {
-    burnP = Math.max(
-      0.7,
-      1 - (input.phosphorusKgHa / totalDemandP - 10) * 0.05,
-    );
-  }
-  let burnK = 1;
-  if (totalDemandK > 0 && input.potassiumKgHa / totalDemandK > 10) {
-    burnK = Math.max(0.7, 1 - (input.potassiumKgHa / totalDemandK - 10) * 0.05);
-  }
+  // Single source: the grid kernel must use the same locked N/P/K burn
+  // trigger, slope, floor and P/K absolute floor as the legacy/zonal scalar
+  // path. Local 2.5x/10x constants previously made rulesets disagree.
+  const burns = burnFactorsForSoil({
+    soilNitrogenKgHa: input.nitrogenKgHa,
+    soilPhosphorusKgHa: input.phosphorusKgHa,
+    soilPotassiumKgHa: input.potassiumKgHa,
+    totalNitrogen: totalDemandN,
+    totalPhosphorus: totalDemandP,
+    totalPotassium: totalDemandK,
+  });
   return {
     uptakeN,
     uptakeP,
     uptakeK,
-    nutrientQuality: Math.min(sN, sP, sK) * burnN * burnP * burnK,
-    burnFactorN: burnN,
-    burnFactorP: burnP,
-    burnFactorK: burnK,
+    nutrientQuality:
+      Math.min(sN, sP, sK) *
+      burns.burnFactor *
+      burns.phosphorusBurn *
+      burns.potassiumBurn,
+    burnFactorN: burns.burnFactor,
+    burnFactorP: burns.phosphorusBurn,
+    burnFactorK: burns.potassiumBurn,
   };
 }
 

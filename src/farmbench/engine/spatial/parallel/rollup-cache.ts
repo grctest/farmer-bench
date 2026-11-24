@@ -40,20 +40,40 @@ export interface RollupCache {
   bumps: number;
   lastBumpReason: string | null;
   readonly entries: Map<string, RollupCacheEntry>;
+  /** World/seed scope; keeps two sessions from sharing stale means. */
+  readonly scope: string;
 }
+
+let nextCacheScope = 0;
+/** Weak registry so a zone commit can invalidate every live session cache. */
+const liveCaches: WeakRef<RollupCache>[] = [];
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
 // @lat: [[spatial-realism#Spatial realism#Parallel determinism and caching]]
-/** Creates an empty roll-up cache at version 0. */
-export function createRollupCache(): RollupCache {
-  return {
+/** Creates an empty, uniquely scoped roll-up cache at version 0. */
+export function createRollupCache(scope?: string): RollupCache {
+  nextCacheScope += 1;
+  const cache: RollupCache = {
     version: 0,
     hits: 0,
     misses: 0,
     bumps: 0,
     lastBumpReason: null,
     entries: new Map<string, RollupCacheEntry>(),
+    scope: scope ?? `world-${nextCacheScope}`,
   };
+  liveCaches.push(new WeakRef(cache));
+  return cache;
+}
+
+/** All caches still owned by a live world (plus the global cache). */
+function liveRollupCaches(): readonly RollupCache[] {
+  const out: RollupCache[] = [];
+  for (const ref of liveCaches) {
+    const cache = ref.deref();
+    if (cache !== undefined) out.push(cache);
+  }
+  return out;
 }
 
 /** Current dirty-version of the cache. */
@@ -95,12 +115,13 @@ export function rollupCacheStats(cache: RollupCache): {
 
 /** Key for one cached zone mean at one dirty-version. */
 function zoneKeyFor(
+  cache: RollupCache,
   fieldId: string,
   zoneId: string,
   layer: LayerName,
   version: number,
 ): string {
-  return `${fieldId}|${zoneId}|${layer}|v${version}`;
+  return `${cache.scope}|${fieldId}|${zoneId}|${layer}|v${version}`;
 }
 
 /**
@@ -116,7 +137,13 @@ export function cachedZoneMean(
   zoneId: string,
   strips: ReadonlyArray<ZoneStrip>,
 ): number {
-  const key = zoneKeyFor(field.grid.fieldId, zoneId, layer, cache.version);
+  const key = zoneKeyFor(
+    cache,
+    field.grid.fieldId,
+    zoneId,
+    layer,
+    cache.version,
+  );
   const hit = cache.entries.get(key);
   if (hit !== undefined && hit.version === cache.version) {
     cache.hits += 1;
@@ -162,11 +189,34 @@ export const globalRollupCache: RollupCache = createRollupCache();
 
 /**
  * Scheduler hookup (cache-hookup only): call after zone commits land in
- * `runScheduler`'s advance loop. Bumps the global dirty-version so the
- * next scouting / soil-test / observation read recomputes once, then hits.
+ * `runScheduler`'s advance loop. The scheduler holds no session reference, so
+ * this invalidates the global cache and every live world-scoped cache; memo
+ * invalidation advances versions only, never engine math.
  */
 export function notifyZoneCommits(committedZoneCount: number): void {
-  if (committedZoneCount > 0) {
-    markRollupDirty(globalRollupCache, `zone-commits:${committedZoneCount}`);
-  }
+  if (committedZoneCount <= 0) return;
+  const reason = `zone-commits:${committedZoneCount}`;
+  for (const cache of liveRollupCaches()) markRollupDirty(cache, reason);
+}
+
+/** Live cache stats for every registered scope (operator telemetry seam). */
+export function liveRollupCacheStats(): readonly {
+  readonly scope: string;
+  readonly version: number;
+  readonly entries: number;
+  readonly hits: number;
+  readonly misses: number;
+  readonly bumps: number;
+}[] {
+  return liveRollupCaches().map((cache) => {
+    const stats = rollupCacheStats(cache);
+    return {
+      scope: cache.scope,
+      version: stats.version,
+      entries: stats.entries,
+      hits: stats.hits,
+      misses: stats.misses,
+      bumps: stats.bumps,
+    };
+  });
 }

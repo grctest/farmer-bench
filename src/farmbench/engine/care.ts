@@ -237,10 +237,14 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   if (lastInspectionDays !== null && lastInspectionDays > 14) {
     reasons.push('inspection');
   }
-  if (herd.care !== undefined && (herd.feedReserveKg ?? 0) <= 0) {
+  // Reserve gaps are actionable even without a ledger: the starting herds are
+  // ledger-less, and a starving herd must still surface due feed/water work.
+  // This only widens `reasons`; penalties and `neglected` stay ledger-scoped so
+  // state evolution and scored outputs are unchanged.
+  if ((herd.feedReserveKg ?? 0) <= 0) {
     reasons.push('feed_reserve_empty');
   }
-  if (herd.care !== undefined && (herd.waterReserveL ?? 0) <= 0) {
+  if ((herd.waterReserveL ?? 0) <= 0) {
     reasons.push('water_reserve_empty');
   }
   return {

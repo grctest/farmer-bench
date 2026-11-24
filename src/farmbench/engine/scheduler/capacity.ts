@@ -2,6 +2,7 @@
 import { daylightHoursForRunDay } from '../../core/calendar.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import { machineDelivered, machineGrounded } from '../machinery.ts';
+import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 import {
@@ -44,13 +45,36 @@ export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
 };
 
 /**
+ * Equipment ids that occupy the published truck fleet. The catalogue marks
+ * these with `kind: 'truck'`; state stores only `equipmentId`, so the stable
+ * id prefix is the single source shared by reporting and dispatch.
+ */
+export const TRUCK_EQUIPMENT_ID_PREFIX = 'grain_truck';
+
+/** True when a machine is one of the serviceable truck fleet. */
+export function isTruckMachine(
+  machine: MachineState,
+  yearIndex: number,
+  day: number,
+): boolean {
+  return (
+    (machine.equipmentId?.startsWith(TRUCK_EQUIPMENT_ID_PREFIX) ?? false) &&
+    machine.condition > 0 &&
+    !machine.outOfService &&
+    !machineGrounded(machine) &&
+    machineDelivered(machine, yearIndex, day)
+  );
+}
+
+/**
  * Derives live field capacity from farm state and a base resource set.
  *
- * Crew follows headcount (owner plus employed hands) and machines follow the
- * delivered, serviceable fleet, so buying kit or hiring crew actually raises
- * the number of orders the scheduler can bind. `base` is kept as a floor and
- * as the fallback when a session supplies no resources of its own; with the
- * published default a farm with no delivered machines still gets one slot.
+ * Crew follows headcount (owner plus employed hands) and machines/trucks
+ * follow the delivered, serviceable fleet, so buying kit or hiring crew
+ * actually raises the slots both reporting and dispatch see. `base` is kept
+ * as a floor and as the fallback when a session supplies no resources of its
+ * own; with the published default a farm with no delivered machines still
+ * gets one slot.
  */
 export function capacityResourcesForState(
   state: FarmState,
@@ -59,18 +83,25 @@ export function capacityResourcesForState(
   const employed = (state.labour?.workers ?? []).filter(
     (worker) => worker.employed,
   ).length;
-  const serviceableMachines = state.machinery.machines.filter(
+  const serviceable = state.machinery.machines.filter(
     (machine) =>
       machine.condition > 0 &&
       !machine.outOfService &&
       !machineGrounded(machine) &&
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+  );
+  const serviceableTrucks = serviceable.filter((machine) =>
+    isTruckMachine(machine, state.clock.yearIndex, state.clock.day),
   ).length;
   return {
     ...base,
+    // Crew is derived from the people actually on payroll. `base.crew` is a
+    // fallback for callers with no state, never a phantom-slot floor.
     crew: 1 + employed,
-    machines: Math.max(base.machines, serviceableMachines),
-    trucks: base.trucks,
+    machines: Math.max(base.machines, serviceable.length),
+    // An explicit zero is a deliberate "no truck slots" override, not a
+    // missing base; only a positive base acts as a floor.
+    trucks: base.trucks === 0 ? 0 : Math.max(base.trucks, serviceableTrucks),
     ownerCapacityMultiplier:
       base.ownerCapacityMultiplier ??
       ownerCapacityMultiplier(state.extendedSystems?.ownerInjury),

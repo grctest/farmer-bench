@@ -48,6 +48,10 @@ export interface LedgerAccountState {
 export interface LedgerState {
   readonly accounts: readonly LedgerAccountState[];
   readonly postings: readonly LedgerPosting[];
+  /** Set by closePeriod; a closed ledger rejects further postings. */
+  readonly closed?: boolean;
+  /** Tick at which the period was closed (period watermark). */
+  readonly closedAtTick?: number;
 }
 
 // @lat: [[finance#Finance and capital#Ledger]]
@@ -130,6 +134,11 @@ export function postLedgerEntry(
   memo: string,
   entries: readonly LedgerEntry[],
 ): LedgerState {
+  if (ledger.closed === true) {
+    throw new TypeError(
+      `ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`,
+    );
+  }
   validateEntries(entries);
   const totals = entries.reduce(
     (result, entry) => {
@@ -352,7 +361,9 @@ export function closePeriod(
       closeTotal -= balance;
     }
   }
-  if (entries.length === 0) return ledger;
+  if (entries.length === 0) {
+    return { ...ledger, closed: true, closedAtTick: clock.ticks };
+  }
   if (closeTotal > 0) {
     entries.push({
       accountId: 'retained_earnings',
@@ -366,7 +377,11 @@ export function closePeriod(
       amountCents: -closeTotal,
     });
   }
-  return postLedgerEntry(ledger, clock, memo, entries);
+  return {
+    ...postLedgerEntry(ledger, clock, memo, entries),
+    closed: true,
+    closedAtTick: clock.ticks,
+  };
 }
 
 /** Checks ledger entries for valid amounts, references, and accounting consistency. */

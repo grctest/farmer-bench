@@ -63,3 +63,5 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[testing-readiness]] — failure-path, guard, and horizon audits of the public tool surface.
 - [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.
 - [[navigation]] — task-to-module guide for future sessions.
+- [[remediation-state]] — current implemented state of the extra-readiness fixes.
+- [[code-quality-improvements]] — code-quality and dead-seam cleanup state.

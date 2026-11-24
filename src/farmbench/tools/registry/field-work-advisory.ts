@@ -15,6 +15,20 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import { fieldWeather, weatherForRunDay } from '../../engine/weather.ts';
 
+/** Caps a zone's yield-potential index at 100 so downstream zone math stays coherent. */
+function capZoneYieldPotential<
+  T extends { readonly yieldPotentialPct?: number },
+>(zones: readonly T[]): T[] {
+  return zones.map((zone) =>
+    zone.yieldPotentialPct === undefined
+      ? zone
+      : {
+          ...zone,
+          yieldPotentialPct: Math.max(0, Math.min(100, zone.yieldPotentialPct)),
+        },
+  );
+}
+
 /** Builds management zones and P/K prescriptions from grid soil samples. */
 export function precisionGridPrescription(
   test: ReturnType<typeof createSoilTestRecord>,
@@ -50,7 +64,7 @@ export function precisionGridPrescription(
   const phosphorus = persisted.variableRate['phosphorus'];
   const potassium = persisted.variableRate['potassium'];
   return {
-    zones: persisted.field.managementZones ?? [],
+    zones: capZoneYieldPotential(persisted.field.managementZones ?? []),
     prescriptions: persisted.field.prescriptions ?? [],
     variableRate: persisted.variableRate,
     ratesByZone: {

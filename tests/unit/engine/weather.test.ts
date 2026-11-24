@@ -5,10 +5,12 @@ import { wetProbability } from '../../../src/farmbench/engine/calibrated-weather
 import {
   dailyWeather,
   fieldWeather,
+  forecastIntervalCoverage,
   forecastWeather,
   forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
   relativeHumidityForDay,
+  tightenForecastInterval,
   validateDailyWeather,
   validateRelativeHumidityPct,
   weatherMonthForRunDay,
@@ -16,6 +18,45 @@ import {
 } from '../../../src/farmbench/engine/weather.ts';
 
 // @lat: [[unit-engine#Engine unit tests#weather generator]]
+describe('forecast interval honesty', () => {
+  test('a signed temperature interval stays coherent below zero', () => {
+    const subZero = { p10: -4.2, p50: -2.5, p90: -0.8 };
+    const tightened = tightenForecastInterval(subZero, 0.6);
+    expect(tightened.p10).toBeLessThanOrEqual(tightened.p90);
+    expect(tightened.p10).toBeLessThan(0);
+    expect(tightened.p90).toBeLessThan(0);
+  });
+
+  test('a physical floor is applied to both tails, never just p10', () => {
+    const nearZero = { p10: -0.4, p50: 0.1, p90: 0.6 };
+    const clamped = tightenForecastInterval(nearZero, 1, 0);
+    expect(clamped.p10).toBeGreaterThanOrEqual(0);
+    expect(clamped.p90).toBeGreaterThanOrEqual(clamped.p10);
+  });
+
+  test('interval coverage is scored only for submissions with bounds', () => {
+    const weather = dailyWeather('coverage-seed', 100);
+    const clock = { yearIndex: 0, day: 101 };
+    const report = forecastIntervalCoverage(
+      [
+        {
+          targetYearIndex: 0,
+          targetDay: 100,
+          variable: 'tMinC',
+          p10: weather.tMinC - 1,
+          p90: weather.tMinC + 1,
+        },
+        { targetYearIndex: 0, targetDay: 100, variable: 'tMinC' },
+      ],
+      clock,
+      'coverage-seed',
+    );
+    expect(report.verifiedIntervals).toBe(1);
+    expect(report.insideCount).toBe(1);
+    expect(report.coverage).toBe(1);
+  });
+});
+
 describe('weather generator', () => {
   test('maps run days to March-through-February weather normals', () => {
     expect([1, 32, 276, 307, 338, 365].map(weatherMonthForRunDay)).toEqual([

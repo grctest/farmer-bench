@@ -91,6 +91,22 @@ export const CONSULT_TOPICS = [
 /** One consultation topic. */
 export type ConsultTopic = (typeof CONSULT_TOPICS)[number];
 
+/**
+ * Topics each specialist is qualified to advise on. A request outside a
+ * specialist's scope is rejected rather than silently answered, so a paid
+ * consultation is a real decision input rather than a cosmetic receipt.
+ */
+export const SPECIALIST_TOPICS: Readonly<
+  Record<SpecialistId, readonly ConsultTopic[]>
+> = {
+  vet: ['health'],
+  agronomist: ['crop'],
+  nutritionist: ['nutrition'],
+  accountant: ['finance'],
+  lawyer: ['contract'],
+  union_rep: ['labour'],
+};
+
 /** Bounded suggestions a reply can carry. */
 export const CONSULT_SUGGESTIONS = [
   'investigate',
@@ -138,7 +154,12 @@ export type ConsultationResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
 
 /** Returns the consultation requests, empty when unused. */
 export function consultationsFor(
@@ -171,6 +192,19 @@ export function requestConsultation(
   }
   if (!(CONSULT_TOPICS as readonly string[]).includes(topic)) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (!(SPECIALIST_TOPICS[specialistId] as readonly string[]).includes(topic)) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'topic',
+        reason: 'topic outside specialist scope',
+        specialistId,
+        topic,
+      },
+    };
   }
   const trimmed = brief.trim();
   if (trimmed.length < MIN_BRIEF_CHARS) {

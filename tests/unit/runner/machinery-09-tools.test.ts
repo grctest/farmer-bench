@@ -238,32 +238,45 @@ describe('09 gaps: fuel logistics and winter grade at the dispatcher', () => {
       (machine) => machine.equipmentId === 'grain_truck_25t',
     );
     if (truck === undefined) throw new Error('missing truck');
-    const filled = await invokeTool(session, 'refuel', {
+    const drained = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        machinery: {
+          machines: run.state.machinery.machines.map((candidate) =>
+            candidate.machineId === truck.machineId
+              ? { ...candidate, fuelTankL: 0 }
+              : candidate,
+          ),
+        },
+      },
+    });
+    const filled = await invokeTool(drained, 'refuel', {
       machineId: truck.machineId,
       litres: 200,
       source: 'yard',
     });
     expect(filled.code).toBe('OK');
     expect(filled.data).toMatchObject({ litres: 200, yardDrawnL: 200 });
-    const afterFill = session.run.state.machinery.machines.find(
+    const afterFill = drained.run.state.machinery.machines.find(
       (machine) => machine.machineId === truck.machineId,
     );
     expect(afterFill?.fuelTankL).toBe(200);
     // A yard restock over the 2,000 L cap is refused.
-    const over = await invokeTool(session, 'refuel', { litres: 1500 });
+    const over = await invokeTool(drained, 'refuel', { litres: 1500 });
     expect(over.code).toBe('TANK_CAPACITY');
     // A fitting restock arrives the next morning.
-    const ordered = await invokeTool(session, 'refuel', { litres: 1000 });
+    const ordered = await invokeTool(drained, 'refuel', { litres: 1000 });
     expect(ordered.code).toBe('OK');
     const delivery = (ordered.data as { delivery: { id: string } }).delivery;
     expect(delivery.id.startsWith('FUEL-')).toBe(true);
     for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
-      session.run = endPhase(session.run);
+      drained.run = endPhase(drained.run);
     }
     expect(
-      session.run.state.inventory.find((lot) => lot.id.includes('FUEL-LOT')),
+      drained.run.state.inventory.find((lot) => lot.id.includes('FUEL-LOT')),
     ).toMatchObject({ productId: 'diesel', quantity: 1000 });
-    assertLedgerBalanced(session.run.state.ledger);
+    assertLedgerBalanced(drained.run.state.ledger);
   });
 
   test('winter grade flags the machine for cold starts', async () => {

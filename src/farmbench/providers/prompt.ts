@@ -9,10 +9,12 @@ import { canonicalHash } from '../core/canonical.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import {
+  type AlertObservation,
   cachedObservation,
   type Observation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
+import { alertPriority, byId } from '../engine/observe-alerts.ts';
 import { visibleProfitOpportunities } from '../engine/profit-opportunities.ts';
 import {
   availableTools,
@@ -55,6 +57,12 @@ export interface PromptWindow {
   readonly toolSchemaChars?: number;
   readonly outputReserveChars?: number;
   readonly trimmedSections?: readonly string[];
+  /** Number of alerts removed by the bounded, severity-ranked alert slice. */
+  readonly alertsDropped?: number;
+  /** How many of the dropped alerts were critical/high severity. */
+  readonly criticalAlertsDropped?: number;
+  /** True when the prompt was cut to the usable floor with an explicit marker. */
+  readonly truncated?: boolean;
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
 }
@@ -70,6 +78,13 @@ export interface PromptBuildOptions {
   readonly outputTokenReserve?: number;
   /** Render compact tool argument signatures into the text prompt. */
   readonly includeToolSignatures?: boolean;
+  /**
+   * Floor for usable prompt characters. When set, an oversized prompt is cut
+   * back to this floor with an explicit marker instead of failing closed;
+   * context_overflow is only reported when even the floor cannot hold the
+   * critical alert/deadline payload.
+   */
+  readonly minPromptChars?: number;
 }
 
 /** Distinguishes the legacy transcript argument from the options object. */
@@ -143,6 +158,12 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
 /** Maximum tool names emitted in the text prompt; native schemas remain complete. */
 const MAX_PROMPT_TOOL_NAMES = 200;
 
+/** Maximum alerts retained in the prompt after severity ranking. */
+const MAX_PROMPT_ALERTS = 25;
+
+const TRUNCATION_MARKER =
+  '[PROMPT TRUNCATED: context window exceeded; critical alerts and nearest deadlines retained below]';
+
 /** Strategy-critical tools that must never fall past the text-prompt cut. */
 const EXPANSION_TOOL_NAMES: readonly string[] = [
   'manage_greenhouse',
@@ -162,18 +183,122 @@ const EXPANSION_TOOL_NAMES: readonly string[] = [
   'plant_intercrop',
 ];
 
-/** Curates the visible tool-name slice so expansion tools are discoverable. */
-function visibleToolNames(session: ToolSession): readonly string[] {
+/** True when an alert is critical/high severity (the wake-worthy tier). */
+function isCriticalAlert(alert: AlertObservation): boolean {
+  return (
+    alert.severity === 'high' ||
+    (alert.severity as string | undefined) === 'critical'
+  );
+}
+
+/**
+ * Ranks alerts so the highest-severity, lowest-id rows survive the bounded
+ * slice, and collapses duplicate ids (the highest-severity row wins).
+ */
+function selectPromptAlerts(alerts: readonly AlertObservation[]): {
+  readonly ranked: readonly AlertObservation[];
+  readonly unique: readonly AlertObservation[];
+  readonly duplicates: number;
+} {
+  const ranked = [...alerts].sort(
+    (left, right) =>
+      alertPriority(left) - alertPriority(right) || byId(left, right),
+  );
+  const seen = new Set<string>();
+  const unique = ranked.filter((alert) => {
+    if (seen.has(alert.id)) return false;
+    seen.add(alert.id);
+    return true;
+  });
+  return { ranked, unique, duplicates: alerts.length - unique.length };
+}
+
+/**
+ * Curates the visible tool-name slice so enabling tools named by alerts,
+ * deadlines and notices, plus expansion tools, stay discoverable within the
+ * 200-name text-prompt cap.
+ */
+function visibleToolNames(
+  session: ToolSession,
+  observation: Observation,
+): readonly string[] {
   const available = availableTools(session).filter(
     (name) => !PLACEHOLDER_TOOL_NAMES.has(name),
   );
+  const availableSet = new Set(available);
+  const actionable: string[] = [];
+  const pushActionable = (name: string | undefined): void => {
+    if (name === undefined || !availableSet.has(name)) return;
+    if (actionable.includes(name)) return;
+    actionable.push(name);
+  };
+  // Alerts arrive severity-ranked and deadlines by days-until, so first
+  // occurrence wins and the most decision-critical tools lead the slice.
+  for (const alert of [...observation.alerts].sort(
+    (left, right) =>
+      alertPriority(left) - alertPriority(right) || byId(left, right),
+  )) {
+    pushActionable(alert.enablingTool);
+  }
+  for (const deadline of observation.deadlines) {
+    pushActionable(deadline.enablingTool);
+  }
+  for (const notice of observation.notices) {
+    pushActionable(notice.enablingTool);
+  }
+  for (const herd of observation.readiness.herdCare) {
+    if (herd.due.length > 0) pushActionable('manage_livestock');
+  }
   const priority = new Set<string>(EXPANSION_TOOL_NAMES);
   for (const lever of visibleProfitOpportunities(session.run.state)) {
     priority.add(lever.tool);
   }
-  const head = available.filter((name) => priority.has(name));
-  const tail = available.filter((name) => !priority.has(name));
-  return [...head, ...tail].slice(0, MAX_PROMPT_TOOL_NAMES);
+  const actionableSet = new Set(actionable);
+  const expansion = available.filter(
+    (name) => !actionableSet.has(name) && priority.has(name),
+  );
+  const tail = available.filter(
+    (name) => !actionableSet.has(name) && !priority.has(name),
+  );
+  return [...actionable, ...expansion, ...tail].slice(0, MAX_PROMPT_TOOL_NAMES);
+}
+
+/**
+ * Cuts an oversized prompt to a hard budget while keeping an explicit
+ * truncation marker and the critical alert/deadline payload. Returns null when
+ * even the floor cannot hold that payload (a genuine context overflow).
+ */
+function truncatePromptToFloor(
+  prompt: string,
+  budget: number,
+  observation: Observation,
+): string | null {
+  const critical = JSON.stringify({
+    truncated: true,
+    criticalAlerts: observation.alerts
+      .filter(isCriticalAlert)
+      .slice(0, 8)
+      .map((alert) => ({
+        id: alert.id,
+        severity: alert.severity,
+        message: alert.message,
+        ...(alert.enablingTool === undefined
+          ? {}
+          : { enablingTool: alert.enablingTool }),
+      })),
+    deadlines: observation.deadlines.slice(0, 5).map((deadline) => ({
+      id: deadline.id,
+      daysUntil: deadline.daysUntil,
+      dueDay: deadline.dueDay,
+      ...(deadline.enablingTool === undefined
+        ? {}
+        : { enablingTool: deadline.enablingTool }),
+    })),
+  });
+  const needed = critical.length + TRUNCATION_MARKER.length + 3;
+  if (!Number.isFinite(budget) || budget <= needed) return null;
+  const head = prompt.slice(0, budget - needed);
+  return `${head}\n${TRUNCATION_MARKER}\n${critical}`;
 }
 
 /** Serialized observation bodies keyed by state identity + view version. */
@@ -231,6 +356,11 @@ export function buildDayPrompt(
       seed: session.run.seed,
     },
   );
+  const alertRanking = selectPromptAlerts(observation.alerts);
+  const observationForPrompt: Observation = {
+    ...observation,
+    alerts: alertRanking.unique,
+  };
   const stanceLine = stancePromptLine(stance);
   let transcriptLimit = 5;
   const todayTranscript = () =>
@@ -282,7 +412,7 @@ export function buildDayPrompt(
             'Night is passive (no tool calls): `manage_water_ops` frost arms, `set_automation` irrigation timers and standing drying/manure rules resolve on the Night tick. Commit them before end_phase.',
           ]
         : []),
-      `Available tools: ${visibleToolNames(session).join(', ')}.`,
+      `Available tools: ${visibleToolNames(session, observationForPrompt).join(', ')}.`,
       ...(options.includeToolSignatures === true
         ? (() => {
             const core = renderCoreToolSignatures(availableTools(session));
@@ -306,8 +436,10 @@ export function buildDayPrompt(
     0,
     maxObservationChars - toolSchemaChars - outputReserveChars,
   );
-  let rendered = render(observation);
+  let rendered = render(observationForPrompt);
   const trimmedSections: string[] = [];
+  let alertsDropped = alertRanking.duplicates;
+  let criticalAlertsDropped = 0;
   type TrimStep = {
     readonly name: string;
     readonly apply: (value: Observation) => Observation | null;
@@ -322,10 +454,13 @@ export function buildDayPrompt(
     },
     {
       name: 'alerts',
-      apply: (value) =>
-        value.alerts.length <= 25
-          ? null
-          : { ...value, alerts: value.alerts.slice(-25) },
+      apply: (value) => {
+        if (value.alerts.length <= MAX_PROMPT_ALERTS) return null;
+        const dropped = value.alerts.slice(MAX_PROMPT_ALERTS);
+        alertsDropped += dropped.length;
+        criticalAlertsDropped += dropped.filter(isCriticalAlert).length;
+        return { ...value, alerts: value.alerts.slice(0, MAX_PROMPT_ALERTS) };
+      },
     },
     {
       name: 'transcript',
@@ -448,7 +583,7 @@ export function buildDayPrompt(
       },
     },
   ];
-  let currentObservation = observation;
+  let currentObservation = observationForPrompt;
   for (const step of trimSteps) {
     if (rendered.prompt.length <= maxPromptChars) break;
     const next = step.apply(currentObservation);
@@ -456,6 +591,23 @@ export function buildDayPrompt(
     trimmedSections.push(step.name);
     currentObservation = next;
     rendered = render(currentObservation, false);
+  }
+  let truncated = false;
+  if (
+    rendered.prompt.length > maxPromptChars &&
+    options.minPromptChars !== undefined &&
+    options.minPromptChars > 0
+  ) {
+    const floor = Math.floor(options.minPromptChars);
+    const cut = truncatePromptToFloor(
+      rendered.prompt,
+      Math.max(maxPromptChars, floor),
+      observationForPrompt,
+    );
+    if (cut !== null) {
+      rendered = { ...rendered, prompt: cut };
+      truncated = true;
+    }
   }
   const prompt = rendered.prompt;
   const estimatedChars = prompt.length;
@@ -467,8 +619,10 @@ export function buildDayPrompt(
       round,
       maxObservationChars,
       maxPromptChars,
-      overflow: estimatedChars > maxPromptChars,
+      overflow: estimatedChars > maxPromptChars && !truncated,
       estimatedChars,
+      ...(alertsDropped === 0 ? {} : { alertsDropped, criticalAlertsDropped }),
+      ...(truncated ? { truncated: true } : {}),
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),
       ...(trimmedSections.length === 0 ? {} : { trimmedSections }),

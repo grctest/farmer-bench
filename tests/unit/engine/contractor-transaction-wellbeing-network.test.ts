@@ -353,7 +353,7 @@ describe('information network', () => {
     const truth = 200;
     const accurate = adviceObservation('crop_consultant', truth, 40);
     const noisy = adviceObservation('neighbour_coffee', truth, 40);
-    expect(accurate.error).toBeLessThan(noisy.error);
+    expect(accurate.errorBand).toBeLessThan(noisy.errorBand);
     expect(accurate.conflictOfInterest).toBe(true);
     expect(noisy.conflictOfInterest).toBe(false);
     expect(adviceSource('extension_bulletin').accuracy).toBeGreaterThan(0.5);

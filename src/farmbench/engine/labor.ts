@@ -1,4 +1,6 @@
 /** Defines worker state and calculates availability, skills, pay, and labor costs. */
+import type { FarmState } from './state/types.ts';
+
 export interface WorkerInjuryState {
   readonly kind: 'sprain' | 'strain' | 'laceration' | 'heat_stress';
   readonly severity: 'minor' | 'serious';
@@ -39,6 +41,18 @@ export interface WorkerState {
   readonly timeOffDays?: number;
   /** Worker housing provided by the farm; absence lowers morale. Provisional. */
   readonly housing?: 'provided' | 'none';
+  /** Night review outcome carried into wage settlement. */
+  readonly reviewState?:
+    | 'unreviewed'
+    | 'reviewed_ok'
+    | 'reviewed_bad'
+    | 'failed';
+  /** Pay withheld on failed critical work, escrowed at Night settlement. */
+  readonly failedCriticalPayCents?: number;
+  /** Pay actually released at the last Night settlement (survives the zeroing). */
+  readonly lastSettledPayCents?: number;
+  /** Cumulative withheld wages available for payroll reconciliation. */
+  readonly withheldPayCents?: number;
 }
 
 /** Structured labour state exchanged between labor callers. */
@@ -87,15 +101,90 @@ export function updateWorkerDay(
   };
 }
 
-/** Pays accrued wages and clears the accrual. */
-export function settleWorkerPay(worker: WorkerState): {
-  worker: WorkerState;
-  amountCents: number;
-} {
-  return {
-    worker: { ...worker, payAccruedCents: 0 },
-    amountCents: worker.payAccruedCents,
+/** Structured outcome of a Night wage settlement. */
+export interface WorkerPaySettlement {
+  readonly worker: WorkerState;
+  /** Wages actually released to wages-payable. */
+  readonly amountCents: number;
+  /** Wages escrowed because critical work failed review. */
+  readonly withheldCents: number;
+  /** Agent-visible notice when review blocked part of the pay. */
+  readonly notice?: {
+    readonly code: 'CRITICAL_TASK_REVIEW_FAILED';
+    readonly workerId: string;
+    readonly withheldCents: number;
+    readonly enablingTool: string;
   };
+}
+
+/**
+ * Pays accrued wages, withholding pay on critical work that failed review.
+ * An explicit `failedCriticalPayCents` from the delegation Night pass wins;
+ * otherwise a worker marked `failed`/`reviewed_bad` is fully withheld.
+ */
+export function settleWorkerPay(
+  worker: WorkerState,
+  failedCriticalPayCents?: number,
+): WorkerPaySettlement {
+  const accrued = worker.payAccruedCents;
+  const reviewFailed =
+    worker.reviewState === 'failed' || worker.reviewState === 'reviewed_bad';
+  const requested = failedCriticalPayCents ?? (reviewFailed ? accrued : 0);
+  const withheldCents = Math.max(
+    0,
+    Math.min(accrued, Number.isFinite(requested) ? Math.round(requested) : 0),
+  );
+  const amountCents = accrued - withheldCents;
+  const {
+    reviewState: _review,
+    failedCriticalPayCents: _failed,
+    ...rest
+  } = worker;
+  void _review;
+  void _failed;
+  return {
+    worker: {
+      ...rest,
+      payAccruedCents: 0,
+      lastSettledPayCents: amountCents,
+      ...(worker.withheldPayCents !== undefined || withheldCents > 0
+        ? { withheldPayCents: (worker.withheldPayCents ?? 0) + withheldCents }
+        : {}),
+    },
+    amountCents,
+    withheldCents,
+    ...(withheldCents > 0
+      ? {
+          notice: {
+            code: 'CRITICAL_TASK_REVIEW_FAILED' as const,
+            workerId: worker.id,
+            withheldCents,
+            enablingTool: 'verify_task',
+          },
+        }
+      : {}),
+  };
+}
+
+/** Failed critical-task pay for one worker, priced from the task hours. */
+export function failedReviewWithholdingCents(
+  state: FarmState,
+  worker: WorkerState,
+): number {
+  const tasks = state.taskAssignments ?? [];
+  return tasks
+    .filter(
+      (task) =>
+        task.workerId === worker.id &&
+        task.status === 'failed' &&
+        task.reviewState !== 'reviewed_ok',
+    )
+    .reduce(
+      (total, task) =>
+        total +
+        Math.max(0, Math.round((task.hours ?? 0) * worker.hourlyWageCents)),
+      0,
+    );
 }
 
 /** Returns whether a worker is available for the requested hours. */

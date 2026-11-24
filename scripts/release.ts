@@ -22,9 +22,11 @@ export interface ReleaseWorkflowResult {
   readonly version: string;
   readonly revision: string;
   readonly results: readonly ReleaseCommandResult[];
+  /** First gate that returned non-zero, when the workflow stopped early. */
+  readonly blockedBy?: string;
 }
 
-/** The ordered pre-release checks: install/build, goldens, integrity, smoke. */
+/** Ordered pre-release checks: validity/baseline, goldens, integrity, smoke. */
 export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
   { name: 'release-metadata', command: ['bun', 'scripts/release-check.ts'] },
   { name: 'security', command: ['bun', 'scripts/check-security.ts'] },
@@ -32,6 +34,18 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
   { name: 'lint', command: ['bun', 'run', 'lint'] },
   { name: 'architecture', command: ['bun', 'run', 'arch'] },
   { name: 'catalog', command: ['bun', 'run', 'catalog'] },
+  {
+    name: 'validity-gates',
+    command: [
+      'bun',
+      'run',
+      'validity:gates',
+      '--',
+      '--self-check',
+      '--baseline',
+      'committed',
+    ],
+  },
   { name: 'golden', command: ['bun', 'test', 'tests/golden'] },
   { name: 'cli-help', command: ['bun', 'run', 'farmbench', '--', '--help'] },
   {
@@ -61,21 +75,24 @@ export async function runReleaseWorkflow(
       return child.exited;
     });
   const results: ReleaseCommandResult[] = [];
+  let blockedBy: string | undefined;
   for (const step of RELEASE_COMMANDS) {
     write(`release: ${step.name}`);
     const exitCode = await execute(step.command);
     results.push({ ...step, exitCode });
-    if (exitCode !== 0) break;
+    if (exitCode !== 0) {
+      blockedBy = step.name;
+      break;
+    }
   }
   const revision = await readRevision(cwd);
   const result: ReleaseWorkflowResult = {
-    ok:
-      results.length === RELEASE_COMMANDS.length &&
-      results.every((step) => step.exitCode === 0),
+    ok: blockedBy === undefined && results.length === RELEASE_COMMANDS.length,
     dryRun: true,
     version: VERSION,
     revision,
     results,
+    ...(blockedBy === undefined ? {} : { blockedBy }),
   };
   await writeReleaseJson(cwd, result);
   return result;

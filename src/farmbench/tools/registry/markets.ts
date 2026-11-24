@@ -3,6 +3,10 @@ import { errorMessage } from '../../core/errors.ts';
 
 import { contractorRate } from '../../engine/commercial-helpers.ts';
 import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/credit.ts';
+import {
   finishedGoodSaleBlock,
   matchingWithdrawalActive,
   traceabilityComplete,
@@ -95,6 +99,10 @@ function sellFinishedGoodLot(
   );
   if (lot === undefined || lot.quantity < quantity - 1e-9) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
+  }
+  const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
+  if (!lien.allowed) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
   }
   const batches = state.extendedSystems?.valueAdded?.batches ?? [];
   const spoiled = batches.some(
@@ -465,6 +473,17 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INVENTORY_SHORT',
             data: { product, lotId, quantity },
+          };
+        }
+        const lien = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          lot.id,
+        );
+        if (!lien.allowed) {
+          return {
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: { product, lotId: lot.id, reason: lien.reason },
           };
         }
         const catalogPrice = context?.catalog?.products.products.find(

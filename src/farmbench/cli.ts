@@ -13,6 +13,7 @@ import { runTimeline } from './cli/commands/timeline.ts';
 import { runVerifyBundleCommand } from './cli/commands/verify-bundle.ts';
 import { runVerifyRun } from './cli/commands/verify-run.ts';
 import type { FarmBenchEnvironment } from './settings.ts';
+import { evaluatePublicationGate } from './validity/publish-gate.ts';
 import { VERSION } from './version.ts';
 
 const HELP = `FarmBench ${VERSION}
@@ -42,6 +43,8 @@ Usage:
  farmbench models [--provider <all|mock|openrouter|ollama>] [--model <id>]
  farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
  farmbench human-baseline <capture|report|scenarios> [...]
+ farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]
+ farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]
 
 Commands:
  smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
@@ -60,6 +63,8 @@ Commands:
  report Regenerate a minimal report from a saved run score
  verify-run Verify the state manifest and archive file checksums
  verify-bundle Verify a portable run bundle without extracting it
+ validity Recompute a fresh release report from evidence and real verifiers
+ publish Refuse to publish unless a fresh, fully verified report is publishable
 `;
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
@@ -204,6 +209,41 @@ export async function runCli(
   }
   if (args[0] === 'run') {
     return runRunCommand(args.slice(1), writeOutput, writeError, environment);
+  }
+  if (args[0] === 'validity' || args[0] === 'publish') {
+    const publishing = args[0] === 'publish';
+    try {
+      const decision = await evaluatePublicationGate(
+        args.slice(1),
+        environment,
+      );
+      if (!decision.allowed) {
+        writeError(
+          `${publishing ? 'publish refused' : 'validity blocked'}: ${decision.reason}`,
+        );
+        writeOutput(JSON.stringify(decision, null, 2));
+        return publishing ? 2 : 1;
+      }
+      writeOutput(
+        JSON.stringify(
+          publishing
+            ? {
+                ...decision,
+                emitted: false,
+                note: 'publication approved; no artifact emitted by this dry-run CLI',
+              }
+            : decision,
+          null,
+          2,
+        ),
+      );
+      return 0;
+    } catch (error) {
+      writeError(
+        `validity evidence error: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 2;
+    }
   }
 
   if (args[0] !== 'smoke') {

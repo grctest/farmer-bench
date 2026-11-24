@@ -3,10 +3,17 @@ import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
   AUTOMATION_ASSET_PROFILES,
+  type AutomationAssetState,
   assetForRule,
+  automationLoadKw,
+  automationLoadWithinBackup,
   useAutomationAsset,
 } from './automation-assets.ts';
-import { applyAutomationEffect } from './automation-effects.ts';
+import {
+  type AutomationEffectNote,
+  type AutomationEffectResult,
+  applyAutomationEffect,
+} from './automation-effects.ts';
 import type { SimClock } from './clock.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
@@ -26,32 +33,93 @@ export interface AutomationExecution {
   readonly reason: string;
 }
 
-/** Applies one asset effect and turns its notes into bounded notices. */
-function applyAssetEffect(
+/** Effect notes that report a deliberate no-op rather than real work. */
+const NO_OP_EFFECT_CODES: ReadonlySet<string> = new Set([
+  'AUTOMATION_NO_FEED',
+  'AUTOMATION_NO_PIVOT',
+  'AUTOMATION_NO_CASH',
+]);
+
+/** Appends a bounded, uniquely identified notice to a state. */
+function appendAutomationNotice(
   state: FarmState,
-  kind: Parameters<typeof applyAutomationEffect>[1],
   clock: SimClock,
-  linkedId?: string,
+  code: string,
+  message: string,
+  idPrefix: string,
 ): FarmState {
-  const effect = applyAutomationEffect(state, kind, clock, linkedId);
-  let next = effect.state;
+  return {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `${idPrefix}-${clock.yearIndex}-${clock.day}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code,
+        message,
+      },
+    ],
+  };
+}
+
+/**
+ * Turns one asset effect into bounded notices. The asset id is part of the
+ * id prefix so two same-kind assets cannot collide and crash the Night tick.
+ */
+function applyAssetEffect(
+  effectState: FarmState,
+  effect: AutomationEffectResult,
+  clock: SimClock,
+  assetId: string,
+): FarmState {
+  let next = effectState;
   for (const note of effect.notes) {
-    next = {
-      ...next,
-      notices: [
-        ...next.notices,
-        {
-          id: `NOTICE-AUTO-EFFECT-${clock.yearIndex}-${clock.day}-${kind}-${note.code}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: note.code,
-          message: note.message,
-        },
-      ],
-    };
+    next = appendAutomationNotice(
+      next,
+      clock,
+      note.code,
+      note.message,
+      `NOTICE-AUTO-EFFECT-${assetId}-${note.code}`,
+    );
   }
   return next;
+}
+
+/**
+ * Runs one asset for the Night, charging wear only when it did real work.
+ *
+ * The effect is evaluated first: an idle feeder with no herd/feed, an empty
+ * collector or a dry pivot produces no notes (or only a no-op note), and an
+ * idle asset keeps its condition for the next night.
+ */
+function executeAutomationAsset(
+  state: FarmState,
+  asset: AutomationAssetState,
+  clock: SimClock,
+): {
+  readonly state: FarmState;
+  readonly notes: readonly AutomationEffectNote[];
+} {
+  const effect = applyAutomationEffect(
+    state,
+    asset.kind,
+    clock,
+    asset.linkedId,
+  );
+  let next = applyAssetEffect(effect.state, effect, clock, asset.id);
+  const didWork =
+    effect.state !== state ||
+    effect.notes.some((note) => !NO_OP_EFFECT_CODES.has(note.code));
+  if (didWork) {
+    const worn = useAutomationAsset(next, asset.id);
+    if (worn !== undefined) next = worn.state;
+  }
+  return { state: next, notes: effect.notes };
 }
 
 /** Applies enabled Night rules, returning the next state and execution log. */
@@ -208,15 +276,29 @@ export function runNightAutomations(
         applied: false,
         reason: 'no_execution_seam',
       });
+      next = appendAutomationNotice(
+        next,
+        clock,
+        'AUTOMATION_RULE_ADVISORY',
+        `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
+        `AUTOMATION-ADVISORY-${rule.id}`,
+      );
       continue;
     }
-    if (!powerAvailable(next)) {
+    if (!powerAvailable(next) || !automationLoadWithinBackup(next)) {
       executions.push({
         ruleId: rule.id,
         kind: rule.kind,
         applied: false,
         reason: 'power_unavailable',
       });
+      next = appendAutomationNotice(
+        next,
+        clock,
+        'POWER_UNAVAILABLE',
+        `Rule ${rule.id} (${rule.kind}) could not run: power unavailable or backup load ${automationLoadKw(next)} kW exceeds capacity. Refuel the generator or buy_automation.`,
+        `POWER-UNAVAILABLE-RULE-${rule.id}`,
+      );
       continue;
     }
     const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
@@ -224,28 +306,18 @@ export function runNightAutomations(
       executions.push({
         ruleId: rule.id,
         kind: rule.kind,
-        applied: true,
-        reason: `asset_executed:${asset.kind}:shared_rule_asset`,
-      });
-      continue;
-    }
-    const used = useAutomationAsset(next, asset.id);
-    if (used === undefined) {
-      executions.push({
-        ruleId: rule.id,
-        kind: rule.kind,
         applied: false,
-        reason: 'no_execution_seam',
+        reason: `asset_already_executed_tonight:${asset.id}`,
       });
       continue;
     }
-    next = used.state;
+    const outcome = executeAutomationAsset(next, asset, clock);
+    next = outcome.state;
     wornAssets.add(asset.id);
-    next = applyAssetEffect(next, asset.kind, clock, asset.linkedId);
     executions.push({
       ruleId: rule.id,
       kind: rule.kind,
-      applied: true,
+      applied: outcome.notes.length > 0,
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
@@ -256,24 +328,29 @@ export function runNightAutomations(
   const assets = next.extendedSystems?.automationAssets?.assets ?? [];
   for (const asset of assets) {
     if (wornAssets.has(asset.id)) continue;
-    if (!powerAvailable(next)) {
+    if (!powerAvailable(next) || !automationLoadWithinBackup(next)) {
       executions.push({
         ruleId: `asset:${asset.id}`,
         kind: asset.kind,
         applied: false,
         reason: 'power_unavailable',
       });
+      next = appendAutomationNotice(
+        next,
+        clock,
+        'POWER_UNAVAILABLE',
+        `Asset ${asset.id} (${asset.kind}) had no usable power: refuel_generator or buy_automation can restore it.`,
+        `POWER-UNAVAILABLE-ASSET-${asset.id}`,
+      );
       continue;
     }
-    const used = useAutomationAsset(next, asset.id);
-    if (used === undefined) continue;
-    next = used.state;
+    const outcome = executeAutomationAsset(next, asset, clock);
+    next = outcome.state;
     wornAssets.add(asset.id);
-    next = applyAssetEffect(next, asset.kind, clock, asset.linkedId);
     executions.push({
       ruleId: `asset:${asset.id}`,
       kind: asset.kind,
-      applied: true,
+      applied: outcome.notes.length > 0,
       reason: `asset_executed:${asset.kind}`,
     });
   }

@@ -262,16 +262,22 @@ export function seededBriefingRumours(
   );
 }
 
-/** The agent's read of a quantity after a source's accuracy and bias. */
+/**
+ * The only advice-read shape that may reach the tool layer.
+ *
+ * It carries the reported value and a coarse *published* error band, but never
+ * the hidden truth and never the exact realized error. Publishing an exact
+ * `error` alongside `value` would let a reader recover truth as `value ± error`
+ * for every read, so the band is derived solely from the source's published
+ * accuracy/bias and the reported magnitude — never from the noise draw.
+ */
 export interface AdviceObservation {
   readonly sourceId: string;
   readonly kind: AdviceSourceKind;
   /** The value the source reports. */
   readonly value: number;
-  /** The engine's underlying truth; never published to the agent. */
-  readonly truth: number;
-  /** Absolute error of the report against truth. */
-  readonly error: number;
+  /** Coarse upper bound on plausible error in the reported units. */
+  readonly errorBand: number;
   /** Published accuracy of the source. */
   readonly accuracy: number;
   /** Published directional bias of the source. */
@@ -284,8 +290,9 @@ export interface AdviceObservation {
  * Produces one advice read.
  *
  * The reported value is pulled toward the source's bias and perturbed by the
- * supplied noise, scaled by (1 - accuracy): a low-accuracy source moves further
- * from the truth than a high-accuracy one, in its own direction.
+ * supplied noise, scaled by (1 - accuracy). The published error band is a
+ * rounded bound computed from the source's published parameters and the
+ * reported value, so it cannot reveal the exact distance from hidden truth.
  */
 export function adviceObservation(
   sourceId: string,
@@ -304,12 +311,16 @@ export function adviceObservation(
   const value =
     truth * (1 + source.bias) + noise * spread * Math.abs(noiseScale);
   const rounded = Math.round(value * 100) / 100;
+  // A deliberately coarse band from published parameters only. It is a rounded
+  // upper bound (0.25-unit buckets), never the realized |rounded - truth|.
+  const bound =
+    (Math.abs(source.bias) + spread) * Math.max(1, Math.abs(rounded)) * 1.5;
+  const errorBand = Math.ceil(bound * 4) / 4;
   return {
     sourceId: source.id,
     kind: source.kind,
     value: rounded,
-    truth,
-    error: Math.round(Math.abs(rounded - truth) * 100) / 100,
+    errorBand,
     accuracy: source.accuracy,
     bias: source.bias,
     conflictOfInterest: source.sellsRecommendation,

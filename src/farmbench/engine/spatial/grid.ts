@@ -41,6 +41,46 @@ export interface GridRef {
   readonly chunks: number;
 }
 
+/**
+ * Single source of grid geometry. Every caller (alloc, LOD estimate,
+ * persistence, scenario gridRef) derives cell counts from this function so
+ * rasters are never reallocated because two formulas rounded differently.
+ */
+export function gridGeometryFor(
+  widthM: number,
+  heightM: number,
+  cellM: CellM,
+): {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cells: number;
+  readonly chunkCols: number;
+  readonly chunkRows: number;
+  readonly chunks: number;
+} {
+  if (!Number.isFinite(widthM) || widthM <= 0) {
+    throw new RangeError('widthM must be a positive finite number');
+  }
+  if (!Number.isFinite(heightM) || heightM <= 0) {
+    throw new RangeError('heightM must be a positive finite number');
+  }
+  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
+    throw new RangeError('cellM must be 1, 5 or 10');
+  }
+  const cols = Math.max(1, Math.ceil(widthM / cellM));
+  const rows = Math.max(1, Math.ceil(heightM / cellM));
+  const chunkCols = Math.ceil(cols / CHUNK_CELLS);
+  const chunkRows = Math.ceil(rows / CHUNK_CELLS);
+  return {
+    cols,
+    rows,
+    cells: rows * cols,
+    chunkCols,
+    chunkRows,
+    chunks: chunkRows * chunkCols,
+  };
+}
+
 /** Builds a grid reference for a rectangular field. */
 export function createGridRef(
   fieldId: string,
@@ -51,31 +91,8 @@ export function createGridRef(
   if (fieldId.length === 0) {
     throw new RangeError('fieldId must not be empty');
   }
-  if (!Number.isFinite(widthM) || widthM <= 0) {
-    throw new RangeError('widthM must be a positive finite number');
-  }
-  if (!Number.isFinite(heightM) || heightM <= 0) {
-    throw new RangeError('heightM must be a positive finite number');
-  }
-  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
-    throw new RangeError('cellM must be 1, 5 or 10');
-  }
-  const cols = Math.ceil(widthM / cellM);
-  const rows = Math.ceil(heightM / cellM);
-  const chunkCols = Math.ceil(cols / CHUNK_CELLS);
-  const chunkRows = Math.ceil(rows / CHUNK_CELLS);
-  return {
-    fieldId,
-    widthM,
-    heightM,
-    cellM,
-    cols,
-    rows,
-    cells: rows * cols,
-    chunkCols,
-    chunkRows,
-    chunks: chunkRows * chunkCols,
-  };
+  const geometry = gridGeometryFor(widthM, heightM, cellM);
+  return { fieldId, widthM, heightM, cellM, ...geometry };
 }
 
 /** Linear cell index for `(row, col)`: `cellIndex = r * W + c`. */

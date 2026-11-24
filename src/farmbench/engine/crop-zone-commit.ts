@@ -22,10 +22,12 @@ import {
   terminateZoneCover,
   type ZoneWithCrop,
 } from './crop-zones.ts';
+import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   applyFertilizerToZones,
   applyLimeToZones,
+  applyManureToZones,
   applySprayToZones,
   spreadPestZoneToZone,
   type ZoneApplicationLogEntry,
@@ -58,6 +60,63 @@ export function deterministicDraw01(key: string): number {
     hash = ((hash << 5) + hash + key.charCodeAt(charIndex)) | 0;
   }
   return (Math.abs(hash) % 1000) / 1000;
+}
+
+function zoneReferencePrice(
+  effectData: Record<string, unknown> | undefined,
+  cropId: string,
+  zone: ZoneWithCrop,
+  crops?: CatalogLike,
+): number {
+  const fromOrder = effectData?.['referencePriceCentsPerUnit'];
+  const candidates = [
+    typeof fromOrder === 'number' ? fromOrder : undefined,
+    zone.cropStand?.valuation?.referencePriceCentsPerUnit,
+    crops?.crops.find((crop) => crop.id === cropId)?.base_price?.amount_cents,
+  ];
+  const price = candidates.find(
+    (candidate): candidate is number =>
+      candidate !== undefined && Number.isFinite(candidate) && candidate > 0,
+  );
+  return price ?? 0;
+}
+
+function zoneWorkedFraction(
+  order: WorkOrderState,
+  zoneId: string,
+): number | undefined {
+  const progress = order.zoneProgress?.[zoneId];
+  if (!Number.isFinite(progress) || (progress as number) < 0) return undefined;
+  return Math.max(0, Math.min(1, (progress as number) / 100));
+}
+
+/** Applies a pen-manure spread plan to live zone soil through the E kernel. */
+export function applyPenManureZoneSpread(
+  state: FarmState,
+  zoneId: string,
+  input: Parameters<typeof penManureZoneSpread>[0],
+): { readonly state: FarmState; readonly plan: PenSpreadPlan } {
+  const field = state.fields.find(
+    (candidate) => candidate.id === input.fieldId,
+  );
+  const zones = field === undefined ? null : zonesOf(field);
+  if (field === undefined || zones === null) {
+    return { state, plan: penManureZoneSpread(input) };
+  }
+  const plan = penManureZoneSpread({
+    ...input,
+    targetZoneIds: input.targetZoneIds.includes(zoneId)
+      ? input.targetZoneIds
+      : [...input.targetZoneIds, zoneId],
+  });
+  const applied = applyManureToZones(
+    toZonePlots(field, zones),
+    plan.spreadInput,
+  );
+  return {
+    state: writeZonePlots(state, field.id, zones, applied.zones, applied.log),
+    plan,
+  };
 }
 
 function zonesOf(field: FarmState['fields'][number]): ZoneWithCrop[] | null {
@@ -149,6 +208,12 @@ export function applyZoneDECommit(
                 zoneAcres,
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
+                referencePriceCentsPerUnit: zoneReferencePrice(
+                  effectData,
+                  cropId,
+                  zone,
+                  crops,
+                ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
                 ...(typeof effectData['populationFactor'] === 'number'
@@ -179,6 +244,12 @@ export function applyZoneDECommit(
                 zoneAcres,
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
+                referencePriceCentsPerUnit: zoneReferencePrice(
+                  effectData,
+                  cropId,
+                  zone,
+                  crops,
+                ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
                 ...(typeof effectData['populationFactor'] === 'number'
@@ -320,15 +391,57 @@ export function applyZoneDECommit(
     case 'fertilize': {
       if (
         effectData?.kind !== 'fertilize_soil' &&
-        effectData?.kind !== 'lime_soil'
+        effectData?.kind !== 'lime_soil' &&
+        effectData?.kind !== 'manure_soil'
       ) {
         return state;
+      }
+      if (effectData.kind === 'manure_soil') {
+        const speciesId = effectData['speciesId'];
+        const head = effectData['head'];
+        const storageDays = effectData['storageDays'];
+        const applicationMethod = effectData['applicationMethod'];
+        if (
+          typeof speciesId !== 'string' ||
+          typeof head !== 'number' ||
+          typeof storageDays !== 'number' ||
+          typeof applicationMethod !== 'string'
+        ) {
+          return state;
+        }
+        const spread = applyPenManureZoneSpread(next, zoneId, {
+          speciesId,
+          head,
+          housing:
+            (effectData['housing'] as 'confined' | 'range') ?? 'confined',
+          storageDays,
+          fieldId: field.id,
+          workOrderId: order.id,
+          targetZoneIds: [zoneId],
+          targetAcres:
+            order.zones?.find((zone) => zone.id === zoneId)?.acres ?? 0,
+          fieldAcres: field.acres,
+          applicationMethod:
+            applicationMethod as PenSpreadPlan['spreadInput']['applicationMethod'],
+          yearIndex: completedClock.yearIndex,
+          day: completedClock.day,
+          ...(typeof effectData['workedFraction'] === 'number'
+            ? { workedFraction: effectData['workedFraction'] as number }
+            : {}),
+        });
+        return applySpilloverProducer(
+          spread.state,
+          field.id,
+          completedClock,
+          seed,
+        );
       }
       // One rate across zones; per-zone E kernels price each zone independently.
       if (effectData.kind === 'lime_soil') {
         const tonsPerAcre = effectData['tonsPerAcre'] as number;
         if (!Number.isFinite(tonsPerAcre) || tonsPerAcre <= 0) return state;
         const plots = toZonePlots(field, zones);
+        const workedFraction = zoneWorkedFraction(order, zoneId);
         const incorporationPlanned =
           (effectData['incorporationPlanned'] as boolean | undefined) ?? true;
         const { zones: limed, log } = applyLimeToZones(plots, {
@@ -339,6 +452,7 @@ export function applyZoneDECommit(
           incorporationPlanned,
           yearIndex: completedClock.yearIndex,
           day: completedClock.day,
+          ...(workedFraction === undefined ? {} : { workedFraction }),
         });
         next = writeZonePlots(next, field.id, zones, limed, log);
         return applySpilloverProducer(next, field.id, completedClock, seed);
@@ -348,6 +462,7 @@ export function applyZoneDECommit(
       if (!Number.isFinite(rateLbPerAcre) || rateLbPerAcre <= 0) return state;
       // Nitrogen products use the E kernel; unknown products still book.
       const plots = toZonePlots(field, zones);
+      const workedFraction = zoneWorkedFraction(order, zoneId);
       try {
         const { zones: fed, log } = applyFertilizerToZones(plots, {
           fieldId: field.id,
@@ -357,6 +472,7 @@ export function applyZoneDECommit(
           targetZoneIds: [zoneId],
           yearIndex: completedClock.yearIndex,
           day: completedClock.day,
+          ...(workedFraction === undefined ? {} : { workedFraction }),
         });
         next = writeZonePlots(next, field.id, zones, fed, log);
         next = consumeFertilizer(next, productId, rateLbPerAcre, zoneId, order);
@@ -374,6 +490,7 @@ export function applyZoneDECommit(
       const rateLPerAcre = effectData['rateLPerAcre'] as number;
       if (!Number.isFinite(rateLPerAcre) || rateLPerAcre <= 0) return state;
       const plots = toZonePlots(field, zones);
+      const workedFraction = zoneWorkedFraction(order, zoneId);
       const zone = zones.find((zone) => zone.id === zoneId);
       let sprayed: readonly ZonePlot[];
       let sprayLog: readonly ZoneApplicationLogEntry[];
@@ -386,6 +503,7 @@ export function applyZoneDECommit(
           targetZoneIds: [zoneId],
           yearIndex: completedClock.yearIndex,
           day: completedClock.day,
+          ...(workedFraction === undefined ? {} : { workedFraction }),
         });
         sprayed = result.zones;
         sprayLog = result.log;

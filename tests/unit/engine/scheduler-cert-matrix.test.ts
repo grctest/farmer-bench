@@ -131,7 +131,8 @@ function dispatchTo(
     { ...state, workOrders: [busy, candidate] },
     2,
     state.clock,
-    { crew: 3, machines: 3, trucks: 2 },
+    // Zero reserve isolates the qualification gate from the crew-slot hold.
+    { crew: 3, machines: 3, trucks: 2, overheadReserveHours: 0 },
   );
   const order = result.state.workOrders.find(
     (entry) => entry.id === candidate.id,
@@ -540,8 +541,12 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
     expect(operatorQualifiedForOperation(withHands, 'W-ghost', 'till')).toBe(
       false,
     );
-    // Till control: any employed hand qualifies.
+    // Ordinary field work now has a skill floor too: the 0.3 hand is
+    // unqualified for till, while a fully skilled hand qualifies.
     expect(operatorQualifiedForOperation(withHands, 'W-low', 'till')).toBe(
+      false,
+    );
+    expect(operatorQualifiedForOperation(withHands, 'W-plain', 'till')).toBe(
       true,
     );
   });

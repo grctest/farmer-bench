@@ -29,6 +29,7 @@ import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
   createSoilTestRecord,
   soilTestNitrateCredit,
+  soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -108,6 +109,34 @@ function sprayThresholdBlock(
         };
       }
     }
+  }
+  const cropConsult = (state.extendedSystems?.consultations?.requests ?? [])
+    .filter(
+      (request) =>
+        request.topic === 'crop' &&
+        request.specialistId === 'agronomist' &&
+        request.suggestion !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        right.arrivalYearIndex * 365 +
+        right.arrivalDay -
+        (left.arrivalYearIndex * 365 + left.arrivalDay),
+    )[0];
+  if (
+    cropConsult !== undefined &&
+    (cropConsult.suggestion === 'seek_second_opinion' ||
+      (cropConsult.confidence ?? 1) < 0.6)
+  ) {
+    return {
+      code: 'BELOW_ACTION_THRESHOLD',
+      data: {
+        fieldId,
+        enablingTool: 'manage_consultation',
+        reason:
+          'the latest paid crop consult advises verification before spraying',
+      },
+    };
   }
   const resistance = Math.min(1, (field.sprayApplications ?? 0) * 0.05);
   if (resistance >= SPRAY_RESISTANCE_GATE) {
@@ -784,13 +813,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const replay = (field.soilTests ?? []).some(
           (existing) => existing.id === testId,
         );
-        const nitrateCredit = replay
-          ? null
-          : soilTestNitrateCredit(
-              test,
-              state.clock,
-              field.cropStand !== undefined,
-            );
+        const resultsAvailable = soilTestResultAvailable(test, state.clock);
+        const nitrateCredit =
+          replay || !resultsAvailable
+            ? null
+            : soilTestNitrateCredit(
+                test,
+                state.clock,
+                field.cropStand !== undefined,
+              );
         const creditedKgHa =
           nitrateCredit === undefined || nitrateCredit === null
             ? 0
@@ -842,6 +873,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             availableAt: { ...test.availableAt },
             uncertaintyMultiplier: test.uncertaintyMultiplier,
             appliedNitrateCreditKgHa: creditedKgHa,
+            resultAvailable: resultsAvailable,
             invalidatedAnalytes: [...(test.invalidatedAnalytes ?? [])],
             warnings: (test.warnings ?? []).map((warning) => ({
               ...warning,

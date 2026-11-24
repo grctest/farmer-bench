@@ -190,6 +190,53 @@ describe('physical letters and light triage', () => {
     expect(() => assertStateInvariants(invalid)).toThrow();
   });
 
+  test('a lab report carries its tested value and lot id', () => {
+    const state = base();
+    const generated = receiveLetters(state, SEED, 12);
+    if (!generated.ok) throw new TypeError('receive failed');
+    const lab = lettersFor(generated.state).find(
+      (letter) => letter.templateId === 'lab_report',
+    );
+    if (lab === undefined) return;
+    expect(lab.lotId).toBeTypeOf('string');
+    expect(lab.lotId?.length).toBeGreaterThan(0);
+    expect(lab.testedValueRfv).toBeGreaterThan(0);
+    expect(lab.expiresYearIndex).toBe(lab.arrivalYearIndex);
+    expect(lab.expiresDay).toBe(lab.dueDay);
+  });
+
+  test('manage_mail route dispatches the required engine action', async () => {
+    const run = await createRun({ seed: 'letters-dispatch' });
+    const session = createSession(run);
+    const received = await invokeTool(session, 'manage_mail', {
+      action: 'receive',
+      count: 5,
+    });
+    expect(received.code).toBe('OK');
+    const letters = lettersFor(session.run.state);
+    const union = letters.find(
+      (letter) => letter.templateId === 'union_notice',
+    );
+    if (union === undefined) return;
+    const opened = await invokeTool(session, 'manage_mail', {
+      action: 'open',
+      letterId: union.id,
+    });
+    expect(opened.code).toBe('OK');
+    const routed = await invokeTool(session, 'manage_mail', {
+      action: 'route',
+      letterId: union.id,
+      toolName: 'consult_union_rep',
+    });
+    expect(routed.code).toBe('OK');
+    expect((routed.data as { dispatched: boolean }).dispatched).toBe(true);
+    expect(
+      session.run.state.extendedSystems?.consultations?.requests?.some(
+        (request) => request.specialistId === 'union_rep',
+      ),
+    ).toBe(true);
+  });
+
   test('mail tools are reachable through the dispatcher', async () => {
     const run = await createRun({ seed: 'letters-tools' });
     const session = createSession(run);

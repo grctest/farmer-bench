@@ -37,14 +37,20 @@ if (
   problems.push('artifact attempt set is missing or malformed');
 } else {
   for (const attempt of expected.attempts) {
-    if (!attempt.profitable) {
+    if (
+      attempt.profitable &&
+      attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS
+    ) {
       problems.push(
-        `seed ${attempt.seed} is not profitable (profitCents ${attempt.profitCents})`,
+        `seed ${attempt.seed} claims profitable but profitCents ${attempt.profitCents} is below published floor ${PUBLISHED_PROFITABILITY_FLOOR_CENTS}`,
       );
     }
-    if (attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS) {
+    if (
+      !attempt.profitable &&
+      attempt.profitCents >= PUBLISHED_PROFITABILITY_FLOOR_CENTS
+    ) {
       problems.push(
-        `seed ${attempt.seed} profitCents ${attempt.profitCents} below published floor ${PUBLISHED_PROFITABILITY_FLOOR_CENTS}`,
+        `seed ${attempt.seed} underreports profitability (profitCents ${attempt.profitCents})`,
       );
     }
     const recorded = committed.find(

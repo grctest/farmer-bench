@@ -35,6 +35,7 @@ import { fieldWorkToolEntries } from './registry/field-work.ts';
 import { financeToolEntries } from './registry/finance.ts';
 import { foundationToolEntries } from './registry/foundation.ts';
 import { greenhouseToolEntries } from './registry/greenhouse.ts';
+import { gridToolEntries } from './registry/grid.ts';
 import { harvestLogisticsToolEntries } from './registry/harvest-logistics.ts';
 import { herdHealthToolEntries } from './registry/herd-health.ts';
 import { herdWorkToolEntries } from './registry/herd-work.ts';
@@ -109,6 +110,7 @@ export { isToolAvailableInPhase } from './registry-types.ts';
  */
 const orderedTools: readonly OrderedToolDefinition[] = [
   ...observeToolEntries,
+  ...gridToolEntries,
   ...observabilityToolEntries,
   ...workWindowToolEntries,
   ...greenhouseToolEntries,

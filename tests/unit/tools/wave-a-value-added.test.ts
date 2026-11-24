@@ -222,8 +222,8 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
     const after = session.run.state;
     expect(after.finance.cashCents).toBeGreaterThan(cashBefore);
     expect(
-      after.inventory.find((lot) => lot.id === finished.id)?.quantity,
-    ).toBe(0);
+      after.inventory.some((lot) => lot.id === finished.id && lot.quantity > 0),
+    ).toBe(false);
     expect(
       after.finance.cashCents === accountBalanceCents(after.ledger, 'cash'),
     ).toBe(true);

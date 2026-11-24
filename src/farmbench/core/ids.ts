@@ -109,6 +109,27 @@ export function idSequence<K extends IdKind>(kind: K, value: string): number {
   return Number(id.slice(ID_PREFIXES[kind].length + 1));
 }
 
+/**
+ * Returns the next sequence number for an entity kind from the ids already in
+ * use. Unlike `length + 1`, this never reuses a sequence after an entity is
+ * removed, so cull-and-rebuy cannot mint a duplicate id on the next tick.
+ */
+export function nextSequenceNumber<K extends IdKind>(
+  kind: K,
+  taken: readonly { readonly id: string }[] | readonly string[],
+): number {
+  const prefix = `${ID_PREFIXES[kind]}-`;
+  let highest = 0;
+  for (const entry of taken) {
+    const value = typeof entry === 'string' ? entry : entry.id;
+    if (!value.startsWith(prefix)) continue;
+    const sequence = Number(value.slice(prefix.length));
+    if (Number.isSafeInteger(sequence) && sequence > highest)
+      highest = sequence;
+  }
+  return highest + 1;
+}
+
 /** Returns an id that is unique against a list of already-issued entities. */
 export function uniqueId(
   base: string,

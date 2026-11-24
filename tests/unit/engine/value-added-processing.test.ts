@@ -73,9 +73,9 @@ describe('value-added processing', () => {
     if (!processed.ok) throw new TypeError('process failed');
     const result = processed.data.id;
     expect(result).toContain('VAL-BATCH');
-    expect(
-      processed.state.inventory.find((lot) => lot.id === lotId)?.quantity,
-    ).toBe(0);
+    expect(processed.state.inventory.some((lot) => lot.id === lotId)).toBe(
+      false,
+    );
     const finished = processed.state.inventory.find((lot) =>
       lot.id.startsWith('VAL-LOT-'),
     );
