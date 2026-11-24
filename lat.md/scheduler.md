@@ -1,6 +1,6 @@
 # Work scheduling
 
-Work orders are the single mutation path for field and livestock operations, advanced by a capacity-bounded scheduler.
+Work orders are the capacity-bounded path for field operations; many livestock chores still mutate herd state directly without a capacity cost.
 
 Agents create orders through tools; the scheduler decides who works next, with equipment, certification, and daylight limits. See [[machinery-labor]] for resources and [[tools#Dispatcher sessions]] for how orders are queued.
 
@@ -8,7 +8,7 @@ Agents create orders through tools; the scheduler decides who works next, with e
 
 A work order tracks operation, field or zone, progress, status, and resume conditions.
 
-[[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS]] enumerates supported operations and [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState]] is the record. [[src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder]] builds one, [[src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder]] makes progress, and [[src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder]] closes it. [[src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders]] fixes deterministic priority order. [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderEffectData]] now carries `trafficOverride`: when set, the scheduler permits forced work on untrafficable ground and prices the extra mud wear and fuel into the order, while the default gate still pauses.
+[[src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS]] enumerates supported operations and [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState]] is the record. [[src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder]] builds one, [[src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder]] makes progress, and [[src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder]] closes it. [[src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders]] fixes deterministic priority order. [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderEffectData]] now carries `trafficOverride`: when set, the scheduler permits forced work on untrafficable ground and prices the extra mud wear and fuel into the order, while the default gate still pauses. Feeding, watering and herd-work tools still mutate herd state directly rather than creating a work order, so those chores bypass this capacity accounting.
 
 ## Coverage and zones
 

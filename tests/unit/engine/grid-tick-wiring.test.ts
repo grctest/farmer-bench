@@ -696,7 +696,20 @@ describe('§B slot order: after scheduler, before livestock', () => {
     if (field === undefined) throw new Error('missing field');
     const state: FarmState = {
       ...base,
-      fields: [{ ...field, zones: planted }],
+      fields: [
+        {
+          ...field,
+          acres: 2,
+          widthM: 64,
+          lengthM: 64,
+          gridRef: buildGridRefForField({
+            fieldId: field.id,
+            widthM: 64,
+            lengthM: 64,
+          }),
+          zones: planted,
+        },
+      ],
     };
     expect(planted[0]?.cropStand?.qualityAccumulator ?? null).toBeNull();
     const next = runTick(state, tickSystems(), { seed: SEED });

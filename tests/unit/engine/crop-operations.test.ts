@@ -194,9 +194,10 @@ describe('perennial crop lifecycle', () => {
     const { dailyWeather } = await import(
       '../../../src/farmbench/engine/weather.ts'
     );
-    const { estimateFieldHarvestMoistureWithHumidityPct } = await import(
-      '../../../src/farmbench/engine/harvest-moisture.ts'
-    );
+    const {
+      calibratedFieldDrydownRate,
+      estimateFieldHarvestMoistureWithHumidityPct,
+    } = await import('../../../src/farmbench/engine/harvest-moisture.ts');
     const catalog = await loadCatalogBundle();
     const seed = 'corn-post-maturity-moisture';
     const run = await createRun({ seed, catalog });
@@ -263,15 +264,18 @@ describe('perennial crop lifecycle', () => {
     const weatherDays = [181, 182, 183, 184, 185].map((day) =>
       dailyWeather(seed, day),
     );
+    const humiditySeries = weatherDays.map(
+      (weather) => weather.relativeHumidityPct,
+    );
+    const drydownRatePctPerDay =
+      calibratedFieldDrydownRate('corn', weatherDays, humiditySeries) ?? 0.65;
     const expectedMoisture = estimateFieldHarvestMoistureWithHumidityPct({
       maturityMoisturePct: 32.5,
-      drydownRatePctPerDay: 0.65,
+      drydownRatePctPerDay,
       rewetPctPerMm: 0.4,
       baseTemperatureC: 10,
       weatherDays,
-      relativeHumidityPct: weatherDays.map(
-        (weather) => weather.relativeHumidityPct,
-      ),
+      relativeHumidityPct: humiditySeries,
     });
 
     const harvested = applyCropWorkOrderCompletion(

@@ -4,10 +4,17 @@ import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from '../../engine/livestock-breeding.ts';
+import { geneticsStatusForHerd } from '../../engine/livestock-cohorts.ts';
 import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import {
   type BreedingCandidate,
+  DEFAULT_REPLACEMENT_RATES,
   DEFAULT_SELECTION_GOALS,
+  geneticsBookValueAdjustment,
+  ledgerBreedingCandidates,
+  pedigreeInbreedingPct,
+  replacementTargetForHerd,
+  type SelectionGoal,
   selectMatings,
 } from '../../engine/livestock-genetics.ts';
 import {
@@ -34,6 +41,7 @@ import {
   WELFARE_MINIMUM_STANDARD,
   welfareIndex,
 } from '../../engine/livestock-welfare.ts';
+import type { GeneticsRecordState } from '../../engine/state/advanced-systems-state.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
@@ -102,24 +110,40 @@ export function manageProcessorQueue(
 function auctionBookValueCentsPerHead(
   herd: HerdState,
   context: ToolInvocationContext | undefined,
+  records: readonly GeneticsRecordState[] = [],
 ): number {
+  const fallback = Math.max(
+    1,
+    Math.round(herd.valueCents / Math.max(1, herd.head)),
+  );
   const productId = CULL_PRODUCT_BY_SPECIES[herd.speciesId];
   const product = context?.catalog?.products.products.find(
     (candidate) => candidate.id === productId,
   );
-  if (product === undefined) {
-    return Math.max(1, Math.round(herd.valueCents / Math.max(1, herd.head)));
-  }
   const weightLb =
     (herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 80) *
     2.20462;
   const pricePerLb =
-    product.base_price.amount_cents /
-    (product.base_price.unit === 'dozen' ? 12 : 1);
-  const bookValue = Math.round(pricePerLb * weightLb * 0.74);
-  return Number.isSafeInteger(bookValue) && bookValue > 0
-    ? bookValue
-    : Math.max(1, Math.round(herd.valueCents / Math.max(1, herd.head)));
+    product === undefined
+      ? 0
+      : product.base_price.amount_cents /
+        (product.base_price.unit === 'dozen' ? 12 : 1);
+  const rawValue = Math.round(pricePerLb * weightLb * 0.74);
+  const base =
+    product !== undefined && Number.isSafeInteger(rawValue) && rawValue > 0
+      ? rawValue
+      : fallback;
+  const adjustment = geneticsBookValueAdjustment(
+    records,
+    context?.catalog?.genetics,
+    herd.speciesId,
+  );
+  return Math.max(
+    1,
+    Math.round(
+      base * (1 + adjustment.premiumPct / 100 - adjustment.discountPct / 100),
+    ),
+  );
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
@@ -183,20 +207,14 @@ export function manageLivestockDepth(
     const goal = DEFAULT_SELECTION_GOALS[herd.speciesId] ?? {
       traitWeights: { weaning_weight: 0.5, calving_ease: 0.5 },
     };
-    const candidates = parseBreedingCandidates(input, herd.speciesId);
-    if (candidates.sires.length === 0 || candidates.dams.length === 0) {
+    const recommendations = matingRecommendations(state, herd, input, goal);
+    if (recommendations.length === 0) {
       return {
         state,
         code: 'VALIDATION_ERROR',
         data: { reason: 'genetics requires sire and dam candidates' },
       };
     }
-    const recommendations = selectMatings({
-      sires: candidates.sires,
-      dams: candidates.dams,
-      goal,
-      maxPairs: numberArg(input, 'maxPairs', 5),
-    });
     return {
       state,
       code: 'OK',
@@ -259,7 +277,17 @@ export function manageLivestockDepth(
       };
     }
     const welfare = herdWelfare(state, herd);
-    const baseCentsPerHead = auctionBookValueCentsPerHead(herd, context);
+    const geneticsRecords = state.genetics?.records ?? [];
+    const geneticsAdjustment = geneticsBookValueAdjustment(
+      geneticsRecords,
+      context?.catalog?.genetics,
+      herd.speciesId,
+    );
+    const baseCentsPerHead = auctionBookValueCentsPerHead(
+      herd,
+      context,
+      geneticsRecords,
+    );
     const transportCondition =
       stringArgAny(input, 'transport', 'transportCondition') || 'standard';
     if (
@@ -414,6 +442,8 @@ export function manageLivestockDepth(
       data: {
         herdId,
         ...result,
+        geneticsPremiumPct: geneticsAdjustment.premiumPct,
+        geneticsDiscountPct: geneticsAdjustment.discountPct,
         transportScore: transport.transportScore,
         appliedBidSpreadFraction: spreadFraction,
         feeSchedule,
@@ -645,19 +675,20 @@ export function getGeneticsStatus(
   const goal = DEFAULT_SELECTION_GOALS[herd.speciesId] ?? {
     traitWeights: { weaning_weight: 0.5, calving_ease: 0.5 },
   };
-  const candidates = parseBreedingCandidates(input, herd.speciesId);
-  const recommendations =
-    candidates.sires.length > 0 && candidates.dams.length > 0
-      ? selectMatings({
-          sires: candidates.sires,
-          dams: candidates.dams,
-          goal,
-          maxPairs: numberArg(input, 'maxPairs', 5),
-        })
-      : [];
-  const ledger = (state.genetics?.records ?? []).filter(
-    (r) => herdId.length === 0 || r.herdId === herd.id,
-  );
+  const recommendations = matingRecommendations(state, herd, input, goal);
+  const status = geneticsStatusForHerd(state.genetics, herd.id);
+  const ledger = status.records;
+  const replacement = replacementTargetForHerd({
+    speciesId: herd.speciesId,
+    head: herd.head,
+    cullRate: numberArg(
+      input,
+      'cullRate',
+      DEFAULT_REPLACEMENT_RATES[herd.speciesId] ?? 0,
+    ),
+    mortalityRate: numberArg(input, 'mortalityRate', 0),
+    growthRate: numberArg(input, 'growthRate', 0),
+  });
   const cursor = Math.max(0, Math.floor(numberArg(input, 'cursor', 0)));
   const limit = Math.max(
     1,
@@ -683,9 +714,39 @@ export function getGeneticsStatus(
       activeHead: ledger.filter(
         (ledgerRecord) => ledgerRecord.status === 'active',
       ).length,
-      pedigreeDepthCap: 4,
+      pedigreeDepthCap: status.pedigreeDepthCap,
+      replacementRate: replacement.replacementRate,
+      replacementTargetHead: replacement.replacementTargetHead,
+      replacementDue: replacement.replacementDue,
     },
   };
+}
+
+function matingRecommendations(
+  state: FarmState,
+  herd: HerdState,
+  input: Record<string, unknown>,
+  goal: SelectionGoal,
+): ReturnType<typeof selectMatings> {
+  const status = geneticsStatusForHerd(state.genetics, herd.id);
+  const parsed = parseBreedingCandidates(input, herd.speciesId);
+  const candidates = ledgerBreedingCandidates({
+    records: status.records,
+    speciesId: herd.speciesId,
+    clock: state.clock,
+    overrides: { sires: parsed.sires, dams: parsed.dams },
+  });
+  if (candidates.sires.length === 0 || candidates.dams.length === 0) {
+    return [];
+  }
+  return selectMatings({
+    sires: candidates.sires,
+    dams: candidates.dams,
+    goal,
+    maxPairs: numberArg(input, 'maxPairs', 5),
+    inbreedingForPair: (sireId, damId) =>
+      pedigreeInbreedingPct(status.records, sireId, damId),
+  });
 }
 
 /** Parses optional sire/dam candidate arrays for the genetics action. */

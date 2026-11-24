@@ -10,6 +10,7 @@ import {
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   planDryerBatch,
   safeStorageMoisture,
+  wetHoldingClockAtHarvest,
 } from '../../engine/drying.ts';
 import {
   freightCostCents,
@@ -1270,10 +1271,12 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             reason: 'profile does not define a positive wet-holding window',
           };
         } else {
-          wetHoldingClock = {
-            wetHoldingHours: 0,
-            wetHoldingLimitHours: holdingHours.min,
-          };
+          const stamped = wetHoldingClockAtHarvest({
+            moisturePct: lot.moisturePct,
+            safeStorageMoisturePct: safeMoistureMaximum,
+            shortTermHoldingHoursMin: holdingHours.min,
+          });
+          if (stamped !== undefined) wetHoldingClock = stamped;
           wetHolding = {
             status: 'tracked',
             limitHours: holdingHours.min,

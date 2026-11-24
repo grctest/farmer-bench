@@ -34,9 +34,11 @@ import {
   coldStartFailureRisk,
   dayOrdinal,
   equipmentLeadTimeDays,
+  FUEL_TANK_RESERVE_L,
   factoryOptionsAdjustments,
   fullConditionValueCents,
   isFreezingSeason,
+  lowFuelReserveObservation,
   machineAgeYears,
   machineBookValueCents,
   machineDelivered,
@@ -241,6 +243,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               engineHours: machine.engineHours,
               outOfService: machine.outOfService === true,
               hoursUntilService: machineHoursUntilService(machine),
+              dueInHours: machineHoursUntilService(machine),
               maintenanceScheduled: machine.maintenanceScheduled === true,
               grounded: machineGrounded(machine),
               delivered: machineDelivered(
@@ -258,6 +261,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               fuelCapacityL: machine.fuelCapacityL ?? null,
               winterDiesel: machine.winterDiesel === true,
               inFuelRegime: machine.fuelTankL !== undefined,
+              fuelReserveL: FUEL_TANK_RESERVE_L,
+              usableFuelL:
+                machine.fuelTankL === undefined
+                  ? null
+                  : lowFuelReserveObservation(machine).usableL,
+              lowFuelReserve:
+                machine.fuelTankL !== undefined &&
+                lowFuelReserveObservation(machine).lowReserve,
               setupHint:
                 machine.fuelTankL === undefined
                   ? 'refuel to enter the fuel/cold regime before winter work'
@@ -393,13 +404,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           const dueYearIndex = Math.floor((maturityTick - 1) / 365);
           const dueDay = ((maturityTick - 1) % 365) + 1;
           const loanId = `equipment-loan-${machineId}`;
-          // Financing funds the purchase: issueTermLoan already credits the
-          // loan proceeds to cash via the ledger, and the purchase posting
-          // below debits it back — cash-neutral (plus debt) with no manual
-          // top-up. (A bare finance.cashCents bump here would be dead code:
-          // every ledger post recomputes cashCents from the ledger, so only
-          // posted entries move cash. Verified by the financed-purchase
-          // conservation test.)
+          // issueTermLoan credits loan proceeds to cash; the purchase posting
+          // debits them back, so no manual cash top-up is needed.
           fundedState = issueTermLoan(state, {
             id: loanId,
             balanceCents: costCents,
@@ -416,8 +422,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { costCents, financed },
           };
         }
-        // Delivery date: ordering a class-9 in October means it arrives for
-        // next year, not October. Used kit is yard-immediate.
+        // Lead-time kit ordered late arrives next year; used kit is immediate.
         const availableOrdinal =
           dayOrdinal(state.clock.yearIndex, state.clock.day) + leadTimeDays;
         const availableYearIndex = Math.floor((availableOrdinal - 1) / 365);
@@ -540,13 +545,9 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId },
           };
         }
-        // Canonical engine quote: condition is applied once by the shared
-        // resale helper, age/hours depreciate through the published appraisal
-        // math, and the retained 0.75 haircut is charged there. The handler no
-        // longer squares condition by multiplying resaleValueCents again.
+        // Canonical engine quote applies condition once; auction settlement
+        // nets the 3% commission and flat transport.
         const grossCents = machineSaleQuoteCents(machine);
-        // Auction economics: the yard-counted gross is optimistic;
-        // settlement nets the 3% commission and transport maths.
         const settlement = auctionSettlement(grossCents);
         const proceeds = settlement.netCents;
         const bookValue = machineBookValueCents(
@@ -603,8 +604,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ])
             : state;
-        // The acquisition helper owns the asset removal; the ledger posting
-        // above already moved cash, so the helper must not move it twice.
+        // The helper removes the asset; cash was already posted above.
         const sold = sellMachine(posted, machineId, proceeds, {
           cashAlreadyPosted: true,
         });

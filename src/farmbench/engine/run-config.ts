@@ -164,8 +164,11 @@ export function resolveLivestockDetail(
         'livestock.detail must be herd, cohort or individual.',
       );
     }
-    // PRE allows the flag to be recorded; engine ignores non-herd detail.
-    // Standard stays herd even if overridden? No — record it, behavior same.
+    if (ruleset === 'standard' && override !== 'herd') {
+      throw new RangeError(
+        "standard ruleset requires livestock.detail 'herd'; use realism_v1 for cohort or individual detail.",
+      );
+    }
     return override;
   }
   return ruleset === 'realism_v1' ? 'cohort' : 'herd';

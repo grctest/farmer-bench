@@ -57,6 +57,7 @@ function specifiedArgs(fieldId: string) {
     rateLPerAcre: 1.0,
     mapRef: 'MAP-7',
     bufferM: 10,
+    distanceToSensitiveM: 100,
     stopRule: { windKphMax: 20, rainRisk: 2 },
     rateCardId: 'RC-3',
     readBack: { confirmed: true, day: 120, operatorId: 'W-owner' },

@@ -320,7 +320,12 @@ describe('solo S5 / S6 / S7 / N2', () => {
     );
     const state = injuredState({ ...base, workOrders: [active] }, 21);
     const system = createSchedulerSystem({
-      resources: { crew: 1, machines: 1, trucks: 0 },
+      resources: {
+        crew: 1,
+        machines: 1,
+        trucks: 0,
+        ownerCapacityMultiplier: 1,
+      },
       crops: catalog.crops,
     });
     const result = system.run(state, {
@@ -361,12 +366,13 @@ describe('solo S5 / S6 / S7 / N2', () => {
       active,
       'operator',
       'paused_owner_injury',
-      base.clock.day - 25,
+      base.clock.day,
       base.clock.yearIndex,
     );
     const state = injuredState(
       {
         ...base,
+        clock: { ...base.clock, day: base.clock.day + 21 },
         workOrders: [paused],
         pausedOrderCarryover: { enabled: true },
       },

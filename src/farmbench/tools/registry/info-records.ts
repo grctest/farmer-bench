@@ -1,11 +1,12 @@
 /** Maps rich information-economy records onto the sensing, marketing and water state. */
 
-import type {
-  ForecastSubmission,
-  InstalledSensor,
-  MarketingPlanRecord,
-  ScoutingRecord,
-  StripTrialRecord,
+import {
+  type ForecastSubmission,
+  type InstalledSensor,
+  isPriceForecastVariable,
+  type MarketingPlanRecord,
+  type ScoutingRecord,
+  type StripTrialRecord,
 } from '../../engine/info-state.ts';
 import type { ScoutingSummary } from '../../engine/scouting.ts';
 import type {
@@ -153,16 +154,20 @@ export function toForecastRecordState(
       submission.targetDay -
       (submission.submittedAt.yearIndex * 365 + submission.submittedAt.day),
   );
+  const isPrice = isPriceForecastVariable(submission.variable);
   return {
     id: submission.id,
-    topic: 'weather',
-    subjectId: submission.variable,
+    topic: isPrice ? 'price' : 'weather',
+    subjectId: isPrice
+      ? (submission.subjectId ?? submission.variable)
+      : submission.variable,
     yearIndex: submission.submittedAt.yearIndex,
     day: submission.submittedAt.day,
     horizonDays,
     forecastValue: submission.value,
-    unit:
-      submission.variable === 'rainProbability'
+    unit: isPrice
+      ? 'cents/bu'
+      : submission.variable === 'rainProbability'
         ? 'pct'
         : submission.variable === 'precipMm'
           ? 'mm'

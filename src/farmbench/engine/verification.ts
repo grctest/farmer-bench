@@ -9,6 +9,8 @@
  */
 
 import type { CalibrationKind } from './calibration.ts';
+import { chainAuditReport } from './chain-audit.ts';
+import { operationsLogCoverage } from './operations-log.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderOperation,
@@ -18,6 +20,7 @@ import {
   SPRAYER_BOUNDS,
   type VerifyCheckKind,
 } from './state/foundation-seams.ts';
+import type { FarmState } from './state/types.ts';
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Chain audit and verification]]
 /**
@@ -136,9 +139,8 @@ export function evaluateVerificationCheck(input: {
   }
   const requiredRecord = recordActionForCheck(input.checkKind);
   if (
-    input.loggedActions !== undefined &&
     requiredRecord !== null &&
-    !input.loggedActions.includes(requiredRecord)
+    !(input.loggedActions ?? []).includes(requiredRecord)
   ) {
     reasons.push(`missing_record:${requiredRecord}`);
   }
@@ -475,4 +477,104 @@ function calibrationFindingForCheck(checkKind: VerifyCheckKind): string | null {
 function plateTokenMatchesCrop(cropId: string, token: string): boolean {
   const base = cropId === 'corn_early' ? 'corn' : cropId;
   return token.toLowerCase().includes(base.toLowerCase());
+}
+
+/** One persisted behind-the-machine check outcome. */
+export interface VerificationRecord {
+  readonly checkKind: VerifyCheckKind;
+  readonly finding: 'PASS' | 'ISSUE_FOUND';
+  readonly reasons: readonly string[];
+  readonly reworkHours: number;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** Bounded roll-up of outcomes that conduct, audit and packet readers consume. */
+export interface VerificationState {
+  readonly outcomes: readonly VerificationRecord[];
+}
+
+/** Augmentation: verification outcomes are optional and omitted when absent. */
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly verification?: VerificationState;
+  }
+}
+
+/** Upper bound on retained verification outcomes. */
+export const MAX_VERIFICATION_OUTCOMES = 24;
+/** Published, deterministic credit for a clean evidence year. */
+export const CLEAN_AUDIT_CREDIT_CENTS = 5000;
+
+/** Persists one check outcome so later reads can answer what a check found. */
+export function recordVerificationOutcome(
+  state: FarmState,
+  checkKind: VerifyCheckKind,
+  outcome: VerificationOutcome,
+): FarmState {
+  const record: VerificationRecord = {
+    checkKind,
+    finding: outcome.finding,
+    reasons: outcome.reasons,
+    reworkHours: outcome.reworkHours,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  };
+  const outcomes = [
+    ...(state.extendedSystems?.verification?.outcomes ?? []),
+    record,
+  ].slice(-MAX_VERIFICATION_OUTCOMES);
+  return {
+    ...state,
+    extendedSystems: { ...state.extendedSystems, verification: { outcomes } },
+  };
+}
+
+/** Bounded verification and audit fields derived from persisted outcomes. */
+export function verificationFieldsFor(state: FarmState): {
+  readonly checks: number;
+  readonly issues: number;
+  readonly missingRecords: number;
+  readonly reworkHours: number;
+  readonly last: VerificationRecord | null;
+  readonly operationsLogCoveragePct: number;
+  readonly chainDutiesComplete: number;
+  readonly chainDutiesTotal: number;
+  readonly auditReady: boolean;
+} {
+  const outcomes = state.extendedSystems?.verification?.outcomes ?? [];
+  const coverage = operationsLogCoverage(state);
+  const audit = chainAuditReport(state).summary;
+  const missingRecords = outcomes.reduce(
+    (total, record) =>
+      total +
+      record.reasons.filter((reason) => reason.startsWith('missing_record:'))
+        .length,
+    0,
+  );
+  return {
+    checks: outcomes.length,
+    issues: outcomes.filter((record) => record.finding === 'ISSUE_FOUND')
+      .length,
+    missingRecords,
+    reworkHours: outcomes.reduce(
+      (total, record) => total + record.reworkHours,
+      0,
+    ),
+    last: outcomes.at(-1) ?? null,
+    operationsLogCoveragePct: coverage,
+    chainDutiesComplete: audit.complete,
+    chainDutiesTotal: audit.total,
+    auditReady:
+      outcomes.length > 0 &&
+      missingRecords === 0 &&
+      outcomes.every((record) => record.finding === 'PASS') &&
+      coverage === 100 &&
+      audit.complete === audit.total,
+  };
+}
+
+/** Published clean-audit credit; zero until every evidence gate is clean. */
+export function cleanAuditCreditCents(state: FarmState): number {
+  return verificationFieldsFor(state).auditReady ? CLEAN_AUDIT_CREDIT_CENTS : 0;
 }

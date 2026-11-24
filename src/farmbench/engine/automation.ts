@@ -19,7 +19,7 @@ import { advanceInfrastructureNight } from './infrastructure-assets.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
 import { advanceProtectedNight } from './protected-cultivation.ts';
-import { AUTO_CANCEL_PAUSED_DAYS } from './scheduler/carry-over.ts';
+import { isPastAutoCancelThreshold } from './scheduler/carry-over.ts';
 import { cancelWorkOrder, createWorkOrder } from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -165,13 +165,14 @@ export function runNightAutomations(
         });
         continue;
       }
-      const ttlTicks = AUTO_CANCEL_PAUSED_DAYS * PHASES_PER_DAY;
       const stale = next.workOrders.filter(
         (order) =>
           order.fieldId === field.id &&
           order.operation === 'irrigate_run' &&
           order.status === 'proposed' &&
-          clock.ticks - order.createdTick >= ttlTicks,
+          isPastAutoCancelThreshold(
+            Math.floor((clock.ticks - order.createdTick) / PHASES_PER_DAY),
+          ),
       );
       if (stale.length > 0) {
         const staleIds = new Set(stale.map((order) => order.id));

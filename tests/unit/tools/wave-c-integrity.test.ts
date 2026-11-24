@@ -88,7 +88,7 @@ describe('honest no-op tools and bounded capacity', () => {
       priceCents: 500,
       expiresDay: 10,
     });
-    expect(result.code).toBe('OK');
+    expect(result.code).toBe('NOT_SIMULATED');
     const data = result.data as {
       fillSimulated: boolean;
       cashEffectCents: number;

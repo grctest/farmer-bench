@@ -15,9 +15,11 @@ async function enroll(
   policyId: string,
   sumInsuredCents: number,
   carriedCents: number = sumInsuredCents,
+  assetValueCents: number = sumInsuredCents,
 ): Promise<FarmState> {
   const run = await createRun({ seed: `rf17-loss-${policyId}` });
-  const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
+  const insured = withAsset(run.state, policyId, assetValueCents);
+  const enrolled = invokeInsurance(insured, 'enroll_non_crop_policy', {
     policyId,
     sumInsuredCents,
     rate: 0.05,
@@ -53,7 +55,7 @@ function withAsset(
 
 describe('RF-17 residual: lossCents is derived from recorded state', () => {
   test('a large loss with no supporting record is denied', async () => {
-    const state = await enroll('NC-NO-RECORD', 1_000_000);
+    const state = await enroll('NC-NO-RECORD', 1_000_000, 1_000_000, 0);
     const cashBefore = state.finance.cashCents;
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-NO-RECORD',
@@ -72,11 +74,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('a supported loss settles at the documented amount and clamps a hint', async () => {
-    const state = withAsset(
-      await enroll('NC-BARN', 1_000_000),
-      'NC-BARN',
-      400_000,
-    );
+    const state = await enroll('NC-BARN', 1_000_000, 1_000_000, 400_000);
     const cashBefore = state.finance.cashCents;
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-BARN',
@@ -110,11 +108,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('the sum-insured cap still holds', async () => {
-    const state = withAsset(
-      await enroll('NC-CAPPED', 100),
-      'NC-CAPPED',
-      5_000_000,
-    );
+    const state = await enroll('NC-CAPPED', 100, 100, 5_000_000);
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-CAPPED',
       lossDay: 1,
@@ -167,8 +161,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('an active event on the insured asset supports a magnitude-derived loss', async () => {
-    const enrolled = await enroll('NC-EVENT', 1_000_000);
-    const base = withAsset(enrolled, 'NC-EVENT', 500_000);
+    const base = await enroll('NC-EVENT', 1_000_000, 1_000_000, 500_000);
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, ticks: base.clock.ticks + 1, day: 2 },

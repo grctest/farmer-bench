@@ -10,6 +10,10 @@
  * the existing foundation seams (feedLot, waterQuality, brooderTempC,
  * creepZoneWarmed, predatorProofed).
  */
+import {
+  publishedCoverDays,
+  reserveQualityReport,
+} from './livestock-reserves.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Product IDs every species ration is composed from (all shipped SKUs). */
@@ -1153,5 +1157,60 @@ export function pasturePoisonRisk(input: {
     code: 'PASTURE_OK',
     healthPenaltyPerDay: 0,
     note: 'pasture record clean: rotation and scouting hold the weeds',
+  };
+}
+
+export interface HerdRationStatus {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly rationComplete: boolean;
+  readonly completeness: number;
+  readonly feedDaysRemaining: number;
+  readonly waterDaysRemaining: number;
+  readonly gainPerKgFeed: number;
+}
+
+export function gainPerKgFeed(gainKg: number, feedKg: number): number {
+  if (
+    !Number.isFinite(gainKg) ||
+    !Number.isFinite(feedKg) ||
+    gainKg < 0 ||
+    feedKg <= 0
+  ) {
+    return 0;
+  }
+  return Math.round((gainKg / feedKg) * 1000) / 1000;
+}
+
+export function herdRationStatus(input: {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly fedComponents: readonly string[];
+  readonly feedReserveKg: number;
+  readonly feedReserveValueCents: number;
+  readonly waterReserveL: number;
+  readonly tMinC: number;
+  readonly heatedWater?: boolean;
+  readonly dailyFeedKg: number;
+  readonly dailyWaterL: number;
+  readonly head: number;
+  readonly cumulativeGainKg?: number;
+  readonly cumulativeFeedKg?: number;
+}): HerdRationStatus {
+  const ration = evaluateRation(input.speciesId, input.fedComponents);
+  const reserves = reserveQualityReport(input);
+  const feedNeed = input.dailyFeedKg * Math.max(0, input.head);
+  const waterNeed = input.dailyWaterL * Math.max(0, input.head);
+  return {
+    herdId: input.herdId,
+    speciesId: input.speciesId,
+    rationComplete: ration.complete,
+    completeness: ration.completeness,
+    feedDaysRemaining: publishedCoverDays(reserves.usableFeedKg, feedNeed),
+    waterDaysRemaining: publishedCoverDays(reserves.usableWaterL, waterNeed),
+    gainPerKgFeed: gainPerKgFeed(
+      input.cumulativeGainKg ?? 0,
+      input.cumulativeFeedKg ?? 0,
+    ),
   };
 }

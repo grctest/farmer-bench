@@ -1,7 +1,12 @@
 /** Deterministic herd disease, vaccination and quarantine mechanics. */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import type { HerdDiseaseState, HerdState } from './state/types.ts';
+import { healthCoverageRiskFactor } from './livestock-health.ts';
+import type {
+  HerdDiseaseState,
+  HerdState,
+  HerdVaccinationRecord,
+} from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Disease and health]]
 /** Provisional pathogens used by the disease model. */
@@ -14,6 +19,110 @@ export const HERD_PATHOGENS = [
 
 /** Named herd pathogen variant used across livestock disease. */
 export type HerdPathogen = (typeof HERD_PATHOGENS)[number];
+
+/** Whole days required between two vaccinations for the same pathogen. */
+export const VACCINATION_MIN_INTERVAL_DAYS = 30;
+
+/** Coverage fraction granted by one matching, fully effective dose. */
+export const VACCINATION_COVERAGE_PER_DOSE = 0.25;
+
+type StoredVaccination = HerdVaccinationRecord & { readonly efficacy?: number };
+
+/** Absolute day used for expiry and interval comparisons. */
+function absoluteDay(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
+/** Bounded 0..1 efficacy factor. */
+function boundedEfficacy(efficacy: number): number {
+  return Math.max(0, Math.min(1, efficacy));
+}
+
+/** Coverage 0..1 from live, matching and still-effective vaccination records. */
+export function vaccinationCoverageFor(
+  herd: HerdState,
+  pathogen: string,
+  clock: { readonly day: number; readonly yearIndex: number },
+  efficacyOverride?: number,
+): number {
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const records = (herd.vaccinations ?? []) as readonly StoredVaccination[];
+  let doses = 0;
+  let stored = 0;
+  for (const record of records) {
+    if (record.pathogen !== pathogen) continue;
+    if (absoluteDay(record.expiresYearIndex, record.expiresDay) <= now) {
+      continue;
+    }
+    doses += 1;
+    stored +=
+      VACCINATION_COVERAGE_PER_DOSE * boundedEfficacy(record.efficacy ?? 1);
+  }
+  if (efficacyOverride !== undefined) {
+    return (
+      Math.min(1, doses * VACCINATION_COVERAGE_PER_DOSE) *
+      boundedEfficacy(efficacyOverride)
+    );
+  }
+  return Math.min(1, stored);
+}
+
+/** Minimal task shape used by preventive-programme coverage calculations. */
+export interface ProgrammeTaskLike {
+  readonly kind: string;
+  readonly status: string;
+  readonly lastDoneYearIndex?: number;
+  readonly lastDoneDay?: number;
+}
+
+/** Counts complete and in-date tasks, mirroring the programme coverage rule. */
+function programmeTaskCounts(
+  tasks: readonly ProgrammeTaskLike[],
+  now: number,
+  intervalDaysFor: (kind: string) => number | undefined,
+): { readonly done: number; readonly total: number } {
+  let done = 0;
+  for (const task of tasks) {
+    if (task.status !== 'complete') continue;
+    const interval = intervalDaysFor(task.kind);
+    if (
+      interval === undefined ||
+      task.lastDoneYearIndex === undefined ||
+      task.lastDoneDay === undefined
+    ) {
+      done += 1;
+      continue;
+    }
+    const nextDue =
+      absoluteDay(task.lastDoneYearIndex, task.lastDoneDay) + interval;
+    if (now < nextDue) done += 1;
+  }
+  return { done, total: tasks.length };
+}
+
+const DEFAULT_TASK_INTERVAL_DAYS: Readonly<Record<string, number>> = {
+  vaccinate: 365,
+  preg_check: 60,
+  lameness_score: 30,
+  fec: 90,
+  scc: 30,
+};
+
+/** Per-herd programme coverage percentage, or null when no tasks are scheduled. */
+export function programmeCoveragePct(
+  herd: HerdState,
+  clock: { readonly day: number; readonly yearIndex: number },
+): number | null {
+  const tasks = herd.healthProgramme?.tasks ?? [];
+  if (tasks.length === 0) return null;
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const { done, total } = programmeTaskCounts(
+    tasks,
+    now,
+    (kind) => DEFAULT_TASK_INTERVAL_DAYS[kind],
+  );
+  return total === 0 ? null : Math.round((done / total) * 100);
+}
 
 /** Returns true when the herd is under a movement/sale quarantine. */
 export function herdQuarantined(herd: HerdState): boolean {
@@ -32,6 +141,10 @@ export function advanceHerdDisease(
     readonly ranging: boolean;
     /** Optional hygiene/carcass multiplier from the predation seam. */
     readonly introductionMultiplier?: number;
+    /** Optional farm-wide programme coverage fed from healthProgrammeCoverage. */
+    readonly coveragePct?: number;
+    /** Optional cold-chain efficacy applied to the night disease multiplier. */
+    readonly vaccineEfficacy?: number;
   },
 ): { readonly herd: HerdState; readonly newInfection: HerdPathogen | null } {
   const current = herd.disease;
@@ -53,8 +166,19 @@ export function advanceHerdDisease(
       newInfection: null,
     };
   }
-  const vaccinations = herd.vaccinations ?? [];
-  const vaccinationCoverage = Math.min(1, vaccinations.length * 0.25);
+  const pathogen =
+    HERD_PATHOGENS[
+      Math.abs(input.day + herd.id.length) % HERD_PATHOGENS.length
+    ] ?? 'respiratory';
+  const vaccinationCoverage = vaccinationCoverageFor(
+    herd,
+    pathogen,
+    input,
+    input.vaccineEfficacy,
+  );
+  const coveragePct = input.coveragePct ?? programmeCoveragePct(herd, input);
+  const programmeMultiplier =
+    coveragePct === null ? 1 : healthCoverageRiskFactor(coveragePct);
   const density = Math.max(0, Math.min(2, input.densityRatio));
   const housingRisk = input.ranging ? 0.4 : 1;
   const annualRisk =
@@ -62,6 +186,7 @@ export function advanceHerdDisease(
     housingRisk *
     (0.5 + density) *
     (1 - vaccinationCoverage) *
+    programmeMultiplier *
     Math.max(1, input.introductionMultiplier ?? 1);
   const dailyRisk = 1 - (1 - annualRisk) ** (1 / 365);
   const draw = uniform(
@@ -72,10 +197,6 @@ export function advanceHerdDisease(
     0,
   );
   if (draw >= dailyRisk) return { herd, newInfection: null };
-  const pathogen =
-    HERD_PATHOGENS[
-      Math.abs(input.day + herd.id.length) % HERD_PATHOGENS.length
-    ] ?? 'respiratory';
   const disease: HerdDiseaseState = {
     pathogen,
     severity: 0.3,
@@ -90,19 +211,29 @@ export function vaccinateHerd(
   herd: HerdState,
   pathogen: string,
   clock: { readonly day: number; readonly yearIndex: number },
+  efficacy = 1,
 ): HerdState {
-  const expiresDay = clock.day;
-  const expiresYearIndex = clock.yearIndex + 1;
-  const record = {
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const records = (herd.vaccinations ?? []) as readonly StoredVaccination[];
+  const recentlyDosed = records.some(
+    (prior) =>
+      prior.pathogen === pathogen &&
+      absoluteDay(prior.expiresYearIndex, prior.expiresDay) > now &&
+      now - absoluteDay(prior.yearIndex, prior.day) <
+        VACCINATION_MIN_INTERVAL_DAYS,
+  );
+  if (recentlyDosed) return herd;
+  const record: StoredVaccination = {
     pathogen,
     yearIndex: clock.yearIndex,
     day: clock.day,
-    expiresDay,
-    expiresYearIndex,
+    expiresDay: clock.day,
+    expiresYearIndex: clock.yearIndex + 1,
+    efficacy: boundedEfficacy(efficacy),
   };
   return {
     ...herd,
-    vaccinations: [...(herd.vaccinations ?? []), record].slice(-5),
+    vaccinations: [...records, record].slice(-5),
   };
 }
 

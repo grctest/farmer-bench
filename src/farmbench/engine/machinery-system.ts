@@ -20,9 +20,12 @@ import {
   combineRotorLossPct,
   crackedGrainDockPct,
   dayOrdinal,
+  FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
+  fuelBurnAgainstReserve,
   fullConditionValueCents,
   isFreezingSeason,
+  lowFuelReserveObservation,
   type MachineWeatherContext,
   machineAvailableOrdinal,
   machineColdExposureLossPct,
@@ -151,6 +154,7 @@ export function createMachinerySystem(
       next = completeReadyRepairs(next, clock);
       const broken = new Set<string>();
       const dry = new Set<string>();
+      const lowReserve = new Set<string>();
       const nextMachines = next.machinery.machines.map((machine) => {
         const operatingOrder = next.workOrders.find(
           (order) =>
@@ -234,7 +238,10 @@ export function createMachinerySystem(
             partsStatus: hasSpareParts(next) ? 'in_stock' : 'ordered',
             workshopJobId: `WS-${machine.machineId}-${clock.ticks}`,
             ...(burnL > 0
-              ? { fuelTankL: Math.max(0, tankBefore - burnL) }
+              ? {
+                  fuelTankL: fuelBurnAgainstReserve(tankBefore, burnL)
+                    .tankAfterL,
+                }
               : {}),
           };
         }
@@ -243,22 +250,10 @@ export function createMachinerySystem(
           worn = { ...worn, coldStartRiskPct: coldRisk };
         }
         if (machine.fuelTankL !== undefined) {
-          const tankBefore = machine.fuelTankL;
-          // The last FUEL_TANK_RESERVE_L litres are the unreachable pickup
-          // dregs: a full tank may spend them to finish one work phase, so a
-          // normal order cannot strand itself mid-phase against a tank sized
-          // from the same catalog rate. A genuinely dry tank still stalls and
-          // is drawn down to zero.
-          if (tankBefore + FUEL_TANK_RESERVE_L < burnL) {
-            dry.add(machine.machineId);
-            worn = { ...worn, fuelTankL: 0 };
-          } else {
-            worn = {
-              ...worn,
-              fuelTankL:
-                Math.round(Math.max(0, tankBefore - burnL) * 100) / 100,
-            };
-          }
+          const draw = fuelBurnAgainstReserve(machine.fuelTankL, burnL);
+          if (draw.dry) dry.add(machine.machineId);
+          if (draw.lowReserve) lowReserve.add(machine.machineId);
+          worn = { ...worn, fuelTankL: draw.tankAfterL };
         }
         return worn;
       });
@@ -301,6 +296,7 @@ export function createMachinerySystem(
       next = applyCalibrationConsequences(next, clock, seed);
       next = applyCombineLoss(next, clock);
       next = applyFuelColdNotice(next, clock, seed);
+      next = applyFuelReserveNotices(next, clock, lowReserve);
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
       }
@@ -909,6 +905,41 @@ function applyFuelColdNotice(
       message:
         `Summer-grade diesel in ${machine.machineId} risks gelling on a ` +
         'freezing day; winter grade protects cold starts',
+    });
+  }
+  return next;
+}
+
+/**
+ * Named low-reserve alert: a machine that just drew its tank down to the
+ * reserve floor publishes FUEL_RESERVE_LOW once, pointing the agent at refuel.
+ */
+function applyFuelReserveNotices(
+  state: FarmState,
+  clock: SimClock,
+  machineIds: ReadonlySet<string>,
+): FarmState {
+  let next = state;
+  for (const machineId of machineIds) {
+    const machine = next.machinery.machines.find(
+      (candidate) => candidate.machineId === machineId,
+    );
+    if (
+      machine === undefined ||
+      machine.fuelTankL === undefined ||
+      !lowFuelReserveObservation(machine).lowReserve
+    ) {
+      continue;
+    }
+    next = addNoticeOnce(next, {
+      id: `NOTICE-${FUEL_RESERVE_LOW_ALERT_CODE}-${machineId}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: FUEL_RESERVE_LOW_ALERT_CODE,
+      message:
+        `${machineId} fuel tank is at the ${FUEL_TANK_RESERVE_L} L reserve; ` +
+        'refuel before further field work',
     });
   }
   return next;

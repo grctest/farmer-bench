@@ -188,19 +188,23 @@ export function onHandParts(state: FarmState, partId: ShopPartId): number {
   return arrivalOrdinal > now ? 0 : line.quantity;
 }
 
-/** Maintenance due: machines past service plus infrastructure inspections. */
-export function maintenanceDue(state: FarmState): readonly {
+/** One maintenance-due line with the exact hours remaining before service. */
+export interface MaintenanceDueItem {
   readonly id: string;
   readonly kind: 'machine' | 'infrastructure';
   readonly label: string;
   readonly overdue: boolean;
-}[] {
-  const items: {
-    id: string;
-    kind: 'machine' | 'infrastructure';
-    label: string;
-    overdue: boolean;
-  }[] = [];
+  /** Operating hours before the next service; null for dated inspections. */
+  readonly hoursUntilService: number | null;
+  /** Alias consumed by upkeep/status readers that name the countdown dueInHours. */
+  readonly dueInHours: number | null;
+}
+
+/** Maintenance due: machines past service plus infrastructure inspections. */
+export function maintenanceDue(
+  state: FarmState,
+): readonly MaintenanceDueItem[] {
+  const items: MaintenanceDueItem[] = [];
   for (const machine of state.machinery.machines) {
     const remaining = machineHoursUntilService(machine);
     items.push({
@@ -208,6 +212,8 @@ export function maintenanceDue(state: FarmState): readonly {
       kind: 'machine',
       label: `${machine.machineId} service`,
       overdue: remaining <= 0,
+      hoursUntilService: remaining,
+      dueInHours: remaining,
     });
   }
   for (const asset of state.extendedSystems?.infrastructure?.assets ?? []) {
@@ -216,6 +222,8 @@ export function maintenanceDue(state: FarmState): readonly {
       kind: 'infrastructure',
       label: `${asset.id} inspection`,
       overdue: asset.dueDay < state.clock.day,
+      hoursUntilService: null,
+      dueInHours: null,
     });
   }
   return items;

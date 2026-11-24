@@ -14,6 +14,11 @@ import {
   ZONE_GDD_TARGETS,
   ZONE_SAFE_MOISTURE_PCT,
 } from '../../engine/crop-zones.ts';
+import {
+  aerationEquilibriumMoisturePct,
+  preSaleStorageRiskView,
+  SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+} from '../../engine/drying.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import {
   isPerennialCropId,
@@ -67,6 +72,14 @@ import {
   type ToolInvocationContext,
 } from '../registry-types.ts';
 import { observeToolEntries } from './observe.ts';
+import {
+  aquacultureForField,
+  establishmentBlockFor,
+  irrigationWindowForField,
+  predictedHarvestMoistureFor,
+  w3ReadToolEntries,
+  waterBudgetFor,
+} from './w3-read-tools.ts';
 
 const soilReportTool = observeToolEntries.find(
   (entry) => entry.tool.name === 'get_soil_report',
@@ -102,6 +115,69 @@ function fieldList(state: FarmState, input: Record<string, unknown>) {
     : state.fields.filter((field) => wanted.includes(field.id));
 }
 
+const getStorageStatus: OrderedToolDefinition = {
+  order: 1.4,
+  tool: {
+    name: 'get_storage_status',
+    domain: 'observe',
+    action: 'get_storage_status',
+    phase: '*',
+    description:
+      'Read-only per-lot grain storage risk: moisture, wet-holding clock, mycotoxin index, silo heating, next-day spoilage and sample-grade suspicion, plus aeration equilibrium moisture from today’s weather.',
+    readOnly: true,
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const lotId = stringArgAny(input, 'lotId', 'lot_id');
+      const lots =
+        lotId.length > 0
+          ? state.inventory.filter((lot) => lot.id === lotId)
+          : state.inventory;
+      if (lotId.length > 0 && lots.length === 0) {
+        return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+      }
+      let airTemperatureC = 20;
+      let relativeHumidityPct = 65;
+      try {
+        const weather = dailyWeather(
+          context?.seed ?? 'farmbench',
+          state.clock.day,
+        );
+        airTemperatureC = (weather.tMinC + weather.tMaxC) / 2;
+        relativeHumidityPct = weather.relativeHumidityPct;
+      } catch {
+        airTemperatureC = 20;
+        relativeHumidityPct = 65;
+      }
+      const requestedTemperature = input['grainTemperatureC'];
+      if (
+        typeof requestedTemperature === 'number' &&
+        Number.isFinite(requestedTemperature)
+      ) {
+        airTemperatureC = Math.min(60, Math.max(-40, requestedTemperature));
+      }
+      const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
+        airTemperatureC,
+        relativeHumidityPct,
+      );
+      return {
+        state,
+        code: 'OK',
+        data: {
+          airTemperatureC,
+          relativeHumidityPct,
+          equilibriumMoisturePct,
+          mycotoxinSampleGradeThreshold: SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+          lots: preSaleStorageRiskView(lots, airTemperatureC).map((lot) => ({
+            ...lot,
+            equilibriumMoisturePct:
+              lot.moisturePct === null ? null : equilibriumMoisturePct,
+          })),
+        },
+      };
+    },
+  },
+};
+
 const getFieldStatus: OrderedToolDefinition = {
   order: 1.5,
   tool: {
@@ -110,8 +186,8 @@ const getFieldStatus: OrderedToolDefinition = {
     action: 'get_field_status',
     phase: '*',
     description:
-      'Paginated field status with per-zone soil/stand/prescription summary. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
-    invoke: (state, args) => {
+      'Paginated field status with per-zone soil/stand/prescription summary plus establishment factors, water budget/irrigation window, seven-day predicted harvest moisture and pond view when present. Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(
         input['cursor'] ?? input['offset'],
@@ -132,6 +208,7 @@ const getFieldStatus: OrderedToolDefinition = {
       const { cursor, limit } = readCursorLimit(input);
       const includeZones = input['include_zones'] !== false;
       const fields = fieldList(state, input);
+      const water = waterBudgetFor(state);
       if (
         (input['field_ids'] !== undefined ||
           input['fieldIds'] !== undefined ||
@@ -258,6 +335,29 @@ const getFieldStatus: OrderedToolDefinition = {
           ...(zones === undefined ? {} : { zones }),
           ...(prescriptions === undefined ? {} : { prescriptions }),
           sensor: sensorScopeNote(sensors, field.id).note,
+          waterBudget: water,
+          irrigationWindow: irrigationWindowForField(field),
+          ...(() => {
+            const establishment = establishmentBlockFor(
+              field,
+              context?.catalog,
+            );
+            return establishment === null ? {} : { establishment };
+          })(),
+          ...(() => {
+            const predicted = predictedHarvestMoistureFor(
+              state,
+              field,
+              context,
+            );
+            return predicted === null
+              ? {}
+              : { predictedHarvestMoisture: predicted };
+          })(),
+          ...(() => {
+            const pond = aquacultureForField(state, field);
+            return pond === null ? {} : { aquaculture: pond };
+          })(),
         };
       });
       const page = paginate(rows, cursor, limit);
@@ -1286,6 +1386,7 @@ const getSprayStopStatus: OrderedToolDefinition = {
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
+  getStorageStatus,
   getFieldStatus,
   getSoilStatus,
   getZoneDetail,
@@ -1302,4 +1403,5 @@ export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getNitrogenBalance,
   getReplantAdvice,
   getSprayStopStatus,
+  ...w3ReadToolEntries,
 ];

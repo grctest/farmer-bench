@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
 import {
   applyCropWorkOrderCompletion,
   downForceEstablishmentFactor,
@@ -596,8 +597,12 @@ describe('final planting, contracts, replant and malting', () => {
     if (base === undefined) throw new Error('missing field');
     const finalDay = FINAL_PLANTING_DAYS['corn'];
     if (finalDay === undefined) throw new Error('no final date for corn');
-    expect(isPastFinalPlanting('corn', finalDay + 10)).toBe(true);
-    const lateClock = { ...run.state.clock, day: finalDay + 10 };
+    const lateJanDay = finalDay + 10;
+    expect(isPastFinalPlanting('corn', lateJanDay)).toBe(true);
+    const lateClock = {
+      ...run.state.clock,
+      day: runDayFromJanDayOfYear(lateJanDay),
+    };
     const late = applyCropWorkOrderCompletion(
       { ...run.state, clock: lateClock },
       plantOrder(base, 'corn', 33500 * base.acres, 'seeds/ac'),
@@ -1112,14 +1117,21 @@ describe('contract fallback and final-planting void', () => {
   });
 
   test('post-deadline planting without override voids coverage at 0.7x', async () => {
+    const finalDay = FINAL_PLANTING_DAYS['corn'];
+    if (finalDay === undefined) throw new Error('no final date for corn');
+    const lateJanDay = finalDay + 10;
     expect(FINAL_PLANTING_VOID_FACTOR).toBe(0.7);
-    expect(finalPlantingCoverage('corn', 160)).toBe('void_uninsured');
-    expect(finalPlantingCoverage('corn', 160, true)).toBe('covered');
+    expect(finalPlantingCoverage('corn', lateJanDay)).toBe('void_uninsured');
+    expect(finalPlantingCoverage('corn', lateJanDay, true)).toBe('covered');
+    expect(finalPlantingCoverage('corn', finalDay)).toBe('covered');
     const catalogBundle = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-a-final-pin' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
-    const lateClock = { ...run.state.clock, day: 160 };
+    const lateClock = {
+      ...run.state.clock,
+      day: runDayFromJanDayOfYear(lateJanDay),
+    };
     const late = applyCropWorkOrderCompletion(
       { ...run.state, clock: lateClock },
       plantOrder(base, 'corn', 33500 * base.acres, 'seeds/ac'),
@@ -1180,6 +1192,7 @@ describe('planter dig-check and malting protein audit', () => {
         tenderCleanoutVerified: true,
       },
       workerSkill: 1,
+      loggedActions: ['plant'],
     });
     expect(clean.finding).toBe('PASS');
   });

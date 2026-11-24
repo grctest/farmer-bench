@@ -1,0 +1,394 @@
+/** Wave-4 herd-work and care findings: gating, validation, reserves and observability. */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import {
+  careDutyCoverage,
+  damSideDystociaRisk,
+} from '../../src/farmbench/engine/care.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
+import {
+  advanceHerdWorkNight,
+  HERD_WORK_KINDS,
+  type HerdWorkResult,
+  herdWorkCompletionGate,
+  herdWorkFor,
+  herdWorkPhaseHours,
+  runDrenchDecision,
+  runHoofTrimSession,
+  runWeighSession,
+  scheduleHerdWorkDay,
+  VACCINE_FRIDGE_TARGET_C,
+  vaccineEfficacy,
+} from '../../src/farmbench/engine/herd-work.ts';
+import { createLivestockSystem } from '../../src/farmbench/engine/livestock.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import {
+  availableCrewHours,
+  capacityResourcesForState,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+  resolveOverheadReserveHours,
+} from '../../src/farmbench/engine/scheduler/capacity.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { animalCareToolEntries } from '../../src/farmbench/tools/registry/animal-care.ts';
+import { foundationToolEntries } from '../../src/farmbench/tools/registry/foundation.ts';
+
+const catalog = await loadCatalogBundle();
+const SEED = 'w4-care-tests';
+const HERD = 'H-001';
+
+function base(): FarmState {
+  return buildStartingState(catalog);
+}
+
+function resultCode(result: HerdWorkResult): string {
+  return result.ok ? 'OK' : result.code;
+}
+
+function tool(name: string) {
+  const entry = [...animalCareToolEntries, ...foundationToolEntries].find(
+    (candidate) => candidate.tool.name === name,
+  );
+  if (entry === undefined) throw new Error(`missing tool ${name}`);
+  return entry.tool;
+}
+
+function invokeTool(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+  seed: string = SEED,
+) {
+  return tool(name).invoke(state, args, { catalog, seed });
+}
+
+function book(
+  state: FarmState,
+  kind: 'weigh' | 'hoof_trim' | 'drench',
+  day: number,
+) {
+  const result = scheduleHerdWorkDay(state, HERD, kind, day, state.clock);
+  if (!result.ok) throw new Error(`booking ${kind} failed: ${result.code}`);
+  return { state: result.state, id: result.data.id };
+}
+
+function runNights(state: FarmState, nights: number, seed: string = SEED) {
+  const system = createLivestockSystem(catalog.animals);
+  let current = state;
+  for (let night = 0; night < nights; night += 1) {
+    current = system.run(current, {
+      completedClock: clockAtTick(3 + night * 4),
+      seed,
+    }) as FarmState;
+  }
+  return current;
+}
+
+describe('W4 herd-work completion gates', () => {
+  test('scheduled ordinal gates weigh, trim and drench completions', () => {
+    const state = base();
+    const future = state.clock.day + 2;
+    const weigh = book(state, 'weigh', future);
+    expect(resultCode(runWeighSession(weigh.state, weigh.id, SEED))).toBe(
+      'NOT_YET_DUE',
+    );
+    const trim = book(state, 'hoof_trim', future);
+    expect(resultCode(runHoofTrimSession(trim.state, trim.id))).toBe(
+      'NOT_YET_DUE',
+    );
+    const drench = book(state, 'drench', future);
+    expect(
+      resultCode(
+        runDrenchDecision(
+          drench.state,
+          drench.id,
+          'ivermectin',
+          800,
+          1,
+          state.clock,
+          SEED,
+        ),
+      ),
+    ).toBe('NOT_YET_DUE');
+  });
+
+  test('published hours are budgeted against phase capacity', () => {
+    const state = base();
+    const resources = capacityResourcesForState(
+      state,
+      DEFAULT_CAPACITY_RESOURCES,
+    );
+    expect(herdWorkPhaseHours(state)).toBe(
+      availableCrewHours(
+        phaseCapacity(state.clock, resources),
+        resolveOverheadReserveHours(state, resources),
+      ),
+    );
+    const injured: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        ownerInjury: {
+          unavailable: true,
+          sinceDay: state.clock.day,
+          sinceYearIndex: state.clock.yearIndex,
+          waitingDays: 0,
+          disabilityEnrolled: false,
+          waitingPeriodDays: 0,
+          sickPayCentsPerDay: 0,
+        },
+      },
+    };
+    expect(herdWorkPhaseHours(injured)).toBeLessThan(
+      HERD_WORK_KINDS.weigh.hours,
+    );
+    const booked = book(injured, 'weigh', state.clock.day);
+    const session = herdWorkFor(booked.state).sessions.find(
+      (entry) => entry.id === booked.id,
+    );
+    expect(session).toBeDefined();
+    if (session === undefined) return;
+    expect(
+      herdWorkCompletionGate(booked.state, session, booked.state.clock),
+    ).toBe('CAPACITY_EXCEEDED');
+    expect(resultCode(runWeighSession(booked.state, booked.id, SEED))).toBe(
+      'CAPACITY_EXCEEDED',
+    );
+  });
+
+  test('a drench product is checked against species treatment rules', () => {
+    const state = base();
+    const booked = book(state, 'drench', state.clock.day);
+    const mismatch = runDrenchDecision(
+      booked.state,
+      booked.id,
+      'wormer',
+      800,
+      1,
+      state.clock,
+      SEED,
+    );
+    expect(resultCode(mismatch)).toBe('PRODUCT_SPECIES_MISMATCH');
+    const dairyState: FarmState = {
+      ...state,
+      livestock: [
+        {
+          ...(state.livestock[0] as NonNullable<
+            FarmState['livestock'][number]
+          >),
+          id: 'H-DAIRY',
+          speciesId: 'dairy_cow',
+        },
+      ],
+    };
+    const dairySession = scheduleHerdWorkDay(
+      dairyState,
+      'H-DAIRY',
+      'drench',
+      dairyState.clock.day,
+      dairyState.clock,
+    );
+    if (!dairySession.ok) throw new TypeError('dairy booking failed');
+    const allowed = runDrenchDecision(
+      dairySession.state,
+      dairySession.data.id,
+      'wormer',
+      800,
+      1,
+      dairyState.clock,
+      SEED,
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
+  test('weigh seeds the condition history', () => {
+    const state = base();
+    expect(state.livestock[0]?.conditionScoreHistory).toBeUndefined();
+    const booked = book(state, 'weigh', state.clock.day);
+    const done = runWeighSession(booked.state, booked.id, SEED);
+    expect(done.ok).toBe(true);
+    if (!done.ok) return;
+    expect(done.state.livestock[0]?.conditionScoreHistory?.length).toBe(1);
+  });
+});
+
+describe('W4 cold chain', () => {
+  test('a never-mustered herd still warms its fridge during an outage', () => {
+    const state = base();
+    expect(state.extendedSystems?.herdWork).toBeUndefined();
+    expect(advanceHerdWorkNight(state, state.clock, SEED)).toEqual(state);
+    const outage = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        power: {
+          gridUp: false,
+          generatorKw: 0,
+          generatorFuelL: 0,
+          autoTransfer: false,
+          outageDaysRemaining: 3,
+        },
+      },
+    } as FarmState;
+    const warmed = advanceHerdWorkNight(
+      advanceHerdWorkNight(outage, outage.clock, SEED),
+      outage.clock,
+      SEED,
+    );
+    expect(herdWorkFor(warmed).fridgeTempC).toBeGreaterThan(
+      VACCINE_FRIDGE_TARGET_C,
+    );
+    expect(herdWorkFor(warmed).fridgeExcursions).toBeGreaterThan(0);
+    expect(vaccineEfficacy(warmed)).toBeLessThan(1);
+  });
+
+  test('the vaccine roll uses the dispatcher seed', () => {
+    const state = base();
+    const cold = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        herdWork: {
+          sessions: [],
+          drenchResistance: {},
+          fridgeTempC: 4,
+          fridgeExcursions: 6,
+        },
+      },
+    } as FarmState;
+    expect(vaccineEfficacy(cold)).toBeLessThan(1);
+    const outcomes = new Set<boolean>();
+    for (let index = 0; index < 16; index += 1) {
+      const result = invokeTool(
+        'husbandry_task',
+        cold,
+        { herdId: HERD, task: 'vaccinate', pathogen: 'respiratory' },
+        `roll-seed-${index}`,
+      );
+      const data = result.data as { vaccineEffective: boolean };
+      outcomes.add(data.vaccineEffective);
+    }
+    expect(outcomes.size).toBe(2);
+    const first = invokeTool(
+      'husbandry_task',
+      cold,
+      { herdId: HERD, task: 'vaccinate', pathogen: 'respiratory' },
+      'fixed-roll-seed',
+    );
+    const second = invokeTool(
+      'husbandry_task',
+      cold,
+      { herdId: HERD, task: 'vaccinate', pathogen: 'respiratory' },
+      'fixed-roll-seed',
+    );
+    expect(first.data).toEqual(second.data);
+  });
+});
+
+describe('W4 care ledger', () => {
+  test('daily feed/water tasks hold reserves above zero', () => {
+    let state = base();
+    for (let day = 0; day < 4; day += 1) {
+      const fed = invokeTool('husbandry_task', state, {
+        herdId: HERD,
+        task: 'feed',
+      });
+      const watered = invokeTool('husbandry_task', fed.state, {
+        herdId: HERD,
+        task: 'water',
+      });
+      const care = (watered.data as { care: { reasons: readonly string[] } })
+        .care;
+      expect(care.reasons).not.toContain('feed_reserve_empty');
+      expect(care.reasons).not.toContain('water_reserve_empty');
+      state = runNights(watered.state, 1, `care-night-${day}`);
+      expect(state.livestock[0]?.feedReserveKg ?? 0).toBeGreaterThan(0);
+      expect(state.livestock[0]?.waterReserveL ?? 0).toBeGreaterThan(0);
+    }
+    expect(state.livestock[0]?.healthPct ?? 0).toBeGreaterThanOrEqual(95);
+  });
+
+  test('care-duty coverage is published by status and welfare tools', () => {
+    const state = base();
+    const status = invokeTool('get_herd_status', state, {});
+    const herds = (
+      status.data as {
+        herds: readonly Record<string, unknown>[];
+      }
+    ).herds;
+    const coverage = herds[0]?.['careDutyCoverage'] as readonly {
+      readonly dutyId: string;
+      readonly tasks: readonly string[];
+    }[];
+    expect(coverage.find((row) => row.dutyId === 'feed-water')?.tasks).toEqual([
+      'feed',
+      'water',
+    ]);
+    expect(coverage).toEqual(careDutyCoverage());
+    const welfare = invokeTool('get_welfare_report', state, { herdId: HERD });
+    const welfareData = welfare.data as {
+      readonly careDutyCoverage: readonly { readonly dutyId: string }[];
+    };
+    expect(welfareData.careDutyCoverage).toEqual(careDutyCoverage());
+  });
+
+  test('care-less standard mortality still writes a death movement', () => {
+    const state = base();
+    const careless: FarmState = {
+      ...state,
+      livestock: [
+        {
+          id: 'H-CARELESS',
+          speciesId: 'sheep',
+          head: 60,
+          valueCents: 500_000,
+          feedReserveKg: 0,
+          feedReserveValueCents: 0,
+          waterReserveL: 100_000,
+          healthPct: 100,
+        },
+      ],
+    };
+    const after = runNights(careless, 6);
+    const herd = after.livestock.find((entry) => entry.id === 'H-CARELESS');
+    expect(herd?.care).toBeUndefined();
+    expect(
+      (herd?.movements ?? []).filter((movement) => movement.kind === 'death')
+        .length,
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe('W4 calving-risk observability', () => {
+  test('a bred dam without sire weight exposes an assist-birth alert', () => {
+    const state = base();
+    const foundation = state.livestock[0] as NonNullable<
+      FarmState['livestock'][number]
+    >;
+    const bred: FarmState = {
+      ...state,
+      livestock: [
+        {
+          ...foundation,
+          id: 'H-BRED',
+          healthPct: 60,
+          conditionScore: 1.5,
+          breeding: { status: 'bred', daysBred: 200, species: 'cow' },
+        },
+      ],
+    };
+    expect(
+      damSideDystociaRisk(bred.livestock[0] as typeof foundation).severity,
+    ).toBe('severe');
+    const status = invokeTool('get_herd_status', bred, { herdId: 'H-BRED' });
+    const herd = (
+      status.data as {
+        herds: readonly { alerts: readonly Record<string, unknown>[] }[];
+      }
+    ).herds[0];
+    const alert = herd?.alerts.find(
+      (entry) => entry['code'] === 'CALVING_RISK',
+    );
+    expect(alert?.['requires']).toBe('assist_birth');
+  });
+});

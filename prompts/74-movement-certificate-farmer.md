@@ -35,7 +35,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, Night passes, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block legal movement. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
 - `src/farmbench/engine/livestock-movements.ts#` (`appendHerdMovement`, `HERD_MOVEMENT_CAP`, `issueMovementCertificate`).
-- `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-cohorts.ts#` (`MOVEMENT_RECORD_CAP`, `ANIMAL_PAGE_LIMIT`, `saleGateForHerd`).
+- `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-cohorts.ts#` (`ANIMAL_PAGE_LIMIT`, `saleGateForHerd`), and `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` (the live cap used by `appendHerdMovement`; `MOVEMENT_RECORD_CAP` in `livestock-cohorts.ts` is a legacy constant with no callers).
 - `src/farmbench/engine/livestock-reportable.ts#` (`REPORTABLE_STANDSTILL_DAYS`, `orderStandstill`) interplay with certificates.
 - Movement tools in the livestock registries — are herd, head, origin, destination, and certificate arguments expressible and enforced at sale?
 - `src/farmbench/engine/observe.ts#buildObservation` — do movement history, certificate state, and standstill clocks surface with enabling tools before a sale is blocked?

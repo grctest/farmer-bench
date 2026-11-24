@@ -95,25 +95,99 @@ describe('specialty programme catalogue docs', () => {
   });
 });
 
-/** Stages a corn inventory lot the settle tests can consume. */
+/** Stages a corn inventory lot with state-derived IP identity evidence. */
 function stageLot(
   session: ReturnType<typeof createSession>,
   quantity: number,
 ): void {
+  const base = session.run.state;
+  const field = base.fields[0];
+  if (field === undefined) throw new TypeError('no field');
   session.run = {
     ...session.run,
     state: {
-      ...session.run.state,
+      ...base,
+      fields: base.fields.map((candidate, index) =>
+        index === 0
+          ? {
+              ...candidate,
+              specialtyIdentity: {
+                ...(candidate.specialtyIdentity ?? {}),
+                isolationDistanceM: 100,
+              },
+            }
+          : candidate,
+      ),
       inventory: [
+        {
+          id: 'L-SPEC-SEED',
+          productId: 'seed-corn',
+          quantity: 100,
+          unit: 'bag',
+          valueCents: 100_000,
+          seedLot: {
+            lotKey: 'SPEC-SEED-1',
+            purity: 0.99,
+            traitLicensed: true,
+          },
+          specialtyIdentity: { approvedSkuId: 'seed-corn' },
+        },
         {
           id: 'LOT-SPEC',
           productId: 'corn',
           quantity,
           unit: 'bu',
           valueCents: quantity * 500,
-          storageStructureId: 'bin-1',
+          seedLotId: 'L-SPEC-SEED',
         },
       ],
+      workOrders: [
+        {
+          id: 'WO-SPEC-PLANT',
+          operation: 'plant' as const,
+          fieldId: field.id,
+          acres: field.acres,
+          machineId: 'M-SPEC',
+          operatorId: null,
+          priority: 0,
+          createdTick: 0,
+          dueDay: null,
+          status: 'complete' as const,
+          progressPct: 100,
+          totalDistanceKm: 0,
+          remainingDistanceKm: 0,
+          areaRateAcH: 0,
+          startedTick: 0,
+          lastProgressTick: 0,
+          pausedReason: null,
+          pausedDay: null,
+          pausedYearIndex: null,
+          effectData: {
+            kind: 'plant_crop' as const,
+            cropId: 'corn',
+            seedUnits: 100,
+            seedUnit: 'lb',
+            populationFactor: 1,
+            seedLotId: 'L-SPEC-SEED',
+          },
+        },
+      ],
+      extendedSystems: {
+        ...base.extendedSystems,
+        sprayerHygiene: {
+          machines: [
+            {
+              machineId: 'M-SPEC',
+              lastCleanoutYearIndex: base.clock.yearIndex,
+              lastCleanoutDay: base.clock.day,
+            },
+          ],
+          rinsate: [],
+          notices: [],
+          storage: [],
+          contaminationByField: {},
+        },
+      },
     },
   };
 }
@@ -160,7 +234,7 @@ describe('processor slot reservation and consumption', () => {
     const session = funded(await createRun({ seed: 'slot-walkin' }));
     stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'ip_soybean',
+      contractKind: 'ip_corn',
       lotId: 'LOT-SPEC',
       quantity: 10,
       priceCentsPerUnit: 500,

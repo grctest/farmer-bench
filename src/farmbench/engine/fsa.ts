@@ -2,9 +2,11 @@
 import {
   FSA_CALIBRATED_REFERENCE_CENTS,
   fsaNetPaymentCents,
+  fsaSignupOpen,
 } from './calibrated-finance.ts';
 import { createMarketState, marketCrop, marketPrice } from './markets.ts';
 import {
+  type ArcBenchmarkValidation,
   acreageSpotCheck,
   arcPaymentCents,
   FSA_ENROLMENT_DEADLINE_DAY,
@@ -13,6 +15,7 @@ import {
   filedAcreageFor,
   fsaPlantedAcresForCrop,
   plcPaymentCents,
+  validateArcBenchmarkAgainstState,
 } from './programs.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -34,6 +37,10 @@ export interface FsaPaymentReadout {
   readonly referenceCentsPerUnit: number;
   readonly spotCentsPerUnit: number;
   readonly benchmarkCentsPerAcre: number;
+  readonly arcBenchmarkValidation: ArcBenchmarkValidation;
+  readonly signupWindowOpen: boolean;
+  /** The Sep 16-Dec 11 window is disclosed, not enforced: enrolment still uses the Day-30 election gate. */
+  readonly signupWindowUnenforced: true;
   readonly grossPaymentCents: number;
   readonly sequestrationCents: number;
   readonly paymentCents: number;
@@ -44,8 +51,9 @@ export interface FsaPaymentReadout {
 /**
  * Computes the FSA ARC/PLC readout from farm state with the same evidence,
  * calibrated reference prices and netting used by the Day-215 settlement pass.
- * A filed/planted variance blocks payment unconditionally; the missing-report
- * gate stays opt-in.
+ * A filed/planted variance and a state-invalid ARC benchmark block payment;
+ * the missing-report gate stays opt-in and the signup window is disclosed
+ * rather than enforced so the existing Day-30 election flow is preserved.
  */
 export function fsaPaymentReadout(
   state: FarmState,
@@ -76,6 +84,7 @@ export function fsaPaymentReadout(
   const evidence = fsaPlantedAcresForCrop(state, crop, state.clock.yearIndex);
   const benchmark =
     state.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
+  const arcBenchmarkValidation = validateArcBenchmarkAgainstState(state, crop);
   let verification: ReturnType<typeof acreageSpotCheck> | null = null;
   if (filed !== null) {
     verification = acreageSpotCheck({
@@ -95,6 +104,9 @@ export function fsaPaymentReadout(
     referenceCentsPerUnit: referenceCents,
     spotCentsPerUnit: spot,
     benchmarkCentsPerAcre: benchmark,
+    arcBenchmarkValidation,
+    signupWindowOpen: fsaSignupOpen(state.clock.day),
+    signupWindowUnenforced: true,
     grossPaymentCents: 0,
     sequestrationCents: 0,
     paymentCents: 0,
@@ -118,7 +130,11 @@ export function fsaPaymentReadout(
       referencePriceCentsPerBu: referenceCents,
       effectivePriceCentsPerBu: spot,
     });
-  } else if (election === 'ARC' && benchmark > 0) {
+  } else if (
+    election === 'ARC' &&
+    benchmark > 0 &&
+    arcBenchmarkValidation.status !== 'invalid'
+  ) {
     gross = arcPaymentCents({
       baseAcres,
       benchmarkRevenueCentsPerAcre: benchmark,

@@ -178,7 +178,7 @@ describe('dispatcher: wrong-header fails closed at activation', () => {
     ).toBe(true);
   });
 
-  test('binding path: activate with the wrong header fails closed', async () => {
+  test('booking path: harvest with the wrong header fails closed at creation', async () => {
     const session = createSession(
       await createRun({ seed: 'chunk-c-header-binding' }),
     );
@@ -194,22 +194,12 @@ describe('dispatcher: wrong-header fails closed at activation', () => {
         ],
       },
     };
-    const proposed = await invokeTool(session, 'harvest_field', {
+    const wrong = await invokeTool(session, 'harvest_field', {
       field_id: 'F-001',
-    });
-    expect(proposed.code).toBe('OK');
-    expect(session.run.state.workOrders[0]?.status).toBe('proposed');
-    const machineId = session.run.state.machinery.machines[0]?.machineId;
-    if (machineId === undefined) throw new Error('missing machine');
-
-    const wrong = await invokeTool(session, 'activate_work_order', {
-      id: 'WO-001',
-      machineId,
-      operatorId: 'W-owner',
       headerId: 'grain_header_20ft',
     });
     expect(wrong.code).toBe('IMPLEMENT_INCOMPATIBLE');
-    expect(session.run.state.workOrders[0]?.status).toBe('proposed');
+    expect(session.run.state.workOrders).toHaveLength(0);
   });
 });
 
@@ -609,7 +599,7 @@ describe('dispatcher: combine, forage, malting settlement', () => {
       },
     };
     const rejected = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'malting_barley',
+      contractKind: 'barley',
       lotId: 'LOT-MALT',
       quantity: 100,
       priceCentsPerUnit: 700,
@@ -642,7 +632,7 @@ describe('dispatcher: combine, forage, malting settlement', () => {
       },
     };
     const settled = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'malting_barley',
+      contractKind: 'barley',
       lotId: 'LOT-MALT',
       quantity: 100,
       priceCentsPerUnit: 700,

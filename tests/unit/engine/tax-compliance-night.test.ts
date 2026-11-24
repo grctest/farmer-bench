@@ -4,6 +4,7 @@ import { expectTypeOf } from 'expect-type';
 import {
   complianceAppliedDay,
   complianceFiledDay,
+  complianceMissingKey,
   compliancePenalizedKey,
 } from '../../../src/farmbench/engine/compliance.ts';
 import {
@@ -58,9 +59,9 @@ describe('tax maths helpers', () => {
 describe('file_report per requirement id', () => {
   test('records the filed day and previews the evaluation', async () => {
     const run = await createRun({ seed: 'file-report-acreage' });
-    const filed = invokeCompliance(run.state, 'file_report', {
+    const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };
+    const filed = invokeCompliance(state, 'file_report', {
       report_type: 'acreage_report',
-      filedDay: 140,
     });
     expect(filed.code).toBe('OK');
     const data = filed.data as Record<string, unknown>;
@@ -84,14 +85,20 @@ describe('file_report per requirement id', () => {
     expect(evaluation.penaltyCents).toBe(7_500);
   });
 
-  test('rejects out-of-range filed days', async () => {
+  test('ignores a caller-supplied filed day in favour of the clock', async () => {
     const run = await createRun({ seed: 'file-report-invalid' });
+    const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };
+    const filed = invokeCompliance(state, 'file_report', {
+      report_type: 'acreage_report',
+      filedDay: 400,
+    });
+    expect(filed.code).toBe('OK');
+    expect((filed.data as Record<string, unknown>)['filedDay']).toBe(140);
     expect(
-      invokeCompliance(run.state, 'file_report', {
-        report_type: 'acreage_report',
-        filedDay: 400,
-      }).code,
-    ).toBe('VALIDATION_ERROR');
+      (filed.state.programsState?.applications ?? []).includes(
+        'filed:acreage_report:140',
+      ),
+    ).toBe(true);
   });
 });
 
@@ -99,9 +106,9 @@ describe('file_report per requirement id', () => {
 describe('compliance Night sweeper', () => {
   test('posts penalty and reputation for a filed-late report', async () => {
     const run = await createRun({ seed: 'compliance-sweep' });
-    const filed = invokeCompliance(run.state, 'file_report', {
+    const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };
+    const filed = invokeCompliance(state, 'file_report', {
       report_type: 'acreage_report',
-      filedDay: 140,
     });
     const finesBefore = accountBalanceCents(filed.state.ledger, 'fines');
     const next = nightTick(filed.state, 200);
@@ -121,18 +128,42 @@ describe('compliance Night sweeper', () => {
     );
   });
 
-  test('never penalizes unfiled requirements at Night', async () => {
+  test('penalizes unfiled fixed-deadline requirements once at Night', async () => {
     const run = await createRun({ seed: 'compliance-unfiled' });
     const finesBefore = accountBalanceCents(run.state.ledger, 'fines');
     const next = nightTick(run.state, 300);
-    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesBefore);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(
+      finesBefore + 75_000,
+    );
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'COMPLIANCE_PENALTY' &&
+          notice.message.includes('not filed'),
+      ),
+    ).toBe(true);
+    const applications = next.programsState?.applications ?? [];
+    expect(applications).toContain(complianceMissingKey('acreage_report', 0));
+    expect(applications).not.toContain(
+      complianceMissingKey('movement_records', 0),
+    );
+    const again = nightTick(next, 301);
+    expect(accountBalanceCents(again.ledger, 'fines')).toBe(
+      finesBefore + 75_000,
+    );
+    expect(
+      again.notices.filter(
+        (notice) =>
+          notice.id === 'NOTICE-COMPLIANCE-MISSING-PENALTY-acreage_report-0',
+      ),
+    ).toHaveLength(1);
   });
 
   test('granted force majeure extends the deadline and waives the penalty', async () => {
     const run = await createRun({ seed: 'compliance-fm' });
-    const filed = invokeCompliance(run.state, 'file_report', {
+    const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };
+    const filed = invokeCompliance(state, 'file_report', {
       report_type: 'acreage_report',
-      filedDay: 140,
     });
     const forced: FarmState = {
       ...filed.state,

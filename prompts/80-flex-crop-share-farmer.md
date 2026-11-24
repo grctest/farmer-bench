@@ -9,7 +9,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/land-water.md` — Leases (terms, rent schedules, notices, crop-share settlement, flex triggers, grazing leases).
 - `lat.md/finance.md` — Ledger postings for rent installments, obligations, and crop-share splits.
 - `lat.md/scoring.md` — NAV treatment of leased versus owned acres (tenant NAV).
-- `lat.md/information-programs.md` — Programs (acreage reports keyed to leased ground).
+- `lat.md/information-programs.md` — Programs (acreage reports keyed by crop-year, crop and filed acres, not to a lease or parcel id).
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — land/lease tool groups, schema fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, lease terms, and the public tool surface are supposed to work, and what a well-leased operation is supposed to be able to do.
@@ -34,9 +34,9 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, Night passes, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block leased ground. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
-- `src/farmbench/engine/lease-engine.ts#` (`createLeaseAgreement`, `LEASE_TERM_LENGTH_DAYS`, `leaseRentDueToday`, `cropShareSettlement`, `LEASE_TERM_START_DAY`, `LEASE_TERM_END_DAY`, `flexLeaseRentCents`, `leaseImprovementCompensationCents`, `renegotiateLeaseRent`, `renewLeasesOnNoticeDay`, `settleLeaseAuction`, `settleDueCropShare`), `src/farmbench/engine/leases.ts#` (`leaseRenews`, `leaseNoticeRequiredDay`, `cropShareSettlementCents`, `missedNoticeRecurrenceDay`), `src/farmbench/engine/lease-shared.ts#leaseInstallments`.
+- `src/farmbench/engine/lease-engine.ts#` (`createLeaseAgreement`, `LEASE_TERM_LENGTH_DAYS`, `leaseRentDueToday`, `cropShareSettlement`, `LEASE_TERM_START_DAY`, `LEASE_TERM_END_DAY`, `flexLeaseRentCents`, `leaseImprovementCompensationCents`, `renegotiateLeaseRent`, `renewLeasesOnNoticeDay`, `settleDueCropShare`), `src/farmbench/engine/leases.ts#` (`leaseRenews`, `leaseNoticeRequiredDay`, `cropShareSettlementCents`, `missedNoticeRecurrenceDay`), `src/farmbench/engine/lease-shared.ts#leaseInstallments`, and `registry/land-auctions.ts#landAuctionsToolEntries` — the public auction tool is `bid_on_land_auction`; `settleLeaseAuction` is an internal helper with no tool entry.
 - `src/farmbench/engine/parcel-transfers.ts#` (`flexLeaseRentWithTriggerCents`, `cropShareFiftyFiftyCents`, `grazingLeaseCents`) via `settle_crop_share` and `lease_pasture`.
-- `src/farmbench/engine/programs.ts#acreageReportKey` on leased ground, and tenant-NAV treatment in `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- `src/farmbench/engine/programs.ts#acreageReportKey` keyed by crop-year, crop and filed acres with no parcel/lease binding, and tenant-NAV treatment in `src/farmbench/engine/scoring.ts#scoreFarmRun`.
 - Lease tools (create, renegotiate, renew, terminate, settle) — are term, rent, notice, and share arguments expressible and enforced on schedule?
 - `src/farmbench/engine/observe.ts#buildObservation` — do rent dues, notice deadlines, and renewal windows surface with enabling tools before a deadline is missed?
 

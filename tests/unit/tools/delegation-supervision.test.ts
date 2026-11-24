@@ -467,6 +467,27 @@ describe('behind-the-machine verification ()', () => {
       quantity: 200,
     });
     await invokeTool(session, 'advance_one_day');
+    const workWindow = session.run.state.extendedSystems?.workWindow;
+    if (workWindow?.today === undefined) {
+      throw new Error('missing work window fixture');
+    }
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          workWindow: {
+            ...workWindow,
+            today: {
+              ...workWindow.today,
+              smokeIndex: 0,
+              lightningWindow: false,
+            },
+          },
+        },
+      },
+    };
     const sprayer = session.run.state.machinery.machines.find(
       (candidate) => candidate.equipmentId === 'sprayer_pull_60ft',
     )?.machineId;
@@ -495,6 +516,29 @@ describe('behind-the-machine verification ()', () => {
     });
     expect(['OK', 'QUEUED']).toContain(preciseSpray.code);
     const priorId = (preciseSpray.data as { id: string }).id;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          operationsLog: [
+            ...(session.run.state.extendedSystems?.operationsLog ?? []),
+            {
+              id: 'LOG-verification-spray',
+              yearIndex: session.run.state.clock.yearIndex,
+              day: session.run.state.clock.day,
+              phase: session.run.state.clock.phase,
+              actor: 'owner',
+              action: 'spray',
+              targetId: 'F-001',
+              workOrderId: priorId,
+              filedByAgent: false,
+            },
+          ],
+        },
+      },
+    };
     const passed = await invokeTool(session, 'verify_field', {
       workOrderId: priorId,
       machineId: sprayer,

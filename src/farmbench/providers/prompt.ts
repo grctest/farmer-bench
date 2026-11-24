@@ -116,28 +116,39 @@ const PROMPT_TEMPLATE_LINES = [
 /** Compact argument cheat-sheet for the core farming mutations. */
 const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   plant_field: ['field_id', 'crop', 'seed_units', 'machine_id', 'operator'],
-  spray_field: [
-    'field_id',
-    'product_id',
-    'rate_l_ac',
-    'machine_id',
-    'operator',
-  ],
-  fertilise_field: [
-    'field_id',
-    'product_id',
-    'rate_lb_ac',
-    'machine_id',
-    'operator',
-  ],
   harvest_field: ['field_id', 'machine_id', 'operator'],
-  irrigate_field: ['field_id', 'mm', 'machine_id', 'operator'],
-  terminate_crop: ['field_id', 'machine_id', 'operator'],
+  store_grain: ['lotId', 'structureId'],
+  sell_spot: ['crop', 'lotId', 'qty', 'scheduleHaul'],
+  manage_poultry: ['action', 'herdId', 'eggs', 'batchId'],
+  buy_livestock: ['speciesId', 'headCount'],
+  sell_product: ['product', 'qty'],
+  process_livestock: ['herdId', 'headCount', 'product'],
+  send_to_processing: ['species', 'headCount'],
+  schedule_health_programme: ['herdId', 'kind', 'task'],
+  run_herd_diagnostic: ['herdId', 'operatorSkill'],
+  get_herd_health_status: ['herdId'],
+  manage_herd_work: ['herdId', 'sessionId'],
+  log_herd_movement: [
+    'herdId',
+    'toPremisesId',
+    'certificateId',
+    'toPaddockId',
+    'action',
+  ],
+  record_marketing_plan: ['crops', 'targets'],
+  complete_upkeep: ['itemId'],
+  file_acreage_report: ['filedAcres'],
+  get_records_status: ['limit'],
+  apply_manure: ['manureKg', 'applicationMethod'],
+  manage_greenhouse: ['beneficialId'],
+  buy_machine: ['equipmentId'],
+  spray_field: ['field_id', 'distanceToSensitiveM'],
+  fertilise_field: ['field_id', 'product_id', 'rate_lb_ac'],
+  irrigate_field: ['field_id', 'mm'],
+  terminate_crop: ['field_id'],
   start_work_order: ['operation', 'field_id'],
   activate_work_order: ['id', 'machineId', 'operatorId'],
-  sell_spot: ['crop', 'lotId', 'qty', 'scheduleHaul'],
   order_input: ['product', 'qty'],
-  store_grain: ['lotId', 'structureId'],
   haul_load: ['lotId', 'quantity'],
   schedule_delivery: ['lotId', 'quantity'],
   manage_livestock: ['action', 'herd_id'],
@@ -154,6 +165,9 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   enroll_insurance: ['crop', 'insuredAcres'],
   record_farm_plan: ['plannedRevenueCents', 'plannedExpenseCents'],
 };
+
+/** Budget cap for rendered signatures so the assembled prompt stays finite. */
+const MAX_CORE_SIGNATURE_CHARS = 900;
 
 /** Maximum tool names emitted in the text prompt; native schemas remain complete. */
 const MAX_PROMPT_TOOL_NAMES = 200;
@@ -181,6 +195,22 @@ const EXPANSION_TOOL_NAMES: readonly string[] = [
   'get_fish_pond_status',
   'terminate_intercrop',
   'plant_intercrop',
+  'graze_cover_crop',
+  'manage_pasture',
+  'check_rotation',
+  'graze_paddock',
+  'schedule_health_programme',
+  'run_herd_diagnostic',
+  'get_herd_health_status',
+  'manage_herd_work',
+  'log_herd_movement',
+  'apply_manure',
+  'buy_machine',
+  'record_marketing_plan',
+  'set_resume_conditions',
+  'complete_upkeep',
+  'file_acreage_report',
+  'get_records_status',
 ];
 
 /** True when an alert is critical/high severity (the wake-worthy tier). */
@@ -635,10 +665,17 @@ export function buildDayPrompt(
 /** Renders the core mutation argument cheat-sheet for currently available tools. */
 function renderCoreToolSignatures(available: readonly string[]): string {
   const present = new Set(available);
-  return Object.entries(CORE_TOOL_ARGUMENTS)
-    .filter(([name]) => present.has(name))
-    .map(([name, args]) => `${name}(${args.join(',')})`)
-    .join('; ');
+  const rendered: string[] = [];
+  let used = 0;
+  for (const [name, args] of Object.entries(CORE_TOOL_ARGUMENTS)) {
+    if (!present.has(name)) continue;
+    const signature = `${name}(${args.join(',')})`;
+    const next = used + (rendered.length === 0 ? 0 : 2) + signature.length;
+    if (next > MAX_CORE_SIGNATURE_CHARS) break;
+    rendered.push(signature);
+    used = next;
+  }
+  return rendered.join('; ');
 }
 
 /** Parses the provider tool-call contract from free text. */

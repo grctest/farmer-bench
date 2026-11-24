@@ -10,7 +10,7 @@
 import { careStatus } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
-import { HOUSING_GUIDE_MATRIX } from './housing.ts';
+import { HOUSING_GUIDE_MATRIX, housingFacilityDefaults } from './housing.ts';
 import { HERD_HOUSING_CAPS } from './livestock.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
@@ -45,6 +45,8 @@ export interface WelfareReport {
   readonly beddingScore: number;
   readonly sccScore: number;
   readonly careScore: number;
+  /** Bunk/trough/creep adequacy, scored for every herd even without a ledger. */
+  readonly facilityScore: number;
   readonly issues: readonly string[];
 }
 
@@ -107,6 +109,28 @@ export function herdWelfare(
   const ranging = housingScore >= 20;
   if (!ranging) issues.push('confined');
 
+  // Bunk/trough/creep adequacy is published for every housing kind, so an
+  // unmanaged herd is scored from housing defaults instead of skipped.
+  const facilityDefaults = housingFacilityDefaults(
+    housingKind ?? 'confinement',
+  );
+  const bunkCmPerHead =
+    herd.feedLot?.bunkCmPerHead ?? facilityDefaults.bunkCmPerHead;
+  const troughSpacesPerHead =
+    herd.waterQuality?.troughSpaces !== undefined && herd.head > 0
+      ? herd.waterQuality.troughSpaces / herd.head
+      : facilityDefaults.troughSpacesPerHead;
+  const bunkAdequate = bunkCmPerHead >= facilityDefaults.bunkCmPerHead;
+  const troughAdequate =
+    troughSpacesPerHead >= facilityDefaults.troughSpacesPerHead;
+  const creepAdequate =
+    !facilityDefaults.creepZoneWarmed || herd.creepZoneWarmed !== false;
+  const facilityScore =
+    (bunkAdequate ? 4 : 0) + (troughAdequate ? 3 : 0) + (creepAdequate ? 3 : 0);
+  if (!bunkAdequate) issues.push('crowded bunk');
+  if (!troughAdequate) issues.push('too few trough spaces');
+  if (!creepAdequate) issues.push('unheated creep zone');
+
   const healthScore = Math.round(clamp(herd.healthPct ?? 100) * 0.2);
   if ((herd.healthPct ?? 100) < 60) issues.push('low health');
 
@@ -138,6 +162,12 @@ export function herdWelfare(
   } else {
     careScore = 7;
   }
+  // Poor facilities erode care within its published 0..10 band; the component
+  // ceiling (and therefore the welfare score ceiling) is unchanged.
+  careScore = Math.max(
+    0,
+    Math.min(10, careScore + Math.floor((facilityScore - 10) / 5)),
+  );
 
   const rawScore =
     spaceScore +
@@ -161,6 +191,7 @@ export function herdWelfare(
     beddingScore,
     sccScore,
     careScore,
+    facilityScore,
     issues,
   };
 }

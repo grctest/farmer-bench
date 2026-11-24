@@ -123,9 +123,11 @@ describe('Wave A night passes for owner-only farms', () => {
     if (lotValueBefore === undefined) throw new TypeError('no output lot');
     expect(batch.spoiled).toBe(false);
     expect(greenhouseFor(state, fieldId)?.degreeHours ?? 0).toBe(0);
-    expect(state.livestock[0]?.poultryCycle?.batches[0]?.phase).toBe(
-      'incubating',
-    );
+    expect(
+      state.livestock[0]?.poultryCycle?.batches.find(
+        (candidate) => candidate.phase === 'incubating',
+      )?.phase,
+    ).toBe('incubating');
 
     const nightClock = {
       ...state.clock,
@@ -144,7 +146,11 @@ describe('Wave A night passes for owner-only farms', () => {
     expect(greenhouseFor(next, fieldId)?.degreeHours ?? 0).toBeGreaterThan(0);
 
     // Hatchery pass: the incubating batch resolves into a placed-ready cohort.
-    expect(next.livestock[0]?.poultryCycle?.batches[0]?.phase).toBe('rearing');
+    expect(
+      next.livestock[0]?.poultryCycle?.batches.find(
+        (candidate) => candidate.phase === 'rearing',
+      )?.phase,
+    ).toBe('rearing');
     expect(
       next.notices.some((notice) => notice.code === 'HATCH_COMPLETE'),
     ).toBe(true);

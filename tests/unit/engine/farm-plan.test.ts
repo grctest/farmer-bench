@@ -33,12 +33,15 @@ function base(): FarmState {
 
 // @lat: [[unit-engine#Whole-farm planning and budgeting]]
 describe('whole-farm planning and budgeting', () => {
-  test('an unfiled year is reported without bloating observations', () => {
+  test('an unfiled year is reported in both the plan and domain alerts', () => {
     const state = base();
-    expect(farmPlanAlerts(state)[0]?.id).toBe('farmplan:unfiled');
-    expect(
-      buildObservation(state).alerts.some((a) => a.id === 'farmplan:unfiled'),
-    ).toBe(false);
+    const alert = farmPlanAlerts(state)[0];
+    expect(alert?.id).toBe('farmplan:unfiled');
+    const observed = buildObservation(state).alerts.filter(
+      (a) => a.id === 'farmplan:unfiled',
+    );
+    expect(observed).toHaveLength(1);
+    expect(observed[0]?.message).toBe(alert?.message);
   });
 
   test('filing computes a caller-supplied budget and clears the alert', () => {

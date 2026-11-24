@@ -19,6 +19,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { effectiveGddForDay } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
+  calibratedPlantingCropForCrop,
   PLANTING_SLOPES,
   plantingDateYieldFactor,
   timingSlopeForCrop,
@@ -249,24 +250,31 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
       const optRunDay = runDayFromJanDayOfYear(timing.slope.optimalDay);
       const opt = plantAt(cropId, optRunDay);
       expect(opt, `${cropId} optimum yield`).toBeGreaterThan(0);
-      expect(plantAt(cropId, optRunDay - 10), `${cropId} early`).toBeLessThan(
-        opt,
-      );
+      const early = plantAt(cropId, optRunDay - 10);
+      if (calibratedPlantingCropForCrop(cropId) === null) {
+        expect(early, `${cropId} early`).toBeLessThan(opt);
+      } else {
+        expect(early, `${cropId} early inside window`).toBe(opt);
+      }
       expect(plantAt(cropId, optRunDay + 10), `${cropId} late`).toBeLessThan(
         opt,
       );
     }
   });
 
-  test('cold warning fires at the per-crop gate, never blocks', async () => {
+  test('the per-crop germination gate refuses zero-quality seedbeds', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 't2-field-cold' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
-    const plantCold = (
+    const plantAtSoilTemp = (
       cropId: string,
       soilTempC: number,
-    ): { code: string; warnings: string[] } => {
+    ): {
+      code: string;
+      warnings: string[];
+      minGerminationTempC?: number;
+    } => {
       const crop = catalog.crops.crops.find(
         (candidate) => candidate.id === cropId,
       );
@@ -289,34 +297,51 @@ describe('T2 field path: per-day pricing + per-crop cold warning', () => {
         },
         { catalog, seed: 't2-field-cold' },
       );
-      const data = result.data as { warnings?: unknown };
+      const data = result.data as {
+        warnings?: unknown;
+        minGerminationTempC?: number;
+      };
       const warnings = Array.isArray(data.warnings)
         ? data.warnings.filter(
             (entry): entry is string => typeof entry === 'string',
           )
         : [];
-      return { code: result.code, warnings };
+      return {
+        code: result.code,
+        warnings,
+        ...(data.minGerminationTempC === undefined
+          ? {}
+          : { minGerminationTempC: data.minGerminationTempC }),
+      };
     };
-    // Sorghum gate is 12 C: 6 C soil warns where the old flat 4 C gate stayed silent.
-    const sorghumCold = plantCold('sorghum', 6);
-    expect(['OK', 'QUEUED']).toContain(sorghumCold.code);
+    // Sorghum gate is 12 C: below it germination is zero and the order is
+    // refused at the planting tool, citing the per-crop minimum.
+    const sorghumCold = plantAtSoilTemp('sorghum', 6);
+    expect(sorghumCold.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    expect(sorghumCold.minGerminationTempC).toBe(
+      PLANTING_SLOPES.sorghum.minSoilTempC,
+    );
+    const sorghumWarm = plantAtSoilTemp('sorghum', 14);
+    expect(['OK', 'QUEUED']).toContain(sorghumWarm.code);
     expect(
-      sorghumCold.warnings.some((warning) =>
+      sorghumWarm.warnings.some((warning) =>
         warning.startsWith('cold_seedbed:'),
       ),
-    ).toBe(true);
-    // Winter wheat gate is 4 C: 6 C soil stays silent.
-    const wheatWarm = plantCold('winter_wheat', 6);
+    ).toBe(false);
+    // Winter wheat gate is 4 C: 6 C soil germinates and stays silent.
+    const wheatWarm = plantAtSoilTemp('winter_wheat', 6);
+    expect(['OK', 'QUEUED']).toContain(wheatWarm.code);
     expect(
       wheatWarm.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
     ).toBe(false);
-    // Corn gate is 10 C: warns at 6 C, silent at 12 C, books in both cases.
-    const cornCold = plantCold('corn', 6);
-    expect(['OK', 'QUEUED']).toContain(cornCold.code);
-    expect(
-      cornCold.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
-    ).toBe(true);
-    const cornWarm = plantCold('corn', 12);
+    // Corn gate is 10 C: refused at 6 C, booked cleanly at 12 C.
+    const cornCold = plantAtSoilTemp('corn', 6);
+    expect(cornCold.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    expect(cornCold.minGerminationTempC).toBe(
+      PLANTING_SLOPES.corn.minSoilTempC,
+    );
+    const cornWarm = plantAtSoilTemp('corn', 12);
+    expect(['OK', 'QUEUED']).toContain(cornWarm.code);
     expect(
       cornWarm.warnings.some((warning) => warning.startsWith('cold_seedbed:')),
     ).toBe(false);

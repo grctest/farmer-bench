@@ -32,4 +32,4 @@ Sensing, marketing, water, waste, and manure each have bounded structural rules.
 
 Opt-in advanced enterprises validate their own seams without importing each other.
 
-[[src/farmbench/engine/state/invariants-advanced-systems.ts]] checks climate, competitors, delegation, ecosystem, genetics, negotiation, options, and supply-shock state. Each module stays cross-domain-import free so failures name exactly one subsystem.
+[[src/farmbench/engine/state/invariants-advanced-systems.ts]] checks climate, competitors, delegation, ecosystem, genetics, negotiation, options, and supply-shock state. Protected-field greenhouse climate is a separate bounded seam validated by [[src/farmbench/engine/state/invariants-extra.ts#assertGreenhouseState]] from the invariant hub, not by the advanced-systems group. Each module stays cross-domain-import free so failures name exactly one subsystem.

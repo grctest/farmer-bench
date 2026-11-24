@@ -38,7 +38,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/transplants.ts` (`raiseTransplants`, `useTransplantBatch`) and the `raise_transplants`/`plant_transplants` tools — batch readiness, dating and capped bonus actually consumed by normal planting settlement.
 - `src/farmbench/engine/postharvest.ts` (`POSTHARVEST_LINES`, `buildPostharvestLine`, `processHarvestLot`) and `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` — capacity, grade upgrade, and whether a postharvest lot can actually be sold.
 - `src/farmbench/engine/beneficials.ts`, `pests.ts`, `direct-channels.ts`, `specialty-contracts.ts`, `src/farmbench/tools/registry/markets.ts` — do the premium channels accept the upgraded lot, and are their standing/capacity gates reachable?
-- `src/farmbench/engine/state/invariants-advanced-systems.ts`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/runner/dispatcher.ts` — do greenhouse alerts reach the agent and are the tools visible on a protected field?
+- `src/farmbench/engine/state/invariants-extra.ts#assertGreenhouseState` (protected-field bounds are here, not in `invariants-advanced-systems.ts`), `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/runner/dispatcher.ts` — do greenhouse alerts reach the agent and are the tools visible on a protected field?
 
 ## 5. Scope guardrails
 

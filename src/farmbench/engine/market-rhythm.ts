@@ -6,7 +6,12 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { marketCrop } from './markets.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, SupplyShockRecordState } from './state/types.ts';
+import {
+  activeSupplyShocks,
+  supplyShockPriceMultiplier,
+  supplyShockRationingPct,
+} from './supply-shocks.ts';
 
 /** Published report days with provisional volatility bands. */
 export const MARKET_REPORTS = [
@@ -184,4 +189,43 @@ export function marketRhythmAlerts(state: FarmState): readonly {
     message: `${report.id} due in ${report.day - state.clock.day} day(s)`,
     severity: 'low' as const,
   }));
+}
+
+/** Projects active shocks as input-cost context for supply-shock reads. */
+export function supplyShockReadContext(
+  records: readonly SupplyShockRecordState[] | undefined,
+  clock: { readonly yearIndex: number; readonly day: number },
+  category = '',
+  productId = '',
+): {
+  readonly active: readonly SupplyShockRecordState[];
+  readonly context: 'input-cost';
+  readonly salePriceEffect: 'none';
+  readonly expired: readonly SupplyShockRecordState[];
+  readonly rationingPct?: number;
+  readonly priceMultiplier?: number;
+  readonly severity: number;
+} {
+  const active = activeSupplyShocks(records, clock);
+  const shippable =
+    category.length === 0
+      ? undefined
+      : (category as Parameters<typeof supplyShockRationingPct>[1]);
+  return {
+    active,
+    context: 'input-cost',
+    salePriceEffect: 'none',
+    expired: (records ?? []).filter((record) => record.status === 'expired'),
+    ...(shippable === undefined
+      ? {}
+      : {
+          rationingPct: supplyShockRationingPct(active, shippable),
+          priceMultiplier: supplyShockPriceMultiplier(
+            active,
+            shippable,
+            productId.length === 0 ? undefined : productId,
+          ),
+        }),
+    severity: Math.max(0, ...active.map((record) => record.severity)),
+  };
 }

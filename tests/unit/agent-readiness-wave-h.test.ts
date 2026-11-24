@@ -210,8 +210,8 @@ describe('reflection read access', () => {
     const status = await invokeTool(session, 'get_farm_plan_status');
     expect(status.code).toBe('OK');
     const observation = await invokeTool(session, 'get_observation');
-    expect(observation.code).toBe('PHASE_NOT_ALLOWED');
-    expect(session.reflectionRoundsUsed).toBe(1);
+    expect(observation.code).toBe('OK');
+    expect(session.reflectionRoundsUsed).toBe(0);
   });
 
   test('undefined args return VALIDATION_ERROR instead of throwing', async () => {

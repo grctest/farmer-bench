@@ -106,6 +106,19 @@ export const variableRateApply: OrderedToolDefinition = {
           });
           continue;
         }
+        if (productId === 'lime' || productId.startsWith('lime:')) {
+          results.push({
+            ok: false,
+            code: 'UNSUPPORTED_PRODUCT',
+            zoneId,
+            fieldId: scopeField.id,
+            productId,
+            reason:
+              'variable_rate_apply does not settle lime; use apply_lime for a priced, spreader-gated soil pH change',
+            redirect: ['apply_lime'],
+          });
+          continue;
+        }
         if (productId.length === 0 || !Number.isFinite(rate) || rate <= 0) {
           results.push({
             ok: false,

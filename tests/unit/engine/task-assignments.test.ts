@@ -351,6 +351,7 @@ describe('behind-the-machine verification ()', () => {
         planterDepthIn: 2,
       },
       workerSkill: 1,
+      loggedActions: ['plant'],
     });
     expect(pass.finding).toBe('PASS');
     expect(pass.reworkHours).toBe(0);
@@ -391,6 +392,7 @@ describe('behind-the-machine verification ()', () => {
         groundSpeedKph: 5,
       },
       workerSkill: 1,
+      loggedActions: ['harvest'],
     });
     expect(loss.finding).toBe('PASS');
   });

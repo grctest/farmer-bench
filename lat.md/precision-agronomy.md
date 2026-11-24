@@ -32,7 +32,7 @@ Strip trials estimate product response over replicates and years at a real cost.
 
 Pest and disease models combine degree days, leaf wetness, and treatment decisions.
 
-[[src/farmbench/engine/pests.ts#PEST_PROFILES]] defines pests and [[src/farmbench/engine/pests.ts#advancePestPressure]] advances pressure. [[src/farmbench/engine/pests.ts#diseaseInfectionPressure]] and [[src/farmbench/engine/pests.ts#pestTreatmentDecision]] drive treatment, feeding [[crops#Yield and harvest]]. [[src/farmbench/engine/pests.ts#pestDegreeDayPressure]] and [[src/farmbench/engine/pests.ts#economicThresholdPressure]] set the intervention threshold, and [[src/farmbench/engine/pests.ts#projectResistanceTrajectory]] compounds same-mode spray resistance across seasons.
+[[src/farmbench/engine/pests.ts#PEST_PROFILES]] defines pests and [[src/farmbench/engine/pests.ts#advancePestPressure]] advances pressure. [[src/farmbench/engine/pests.ts#diseaseInfectionPressure]] feeds crop-zone pressure and [[src/farmbench/engine/pests.ts#pestTreatmentDecision]] is exposed by an advisory tool, while [[src/farmbench/engine/pests.ts#economicThresholdPressure]] sets the vertebrate-pressure floor; these feed [[crops#Yield and harvest]]. The remaining models — [[src/farmbench/engine/pests.ts#pestDegreeDayPressure]], `pestDailyGrowth`, `pestLossBand` and [[src/farmbench/engine/pests.ts#projectResistanceTrajectory]] — are pure advisory helpers with no production callers, so they do not yet change settlement or same-mode resistance across seasons.
 
 ## Beneficial insects
 

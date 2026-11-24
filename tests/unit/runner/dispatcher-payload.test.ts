@@ -22,7 +22,7 @@ describe('dispatcher idempotency and payload limits', () => {
       args,
       'duplicate-call',
     );
-    expect(first.code).toBe('OK');
+    expect(first.code).toBe('NOT_SIMULATED');
     expect(session.run.state.scheduled).toHaveLength(scheduledBefore + 1);
     const afterFirst = session.run.state;
 

@@ -12,6 +12,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
 import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
+import { vaccineEfficacy } from './vaccine-efficacy.ts';
 
 // @lat: [[livestock-systems#Preventive herd health]]
 /** Published preventive-health tasks with provisional costs and intervals. */
@@ -69,6 +70,8 @@ export type HealthResult =
         readonly herdId: string;
         readonly kind: HealthTaskKind;
         readonly result?: number;
+        readonly vaccineEfficacy?: number;
+        readonly vaccineEffective?: boolean;
       };
     }
   | { readonly ok: false; readonly code: string };
@@ -179,8 +182,36 @@ export function runHealthDiagnostic(
       tasks: tasks.map((entry) => (entry.kind === kind ? updated : entry)),
     },
   };
+  let vaccineData:
+    | {
+        readonly vaccineEfficacy: number;
+        readonly vaccineEffective: boolean;
+      }
+    | undefined;
   if (kind === 'vaccinate' && 'pathogen' in profile) {
-    updatedHerd = vaccinateHerd(updatedHerd, profile.pathogen, clock);
+    const efficacy = vaccineEfficacy(state);
+    const coldChainRoll = uniform(
+      seed,
+      'health.treatment',
+      clock.day,
+      rngPhaseCoordinate(
+        clock.yearIndex,
+        'night',
+        'vaccine',
+        `${herdId}:${kind}`,
+      ),
+      0,
+    );
+    const effective = coldChainRoll < efficacy;
+    vaccineData = { vaccineEfficacy: efficacy, vaccineEffective: effective };
+    if (effective) {
+      updatedHerd = vaccinateHerd(
+        updatedHerd,
+        profile.pathogen,
+        clock,
+        efficacy,
+      );
+    }
   }
   livestock[index] = updatedHerd;
   const ledger = postLedgerEntry(
@@ -223,7 +254,7 @@ export function runHealthDiagnostic(
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { herdId, kind, result },
+    data: { herdId, kind, result, ...(vaccineData ?? {}) },
   };
 }
 

@@ -11,8 +11,12 @@ import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from './direct-channels.ts';
-import { openAirExposureLossBu, wetBinSpoilageBu } from './drying.ts';
-import { deliveryDaysLate, deliveryWindowMissed } from './elevator.ts';
+import { grainNightShrinkLoss } from './drying.ts';
+import {
+  deliveryDaysLate,
+  deliveryWindowMissed,
+  settlementGradeAfterStorage,
+} from './elevator.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
 import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
@@ -47,10 +51,9 @@ import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
-  BIN_PREP_MULTIPLIER_UNPREPPED,
+  binMixingSpreadPct,
   binPrepSpoilageMultiplier,
-  binSpoilageLossBu,
-  grainQualityDecayBu,
+  isRootWeightUnit,
   siloHeatingRisk,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
@@ -262,13 +265,29 @@ export function createMarketSystem(
         // grain held past its wet window is treated as warm, since lots carry
         // no temperature probe.
         const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
-        const WET_BIN_NIGHT_SPOILAGE_RATE_PER_HOUR = 0.001;
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
         );
         const siloHeatingNotices: NoticeState[] = [];
+        // Resident moistures are read from the pre-shrink inventory so every
+        // lot in a bin sees the same spread; co-located lots pay the mixing
+        // share below, segregated lots pay nothing.
+        const binMoistures = new Map<string, number[]>();
+        for (const lot of next.inventory) {
+          if (
+            lot.storageStructureId === undefined ||
+            typeof lot.moisturePct !== 'number'
+          ) {
+            continue;
+          }
+          const residents = binMoistures.get(lot.storageStructureId) ?? [];
+          residents.push(lot.moisturePct);
+          binMoistures.set(lot.storageStructureId, residents);
+        }
         const inventory = next.inventory.map((lot) => {
-          if (lot.unit !== 'bu') {
+          const grainLot = lot.unit === 'bu';
+          const rootLot = isRootWeightUnit(lot.unit);
+          if (!grainLot && !rootLot) {
             return lot;
           }
           const stored = lot.storageStructureId !== undefined;
@@ -281,6 +300,12 @@ export function createMarketSystem(
           const prepMultiplier =
             binPrepSpoilageMultiplier(structure, clock) *
             (stored ? failedStorageSpoilageFactor(state) : 1);
+          const spreadPct = binMixingSpreadPct(
+            lot,
+            lot.storageStructureId === undefined
+              ? []
+              : (binMoistures.get(lot.storageStructureId) ?? []),
+          );
           // Staged outdoors: harvested grain with a recorded moisture that
           // sits unstored through the Night waits out a staging delay and
           // degrades via open-air exposure. Unstored lots without moisture
@@ -290,74 +315,54 @@ export function createMarketSystem(
             structure === undefined ||
             structure.capacityUnit !== lot.unit;
           const wetBin = stored && lot.wetHoldingLimitHours !== undefined;
-          const poorPrep =
-            stored && prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED;
-          let quantity: number;
-          if (stagedOutdoor) {
-            const loss = openAirExposureLossBu(
-              lot.quantity,
-              1,
-              0.001,
-              prepMultiplier,
-            );
-            quantity = lot.quantity - loss;
-          } else if (wetBin) {
-            const loss = wetBinSpoilageBu(
-              lot.quantity,
-              1,
-              WET_BIN_NIGHT_SPOILAGE_RATE_PER_HOUR,
-              prepMultiplier,
-            );
-            quantity = lot.quantity - loss;
-            if (
-              typeof lot.moisturePct === 'number' &&
-              siloHeatingRisk(
-                lot.moisturePct,
-                PROVISIONAL_WARM_GRAIN_TEMP_C,
-                lot.wetHoldingHours ?? 0,
-              )
-            ) {
-              siloHeatingNotices.push({
-                id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
-                day: clock.day,
-                yearIndex: clock.yearIndex,
-                phase: clock.phase,
-                code: 'SILO_HEATING',
-                message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices it via the silo path.`,
-              });
-            }
-          } else if (poorPrep) {
-            const loss = grainQualityDecayBu(
-              lot.quantity,
-              1,
-              0.001,
-              prepMultiplier,
-            );
-            quantity = lot.quantity - loss;
-          } else {
-            const loss = binSpoilageLossBu(
-              lot.quantity,
-              1,
-              0.001,
-              prepMultiplier,
-            );
-            quantity = lot.quantity - loss;
+          // One canonical shrink formula: the drying module owns wet/open-air/
+          // bin decay plus the bin-mixing share and root weight conversions.
+          const { loss } = grainNightShrinkLoss({
+            lot,
+            prepMultiplier,
+            moistureSpreadPct: spreadPct,
+            stagedOutdoor,
+          });
+          const quantity = Math.max(0, lot.quantity - loss);
+          if (
+            wetBin &&
+            typeof lot.moisturePct === 'number' &&
+            siloHeatingRisk(
+              lot.moisturePct,
+              PROVISIONAL_WARM_GRAIN_TEMP_C,
+              lot.wetHoldingHours ?? 0,
+            )
+          ) {
+            siloHeatingNotices.push({
+              id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'SILO_HEATING',
+              message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices it via the silo path.`,
+            });
           }
           const valueCents = Math.round(
             quantity * (lot.valueCents / Math.max(1, lot.quantity)),
           );
           shrinkageCents += lot.valueCents - valueCents;
-          const agedGrade = grainGradeAfterAging(
-            lot.grade,
-            lot.storageQuality?.storageLossPct ?? 0,
-            (lot.quantity - quantity) / Math.max(1, lot.quantity),
-            lot.storageQuality,
+          const agedGrade = grainLot
+            ? grainGradeAfterAging(
+                lot.grade,
+                lot.storageQuality?.storageLossPct ?? 0,
+                (lot.quantity - quantity) / Math.max(1, lot.quantity),
+                lot.storageQuality,
+              )
+            : lot.grade;
+          const settlementGrade = settlementGradeAfterStorage(
+            agedGrade ?? lot.grade,
+            spreadPct,
           );
           return {
             ...lot,
             quantity,
             valueCents,
-            grade: agedGrade ?? lot.grade ?? null,
+            grade: settlementGrade ?? lot.grade ?? null,
           };
         });
         next = {

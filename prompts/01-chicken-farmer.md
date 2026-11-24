@@ -25,7 +25,7 @@ Walk every stage in order and check whether every action on offer is genuinely *
 1. **Orientation** — `get_herd_status`, care-due reasons, `get_profit_levers`, observation alerts, and whether the agent can discover the poultry seam at all.
 2. **Acquisition** — `buy_livestock` for chicks/layers/broilers, `order_input` for feed/bedding, housing capacity via `checkHousingCapacity`/`HOUSING_KINDS`.
 3. **Setup** — `manage_poultry` actions `register`, `set_eggs`, `place`, `light`, `molt`, `status`; is registration actually needed/reachable, and is the `hatchery` stream resolved at Night without agent rounds?
-4. **Daily care** — `manage_livestock` feed/water/collect, `husbandry_task`, `manage_species_detail`/`perform_species_chore` for litter and egg collection, `manage_predation` controls, bedding and welfare.
+4. **Daily care** — `manage_livestock` feed/water/collect, `husbandry_task`, `register_species_detail`/`perform_species_chore` for litter and egg collection, `manage_predation` controls, bedding and welfare.
 5. **Health and breeding** — vaccination/treatment with withdrawal periods, parasite handling, `manage_herd_work`, `manage_shop`/parts, `manage_shop` repair; check that a treated bird cannot be sold early.
 6. **Production** — pullet-to-lay timing, photoperiod/molt multipliers, shell quality, egg units accrual.
 7. **Harvest and sale** — `sell_product` with `eggs`, `spent-hens`, `meat-chicken`; processor delivery slots and auction paths; `manage_harvest`-style logistics are not relevant but grade/settlement is.

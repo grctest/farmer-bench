@@ -209,7 +209,7 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
       const before = ledgerCash(current);
       const settled = await invokeTool(current, 'settle_specialty_contract', {
         lotId: lot.id,
-        contractKind: 'malting_barley',
+        contractKind: 'barley',
         quantity: 100,
         ...(specsMet
           ? { proteinPct: 11, moisturePct: 12, germinationPct: 97 }

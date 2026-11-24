@@ -459,9 +459,11 @@ describe('tool dispatcher', () => {
       }
       expect(reflectionLog.day).toBe(1);
       expect(JSON.parse(reflectionLog.payload)).toMatchObject({
+        kind: 'phase_resolution',
+        triggerTool: 'end_day',
         phaseMetrics: {
           phase: 'reflection',
-          roundsUsed: 1,
+          roundsUsed: 0,
           roundLimit: 3,
         },
       });

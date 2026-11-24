@@ -9,6 +9,7 @@
  */
 
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
+import { buyerStanding } from './apiary-quality.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -29,6 +30,116 @@ declare module './state/record-state.ts' {
   interface ScheduledItemState {
     readonly specialtyIdentity?: SpecialtyIdentityRecord;
   }
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly honeyOversupplyDiscountCents?: number;
+    readonly honeyOversupplyDiscountedLb?: number;
+    readonly honeyCarryoverCostCents?: number;
+  }
+}
+
+/** Oversupply terms persisted on a honey lot and honoured at sale. */
+export interface HoneyOversupplyTerms {
+  readonly discountCents: number;
+  readonly discountedLb: number;
+  readonly storageCostCents: number;
+}
+
+/** Persists an oversupply outcome on a honey lot so sale cannot ignore it. */
+export function withHoneyOversupplyOnLot<
+  Lot extends { readonly valueCents: number },
+>(
+  lot: Lot,
+  outcome: HoneyOversupplyTerms,
+): Lot & {
+  readonly honeyOversupplyDiscountCents: number;
+  readonly honeyOversupplyDiscountedLb: number;
+  readonly honeyCarryoverCostCents: number;
+} {
+  return {
+    ...lot,
+    honeyOversupplyDiscountCents: outcome.discountCents,
+    honeyOversupplyDiscountedLb: outcome.discountedLb,
+    honeyCarryoverCostCents: outcome.storageCostCents,
+    valueCents: Math.max(0, lot.valueCents - outcome.storageCostCents),
+  };
+}
+
+/** Discount attributable to a partial sale of an oversupply-discounted lot. */
+export function honeyOversupplyDiscountForSale(
+  lot: {
+    readonly quantity: number;
+    readonly honeyOversupplyDiscountCents?: number;
+  },
+  quantity: number,
+): number {
+  const total = lot.honeyOversupplyDiscountCents ?? 0;
+  if (!(total > 0)) return 0;
+  const share = lot.quantity > 0 ? Math.min(1, quantity / lot.quantity) : 1;
+  return Math.round(total * share);
+}
+
+/** Persisted honey-buyer standing and its state-derived inputs. */
+export interface ApiaryBuyerStandingState {
+  readonly score: number;
+  readonly band: 'preferred' | 'reliable' | 'watch' | 'suspended';
+  readonly premiumPct?: number;
+  readonly inspectionFrequency?: number;
+  readonly deliveredContracts?: number;
+  readonly missedContracts?: number;
+  readonly residueViolations?: number;
+  readonly yearsTrading?: number;
+  readonly lastUpdateYearIndex?: number;
+  readonly lastUpdateDay?: number;
+}
+
+/** Standing derived from settled contracts and residue history, never self-reported. */
+export function derivedApiaryBuyerStanding(
+  state: FarmState,
+): ApiaryBuyerStandingState {
+  const contracts = state.apiaryContracts ?? [];
+  const deliveredContracts = contracts.filter(
+    (contract) => contract.status === 'settled',
+  ).length;
+  const missedContracts = contracts.filter(
+    (contract) =>
+      contract.status === 'accepted' &&
+      contract.yearIndex === state.clock.yearIndex &&
+      contract.endDay < state.clock.day,
+  ).length;
+  const residueViolations = state.apiary.filter(
+    (entry) => entry.colony.chemicalResidueViolation === true,
+  ).length;
+  const yearsTrading = state.clock.yearIndex + 1;
+  const standing = buyerStanding({
+    deliveredContracts,
+    missedContracts,
+    residueViolations,
+    yearsTrading,
+  });
+  return {
+    ...standing,
+    deliveredContracts,
+    missedContracts,
+    residueViolations,
+    yearsTrading,
+    lastUpdateYearIndex: state.clock.yearIndex,
+    lastUpdateDay: state.clock.day,
+  };
+}
+
+/** Overwrites caller-supplied standing counters with the derived record. */
+export function withDerivedApiaryStanding(state: FarmState): FarmState {
+  const standing = derivedApiaryBuyerStanding(state);
+  return {
+    ...state,
+    apiary: state.apiary.map((entry) => ({
+      ...entry,
+      buyerStanding: standing,
+    })),
+  };
 }
 
 /** Published maximum specialty discount per bushel, in cents. */
@@ -109,15 +220,30 @@ export function cleanoutHoursLoggedFromRecords(
   return cleanoutHoursRequired(cleanedEquipmentCount, preppedBinCount);
 }
 
+/** Cleanout evidence state: an unevidenced 0/0 log never counts as complete. */
+export type CleanoutEvidenceState = 'met' | 'short' | 'no_evidence';
+
+/** Classifies logged cleanout evidence against the hours the lot's machines require. */
+export function cleanoutEvidenceStatus(
+  hoursLogged: number,
+  hoursRequired: number,
+): CleanoutEvidenceState {
+  if (!Number.isFinite(hoursLogged) || hoursLogged < 0) {
+    throw new RangeError('logged hours must be finite and non-negative');
+  }
+  if (!Number.isFinite(hoursRequired) || hoursRequired < 0) {
+    throw new RangeError('required hours must be finite and non-negative');
+  }
+  if (hoursLogged <= 0) return 'no_evidence';
+  return hoursLogged >= hoursRequired ? 'met' : 'short';
+}
+
 /** Whether logged cleanout hours satisfy the planter/combine/truck/bin hours. */
 export function cleanoutComplete(
   hoursLogged: number,
   hoursRequired: number,
 ): boolean {
-  if (!Number.isFinite(hoursLogged) || hoursLogged < 0) {
-    throw new RangeError('logged hours must be finite and non-negative');
-  }
-  return hoursLogged >= hoursRequired;
+  return cleanoutEvidenceStatus(hoursLogged, hoursRequired) === 'met';
 }
 
 /** Whether the planted isolation distance meets the programme requirement. */
@@ -364,9 +490,14 @@ export interface SpecialtyProgrammeTerms {
   /** Engine-derived per-bushel premium paid on a conforming lot. */
   readonly premiumCentsPerBu?: number;
   readonly premiumText: string;
+  /** Published delivery day for a fixed-window programme. */
+  readonly deliveryDay?: number;
   readonly obligations: readonly string[];
   readonly traps: readonly string[];
 }
+
+/** Default published delivery day for specialty programmes with a fixed window. */
+export const DEFAULT_SPECIALTY_DELIVERY_DAY = 240;
 
 /** Whether a seed SKU is on a programme's approved list. */
 export function isApprovedSeedSku(
@@ -462,6 +593,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
     approvedSkuIds: ['seed-corn'],
     premiumCentsPerBu: 50,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -486,6 +618,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
     approvedSkuIds: ['seed-soybean'],
     premiumCentsPerBu: 50,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
       'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
     obligations: [
@@ -510,6 +643,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
     approvedSkuIds: ['seed-barley'],
     premiumCentsPerBu: 150,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
       'Contract price on in-spec grain; failed spec falls back to feed price less discount.',
     obligations: [
@@ -532,6 +666,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
     approvedSkuIds: ['seed-soybean'],
     premiumCentsPerBu: 75,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
       'Premium per bushel, sometimes with a fixed delivery window; segregated storage required.',
     obligations: [
@@ -546,6 +681,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
     approvedSkuIds: [],
     premiumCentsPerBu: 25,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:
       'Basis premium for delivery inside the contracted period or slot.',
     obligations: [
@@ -591,8 +727,10 @@ export interface SpecialtyIdentityRecord {
   readonly approvedSkuId?: string;
   readonly isolationDistanceM?: number;
   readonly isolationRequiredM?: number;
+  readonly neighbouringCrop?: string;
   readonly cleanoutHoursLogged?: number;
   readonly cleanoutHoursRequired?: number;
+  readonly cleanoutEvidence?: CleanoutEvidenceState;
   readonly offTypePct?: number;
   readonly refugeAcres?: number;
   readonly refugeTotalAcres?: number;
@@ -607,6 +745,7 @@ export interface SpecialtyIdentityGates {
   readonly approvedSku: boolean;
   readonly isolation: boolean;
   readonly cleanout: boolean;
+  readonly cleanoutEvidence: CleanoutEvidenceState;
   readonly offType: boolean;
   readonly refuge: boolean;
   readonly audit: boolean;
@@ -644,14 +783,11 @@ export function specialtyIdentityGates(
         record.isolationDistanceM,
         record.isolationRequiredM,
       ));
-  const cleanout =
-    !has('cleanout_log') ||
-    (record.cleanoutHoursLogged !== undefined &&
-      record.cleanoutHoursRequired !== undefined &&
-      cleanoutComplete(
-        record.cleanoutHoursLogged,
-        record.cleanoutHoursRequired,
-      ));
+  const cleanoutEvidence = cleanoutEvidenceStatus(
+    record.cleanoutHoursLogged ?? 0,
+    record.cleanoutHoursRequired ?? 0,
+  );
+  const cleanout = !has('cleanout_log') || cleanoutEvidence === 'met';
   const offType =
     !has('off_type_sample') ||
     (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
@@ -665,6 +801,7 @@ export function specialtyIdentityGates(
     approvedSku,
     isolation,
     cleanout,
+    cleanoutEvidence,
     offType,
     refuge,
     audit,

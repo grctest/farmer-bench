@@ -32,6 +32,8 @@ import {
   coinsurancePayoutCents,
   encodeNonCropPolicy,
   findNonCropPolicy,
+  hasInsuredAsset,
+  nonCropAssetClass,
   nonCropClaimCountKey,
   nonCropPremiumCents,
   nonCropRateForAsset,
@@ -157,7 +159,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const policyId = stringArg(input, 'policyId');
         const policies = [...(state.insurance?.policies ?? [])];
         const index = policies.findIndex(
-          (policy) => policy.policyId === policyId,
+          (candidate) => candidate.policyId === policyId,
         );
         if (policyId.length === 0 || index < 0) {
           return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
@@ -601,10 +603,23 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll_non_crop',
       phase: 'M/A/E',
       description:
-        'Register a non-crop asset policy; the Night pass posts its premium on the renewal day and enforces lapse on claims.',
+        'Register a non-crop asset policy. policy_id must name a real machine, equipment item or structure; unknown ids are rejected because they can never produce claim evidence. The Night pass posts the premium on the renewal day and enforces lapse on claims.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
+        if (!hasInsuredAsset(state, policyId)) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              field: 'policyId',
+              policyId,
+              reason:
+                'policy id must match a machine, equipment item or structure',
+            },
+          };
+        }
+        const assetClass = nonCropAssetClass(state, policyId);
         const sumInsuredCents = Math.round(
           numberArg(input, 'sumInsuredCents', 0),
         );
@@ -652,7 +667,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { ...record, ignoredArgs },
+          data: { ...record, assetClass, ignoredArgs },
         };
       },
     },

@@ -5,19 +5,23 @@ import {
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
 } from '../../engine/calibration.ts';
+import {
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  fuelBulkDiscountRate,
+  fuelDeliveryCostCents,
+} from '../../engine/fuel-pricing.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
-  DIESEL_PRICE_CENTS_PER_L,
   dayOrdinal,
   daysUntilFreezingSeason,
   defaultFuelCapacityL,
+  dieselQuoteCentsPerL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
-  FUEL_DELIVERY_FEE_CENTS_PER_L,
   FUEL_TANK_RESERVE_L,
-  fuelBulkDiscountRate,
-  fuelDeliveryCostCents,
   refuelTank,
+  withRecomputedResale,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
 import {
@@ -60,10 +64,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
       if (kindRaw.length === 0) {
         const machines = state.machinery.machines.map((candidate) =>
           candidate.machineId === machineId
-            ? {
-                ...candidate,
-                condition: Math.min(100, candidate.condition + 1),
-              }
+            ? withRecomputedResale(candidate, candidate.condition + 1)
             : candidate,
         );
         return {
@@ -210,9 +211,21 @@ export const refuelToolEntry: OrderedToolDefinition = {
           data: { field: 'grade', grade },
         };
       }
+      // One shared quote for every diesel path: catalog base when published,
+      // then the fuel supply-shock multiplier and the macro coupling used by
+      // placeInputOrder. The published 120c/L base is only the fallback.
+      const dieselCentsPerL = dieselQuoteCentsPerL({
+        catalogProduct: context?.catalog?.products.products.find(
+          (product) => product.id === 'diesel',
+        ),
+        supplyShocks: state.supplyShocks,
+        market: state.market,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      });
       // Yard-tank restock without a machine: next-morning diesel delivery.
       if (machineId.length === 0) {
-        return orderYardFuel(state, litres);
+        return orderYardFuel(state, litres, dieselCentsPerL);
       }
       const index = state.machinery.machines.findIndex(
         (candidate) => candidate.machineId === machineId,
@@ -247,7 +260,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
         : Math.min(litres, space);
       if (source === 'pump') {
         const costCents =
-          fill * (DIESEL_PRICE_CENTS_PER_L + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
+          fill * (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
         if (state.finance.cashCents < costCents) {
           return {
             state,
@@ -342,7 +355,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
           },
         };
       }
-      const deliveryCost = fuelDeliveryCostCents(shortfall);
+      const deliveryCost = fuelDeliveryCostCents(shortfall, dieselCentsPerL);
       if (state.finance.cashCents < deliveryCost) {
         return {
           state,
@@ -410,7 +423,12 @@ export const refuelToolEntry: OrderedToolDefinition = {
         readonly costCents: number;
       } | null = null;
       if (shortfall > 0) {
-        const order = scheduleFuelDelivery(next, shortfall, machineId);
+        const order = scheduleFuelDelivery(
+          next,
+          shortfall,
+          machineId,
+          dieselCentsPerL,
+        );
         next = order.state;
         delivery = order.delivery;
       }
@@ -514,6 +532,7 @@ function scheduleFuelDelivery(
   state: MachineryFarmState,
   litres: number,
   machineId: string,
+  dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
 ): {
   readonly state: MachineryFarmState;
   readonly delivery: {
@@ -530,9 +549,8 @@ function scheduleFuelDelivery(
     state.clock.yearIndex,
     state.clock.day,
   );
-  const grossCents =
-    litres * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
-  const costCents = fuelDeliveryCostCents(litres);
+  const grossCents = litres * (dieselCentsPerL + FUEL_DELIVERY_FEE_CENTS_PER_L);
+  const costCents = fuelDeliveryCostCents(litres, dieselCentsPerL);
   const discountRate = fuelBulkDiscountRate(litres);
   const id = uniqueNoticeId(
     `FUEL-${machineId}-${state.clock.ticks}`,
@@ -595,6 +613,7 @@ function scheduleFuelDelivery(
 function orderYardFuel(
   state: MachineryFarmState,
   litres: number,
+  dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
 ): {
   readonly state: MachineryFarmState;
   readonly code: string;
@@ -614,7 +633,7 @@ function orderYardFuel(
       },
     };
   }
-  const costCents = fuelDeliveryCostCents(litres);
+  const costCents = fuelDeliveryCostCents(litres, dieselCentsPerL);
   if (state.finance.cashCents < costCents) {
     return {
       state,
@@ -622,7 +641,12 @@ function orderYardFuel(
       data: { requiredCents: costCents, cashCents: state.finance.cashCents },
     };
   }
-  const { state: next, delivery } = scheduleFuelDelivery(state, litres, 'YARD');
+  const { state: next, delivery } = scheduleFuelDelivery(
+    state,
+    litres,
+    'YARD',
+    dieselCentsPerL,
+  );
   return {
     state: next,
     code: 'OK',

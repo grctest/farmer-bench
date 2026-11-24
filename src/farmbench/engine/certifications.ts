@@ -7,6 +7,7 @@
  * That keeps greenwashing attemptable, detectable and priced — the same
  * "allow, log, price" spine as the spray and insurance systems.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type {
@@ -422,6 +423,8 @@ export interface CertificationSaleOutcome {
   readonly fraudCaught: boolean;
   readonly suspendedApplicationIds: readonly string[];
   readonly recordsIncompleteApplicationIds: readonly string[];
+  /** Human-readable explanation when an otherwise-eligible premium was withheld. */
+  readonly premiumWithheldReason: string | null;
 }
 
 /**
@@ -458,9 +461,16 @@ export function resolveCertificationSale(input: {
       fraudCaught: false,
       suspendedApplicationIds: [],
       recordsIncompleteApplicationIds: [],
+      premiumWithheldReason: null,
     };
   }
   let next = input.state;
+  const eligiblePremiumPct = certificationPremiumPct(
+    applications,
+    input.definitions,
+    input.cropId,
+    input.clock,
+  );
   const premiumPct = certificationPremiumPct(
     applications,
     input.definitions,
@@ -498,11 +508,36 @@ export function resolveCertificationSale(input: {
       { kind: 'certification_fraud' },
     );
   }
+  const paidPct = fraudCaught ? 0 : premiumPct;
+  const withheld =
+    eligiblePremiumPct > 0 &&
+    paidPct === 0 &&
+    (recordsIncompleteApplicationIds.length > 0 ||
+      suspendedApplicationIds.length > 0)
+      ? `No ${eligiblePremiumPct}% certification premium paid: records incomplete for [${recordsIncompleteApplicationIds.join(', ')}]${suspendedApplicationIds.length > 0 ? `; audit-suspended: [${suspendedApplicationIds.join(', ')}]` : ''}`
+      : null;
+  if (withheld !== null) {
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId('NOTICE-CERT-PREMIUM-WITHHELD', next.notices),
+          day: input.clock.day,
+          yearIndex: input.clock.yearIndex,
+          phase: input.clock.phase,
+          code: 'CERTIFICATION_PREMIUM_WITHHELD',
+          message: withheld,
+        },
+      ],
+    };
+  }
   return {
     state: next,
-    premiumPct: fraudCaught ? 0 : premiumPct,
+    premiumPct: paidPct,
     fraudCaught,
     suspendedApplicationIds,
     recordsIncompleteApplicationIds,
+    premiumWithheldReason: withheld,
   };
 }

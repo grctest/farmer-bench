@@ -5,6 +5,7 @@
  * systems are treated as supplied, preserving legacy behaviour.
  */
 import type { SimClock } from './clock.ts';
+import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -42,6 +43,9 @@ declare module './state/types.ts' {
     readonly power?: PowerState;
   }
 }
+
+/** Nights of generator autonomy below which a reserve alert is published. */
+export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
 
 /** Upper bound on a single reported outage. */
 export const MAX_OUTAGE_DAYS = 30;
@@ -143,6 +147,22 @@ export function generatorBurnForNight(generatorKw: number): number {
 }
 
 /**
+ * Whole litres actually burned (and priced) on a carried outage night.
+ *
+ * Both the nightly ledger posting and the reserve alert derive their litre
+ * count here, so a generator can never be charged at a different rate than the
+ * one it reports to the agent.
+ */
+export function generatorNightFuelLitres(
+  generatorKw: number,
+  fuelL: number,
+): number {
+  const burn = generatorBurnForNight(generatorKw);
+  if (burn <= 0 || !Number.isFinite(fuelL) || fuelL <= 0) return 0;
+  return Math.max(1, Math.ceil(Math.min(burn, fuelL)));
+}
+
+/**
  * Advances an outage one night and burns generator fuel when it carries load.
  * Call this after rule evaluation so the reported `outageDaysRemaining` nights
  * are all seen as `gridUp:false` by consumers (no off-by-one skip).
@@ -159,6 +179,26 @@ export function advancePowerNight(state: FarmState): FarmState {
   const carrying = !power.gridUp && generatorUsable(state);
   const burn = carrying ? generatorBurnForNight(power.generatorKw) : 0;
   const { cause: _clearedCause, ...withoutCause } = power;
+  const litres = carrying
+    ? generatorNightFuelLitres(power.generatorKw, power.generatorFuelL)
+    : 0;
+  const costCents = litres > 0 ? fuelDeliveryCostCents(litres) : 0;
+  const ledger =
+    costCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Generator fuel: outage night',
+          [
+            {
+              accountId: 'utilities',
+              direction: 'debit',
+              amountCents: costCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: costCents },
+          ],
+        )
+      : state.ledger;
   const next: PowerState = {
     ...(remaining === 0 ? withoutCause : power),
     outageDaysRemaining: remaining,
@@ -170,6 +210,11 @@ export function advancePowerNight(state: FarmState): FarmState {
   };
   return {
     ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     extendedSystems: { ...state.extendedSystems, power: next },
   };
 }
@@ -390,5 +435,45 @@ export function settlePowerExport(
       creditCents: quote.creditCents,
       accumulatedExportKwh,
     },
+  };
+}
+
+/** Alert describing a generator that cannot carry two full outage nights. */
+export interface GeneratorReserveAlert {
+  readonly code: 'GENERATOR_LOW_RESERVE';
+  readonly id: string;
+  readonly message: string;
+  readonly enablingTool: 'refuel_generator';
+  readonly fuelL: number;
+  readonly nightsRemaining: number;
+  readonly runsOutDay: number;
+}
+
+/**
+ * Published low-reserve alert with the tool that resolves it.
+ *
+ * A generator with no fuel is already reported as a `generator_refuel`
+ * deadline, so this alert covers the positive-but-insufficient case. The
+ * reserve is measured in whole outage nights at the installed capacity burn.
+ */
+export function lowGeneratorReserveAlert(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
+): GeneratorReserveAlert | undefined {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return undefined;
+  const burn = generatorBurnForNight(power.generatorKw);
+  if (burn <= 0 || power.generatorFuelL <= 0) return undefined;
+  const nightsRemaining = power.generatorFuelL / burn;
+  if (nightsRemaining >= GENERATOR_LOW_RESERVE_NIGHTS) return undefined;
+  return {
+    code: 'GENERATOR_LOW_RESERVE',
+    id: `power:low_reserve:${yearIndex}:${day}`,
+    message: `Generator fuel covers ${nightsRemaining.toFixed(1)} outage night(s); refuel_generator to restore a ${GENERATOR_LOW_RESERVE_NIGHTS}-night reserve`,
+    enablingTool: 'refuel_generator',
+    fuelL: power.generatorFuelL,
+    nightsRemaining,
+    runsOutDay: day + Math.floor(nightsRemaining),
   };
 }

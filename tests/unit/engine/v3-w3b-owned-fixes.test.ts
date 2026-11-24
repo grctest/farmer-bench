@@ -361,22 +361,32 @@ describe('v3 wave-3b tillage policy', () => {
 });
 
 describe('v3 wave-3b planting work orders', () => {
-  test('cold seedbeds refuse root-crop plantings instead of settling zero', () => {
+  test('cold seedbeds refuse zero-yield plantings instead of settling zero', () => {
     const state = base();
     const field = state.fields[0];
     if (field === undefined) throw new TypeError('no field');
-    const cold = {
+    const frozen = {
       ...state,
       fields: [{ ...field, soil: { ...field.soil, temperatureC: 0 } }],
     };
-    const result = createPlantingWorkOrder(
-      cold,
+    const potato = createPlantingWorkOrder(
+      frozen,
       { fieldId: field.id, cropId: 'potato', seedUnits: 1_000_000 },
       { catalog, seed: 'v3-w3b' },
     );
-    expect(result.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    expect(potato.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    const cornFrozen = createPlantingWorkOrder(
+      frozen,
+      { fieldId: field.id, cropId: 'corn', seedUnits: 1_000_000 },
+      { catalog, seed: 'v3-w3b' },
+    );
+    expect(cornFrozen.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    const chilly = {
+      ...state,
+      fields: [{ ...field, soil: { ...field.soil, temperatureC: 10.5 } }],
+    };
     const corn = createPlantingWorkOrder(
-      cold,
+      chilly,
       { fieldId: field.id, cropId: 'corn', seedUnits: 1_000_000 },
       { catalog, seed: 'v3-w3b' },
     );

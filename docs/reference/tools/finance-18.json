@@ -54,14 +54,14 @@
   },
   {
     "name": "project_cash_flow",
-    "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
+    "description": "Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is \"payables_only\" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.",
     "domain": "finance",
     "action": "project_cash_flow",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "project_cash_flowInput",
-      "description": "Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.",
+      "description": "Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is \"payables_only\" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

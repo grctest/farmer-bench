@@ -88,7 +88,7 @@ describe('reflection and day end', () => {
     expect(memory.availableTools).toContain('update_memory');
     expect(memory.availableTools).toContain('end_day');
     expect(memory.availableTools).toContain('reflect');
-    expect(memory.availableTools).not.toContain('get_observation');
+    expect(memory.availableTools).toContain('get_observation');
 
     const ticks = session.run.state.clock.ticks;
     const ended = await invokeTool(session, 'end_day');

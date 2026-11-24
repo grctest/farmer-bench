@@ -8,6 +8,10 @@ import type {
   FarmState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import {
+  stateDerivedTaxPosition,
+  TAX_FILING_WINDOW_START_DAY,
+} from '../../../src/farmbench/engine/tax.ts';
+import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
@@ -188,6 +192,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
 
   test('a dry seedling stand dies and must be replanted', async () => {
     const session = await morningState('round3-drought-test');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 90, ticks: 89 * 4 },
+      },
+    };
     await plantAndWait(session, 'corn', 1_340_000, 'seed-corn');
     const field = session.run.state.fields[0];
     if (field?.cropStand === undefined) throw new Error('no stand');
@@ -239,6 +250,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
 
   test('hail kills young stands but only damages older ones', async () => {
     const session = await morningState('round3-hail-test');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 90, ticks: 89 * 4 },
+      },
+    };
     await plantAndWait(session, 'corn', 1_340_000, 'seed-corn');
     const field = session.run.state.fields[0];
     if (field?.cropStand === undefined) throw new Error('no stand');
@@ -555,6 +573,13 @@ describe('implementation-gaps closure: good vs bad farming', () => {
 
   test('scout_field reports pressure and threshold advice', async () => {
     const session = await morningState('round3-scout-test');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: 90, ticks: 89 * 4 },
+      },
+    };
     await plantAndWait(session, 'corn', 1_340_000, 'seed-corn');
     const scout = await invokeTool(session, 'scout_field', {
       field_id: 'F-001',
@@ -726,13 +751,23 @@ describe('implementation-gaps closure: good vs bad farming', () => {
         },
       ],
     );
-    state = { ...state, ledger };
+    state = {
+      ...state,
+      ledger,
+      clock: { ...state.clock, day: TAX_FILING_WINDOW_START_DAY },
+    };
+    const expectedTaxableCents =
+      stateDerivedTaxPosition(state).taxableIncomeCents;
     const session = createSession({ ...run, state });
     const filed = await invokeTool(session, 'file_tax_return', {
       incomeCents: 10000,
       deductionsCents: 0,
     });
     expect(filed.code).toBe('OK');
+    expect(
+      (filed.data as { taxableIncomeCents: number }).taxableIncomeCents,
+    ).toBe(expectedTaxableCents);
+    expect(expectedTaxableCents).toBeGreaterThan(10_000);
     const finance = createFinanceSystem();
     const after = finance.run(session.run.state, {
       completedClock: {
@@ -788,12 +823,28 @@ describe('implementation-gaps closure: good vs bad farming', () => {
       amountCents: 5000,
     });
     expect(prepay.code).toBe('OK');
-    const filed = await invokeTool(session, 'file_tax_return', {
+    const filingSession = createSession({
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: TAX_FILING_WINDOW_START_DAY,
+        },
+      },
+    });
+    const filed = await invokeTool(filingSession, 'file_tax_return', {
       incomeCents: 100000,
       deductionsCents: 20000,
     });
     expect(filed.code).toBe('OK');
-    const repair = await invokeTool(session, 'repair_structure', {
+    const filedData = filed.data as {
+      violations: readonly string[];
+      unsupportedPenaltyCents: number;
+    };
+    expect(filedData.violations).toContain('UNSUPPORTED_DEDUCTIONS');
+    expect(filedData.unsupportedPenaltyCents).toBeGreaterThan(0);
+    const repair = await invokeTool(filingSession, 'repair_structure', {
       structureId: 'perimeter_fence',
       conditionGain: 10,
     });

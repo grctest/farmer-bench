@@ -82,6 +82,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'gov_payments', name: 'Government payments', type: 'income' },
   { id: 'coop_patronage', name: 'Cooperative patronage', type: 'income' },
   { id: 'other_income', name: 'Other income', type: 'income' },
+  { id: 'capital_gains', name: 'Capital gains', type: 'income' },
   { id: 'seed', name: 'Seed', type: 'expense' },
   { id: 'fertilizer', name: 'Fertilizer', type: 'expense' },
   { id: 'chemical', name: 'Chemical', type: 'expense' },

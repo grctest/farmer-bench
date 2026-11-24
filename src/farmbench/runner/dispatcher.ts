@@ -18,6 +18,7 @@ import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { snapshot } from '../engine/facade.ts';
 import { ppeHazardFactor } from '../engine/labour-compliance.ts';
+import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
 import {
   type OwnerExposureKind,
@@ -66,10 +67,13 @@ import {
   toolStatusForCode,
 } from '../tools/registry-types.ts';
 import {
+  blockedAlternatives,
   classifyToolError,
+  EXTERNAL_LABOR_GATED_TOOLS,
   isKnownToolCode,
   requireToolResultCode,
   type ToolResultCode,
+  withObservationRounds,
 } from '../tools/tool-codes.ts';
 import {
   boundToolResultData,
@@ -326,15 +330,7 @@ export interface ToolFailureData {
   readonly harness?: boolean;
 }
 
-/** Structured tool envelope exchanged between dispatcher callers.
- *
- * `ok` is a literal discriminant. Narrowing on it refines `data` from opaque
- * `unknown` to a typed failure payload without a cast. `TData` lets callers
- * that know the invoked tool opt into a typed success payload while the
- * default keeps existing consumers source-compatible; use object payload
- * shapes for `TData`, since the failure branch intersects it with
- * `ToolFailureData`.
- */
+/** Tool envelope; `ok` narrows success data, `TData` types known payloads. */
 export type ToolEnvelope<TData = unknown> = ToolEnvelopeBase &
   (
     | { readonly ok: true; readonly data: TData }
@@ -525,11 +521,7 @@ export interface SessionOperatorTelemetry {
   };
 }
 
-/**
- * Aggregates operator telemetry for a session: per-tool usage, error codes,
- * queue depth, and capacity. Token use and per-call latency live on the
- * provider transcript; per-run NAV lives on the observation finance block.
- */
+/** Aggregates operator telemetry for a session. */
 export function sessionOperatorTelemetry(
   session: ToolSession,
 ): SessionOperatorTelemetry {
@@ -564,12 +556,7 @@ export function sessionOperatorTelemetry(
   };
 }
 
-/** Returns the cached snapshot, recomputing only when the run state changed.
- *
- * Envelope construction runs per tool call (12+ rounds per phase); the hash
- * and NAV are pure functions of the state object, so identity-keyed caching
- * is exact — no tolerance, no staleness window.
- */
+/** Returns the cached snapshot, recomputing only when the run state changed. */
 function snapshotCached(session: ToolSession): RunSnapshot {
   const cached = session.snapshotCache;
   if (cached !== null && cached.state === session.run.state) {
@@ -784,11 +771,7 @@ function hasUndefinedArg(value: unknown): boolean {
   return false;
 }
 
-/**
- * Composite key: a reused `callId` with different args no longer replays a
- * stale envelope, while the same id + args stays idempotent across rounds in a
- * phase. Calls without a `callId` are deduped only within their own round.
- */
+/** Content-addressed idempotency key; callId scopes reuse across rounds. */
 function idempotencyKey(
   session: IdempotencySession,
   name: string,
@@ -981,6 +964,19 @@ export function invokeToolCore(
   }
 
   const rejectionRead = tool.readOnly === true || name.startsWith('get_');
+  if (
+    !externalLaborAllowed(session.run.state) &&
+    EXTERNAL_LABOR_GATED_TOOLS.has(name)
+  ) {
+    const result = rejectedToolEnvelope(
+      session,
+      'EXTERNAL_LABOR_DISABLED',
+      { tool: name, reason: 'EXTERNAL_LABOR_DISABLED' },
+      { chargeRound: countRound, readOnly: rejectionRead },
+    );
+    if (callId !== undefined) session.idempotency.set(callId, result);
+    return result;
+  }
   if (asRecord(args)['dry_run'] === true && !toolAcceptsDryRun(name)) {
     const result = rejectedToolEnvelope(
       session,
@@ -1062,15 +1058,10 @@ export function invokeToolCore(
       {
         tool: name,
         capability: blockedCapability,
-        alternatives:
-          crewHired === 0
-            ? ['get_owner_status', 'rest_until_fit', 'end_day']
-            : [
-                'get_owner_status',
-                'rest_until_fit',
-                'assign_task',
-                'delegate_work_order',
-              ],
+        alternatives: blockedAlternatives(
+          new Set(availableTools(session)),
+          crewHired,
+        ),
         expectedRecoveryDay: session.run.state.clock.day + recoveryDays,
       },
       { chargeRound: countRound },
@@ -1468,6 +1459,13 @@ export function invokeToolCore(
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   let data: unknown = result.data;
+  if (name === 'get_observation' && result.code === 'OK') {
+    data = withObservationRounds(
+      data,
+      sessionOperatorTelemetry(session),
+      session.run.state.clock.phase,
+    );
+  }
   if (isEndPhase && result.code === 'OK') {
     const requestedSleep = parseSleepRequest(args);
     if (requestedSleep !== null) {
@@ -1507,8 +1505,8 @@ export function invokeToolCore(
       session.lockedCalls.clear();
       session.idempotency.clear();
     }
-  } else {
-    if (countRound) chargeSessionRound(session);
+  } else if (countRound && !(rejectionRead && phase === 'reflection')) {
+    chargeSessionRound(session);
   }
   session.run = nextRun;
 

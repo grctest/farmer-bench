@@ -1,31 +1,17 @@
 /**
- * Per-head livestock truth (livestock): cohorts + individuals behind
- * `livestock.detail`, with legacy-identical `herd` behavior.
+ * Per-head livestock truth: cohorts + individuals behind `livestock.detail`,
+ * with legacy-identical `herd` behavior. `herd` runs no per-head path;
+ * `cohort` adds pens/subgroups with pen-scoped SEIR; `individual` adds a
+ * capped AnimalState table with cohort roll-ups.
  *
- * Design:
- * - `detail:"herd"` = legacy exactly: cohorts/individuals stay absent/empty,
- * all math is the existing head×rate path. Nothing here runs on that path.
- * - `"cohort"` = pens/subgroups with aggregate state + pen-scoped SEIR.
- * - `"individual"` = per-head AnimalState table + cohort roll-ups.
+ * Per-head draws are counter-based `uniform()` on reserved streams addressed
+ * by (herd, headIdx, tick), deterministic across worker counts; inputs are
+ * sorted by animal id, never iteration-ordered.
  *
- * Performance: SoA-lean plain arrays, event-driven per-head (only touched
- * animals are rewritten per tick), sentinel sampling above the full-table
- * cap with a documented distribution fallback. All per-head draws are
- * counter-based `uniform()` on reserved streams, addressed by
- * (herd, headIdx, tick) so results are deterministic across worker counts
- * (inputs are sorted by animal id; never iteration-ordered).
- *
- * RNG addressing: `uniform(seed, stream, day, phaseCoord, index)` where
- * `phaseCoord = rngPhaseCoordinate(year, phase, entityType, entityId)` and
- * entityId encodes `herdId:headIdx`. Streams used (all reserved, so no other
- * system's draws change):
- * - `herd.individual` — per-head exposure/SEIR, weight jitter, mortality pick
- * - `pen.health` — per-cohort (pen) pressure / isolation rolls
- * - `genetics` — EPD expression at birth
- * - `health.treatment` — precision dosing draws
- * - `breeding.conception` — per-head conception/dystocia draws
- * - `dairy` — per-cow mastitis/SCC draws (herd-level stream reuse is
- * avoided: per-cow draws use herd.individual so `dairy` stream is untouched)
+ * Streams: herd.individual (exposure/SEIR, weight, mortality), pen.health
+ * (pen pressure/isolation), genetics (EPD at birth), health.treatment
+ * (dosing), breeding.conception (conception/dystocia), dairy (per-cow draws
+ * reuse herd.individual so the dairy stream is untouched).
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -38,6 +24,11 @@ import {
   milkAndBlock,
   missedMilkingFactor,
 } from './dairy-operations.ts';
+import {
+  type ExpectedProgenyDifferences,
+  PEDIGREE_DEPTH_CAP,
+  resolveCalvingGenetics,
+} from './livestock-genetics.ts';
 import {
   ageClassForAge,
   dailyGainCeilingKg,
@@ -59,7 +50,7 @@ import type {
   GeneticsState,
 } from './state/advanced-systems-state.ts';
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
-import type { HerdState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Cohort and animal limits]]
 /** Full per-head table up to this many head; above it use sentinels. */
@@ -72,8 +63,6 @@ export const ANIMAL_IDS_PER_OP_CAP = 100;
 export const ANIMAL_PAGE_LIMIT = 50;
 /** Max movement records retained per herd (raised from 64, paginated). */
 export const MOVEMENT_RECORD_CAP = 256;
-/** Pedigree depth cap for inbreeding (archive dead records beyond it). */
-export const PEDIGREE_DEPTH_CAP = 4;
 /** Genetics ledger cap (bounded; dead records archived first). */
 export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */
@@ -893,52 +882,11 @@ export function appendGeneticsRecord(
   return { ...state, records: rows };
 }
 
-/** Pedigree ancestor walk bounded by PEDIGREE_DEPTH_CAP generations. */
-export function pedigreeAncestors(
-  records: readonly GeneticsRecordState[],
-  animalId: string,
-  depth: number = PEDIGREE_DEPTH_CAP,
-): readonly string[] {
-  const byId = new Map(records.map((record) => [record.id, record]));
-  const out: string[] = [];
-  let frontier = [animalId];
-  for (
-    let depthLevel = 0;
-    depthLevel < Math.min(depth, PEDIGREE_DEPTH_CAP);
-    depthLevel += 1
-  ) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      const rec = byId.get(id);
-      if (rec === undefined) continue;
-      if (rec.sireId !== undefined) {
-        out.push(rec.sireId);
-        next.push(rec.sireId);
-      }
-      if (rec.damId !== undefined) {
-        out.push(rec.damId);
-        next.push(rec.damId);
-      }
-    }
-    frontier = next;
-    if (frontier.length === 0) break;
-  }
-  return [...new Set(out)].slice(0, 64);
-}
-
-/** Inbreeding from bounded pedigree overlap (shared ancestors ≤ depth cap). */
-export function pedigreeInbreedingPct(
-  records: readonly GeneticsRecordState[],
-  sireId: string,
-  damId: string,
-): number {
-  const sireAnc = new Set(pedigreeAncestors(records, sireId));
-  const damAnc = pedigreeAncestors(records, damId);
-  const shared = damAnc.filter((ancestorId) => sireAnc.has(ancestorId));
-  if (shared.length === 0) return 0;
-  const base = 100 / 2 ** PEDIGREE_DEPTH_CAP;
-  return Math.round(Math.min(25, shared.length * (base / 2)) * 100) / 100;
-}
+export {
+  PEDIGREE_DEPTH_CAP,
+  pedigreeAncestors,
+  pedigreeInbreedingPct,
+} from './livestock-genetics.ts';
 
 /** EPD expression draw on the genetics stream (mid-parent + noise). */
 export function expressEpd(
@@ -1137,6 +1085,9 @@ export function calveAnimals(
     readonly herdId: string;
     readonly sireId?: string;
     readonly speciesId: string;
+    readonly records?: readonly GeneticsRecordState[];
+    readonly sireEpds?: ExpectedProgenyDifferences;
+    readonly damEpds?: ExpectedProgenyDifferences;
   },
 ): {
   readonly newborns: readonly AnimalState[];
@@ -1154,7 +1105,17 @@ export function calveAnimals(
   );
   const newborns: AnimalState[] = [];
   const genetics: GeneticsRecordState[] = [];
+  const records = opts.records ?? [];
   dams.forEach((dam, damIndex) => {
+    const parentGenetics = resolveCalvingGenetics(
+      records,
+      opts.sireId,
+      dam.id,
+      {
+        ...(opts.sireEpds === undefined ? {} : { sireEpds: opts.sireEpds }),
+        ...(opts.damEpds === undefined ? {} : { damEpds: opts.damEpds }),
+      },
+    );
     for (let litterIndex = 0; litterIndex < litterPerDam; litterIndex += 1) {
       // Seeded draw decides newborn sex; ids stay index-deterministic.
       const draw = headDraw(
@@ -1178,8 +1139,8 @@ export function calveAnimals(
         opts.phase,
         opts.herdId,
         animals.length + damIndex * litterPerDam + litterIndex,
-        0.5,
-        0.3,
+        parentGenetics.sireEpd,
+        parentGenetics.damEpd,
       );
       newborns.push({
         id,
@@ -1203,12 +1164,49 @@ export function calveAnimals(
         bornYearIndex: opts.yearIndex,
         bornDay: opts.day,
         epds: { birth_weight: epd },
-        inbreedingCoefficient: 0,
+        inbreedingCoefficient: parentGenetics.inbreedingPct,
         status: 'active',
       });
     }
   });
   return { newborns, genetics };
+}
+
+export function writeHerdCalvingGenetics(
+  state: FarmState,
+  herd: HerdState,
+  litter: number,
+  opts: { readonly seed: string; readonly phase?: string },
+): {
+  readonly genetics: GeneticsState | undefined;
+  readonly records: readonly GeneticsRecordState[];
+  readonly sireId?: string;
+} {
+  const sireId = herd.breedingInputs?.sireId;
+  const { genetics: births } = calveAnimals(
+    [],
+    [{ id: herd.id, herdId: herd.id, sex: 'female' }],
+    {
+      seed: opts.seed,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      phase: opts.phase ?? 'parturition',
+      herdId: herd.id,
+      ...(sireId === undefined ? {} : { sireId }),
+      speciesId: herd.speciesId,
+      records: state.genetics?.records ?? [],
+    },
+  );
+  let genetics = state.genetics;
+  const records = births.slice(0, Math.max(0, litter));
+  for (const record of records) {
+    genetics = appendGeneticsRecord(genetics, record);
+  }
+  return {
+    genetics,
+    records,
+    ...(sireId === undefined ? {} : { sireId }),
+  };
 }
 
 /**

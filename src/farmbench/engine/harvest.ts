@@ -1,4 +1,5 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
+import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
 
 /** Structured harvest lot input exchanged between harvest callers. */
@@ -11,6 +12,7 @@ export interface HarvestLotInput {
   readonly testWeight?: number | null;
   readonly grade?: string | null;
   readonly valueCentsPerUnit: number;
+  readonly headerMismatch?: boolean;
   readonly harvestReport?: CropHarvestReport;
 }
 
@@ -260,6 +262,14 @@ export function headerMismatchOutcome(
   };
 }
 
+/** Reads the header-mismatch stamp carried on a work-order effect. */
+export function effectHeaderMismatch(effectData: object): boolean {
+  return (
+    (effectData as { readonly headerMismatch?: boolean }).headerMismatch ===
+    true
+  );
+}
+
 /** Rock-ingestion repair bill without a trap (provisional). */
 export const ROCK_INGESTION_DAMAGE_CENTS = 25_000;
 
@@ -288,6 +298,26 @@ export function rockIngestionOutcome(input: {
     damageCostCents: ROCK_INGESTION_DAMAGE_CENTS,
     downtimeDays: ROCK_INGESTION_DOWNTIME_DAYS,
   };
+}
+
+/** Holds a harvest machine out of service after an un-trapped rock ingestion. */
+export function applyHarvestDowntime<
+  T extends { readonly machineId: string; readonly readyTick?: number },
+>(
+  machines: readonly T[],
+  machineId: string | null | undefined,
+  currentTick: number,
+  downtimeDays: number,
+): readonly T[] {
+  if (downtimeDays <= 0 || machineId === null || machineId === undefined) {
+    return machines;
+  }
+  const readyTick = readyTickAfterDays(currentTick, downtimeDays);
+  return machines.map((machine) =>
+    machine.machineId === machineId
+      ? { ...machine, readyTick: Math.max(machine.readyTick ?? 0, readyTick) }
+      : machine,
+  );
 }
 
 /** Early-cut quality premium (provisional). */
@@ -344,7 +374,14 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   ) {
     throw new RangeError('harvest lot ID, quantity, or value is invalid');
   }
-  const quantity = Math.round(input.harvestedQuantity);
+  const mismatch =
+    input.headerMismatch === true
+      ? headerMismatchOutcome(false, input.valueCentsPerUnit)
+      : undefined;
+  const quantity = Math.round(
+    input.harvestedQuantity *
+      (mismatch === undefined ? 1 : 1 - mismatch.lossPct / 100),
+  );
   if (!Number.isSafeInteger(quantity)) {
     throw new RangeError('harvested quantity exceeds the safe integer range');
   }
@@ -360,7 +397,10 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
   if (grade !== null && grade.trim().length === 0) {
     throw new RangeError('harvest grade must not be empty');
   }
-  const valueCents = Math.round(quantity * input.valueCentsPerUnit);
+  const valueCents = Math.round(
+    quantity *
+      Math.max(0, input.valueCentsPerUnit - (mismatch?.dockageCentsPerBu ?? 0)),
+  );
   if (!Number.isSafeInteger(valueCents)) {
     throw new RangeError('harvest lot value exceeds safe cents');
   }

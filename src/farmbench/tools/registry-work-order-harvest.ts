@@ -257,7 +257,9 @@ export function createHarvestWorkOrder(
     { ...input, fieldId },
     effectData,
   );
-  const result = maybeActivateCropWorkOrder(args, context, proposed);
+  const result = maybeActivateCropWorkOrder(args, context, proposed, {
+    requireRunnable: true,
+  });
   if (frostGate.gated && (result.code === 'OK' || result.code === 'QUEUED')) {
     const flaggedFields = result.state.fields.map((candidate) =>
       candidate.id === fieldId
@@ -365,7 +367,9 @@ function createZonedHarvestWorkOrder(
     effectData,
   );
   if (proposed.code !== 'OK') return proposed;
-  const result = maybeActivateCropWorkOrder(args, context, proposed);
+  const result = maybeActivateCropWorkOrder(args, context, proposed, {
+    requireRunnable: true,
+  });
   if (result.code !== 'OK' && result.code !== 'QUEUED') return result;
   const hetero =
     isHeterogeneousField(fieldZones) || ordered.some((line) => !line.ok);

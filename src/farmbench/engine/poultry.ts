@@ -39,8 +39,14 @@ export type PoultryResult =
       readonly ok: true;
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
+      readonly enablingTool?: string;
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly enablingTool?: string;
+    };
 
 /** Posts a balanced cost to livestock and cash. */
 function pay(
@@ -107,10 +113,29 @@ export function registerPoultryCycle(
   if (herd.poultryCycle !== undefined) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
+  const seededBatch: PoultryBatchState | undefined =
+    herd.speciesId === 'layer' && herd.head > 0
+      ? {
+          id: `BATCH-${herdId}-${state.clock.yearIndex}-${state.clock.day}-SEED`,
+          kind: 'layers',
+          phase: 'laying',
+          eggsSet: herd.head,
+          hatched: herd.head,
+          birdCount: herd.head,
+          setYearIndex: state.clock.yearIndex,
+          setDay: state.clock.day,
+          hatchYearIndex: state.clock.yearIndex,
+          hatchDay: state.clock.day,
+          placementYearIndex: state.clock.yearIndex,
+          placementDay: state.clock.day,
+          photoperiodHours: STIMULATORY_LIGHT_HOURS,
+          shellQualityPct: 96,
+        }
+      : undefined;
   return {
     ok: true,
     state: withCycle(state, herdId, {
-      batches: [],
+      batches: seededBatch === undefined ? [] : [seededBatch],
       incubatorCapacityEggs: DEFAULT_INCUBATOR_CAPACITY_EGGS,
       moltCount: 0,
     }),
@@ -257,6 +282,8 @@ export function placeChicks(
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 0;
   const housing = state.housings?.find((item) => item.id === herd.housingId);
+  const noCoop = housing === undefined;
+  const housingHint = noCoop ? { enablingTool: 'create_housing' } : {};
   if (housing !== undefined) {
     const assigned =
       housingOccupancy(state.housings ?? [], state.livestock).get(housing.id) ??
@@ -266,7 +293,7 @@ export function placeChicks(
       return { ok: false, state, code: capacity.code };
     }
   } else if (herd.head + batch.hatched > cap) {
-    return { ok: false, state, code: 'HOUSING_FULL' };
+    return { ok: false, state, code: 'HOUSING_FULL', ...housingHint };
   }
   const batches = [...cycle.batches];
   batches[index] = {
@@ -284,6 +311,7 @@ export function placeChicks(
       poultryCycle: { ...cycle, batches },
     }),
     data: { id: batchId, costCents: 0 },
+    ...housingHint,
   };
 }
 
@@ -448,14 +476,28 @@ export function poultryAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
   const alerts: {
     id: string;
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool?: string;
   }[] = [];
   for (const herd of state.livestock) {
+    if (
+      herd.poultryCycle !== undefined &&
+      !state.housings?.some((item) => item.id === herd.housingId)
+    ) {
+      alerts.push({
+        id: `poultry:housing:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} has no coop: call create_housing to unlock housing capacity`,
+        severity: 'low',
+        enablingTool: 'create_housing',
+      });
+    }
     for (const batch of herd.poultryCycle?.batches ?? []) {
       const setOrdinal = (batch.setYearIndex ?? 0) * 365 + (batch.setDay ?? 0);
       const now = state.clock.yearIndex * 365 + state.clock.day;

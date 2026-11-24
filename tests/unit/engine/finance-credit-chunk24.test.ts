@@ -5,9 +5,14 @@ import {
   auditComplianceFilings,
   CONSTRUCTION_REVIEW_PENALTY_CENTS,
   complianceAuditedKey,
+  complianceMissingKey,
   recordConstructionReview,
   sweepMmpDeadlines,
 } from '../../../src/farmbench/engine/compliance.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  compliancePenaltyCents,
+} from '../../../src/farmbench/engine/compliance-system.ts';
 import {
   commercialDenialOnRecord,
   creditRateBps,
@@ -33,7 +38,10 @@ import {
   recordArcBenchmark,
 } from '../../../src/farmbench/engine/programs.ts';
 import { getCounterpartyReputation } from '../../../src/farmbench/engine/reputation.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import type {
+  AnnualNitrogenApplicationRecordFiling,
+  FarmState,
+} from '../../../src/farmbench/engine/state/types.ts';
 import {
   depreciationScheduleCents,
   TAX_EXTENSION_PREFIX,
@@ -579,6 +587,17 @@ describe('MMP enforcement', () => {
     const run = await createRun({ seed: 'mmp-construction' });
     const seeded = withMmpPlan(run.state);
     const finesBefore = accountBalanceCents(seeded.ledger, 'fines');
+    const acreage = COMPLIANCE_FILING_REQUIREMENTS.find(
+      (candidate) => candidate.id === 'acreage_report',
+    );
+    if (acreage?.dueDay === undefined) {
+      throw new Error('missing acreage report schedule');
+    }
+    const missingPenaltyCents = compliancePenaltyCents(
+      200 - acreage.dueDay,
+      acreage.dailyPenaltyCents,
+      acreage.penaltyCapCents,
+    );
     const flagged = nightTick(seeded, 200, 0);
     expect(
       flagged.notices.some(
@@ -586,7 +605,17 @@ describe('MMP enforcement', () => {
       ),
     ).toBe(true);
     expect(accountBalanceCents(flagged.ledger, 'fines')).toBe(
-      finesBefore + CONSTRUCTION_REVIEW_PENALTY_CENTS,
+      finesBefore + CONSTRUCTION_REVIEW_PENALTY_CENTS + missingPenaltyCents,
+    );
+    expect(
+      flagged.notices.some(
+        (notice) =>
+          notice.code === 'COMPLIANCE_PENALTY' &&
+          notice.message.includes('not filed'),
+      ),
+    ).toBe(true);
+    expect(flagged.programsState?.applications).toContain(
+      complianceMissingKey('acreage_report', 0),
     );
     const recorded = invokeFinance(flagged, 'record_construction_review', {
       yearIndex: 1,
@@ -594,14 +623,17 @@ describe('MMP enforcement', () => {
     expect(recorded.code).toBe('OK');
     const finesAfter = accountBalanceCents(recorded.state.ledger, 'fines');
     const next = nightTick(recorded.state, 200, 1);
-    // No repeat construction penalty; only the annual-update penalty (10% of
-    // the 18_000c provisional fee) posts for the now-due year 1.
+    // No repeat construction penalty; the annual-update penalty (10% of
+    // the 18_000c provisional fee) and the year-1 unfiled acreage-report
+    // penalty post for the now-due year.
     expect(
       next.notices.some(
         (notice) => notice.id === 'NOTICE-CONSTRUCTION-REVIEW-1',
       ),
     ).toBe(false);
-    expect(accountBalanceCents(next.ledger, 'fines')).toBe(finesAfter + 1_800);
+    expect(accountBalanceCents(next.ledger, 'fines')).toBe(
+      finesAfter + missingPenaltyCents + 1_800,
+    );
     // Direct helper stays a strict no-op without a recorded plan.
     expect(sweepMmpDeadlines(run.state, run.state.clock)).toBe(run.state);
     expect(recordConstructionReview([], 2)).toEqual([
@@ -690,9 +722,10 @@ describe('filing audit and counterparty scores', () => {
       (candidate) => candidate.tool.name === 'file_report',
     );
     if (fileReport === undefined) throw new Error('missing file_report');
+    const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };
     const filed = fileReport.tool.invoke(
-      run.state,
-      { report_type: 'acreage_report', filedDay: 140 },
+      state,
+      { report_type: 'acreage_report' },
       undefined,
     );
     const before = getCounterpartyReputation(filed.state, 'regulator').score;
@@ -703,47 +736,74 @@ describe('filing audit and counterparty scores', () => {
 
   test('audit passes clean snapshots and flags drifted ones once', async () => {
     const run = await createRun({ seed: 'audit-filings' });
-    // No snapshot: strict no-op.
     expect(auditComplianceFilings(run.state, run.state.clock)).toBe(run.state);
-    expect(nightTick(run.state, 200)).toBeDefined();
-    const snapshot = {
-      id: 'N-APPLICATIONS-0-1',
-      cropYearIndex: 0,
-      revision: 1,
-      filedAt: { ...run.state.clock },
-      applications: [],
-      annualRecordDeadlineEnforcement: 'unconfigured' as const,
-    };
-    const filed: FarmState = {
+    const clock = { ...run.state.clock, day: 335, phase: 'night' as const };
+    const withSnapshot = (
+      applications: AnnualNitrogenApplicationRecordFiling['applications'],
+    ): FarmState => ({
       ...run.state,
+      clock,
       extendedSystems: {
         ...run.state.extendedSystems,
         compliance: {
           filings: 1,
           ...(run.state.extendedSystems?.compliance ?? {}),
-          annualNitrogenApplicationRecords: [snapshot],
+          annualNitrogenApplicationRecords: [
+            {
+              id: 'N-APPLICATIONS-0-1',
+              cropYearIndex: 0,
+              revision: 1,
+              filedAt: { ...run.state.clock },
+              applications,
+              annualRecordDeadlineEnforcement: 'unconfigured',
+            },
+          ],
         },
       },
-    };
-    const finesBefore = accountBalanceCents(filed.ledger, 'fines');
-    const flagged = nightTick(filed, 335);
+    });
+    const clean = auditComplianceFilings(withSnapshot([]), clock);
     expect(
-      flagged.notices.some(
+      clean.notices.some((notice) => notice.code === 'COMPLIANCE_AUDIT_PASSED'),
+    ).toBe(true);
+    expect(
+      clean.notices.some(
+        (notice) => notice.code === 'COMPLIANCE_AUDIT_FINDING',
+      ),
+    ).toBe(false);
+    expect(clean.ledger).toBe(run.state.ledger);
+    expect(clean.programsState?.applications).toContain(
+      complianceAuditedKey(0),
+    );
+
+    const drifted = auditComplianceFilings(
+      withSnapshot([
+        {
+          workOrderId: 'WO-NITROGEN-0-1',
+          completedTick: 400,
+          yearIndex: 0,
+          day: 100,
+          phase: 'morning',
+          fieldId: 'F-001',
+          productId: 'nitrogen',
+          rateLbPerAcre: 100,
+          acres: 10,
+          quantityLb: 1000,
+        },
+      ]),
+      clock,
+    );
+    expect(
+      drifted.notices.some(
         (notice) => notice.code === 'COMPLIANCE_AUDIT_FINDING',
       ),
     ).toBe(true);
-    expect(accountBalanceCents(flagged.ledger, 'fines')).toBeGreaterThan(
-      finesBefore,
+    expect(accountBalanceCents(drifted.ledger, 'fines')).toBeGreaterThan(
+      accountBalanceCents(run.state.ledger, 'fines'),
     );
-    expect(
-      (flagged.programsState?.applications ?? []).includes(
-        complianceAuditedKey(0),
-      ),
-    ).toBe(true);
-    const again = nightTick(flagged, 336);
-    expect(accountBalanceCents(again.ledger, 'fines')).toBe(
-      accountBalanceCents(flagged.ledger, 'fines'),
+    expect(drifted.programsState?.applications).toContain(
+      complianceAuditedKey(0),
     );
+    expect(auditComplianceFilings(drifted, clock)).toBe(drifted);
   });
 });
 

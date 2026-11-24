@@ -1,0 +1,1 @@
+export const POLLINATION_BOOKING_FEE_SHARE = 0.25;

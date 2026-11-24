@@ -6,7 +6,11 @@ import {
   honeyGrade,
 } from '../../engine/apiary-quality.ts';
 import { deriveSplitReady, deriveWinterRisk } from '../../engine/bees.ts';
-import { careStatus } from '../../engine/care.ts';
+import {
+  careDutyCoverage,
+  careStatus,
+  damSideDystociaRisk,
+} from '../../engine/care.ts';
 import {
   chainAuditReport,
   recordChainAudit,
@@ -18,8 +22,15 @@ import {
 import { droughtForageFactor } from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
-import { allDuties, LIFECYCLE_CHAINS } from '../../engine/lifecycle-chains.ts';
-import { BREEDING_WINDOWS } from '../../engine/livestock-breeding.ts';
+import {
+  allDuties,
+  chainTimeCostMinutes,
+  LIFECYCLE_CHAINS,
+} from '../../engine/lifecycle-chains.ts';
+import {
+  BREEDING_WINDOWS,
+  DEFAULT_CULL_WEIGHT_KG,
+} from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_PAGE_LIMIT,
   dairyPerCow,
@@ -88,7 +99,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'livestock',
     action: 'get_status',
     description:
-      'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
+      'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
   },
   {
     order: 131,
@@ -224,6 +235,11 @@ function herdStatus(
         resistance: work.drenchResistance[herd.id] ?? 0,
         lastProduct: work.lastDrenchProduct?.[herd.id] ?? null,
       };
+      const dystociaRisk = damSideDystociaRisk(herd);
+      const fridge = {
+        tempC: work.fridgeTempC,
+        excursions: work.fridgeExcursions,
+      };
       const colostrum = colostrumStatus(herd, state.clock);
       const saleEligibility = checkLivestockSaleAllowed(
         herd.id,
@@ -285,6 +301,12 @@ function herdStatus(
           bunkIntakeDiscount: bunk.intakeDiscount,
         },
         drench,
+        avgWeightKg:
+          herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? null,
+        weightEstimated: herd.avgWeightKg === undefined,
+        fridge,
+        dystociaRisk,
+        careDutyCoverage: careDutyCoverage(),
         alerts: [
           ...(!saleEligibility.allowed
             ? [
@@ -303,6 +325,16 @@ function herdStatus(
                   code: 'COLOSTRUM_WINDOW_OPEN',
                   message: `${colostrum.newborns - colostrum.calvesFed} newborns un-fed with ${colostrum.reserveL} L reserve`,
                   enablingTool: 'give_colostrum',
+                },
+              ]
+            : []),
+          ...(herd.breeding?.status === 'bred' && !dystociaRisk.sireWeightKnown
+            ? [
+                {
+                  code: 'CALVING_RISK',
+                  message: `dam-side ${dystociaRisk.severity} dystocia risk${dystociaRisk.reasons.length > 0 ? `: ${dystociaRisk.reasons.join(', ')}` : ''}`,
+                  enablingTool: 'manage_livestock action=assist_birth',
+                  requires: 'assist_birth',
                 },
               ]
             : []),
@@ -783,6 +815,43 @@ function invokeE2(
     return { state, code: 'OK', data: elevatorSlotReport(state, day) };
   }
   return manageBees(state, args, context);
+}
+
+/**
+ * Published lifecycle duty rows: every duty with its operator minutes,
+ * enabling tools, consequence and chain window. Read-only derivation of the
+ * catalog chains so a caller can answer "what does a clean year require?"
+ * without a dedicated state seam.
+ */
+export function lifecycleDutyReadout(): readonly {
+  readonly chainId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly minutes: number;
+  readonly chainMinutes: number;
+  readonly tools: readonly string[];
+  readonly consequence: string;
+  readonly seasonStartDay: number;
+  readonly seasonEndDay: number;
+}[] {
+  return [...LIFECYCLE_CHAINS].flatMap((chain) =>
+    chain.duties.map((duty) => ({
+      chainId: chain.id,
+      id: duty.id,
+      title: duty.title,
+      minutes: duty.timeCostMinutes,
+      chainMinutes: chainTimeCostMinutes(chain),
+      tools: [...duty.toolNames],
+      consequence: duty.consequence,
+      seasonStartDay: chain.seasonStartDay,
+      seasonEndDay: chain.seasonEndDay,
+    })),
+  );
+}
+
+/** Published duty count, including pending chains, used by audit readiness. */
+export function lifecycleDutyCount(): number {
+  return allDuties().length;
 }
 
 /** Shared foundation tool entries constant used across foundation calculations. */

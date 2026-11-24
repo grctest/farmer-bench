@@ -503,6 +503,12 @@ describe('livestock cohorts & individuals', () => {
     const strip = (state: FarmState) => ({
       ...state,
       genetics: undefined,
+      // The reserve/mortality wiring surfaces a per-animal hunger/thirst rollup
+      // as a detail-only notice; it is observability, not a herd aggregate, so
+      // normalize it away before comparing the two detail levels.
+      notices: state.notices?.filter(
+        (notice) => notice.code !== 'HERD_HUNGER_THIRST',
+      ),
       // Detail mode is a read/attach fidelity flag: normalize it so the
       // comparison proves herd-level aggregates are legacy-identical.
       runConfig: {
@@ -519,6 +525,7 @@ describe('livestock cohorts & individuals', () => {
         })),
       })),
     });
+    let sawDetailHungerNotice = false;
     for (const [speciesId, head] of [
       ['layer', 60],
       ['dairy_cow', 6],
@@ -553,8 +560,14 @@ describe('livestock cohorts & individuals', () => {
       const detailed = run('individual');
       expect(detailed.livestock[0]?.individuals?.length).toBeGreaterThan(0);
       expect(detailed.livestock[0]?.cohorts?.length).toBeGreaterThan(0);
+      sawDetailHungerNotice =
+        sawDetailHungerNotice ||
+        (detailed.notices ?? []).some(
+          (notice) => notice.code === 'HERD_HUNGER_THIRST',
+        );
       expect(strip(detailed)).toEqual(strip(legacy));
     }
+    expect(sawDetailHungerNotice).toBe(true);
   });
 });
 

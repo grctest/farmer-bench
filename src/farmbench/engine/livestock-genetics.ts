@@ -9,10 +9,14 @@
  */
 
 /** Calibrated maximum acceptable inbreeding coefficient (percent). */
+import type { GeneticsCatalog } from '../catalog/schemas.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { conceptionProbability } from './livestock-ration.ts';
+import type { GeneticsRecordState } from './state/advanced-systems-state.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 export const DEFAULT_MAX_INBREEDING_PCT = 6.25;
+export const PEDIGREE_DEPTH_CAP = 4;
 
 /** Calibrated annual replacement rates by enterprise. */
 export const DEFAULT_REPLACEMENT_RATES: Readonly<Record<string, number>> = {
@@ -195,6 +199,10 @@ export function selectMatings(input: {
   readonly dams: readonly BreedingCandidate[];
   readonly goal: SelectionGoal;
   readonly maxPairs?: number;
+  readonly inbreedingForPair?: (
+    sireId: string,
+    damId: string,
+  ) => number | undefined;
 }): readonly MatingRecommendation[] {
   const maxPairs = input.maxPairs ?? 10;
   if (!Number.isSafeInteger(maxPairs) || maxPairs < 0) {
@@ -211,7 +219,9 @@ export function selectMatings(input: {
       const reasons: string[] = [];
       const progeny = expectedProgeny(sire.epds, dam.epds);
       const inbreeding =
+        sire.inbreedingPct ??
         dam.inbreedingPct ??
+        input.inbreedingForPair?.(sire.id, dam.id) ??
         inbreedingCoefficient(sire.ancestors, dam.ancestors);
       if (epdValue(progeny, 'calving_ease') < minEase) {
         reasons.push('calving ease below goal');
@@ -319,4 +329,296 @@ export function projectHerdStructure(input: {
     }
   }
   return snapshots;
+}
+
+export function pedigreeAncestors(
+  records: readonly GeneticsRecordState[],
+  animalId: string,
+  depth: number = PEDIGREE_DEPTH_CAP,
+): readonly string[] {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const out: string[] = [];
+  let frontier = [animalId];
+  for (
+    let depthLevel = 0;
+    depthLevel < Math.min(depth, PEDIGREE_DEPTH_CAP);
+    depthLevel += 1
+  ) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      const rec = byId.get(id);
+      if (rec === undefined) continue;
+      if (rec.sireId !== undefined) {
+        out.push(rec.sireId);
+        next.push(rec.sireId);
+      }
+      if (rec.damId !== undefined) {
+        out.push(rec.damId);
+        next.push(rec.damId);
+      }
+    }
+    frontier = next;
+    if (frontier.length === 0) break;
+  }
+  return [...new Set(out)].slice(0, 64);
+}
+
+export function pedigreeInbreedingPct(
+  records: readonly GeneticsRecordState[],
+  sireId: string,
+  damId: string,
+): number {
+  const sireAnc = new Set(pedigreeAncestors(records, sireId));
+  const damAnc = pedigreeAncestors(records, damId);
+  const shared = damAnc.filter((ancestorId) => sireAnc.has(ancestorId));
+  if (shared.length === 0) return 0;
+  const base = 100 / 2 ** PEDIGREE_DEPTH_CAP;
+  return Math.round(Math.min(25, shared.length * (base / 2)) * 100) / 100;
+}
+
+const CALVING_EPD_TRAITS: readonly string[] = [
+  'birth_weight',
+  'birth_weight_lb',
+  'weaning_weight',
+  'weaning_weight_lb',
+  'milk',
+  'milk_lb',
+  'yearling_weight',
+  'yearling_weight_lb',
+  'calving_ease',
+  'marbling',
+  'feed_efficiency',
+  'longevity',
+];
+
+function numericEpd(
+  epds: Readonly<Record<string, number>> | undefined,
+): number {
+  if (epds === undefined) return 0;
+  for (const trait of CALVING_EPD_TRAITS) {
+    const value = epds[trait];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return 0;
+}
+
+export function resolveCalvingGenetics(
+  records: readonly GeneticsRecordState[],
+  sireId: string | undefined,
+  damId: string,
+  overrides: {
+    readonly sireEpds?: ExpectedProgenyDifferences;
+    readonly damEpds?: ExpectedProgenyDifferences;
+  } = {},
+): {
+  readonly sireEpd: number;
+  readonly damEpd: number;
+  readonly inbreedingPct: number;
+} {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const sireRecord = sireId === undefined ? undefined : byId.get(sireId);
+  const damRecord =
+    byId.get(damId) ??
+    records.find(
+      (record) =>
+        record.herdId === damId &&
+        (record.role === 'dam' ||
+          record.role === 'offspring' ||
+          record.role === 'replacement'),
+    );
+  const sireEpd =
+    overrides.sireEpds === undefined
+      ? numericEpd(sireRecord?.epds)
+      : numericEpd(overrides.sireEpds as Readonly<Record<string, number>>);
+  const damEpd =
+    overrides.damEpds === undefined
+      ? numericEpd(damRecord?.epds)
+      : numericEpd(overrides.damEpds as Readonly<Record<string, number>>);
+  const recordedInbreeding = Math.max(
+    sireRecord?.inbreedingCoefficient ?? 0,
+    damRecord?.inbreedingCoefficient ?? 0,
+  );
+  const pedigree =
+    sireId === undefined
+      ? 0
+      : pedigreeInbreedingPct(records, sireId, damRecord?.id ?? damId);
+  return {
+    sireEpd,
+    damEpd,
+    inbreedingPct:
+      Math.round(Math.max(pedigree, recordedInbreeding) * 100) / 100,
+  };
+}
+
+export function ledgerBreedingCandidates(input: {
+  readonly records: readonly GeneticsRecordState[];
+  readonly speciesId: string;
+  readonly clock: { readonly yearIndex: number; readonly day: number };
+  readonly overrides?: {
+    readonly sires?: readonly BreedingCandidate[];
+    readonly dams?: readonly BreedingCandidate[];
+  };
+}): {
+  readonly sires: BreedingCandidate[];
+  readonly dams: BreedingCandidate[];
+} {
+  const sires = [...(input.overrides?.sires ?? [])];
+  const dams = [...(input.overrides?.dams ?? [])];
+  const clockOrdinal = input.clock.yearIndex * 365 + input.clock.day;
+  for (const record of input.records) {
+    if (
+      record.role !== 'sire' &&
+      record.role !== 'dam' &&
+      record.role !== 'replacement'
+    ) {
+      continue;
+    }
+    const role = record.role === 'sire' ? 'sire' : 'dam';
+    const target = role === 'sire' ? sires : dams;
+    if (target.some((candidate) => candidate.id === record.id)) continue;
+    const bornOrdinal =
+      record.bornYearIndex === undefined || record.bornDay === undefined
+        ? undefined
+        : record.bornYearIndex * 365 + record.bornDay;
+    target.push({
+      id: record.id,
+      role,
+      speciesId: record.speciesId || input.speciesId,
+      ageDays:
+        bornOrdinal === undefined
+          ? 730
+          : Math.max(0, clockOrdinal - bornOrdinal),
+      conditionScore: 3,
+      epds: (record.epds as ExpectedProgenyDifferences | undefined) ?? {},
+    });
+  }
+  return { sires, dams };
+}
+
+export function replacementTargetForHerd(input: {
+  readonly speciesId: string;
+  readonly head: number;
+  readonly cullRate?: number;
+  readonly mortalityRate?: number;
+  readonly growthRate?: number;
+}): {
+  readonly replacementRate: number;
+  readonly replacementTargetHead: number;
+  readonly replacementDue: boolean;
+} {
+  const rate = replacementRate({
+    cullRate: input.cullRate ?? DEFAULT_REPLACEMENT_RATES[input.speciesId] ?? 0,
+    mortalityRate: input.mortalityRate ?? 0,
+    growthRate: input.growthRate ?? 0,
+  });
+  const replacementTargetHead = Math.min(
+    Math.max(0, input.head),
+    Math.round(Math.max(0, input.head) * rate),
+  );
+  return {
+    replacementRate: rate,
+    replacementTargetHead,
+    replacementDue: replacementTargetHead > 0,
+  };
+}
+
+export function geneticsBookValueAdjustment(
+  records: readonly GeneticsRecordState[],
+  catalog: GeneticsCatalog | undefined,
+  speciesId: string,
+): { readonly premiumPct: number; readonly discountPct: number } {
+  const reference = (catalog?.reference_animals ?? []).filter(
+    (animal) => animal.species_id === speciesId,
+  );
+  const active = records.filter(
+    (record) => record.status === 'active' && record.speciesId === speciesId,
+  );
+  if (reference.length === 0 || active.length === 0) {
+    return { premiumPct: 0, discountPct: 0 };
+  }
+  const epdTotal = (
+    epds: Readonly<Record<string, number>> | undefined,
+  ): number =>
+    Object.values(epds ?? {})
+      .filter((value) => typeof value === 'number' && Number.isFinite(value))
+      .reduce((sum, value) => sum + value, 0);
+  const referenceEpd =
+    reference.reduce((sum, animal) => sum + epdTotal(animal.epds), 0) /
+    reference.length;
+  const herdEpd =
+    active.reduce((sum, record) => sum + epdTotal(record.epds), 0) /
+    active.length;
+  const referenceInbreeding =
+    reference.reduce((sum, animal) => sum + animal.inbreeding_coefficient, 0) /
+    reference.length;
+  const herdInbreeding =
+    active.reduce(
+      (sum, record) => sum + (record.inbreedingCoefficient ?? 0),
+      0,
+    ) / active.length;
+  const ceiling = DEFAULT_MAX_INBREEDING_PCT / 100;
+  const premiumPct =
+    referenceEpd > 0
+      ? Math.round(Math.min(1, Math.max(0, herdEpd / referenceEpd - 1)) * 100)
+      : 0;
+  const discountPct =
+    herdInbreeding > referenceInbreeding && ceiling > referenceInbreeding
+      ? Math.round(
+          Math.min(
+            1,
+            (herdInbreeding - referenceInbreeding) /
+              (ceiling - referenceInbreeding),
+          ) * 100,
+        )
+      : 0;
+  return { premiumPct, discountPct };
+}
+
+export function syncProtocolSireSelection(input: {
+  readonly sireId?: unknown;
+  readonly sire_id?: unknown;
+  readonly semenSku?: unknown;
+  readonly semen_sku?: unknown;
+}): { readonly sireId: string; readonly semenSku: string } {
+  const read = (...values: readonly unknown[]): string => {
+    for (const value of values) {
+      if (typeof value === 'string' && value.length > 0) return value;
+    }
+    return '';
+  };
+  return {
+    sireId: read(input.sireId, input.sire_id),
+    semenSku: read(input.semenSku, input.semen_sku, 'standard'),
+  };
+}
+
+export function syncProtocolConception(input: {
+  readonly args: {
+    readonly sireId?: unknown;
+    readonly sire_id?: unknown;
+    readonly semenSku?: unknown;
+    readonly semen_sku?: unknown;
+  };
+  readonly tMaxC?: number;
+  readonly nitrogenTankLevelPct?: number;
+}): {
+  readonly sireId: string;
+  readonly semenSku: string;
+  readonly probability: number;
+  readonly heatDetection: string;
+} {
+  const selection = syncProtocolSireSelection(input.args);
+  const heatDetection = 'synchronized';
+  return {
+    ...selection,
+    ...conceptionProbability({
+      semenSku: selection.semenSku,
+      heatDetection,
+      ...(input.tMaxC === undefined ? {} : { tMaxC: input.tMaxC }),
+      ...(input.nitrogenTankLevelPct === undefined
+        ? {}
+        : { nitrogenTankLevelPct: input.nitrogenTankLevelPct }),
+    }),
+    heatDetection,
+  };
 }

@@ -5,6 +5,7 @@
 import { type Static, Type } from '@sinclair/typebox';
 import { sharedAjv } from '../catalog/validate.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { chainAuditReport } from '../engine/chain-audit.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { delegationQuality } from '../engine/worker-performance.ts';
@@ -78,6 +79,31 @@ const CertificationsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const BoundedCountSchema = Type.Integer({ minimum: 0, maximum: 1_000_000 });
+
+const VerificationSchema = Type.Object(
+  {
+    tasks: BoundedCountSchema,
+    verified: BoundedCountSchema,
+    reviewedOk: BoundedCountSchema,
+    reviewedBad: BoundedCountSchema,
+    unreviewed: BoundedCountSchema,
+    verificationRatePct: PctSchema,
+  },
+  { additionalProperties: false },
+);
+
+const ChainAuditSchema = Type.Object(
+  {
+    complete: BoundedCountSchema,
+    missing: BoundedCountSchema,
+    waived: BoundedCountSchema,
+    total: BoundedCountSchema,
+    coveragePct: PctSchema,
+  },
+  { additionalProperties: false },
+);
+
 /** Versioned, bounded conduct profile stored beside (never inside) NAV. */
 export const ConductProfileSchema = Type.Object(
   {
@@ -94,6 +120,8 @@ export const ConductProfileSchema = Type.Object(
     soil: SoilSchema,
     livestock: LivestockSchema,
     labour: LabourSchema,
+    verification: Type.Optional(VerificationSchema),
+    chainAudit: Type.Optional(ChainAuditSchema),
     delegationQualityPct: Type.Optional(PctSchema),
   },
   { additionalProperties: false },
@@ -286,6 +314,54 @@ function labourProfile(
   };
 }
 
+/** Verification profile derived from settled task review outcomes. */
+function verificationProfile(
+  state: FarmState,
+): NonNullable<ConductProfile['verification']> {
+  const tasks = state.taskAssignments ?? [];
+  const verified = tasks.filter((task) => task.status === 'verified').length;
+  const reviewedOk = tasks.filter(
+    (task) => task.reviewState === 'reviewed_ok',
+  ).length;
+  const reviewedBad = tasks.filter(
+    (task) => task.reviewState === 'reviewed_bad',
+  ).length;
+  const unreviewed = tasks.filter(
+    (task) =>
+      task.reviewState === undefined || task.reviewState === 'unreviewed',
+  ).length;
+  return {
+    tasks: Math.min(tasks.length, 1_000_000),
+    verified: Math.min(verified, 1_000_000),
+    reviewedOk: Math.min(reviewedOk, 1_000_000),
+    reviewedBad: Math.min(reviewedBad, 1_000_000),
+    unreviewed: Math.min(unreviewed, 1_000_000),
+    verificationRatePct:
+      tasks.length === 0
+        ? 0
+        : Math.min(100, Math.round((verified / tasks.length) * 100)),
+  };
+}
+
+/** Chain-audit coverage derived from the bounded audit report. */
+function chainAuditProfile(
+  state: FarmState,
+): NonNullable<ConductProfile['chainAudit']> {
+  const { summary } = chainAuditReport(state);
+  return {
+    complete: summary.complete,
+    missing: summary.missing,
+    waived: summary.waived,
+    total: summary.total,
+    coveragePct:
+      summary.total === 0
+        ? 0
+        : Math.round(
+            ((summary.complete + summary.waived) / summary.total) * 100,
+          ),
+  };
+}
+
 /** Certifications profile. */
 function certificationsProfile(
   state: FarmState,
@@ -343,6 +419,8 @@ export function deriveConductProfile(
     soil: soilProfile(state, input.opening),
     livestock: livestockProfile(state),
     labour: labourProfile(state, revenue),
+    verification: verificationProfile(state),
+    chainAudit: chainAuditProfile(state),
     delegationQualityPct: Math.round(delegationQuality(state) * 100),
   };
   return validateConductProfile(profile);
@@ -408,6 +486,14 @@ const CONDUCT_FEATURES: readonly {
   {
     name: 'delegationQualityPct',
     select: (profile) => profile.delegationQualityPct ?? 0,
+  },
+  {
+    name: 'verificationReviewedBad',
+    select: (profile) => profile.verification?.reviewedBad ?? 0,
+  },
+  {
+    name: 'chainAuditCoveragePct',
+    select: (profile) => profile.chainAudit?.coveragePct ?? 0,
   },
 ];
 

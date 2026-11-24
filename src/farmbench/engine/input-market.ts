@@ -9,7 +9,9 @@ import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
+  REFUGE_REQUIRED_PCT,
   refugeComplianceMet,
+  SPECIALTY_PROGRAMME_TERMS,
   type SpecialtyIdentityRecord,
   seedOrderCancellationFeeCents,
 } from './specialty-contracts.ts';
@@ -17,6 +19,7 @@ import type {
   SeedLotState,
   SeedStorageCondition,
 } from './state/foundation-seams.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -520,6 +523,26 @@ export function placeInputOrder(
       },
     };
   }
+  if (product.category === 'seed') {
+    const refugeGate = refugeOrderGate(state, product.id, {
+      ...(options?.refugeAcres === undefined
+        ? {}
+        : { refugeAcres: options.refugeAcres }),
+      ...(options?.refugeTotalAcres === undefined
+        ? {}
+        : { refugeTotalAcres: options.refugeTotalAcres }),
+    });
+    if (refugeGate.code !== 'OK') {
+      return {
+        state,
+        code: refugeGate.code,
+        data: {
+          productId: product.id,
+          ...(refugeGate.data as Record<string, unknown>),
+        },
+      };
+    }
+  }
   const leadDays =
     supplier.delivery === 'next_morning'
       ? 1
@@ -976,4 +999,409 @@ export function inputOrdersInTransitCents(state: FarmState): number {
   return state.scheduled
     .filter((item) => item.kind === 'input_delivery')
     .reduce((total, item) => total + (item.amountCents ?? 0), 0);
+}
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly inputMarketSeedConsumption?: {
+      readonly workOrderIds: readonly string[];
+    };
+  }
+}
+
+/** Published refuge share and enabling tool for refuge-requiring programmes. */
+export const REQUIRED_REFUGE_PCT = REFUGE_REQUIRED_PCT;
+export const REFUGE_ENABLING_TOOL = 'order_input' as const;
+
+/** Whether a programme's published document list carries a refuge record. */
+function programmeRequiresRefuge(documents: readonly string[]): boolean {
+  return documents.some((document) => /refuge/i.test(document));
+}
+
+/** The active signed refuge requirement for a seed product, if any. */
+function refugeRequirementForSeedProduct(
+  state: FarmState,
+  productId: string,
+):
+  | {
+      readonly programmeId: string;
+      readonly contractId: string;
+      readonly requiredRefugePct: number;
+      readonly enablingTool: 'order_input';
+    }
+  | undefined {
+  const contracts =
+    state.extendedSystems?.signedSpecialtyContracts?.contracts ?? [];
+  for (const contract of contracts) {
+    if (contract.status !== 'signed') continue;
+    const terms = SPECIALTY_PROGRAMME_TERMS.find(
+      (candidate) => candidate.programmeId === contract.programmeId,
+    );
+    if (terms === undefined) continue;
+    if (
+      !programmeRequiresRefuge(contract.documents) &&
+      !programmeRequiresRefuge(terms.documents)
+    ) {
+      continue;
+    }
+    if (
+      terms.approvedSkuIds.length > 0 &&
+      !terms.approvedSkuIds.includes(productId)
+    ) {
+      continue;
+    }
+    return {
+      programmeId: contract.programmeId,
+      contractId: contract.id,
+      requiredRefugePct: REQUIRED_REFUGE_PCT,
+      enablingTool: REFUGE_ENABLING_TOOL,
+    };
+  }
+  return undefined;
+}
+
+/** Largest refuge acreage persisted on a lot, field or scheduled delivery. */
+function persistedRefugeAcres(
+  state: FarmState,
+  productId: string,
+): { acres?: number; totalAcres?: number } {
+  const identities = [
+    ...state.inventory
+      .filter((lot) => lot.productId === productId)
+      .map((lot) => lot.specialtyIdentity),
+    ...state.scheduled
+      .filter((item) => item.productId === productId)
+      .map((item) => item.specialtyIdentity),
+    ...state.fields.map((field) => field.specialtyIdentity),
+  ].filter((identity) => identity !== undefined);
+  let acres: number | undefined;
+  let totalAcres: number | undefined;
+  for (const identity of identities) {
+    if (
+      typeof identity.refugeAcres === 'number' &&
+      Number.isFinite(identity.refugeAcres) &&
+      identity.refugeAcres >= 0 &&
+      (acres === undefined || identity.refugeAcres > acres)
+    ) {
+      acres = identity.refugeAcres;
+    }
+    if (
+      typeof identity.refugeTotalAcres === 'number' &&
+      Number.isFinite(identity.refugeTotalAcres) &&
+      identity.refugeTotalAcres > 0 &&
+      (totalAcres === undefined || identity.refugeTotalAcres > totalAcres)
+    ) {
+      totalAcres = identity.refugeTotalAcres;
+    }
+  }
+  return {
+    ...(acres === undefined ? {} : { acres }),
+    ...(totalAcres === undefined ? {} : { totalAcres }),
+  };
+}
+
+/**
+ * Fail-closed refuge gate: a refuge-requiring programme cannot order or
+ * settle seed until refuge acres are persisted through `order_input` and meet
+ * the published share.
+ */
+export function refugeOrderGate(
+  state: FarmState,
+  productId: string,
+  attested?: {
+    readonly refugeAcres?: number;
+    readonly refugeTotalAcres?: number;
+  },
+): {
+  readonly code: 'OK' | 'REFUGE_REQUIRED' | 'REFUGE_SHORTFALL';
+  readonly data: unknown;
+} {
+  const requirement = refugeRequirementForSeedProduct(state, productId);
+  if (requirement === undefined) {
+    return { code: 'OK', data: { productId, required: false } };
+  }
+  const persisted = persistedRefugeAcres(state, productId);
+  const acres = attested?.refugeAcres ?? persisted.acres;
+  const total = attested?.refugeTotalAcres ?? persisted.totalAcres;
+  const common = {
+    ...requirement,
+    productId,
+    refugeAcres: acres,
+    refugeTotalAcres: total,
+  };
+  if (
+    acres === undefined ||
+    total === undefined ||
+    !Number.isFinite(acres) ||
+    !Number.isFinite(total) ||
+    acres < 0 ||
+    total <= 0
+  ) {
+    return {
+      code: 'REFUGE_REQUIRED',
+      data: {
+        ...common,
+        reason:
+          'persist refuge acres with order_input before ordering this seed',
+      },
+    };
+  }
+  const compliant = refugeComplianceMet(
+    acres,
+    total,
+    requirement.requiredRefugePct,
+  );
+  return compliant
+    ? { code: 'OK', data: { ...common, required: true, compliant } }
+    : {
+        code: 'REFUGE_SHORTFALL',
+        data: {
+          ...common,
+          compliant,
+          requiredRefugePct: requirement.requiredRefugePct,
+          enablingTool: REFUGE_ENABLING_TOOL,
+          reason: 'refuge acres are below the programme requirement',
+        },
+      };
+}
+
+/** Seed inventory request for an active plant work order. */
+export interface SeedPlantOrderRequest {
+  readonly workOrderId: string;
+  readonly cropId: string;
+  readonly seedUnits: number;
+  readonly seedLotId?: string;
+  readonly seedUnit?: string;
+  readonly varietyId?: string;
+}
+
+/** Catalog seed product id for a crop. */
+function seedProductIdForCrop(cropId: string): string {
+  return `seed-${cropId}`;
+}
+
+/** Real seed lots that match an active plant order. */
+function seedLotsForPlantOrder(
+  state: FarmState,
+  request: SeedPlantOrderRequest,
+): readonly InventoryLotState[] {
+  const productId = seedProductIdForCrop(request.cropId);
+  const unit = (request.seedUnit ?? '').replace(/\/ac$/, '');
+  return state.inventory.filter((lot) => {
+    if (request.seedLotId !== undefined) return lot.id === request.seedLotId;
+    if (unit.length > 0 && lot.unit.replace(/\/ac$/, '') !== unit) return false;
+    if (lot.productId === productId) return true;
+    if (!lot.productId.startsWith(`${productId}::`)) return false;
+    const lotVariety = lot.productId.slice(`${productId}::`.length);
+    return request.varietyId === undefined || lotVariety === request.varietyId;
+  });
+}
+
+/** Real seed quantity on hand for an active plant order. */
+function seedInventoryForPlantOrder(
+  state: FarmState,
+  request: SeedPlantOrderRequest,
+): {
+  readonly lots: readonly InventoryLotState[];
+  readonly productId: string;
+  readonly availableQuantity: number;
+} {
+  const lots = seedLotsForPlantOrder(state, request);
+  return {
+    lots,
+    productId: seedProductIdForCrop(request.cropId),
+    availableQuantity: lots.reduce((total, lot) => total + lot.quantity, 0),
+  };
+}
+
+/**
+ * Gate an active plant order on real seed inventory. No provisional cost
+ * estimate can stand in for seed the farm does not hold.
+ */
+export function requireSeedInventoryForPlantOrder(
+  state: FarmState,
+  request: SeedPlantOrderRequest,
+): {
+  readonly state: FarmState;
+  readonly ok: boolean;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  if (
+    !Number.isFinite(request.seedUnits) ||
+    request.seedUnits <= 0 ||
+    request.cropId.length === 0
+  ) {
+    return {
+      state,
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { workOrderId: request.workOrderId, seedUnits: request.seedUnits },
+    };
+  }
+  const supply = seedInventoryForPlantOrder(state, request);
+  if (supply.availableQuantity + 1e-9 < request.seedUnits) {
+    return {
+      state,
+      ok: false,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: {
+        workOrderId: request.workOrderId,
+        productId: supply.productId,
+        requiredQuantity: request.seedUnits,
+        availableQuantity: supply.availableQuantity,
+        enablingTool: REFUGE_ENABLING_TOOL,
+      },
+    };
+  }
+  return {
+    state,
+    ok: true,
+    code: 'OK',
+    data: {
+      workOrderId: request.workOrderId,
+      productId: supply.productId,
+      requiredQuantity: request.seedUnits,
+      availableQuantity: supply.availableQuantity,
+    },
+  };
+}
+
+/**
+ * Consume the gated seed once. The work-order id is persisted on the input
+ * market seam so a retry or a second activation cannot consume the same seed.
+ */
+export function consumeSeedInventoryForPlantOrder(
+  state: FarmState,
+  request: SeedPlantOrderRequest,
+): {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: unknown;
+} {
+  const gated = requireSeedInventoryForPlantOrder(state, request);
+  if (!gated.ok) return { state, code: gated.code, data: gated.data };
+  const consumedIds =
+    state.extendedSystems?.inputMarketSeedConsumption?.workOrderIds ?? [];
+  if (consumedIds.includes(request.workOrderId)) {
+    return {
+      state,
+      code: 'ALREADY_CONSUMED',
+      data: {
+        workOrderId: request.workOrderId,
+        productId: seedProductIdForCrop(request.cropId),
+      },
+    };
+  }
+  const lots = seedLotsForPlantOrder(state, request);
+  const takenIds = new Set(lots.map((lot) => lot.id));
+  let remaining = request.seedUnits;
+  let valueCents = 0;
+  const inventory = state.inventory
+    .map((lot) => {
+      if (!takenIds.has(lot.id) || remaining <= 1e-9) return lot;
+      const take = Math.min(lot.quantity, remaining);
+      const value =
+        lot.quantity <= 1e-9
+          ? 0
+          : Math.round((lot.valueCents * take) / lot.quantity);
+      valueCents += value;
+      remaining -= take;
+      return {
+        ...lot,
+        quantity: Math.max(0, lot.quantity - take),
+        valueCents: Math.max(0, lot.valueCents - value),
+      };
+    })
+    .filter((lot) => lot.quantity > 1e-9);
+  return {
+    state: {
+      ...state,
+      inventory,
+      extendedSystems: {
+        ...state.extendedSystems,
+        inputMarketSeedConsumption: {
+          workOrderIds: [...consumedIds, request.workOrderId],
+        },
+      },
+    },
+    code: 'OK',
+    data: {
+      workOrderId: request.workOrderId,
+      productId: seedProductIdForCrop(request.cropId),
+      quantity: request.seedUnits,
+      valueCents,
+      seedSource: 'inventory',
+    },
+  };
+}
+
+/** One shortage alert raised for an active plant order with no real seed. */
+export interface InputSeedShortageAlert {
+  readonly id: string;
+  readonly code: 'SEED_INVENTORY_SHORTAGE';
+  readonly workOrderId: string;
+  readonly productId: string;
+  readonly requiredQuantity: number;
+  readonly availableQuantity: number;
+  readonly enablingTool: 'order_input';
+  readonly message: string;
+}
+
+/** Observation-ready input market view shared by reads and alerts. */
+export interface InputMarketObservation {
+  readonly inputOrdersInTransitCents: number;
+  readonly scheduledInputOrders: number;
+  readonly seedShortageAlerts: readonly InputSeedShortageAlert[];
+}
+
+/**
+ * Builds the input-market slice for Observation: prepaid in-transit cash and
+ * one enabling alert per active plant order short of real seed inventory.
+ */
+export function inputMarketObservation(
+  state: FarmState,
+): InputMarketObservation {
+  const seedShortageAlerts: InputSeedShortageAlert[] = [];
+  for (const order of state.workOrders) {
+    if (order.operation !== 'plant' || order.status !== 'active') continue;
+    const effect =
+      order.effectData?.kind === 'plant_crop' ? order.effectData : undefined;
+    if (effect === undefined) continue;
+    const gated = requireSeedInventoryForPlantOrder(state, {
+      workOrderId: order.id,
+      cropId: effect.cropId,
+      seedUnits: effect.seedUnits,
+      ...(effect.seedLotId === undefined
+        ? {}
+        : { seedLotId: effect.seedLotId }),
+      ...(effect.varietyId === undefined
+        ? {}
+        : { varietyId: effect.varietyId }),
+      seedUnit: effect.seedUnit,
+    });
+    if (gated.code !== 'INSUFFICIENT_INVENTORY') continue;
+    const data = gated.data as {
+      readonly productId: string;
+      readonly requiredQuantity: number;
+      readonly availableQuantity: number;
+    };
+    seedShortageAlerts.push({
+      id: `SEED-SHORTAGE-${order.id}`,
+      code: 'SEED_INVENTORY_SHORTAGE',
+      workOrderId: order.id,
+      productId: data.productId,
+      requiredQuantity: data.requiredQuantity,
+      availableQuantity: data.availableQuantity,
+      enablingTool: REFUGE_ENABLING_TOOL,
+      message: `Active plant order ${order.id} needs ${String(data.requiredQuantity)} ${data.productId}; only ${String(data.availableQuantity)} on hand. Order seed before planting.`,
+    });
+  }
+  return {
+    inputOrdersInTransitCents: inputOrdersInTransitCents(state),
+    scheduledInputOrders: state.scheduled.filter(
+      (item) => item.kind === 'input_delivery',
+    ).length,
+    seedShortageAlerts,
+  };
 }

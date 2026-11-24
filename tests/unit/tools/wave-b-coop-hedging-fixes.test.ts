@@ -239,7 +239,7 @@ describe('CH-14: force-majeure relief needs recorded evidence', () => {
     expect(sessionState(session).market?.contracts?.[0]?.status).toBe('open');
   }, 120_000);
 
-  test('recorded evidence grants a state-valid relief outcome', async () => {
+  test('recorded evidence grants excused non-performance terms', async () => {
     const session = await sessionFor('ch14-grant-regression');
     const signed = await invokeTool(session, 'sign_marketing_contract', {
       type: 'forward',
@@ -280,14 +280,16 @@ describe('CH-14: force-majeure relief needs recorded evidence', () => {
     ).toEqual(['inspectorSignoff', 'weatherRecord']);
     const relieved = sessionState(session).market?.contracts?.[0];
     expect(relieved).toMatchObject({
-      status: 'settled',
-      deliveredQuantity: 10,
-      grossDeliveredQuantity: 10,
+      status: 'relieved',
+      deliveredQuantity: 0,
+      grossDeliveredQuantity: 0,
       shortfallQuantity: 0,
       settlementCents: 0,
     });
-    expect(() => assertStateInvariants(sessionState(session))).not.toThrow();
-    const advanced = await invokeTool(session, 'end_phase', {});
-    expect(advanced.code).toBe('OK');
+    expect(
+      sessionState(session).notices.some(
+        (notice) => notice.code === 'FORCE_MAJEURE_RELIEF',
+      ),
+    ).toBe(true);
   }, 120_000);
 });

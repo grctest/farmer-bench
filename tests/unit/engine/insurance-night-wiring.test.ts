@@ -265,7 +265,21 @@ describe('insurance appeal with the 60-day window', () => {
 describe('non-crop asset-policy registry and Night postings', () => {
   test('enrolls a policy on the additive applications seam', async () => {
     const run = await createRun({ seed: 'noncrop-enroll' });
-    const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
+    const withBuilding: FarmState = {
+      ...run.state,
+      structures: [
+        ...(run.state.structures ?? []),
+        {
+          id: 'BLDG-1',
+          name: 'Insured building',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 1_000_000,
+        },
+      ],
+    };
+    const enrolled = invokeInsurance(withBuilding, 'enroll_non_crop_policy', {
       policyId: 'BLDG-1',
       sumInsuredCents: 1_000_000,
       rate: 0.05,
@@ -285,7 +299,21 @@ describe('non-crop asset-policy registry and Night postings', () => {
 
   test('Night posts the premium on the renewal day only', async () => {
     const run = await createRun({ seed: 'noncrop-premium' });
-    const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
+    const withBuilding: FarmState = {
+      ...run.state,
+      structures: [
+        ...(run.state.structures ?? []),
+        {
+          id: 'BLDG-2',
+          name: 'Insured building',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 1_000_000,
+        },
+      ],
+    };
+    const enrolled = invokeInsurance(withBuilding, 'enroll_non_crop_policy', {
       policyId: 'BLDG-2',
       sumInsuredCents: 1_000_000,
       rate: 0.05,
@@ -294,6 +322,10 @@ describe('non-crop asset-policy registry and Night postings', () => {
       carriedCents: 1_000_000,
       requiredCents: 800_000,
     });
+    expect((enrolled.data as { rate: number }).rate).toBe(0.015);
+    expect(
+      (enrolled.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toContain('rate');
     const insuranceBefore = accountBalanceCents(
       enrolled.state.ledger,
       'insurance',
@@ -304,7 +336,7 @@ describe('non-crop asset-policy registry and Night postings', () => {
     );
     const due = nightTick(enrolled.state, 200);
     expect(accountBalanceCents(due.ledger, 'insurance')).toBe(
-      insuranceBefore + 50_000,
+      insuranceBefore + 15_000,
     );
     expect(
       due.notices.some((notice) => notice.code === 'NON_CROP_PREMIUM_DUE'),
@@ -312,25 +344,16 @@ describe('non-crop asset-policy registry and Night postings', () => {
     // Exactly once per year.
     const again = nightTick(due, 200);
     expect(accountBalanceCents(again.ledger, 'insurance')).toBe(
-      insuranceBefore + 50_000,
+      insuranceBefore + 15_000,
     );
   });
 
   test('claims pay inside the 30-day window and deny when lapsed', async () => {
     const run = await createRun({ seed: 'noncrop-claim' });
-    const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
-      policyId: 'BLDG-3',
-      sumInsuredCents: 1_000_000,
-      rate: 0.05,
-      renewalDay: 100,
-      deductibleCents: 10_000,
-      carriedCents: 800_000,
-      requiredCents: 800_000,
-    });
-    const insuredState: FarmState = {
-      ...enrolled.state,
+    const withBuilding: FarmState = {
+      ...run.state,
       structures: [
-        ...(enrolled.state.structures ?? []),
+        ...(run.state.structures ?? []),
         {
           id: 'BLDG-3',
           name: 'Insured building',
@@ -341,6 +364,17 @@ describe('non-crop asset-policy registry and Night postings', () => {
         },
       ],
     };
+    const enrolled = invokeInsurance(withBuilding, 'enroll_non_crop_policy', {
+      policyId: 'BLDG-3',
+      sumInsuredCents: 1_000_000,
+      rate: 0.05,
+      renewalDay: 100,
+      deductibleCents: 10_000,
+      carriedCents: 800_000,
+      requiredCents: 800_000,
+    });
+    expect(enrolled.code).toBe('OK');
+    const insuredState = enrolled.state;
     // Active on day 100 (renewal day): full coinsurance, minus deductible.
     const paidState: FarmState = {
       ...insuredState,

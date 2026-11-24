@@ -59,6 +59,10 @@ import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
+import {
+  plantingFrostStandFails,
+  plantingWindowsForCrop,
+} from './work-order-planning.ts';
 
 /**
  * Seed is charged only when the persisted order actually holds a slot. A
@@ -746,8 +750,7 @@ export function createPlantingWorkOrder(
     timingSlope !== null && Number.isFinite(soilTempC)
       ? germinationFactor(soilTempC, coldGerminationMinC, 1)
       : 1;
-  const isRootCrop = crop.id === 'potato' || crop.id === 'sugar_beet';
-  if (predictedSeedQuality <= 0 && isRootCrop) {
+  if (predictedSeedQuality <= 0) {
     return {
       state,
       code: 'COLD_SEEDBED_ZERO_YIELD',
@@ -757,6 +760,7 @@ export function createPlantingWorkOrder(
         soilTempC,
         minGerminationTempC: coldGerminationMinC,
         predictedSeedQuality,
+        enablingTool: 'plant_field',
         advice: `wait for soil temperature of at least ${coldGerminationMinC.toFixed(1)}C`,
       },
     };
@@ -821,11 +825,29 @@ export function createPlantingWorkOrder(
     };
   }
   warnings.push(...frostGate.warnings);
+  const plantEffect: WorkOrderEffectData = {
+    ...effectData,
+    seedQuality: predictedSeedQuality,
+    intendedPlantingDay: state.clock.day,
+    ...(frostGate.gated
+      ? {
+          failedStandRisk: frostGate.failedStandRisk,
+          frostStandFailed: plantingFrostStandFails({
+            seed:
+              typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            fieldId,
+            failedStandRisk: frostGate.failedStandRisk,
+          }),
+        }
+      : {}),
+  } as WorkOrderEffectData;
   const proposed = createOperationWorkOrder(
     flagged,
     'plant',
     { ...input, fieldId },
-    effectData,
+    plantEffect,
   );
   // Transactional: a rejected proposal must not leak the violation records
   // staged in `flagged`; only the success path below keeps them.
@@ -927,6 +949,7 @@ export function createPlantingWorkOrder(
       protectedBufferC: bufferC,
       effectiveForecastMinC,
       predictedSeedQuality,
+      plantingWindow: plantingWindowsForCrop(crop.id),
       settlementRisk:
         predictedSeedQuality < 0.8
           ? {
@@ -1126,7 +1149,8 @@ function createZonedPlantingWorkOrder(
       : {}),
     ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
-  };
+    intendedPlantingDay: state.clock.day,
+  } as WorkOrderEffectData;
   const proposed = createOperationWorkOrder(
     state,
     'plant',

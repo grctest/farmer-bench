@@ -23,7 +23,19 @@ export interface CropPlan {
   readonly expectedPriceCentsPerBu: number;
   readonly tillageSystem?: string;
   readonly notes?: string;
+  /** Monotonic revision within a field and year; absent on the first filing. */
+  readonly revision?: number;
+  /** Id of the plan this revision replaces. */
+  readonly supersedes?: string;
 }
+
+/** Caller-supplied crop plan fields with an optional re-baseline flag. */
+export type CropPlanInput = Omit<
+  CropPlan,
+  'id' | 'yearIndex' | 'revision' | 'supersedes'
+> & {
+  readonly amend?: boolean;
+};
 
 /** Bounded plan collection on extended state. */
 export interface CropPlanState {
@@ -123,10 +135,42 @@ export function cropPlanBudget(
   };
 }
 
+/** Transparent plan-versus-reference readout for an agent-authored plan. */
+export interface CropPlanVarianceReadout {
+  readonly planId: string;
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly revision: number;
+  readonly supersedes: string | null;
+  readonly costCentsPerAcre: number;
+  readonly expectedMarginCents: number;
+  readonly priceVsReferencePct: number | null;
+  readonly yieldVsReferencePct: number | null;
+}
+
+/** Reads a crop plan's budget and reference variances without hidden state. */
+export function cropPlanVarianceReadout(
+  plan: CropPlan,
+  reference?: CropPlanReference,
+): CropPlanVarianceReadout {
+  const budget = cropPlanBudget(plan, reference);
+  return {
+    planId: plan.id,
+    fieldId: plan.fieldId,
+    cropId: plan.cropId,
+    revision: plan.revision ?? 0,
+    supersedes: plan.supersedes ?? null,
+    costCentsPerAcre: budget.costCentsPerAcre,
+    expectedMarginCents: budget.expectedMarginCents,
+    priceVsReferencePct: budget.priceVsReferencePct ?? null,
+    yieldVsReferencePct: budget.yieldVsReferencePct ?? null,
+  };
+}
+
 /** Validates and records one crop plan against a real field. */
 export function recordCropPlan(
   state: FarmState,
-  plan: Omit<CropPlan, 'id' | 'yearIndex'>,
+  plan: CropPlanInput,
   clock: SimClock,
 ):
   | { readonly ok: true; readonly state: FarmState; readonly plan: CropPlan }
@@ -153,19 +197,37 @@ export function recordCropPlan(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const plans = state.extendedSystems?.cropPlans?.plans ?? [];
-  const retained = plans.filter(
-    (prior) =>
-      prior.fieldId !== plan.fieldId || prior.yearIndex !== clock.yearIndex,
+  const prior = plans.find(
+    (candidate) =>
+      candidate.fieldId === plan.fieldId &&
+      candidate.yearIndex === clock.yearIndex,
   );
+  if (plan.amend === true && prior === undefined) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const retained = plans.filter((candidate) => candidate !== prior);
   if (retained.length >= MAX_CROP_PLANS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const recorded: CropPlan = {
-    ...plan,
+    fieldId: plan.fieldId,
+    cropId: plan.cropId,
+    plannedAcres: plan.plannedAcres,
+    targetYieldBuPerAcre: plan.targetYieldBuPerAcre,
+    seedCostCentsPerAcre: plan.seedCostCentsPerAcre,
+    fertilizerCostCentsPerAcre: plan.fertilizerCostCentsPerAcre,
+    chemicalCostCentsPerAcre: plan.chemicalCostCentsPerAcre,
+    expectedPriceCentsPerBu: plan.expectedPriceCentsPerBu,
     id: `CROPPLAN-${clock.yearIndex}-${plans.length + 1}`,
     yearIndex: clock.yearIndex,
     tillageSystem: field.tillageSystem ?? 'conventional',
     ...(plan.notes === undefined ? {} : { notes: plan.notes.slice(0, 500) }),
+    ...(prior === undefined
+      ? {}
+      : {
+          revision: (prior.revision ?? 0) + 1,
+          supersedes: prior.id,
+        }),
   };
   return {
     ok: true,
@@ -188,5 +250,11 @@ export function latestCropPlan(
   const plans = (state.extendedSystems?.cropPlans?.plans ?? []).filter(
     (plan) => plan.fieldId === fieldId,
   );
-  return plans[plans.length - 1];
+  return plans.reduce<CropPlan | undefined>(
+    (latest, plan) =>
+      latest === undefined || (plan.revision ?? 0) > (latest.revision ?? 0)
+        ? plan
+        : latest,
+    undefined,
+  );
 }

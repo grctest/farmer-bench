@@ -1,0 +1,329 @@
+import { runDayFromJanDayOfYear } from '../core/calendar.ts';
+import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { fallNitrogenAssessment } from '../engine/nutrient-recommendations.ts';
+import type { NitrogenForm, SplitNStage } from '../engine/nutrient-timing.ts';
+import type { DeadlineObservation } from '../engine/observe.ts';
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  CALIBRATED_PLANTING_WINDOWS,
+  calibratedPlantingCropForCrop,
+  FINAL_PLANTING_DAYS,
+  PLANTING_SLOPES,
+  type PlantingPenaltyTier,
+  type TimingCropId,
+} from '../engine/timing-curves.ts';
+import { asRecord, type ToolInvocationResult } from './registry-types.ts';
+import type { ZoneSprayLegalContext } from './work-order-label-checks.ts';
+
+/** Split-N staging notes derived from completed order history on a field. */
+export function splitNStagingNotes(
+  state: FarmState,
+  fieldId: string,
+  growthStageAtApplication: SplitNStage | undefined,
+): {
+  readonly warnings: readonly string[];
+  readonly splitNote: string | undefined;
+} {
+  const priorStages = state.workOrders
+    .filter(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        order.effectData?.kind === 'fertilize_soil' &&
+        order.effectData.growthStageAtApplication !== undefined,
+    )
+    .map(
+      (order) =>
+        (order.effectData as { growthStageAtApplication?: SplitNStage })
+          .growthStageAtApplication as SplitNStage,
+    );
+  const warnings: string[] = [];
+  if (growthStageAtApplication !== undefined && priorStages.length > 0) {
+    const distinct = new Set([...priorStages, growthStageAtApplication]);
+    if (distinct.size < 2) {
+      warnings.push('same_stage_split:second_layer_discounted');
+    } else {
+      return {
+        warnings,
+        splitNote: 'genuine_split:second_layer_counts_fully',
+      };
+    }
+  } else if (growthStageAtApplication === undefined && priorStages.length > 0) {
+    warnings.push('single_pass_upfront:leaching_before_peak_demand');
+  }
+  return { warnings, splitNote: undefined };
+}
+
+/** Records a metered mixing-pad spill as a bounded waste record. */
+export function recordFertilizerSpill(
+  state: FarmState,
+  input: {
+    readonly spillKg: number | null;
+    readonly productId: string;
+    readonly fieldId: string;
+    readonly contained: boolean;
+  },
+): { readonly state: FarmState; readonly spill: unknown } {
+  const priorSpills = state.extendedSystems?.waste?.spills ?? [];
+  const record =
+    input.spillKg === null
+      ? null
+      : {
+          id: `SP-${String(priorSpills.length + 1).padStart(4, '0')}`,
+          material: `fertilizer:${input.productId}`,
+          quantity: input.spillKg,
+          unit: 'kg',
+          fieldId: input.fieldId,
+          recordedAt: { ...state.clock },
+          ...(input.contained ? { containedAt: { ...state.clock } } : {}),
+          reportingThresholdStatus: 'unconfigured' as const,
+        };
+  if (record === null) return { state, spill: null };
+  const waste = state.extendedSystems?.waste;
+  return {
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        waste: { ...waste, spills: [...priorSpills, record] },
+      },
+    },
+    spill: record,
+  };
+}
+
+/** Annotates a crop-work result with the persisted order's lifecycle state. */
+export function withActivationView(
+  result: ToolInvocationResult,
+  state: FarmState,
+  orderId: string,
+  enablingTool?: string,
+): ToolInvocationResult {
+  const order = state.workOrders.find((candidate) => candidate.id === orderId);
+  return {
+    ...result,
+    data: {
+      ...asRecord(result.data),
+      workOrderId: orderId,
+      workOrderStatus: order?.status ?? 'unknown',
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+    },
+  };
+}
+
+export const PLANTING_FROST_STREAM = 'planting.frost' as RNGStream;
+
+export interface PlantingWindowView {
+  readonly cropId: string;
+  readonly optimalStartRunDay: number;
+  readonly optimalEndRunDay: number;
+  readonly minSoilTempC: number;
+  readonly finalPlantingRunDay: number | null;
+  readonly lateTiers: readonly {
+    readonly startRunDay: number;
+    readonly endRunDay: number | null;
+    readonly lossPerDay: number;
+  }[];
+}
+
+function tierToRunDay(
+  tier: PlantingPenaltyTier,
+): PlantingWindowView['lateTiers'][number] {
+  return {
+    startRunDay: runDayFromJanDayOfYear(tier.startDay),
+    ...(tier.endDay === null
+      ? { endRunDay: null }
+      : { endRunDay: runDayFromJanDayOfYear(tier.endDay) }),
+    lossPerDay: tier.lossPerDay,
+  };
+}
+
+/** Canonical planting window in March-based run days, or null when unpublished. */
+export function plantingWindowsForCrop(
+  cropId: string,
+): PlantingWindowView | null {
+  const calibrated = calibratedPlantingCropForCrop(cropId);
+  let optimalStartDay: number;
+  let optimalEndDay: number;
+  let minSoilTempC: number;
+  let lateTiers: readonly PlantingPenaltyTier[];
+  if (calibrated !== null) {
+    const window = CALIBRATED_PLANTING_WINDOWS[calibrated];
+    optimalStartDay = window.optimalStartDay;
+    optimalEndDay = window.optimalEndDay;
+    minSoilTempC = window.minSoilTempC;
+    lateTiers = window.lateTiers;
+  } else {
+    const slope = PLANTING_SLOPES[cropId as TimingCropId];
+    if (slope === undefined) return null;
+    optimalStartDay = slope.optimalDay;
+    optimalEndDay = slope.optimalDay;
+    minSoilTempC = slope.minSoilTempC;
+    lateTiers = [
+      {
+        startDay: slope.optimalDay + 1,
+        endDay: null,
+        lossPerDay: slope.lossPerDayLate,
+      },
+    ];
+  }
+  const finalJanDay = FINAL_PLANTING_DAYS[cropId];
+  return {
+    cropId,
+    optimalStartRunDay: runDayFromJanDayOfYear(optimalStartDay),
+    optimalEndRunDay: runDayFromJanDayOfYear(optimalEndDay),
+    minSoilTempC,
+    ...(finalJanDay === undefined
+      ? { finalPlantingRunDay: null }
+      : { finalPlantingRunDay: runDayFromJanDayOfYear(finalJanDay) }),
+    lateTiers: lateTiers.map(tierToRunDay),
+  };
+}
+
+function cropIdsForField(
+  field: FarmState['fields'][number],
+): readonly string[] {
+  const fromZones = (field.zones ?? []).flatMap((zone) =>
+    'cropId' in zone && typeof zone.cropId === 'string' ? [zone.cropId] : [],
+  );
+  const history = field.fieldHistory ?? [];
+  const fromHistory =
+    history.length > 0 ? [history[history.length - 1]?.cropId ?? ''] : [];
+  return [
+    ...new Set([...fromZones, ...fromHistory].filter((id) => id.length > 0)),
+  ];
+}
+
+/** Planting-window deadlines for unplanted fields, actionable with plant_field. */
+export function plantingWindowDeadlines(
+  state: FarmState,
+): DeadlineObservation[] {
+  const deadlines: DeadlineObservation[] = [];
+  const pendingFields = new Set(
+    state.workOrders
+      .filter(
+        (order) =>
+          order.effectData !== undefined &&
+          !['complete', 'cancelled', 'failed'].includes(order.status),
+      )
+      .map((order) => order.fieldId),
+  );
+  for (const field of state.fields) {
+    if (field.cropStand !== undefined || pendingFields.has(field.id)) continue;
+    for (const cropId of cropIdsForField(field)) {
+      const window = plantingWindowsForCrop(cropId);
+      if (window === null || window.finalPlantingRunDay === null) continue;
+      deadlines.push({
+        id: `planting_window:${field.id}:${cropId}`,
+        kind: 'planting_window',
+        dueYearIndex: state.clock.yearIndex,
+        dueDay: window.finalPlantingRunDay,
+        daysUntil: window.finalPlantingRunDay - state.clock.day,
+        amountCents: null,
+        enablingTool: 'plant_field',
+      });
+    }
+  }
+  return deadlines.sort((left, right) => left.dueDay - right.dueDay);
+}
+
+/** Seeded frost-override stand failure, isolated on the planting.frost stream. */
+export function plantingFrostStandFails(input: {
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly fieldId: string;
+  readonly failedStandRisk: number;
+}): boolean {
+  const risk = Math.max(0, Math.min(1, input.failedStandRisk));
+  if (!(risk > 0)) return false;
+  const phase = rngPhaseCoordinate(
+    input.yearIndex,
+    'planting.frost',
+    'field',
+    input.fieldId,
+  );
+  return uniform(input.seed, PLANTING_FROST_STREAM, input.day, phase, 0) < risk;
+}
+
+export interface FallNitrogenOrderCheck {
+  readonly allowed: boolean;
+  readonly retentionFactor: number;
+  readonly warnings: readonly string[];
+  readonly code: string | null;
+  readonly form: NitrogenForm;
+}
+
+const NITROGEN_FORMS: readonly NitrogenForm[] = [
+  'anhydrous',
+  'urea',
+  'uan',
+  'manure',
+];
+
+/** Fall-N gating and wet-spring retention from caller timing inputs. */
+export function fallNitrogenOrderCheck(input: {
+  readonly productId: string;
+  readonly rateLbPerAcre: number;
+  readonly applicationDay: number;
+  readonly soilTempC: number;
+  readonly form?: string;
+  readonly inhibitorUsed?: boolean;
+  readonly springPrecipMm?: number;
+}): FallNitrogenOrderCheck | null {
+  if (
+    input.productId !== 'fertilizer-n' ||
+    (input.form === undefined &&
+      input.inhibitorUsed === undefined &&
+      input.springPrecipMm === undefined)
+  ) {
+    return null;
+  }
+  const form =
+    input.form !== undefined &&
+    NITROGEN_FORMS.includes(input.form as NitrogenForm)
+      ? (input.form as NitrogenForm)
+      : 'urea';
+  const assessment = fallNitrogenAssessment({
+    form,
+    rateLbNPerAcre: input.rateLbPerAcre,
+    applicationDay: input.applicationDay,
+    soilTempC: input.soilTempC,
+    inhibitorUsed: input.inhibitorUsed === true,
+    springPrecipMm: input.springPrecipMm ?? 0,
+  });
+  return {
+    ...assessment,
+    code: assessment.allowed ? null : 'FALL_N_GATED',
+    form,
+  };
+}
+
+/** Spray label context with bufferM accepted as a distanceToSensitiveM alias. */
+export function sprayLegalContextWithBuffer(
+  input: Record<string, unknown>,
+): ZoneSprayLegalContext {
+  const harvestDay = input['harvestDay'] ?? input['harvest_day'];
+  const hoursSinceApplication =
+    input['hoursSinceApplication'] ?? input['hours_since_application'];
+  const plantBackElapsedDays =
+    input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
+  const distanceRaw =
+    input['distanceToSensitiveM'] ??
+    input['distance_to_sensitive_m'] ??
+    input['bufferM'] ??
+    input['buffer_m'] ??
+    input['buffer'];
+  return {
+    ...(typeof harvestDay === 'number' ? { harvestDay } : {}),
+    ...(typeof hoursSinceApplication === 'number'
+      ? { hoursSinceApplication }
+      : {}),
+    ...(typeof plantBackElapsedDays === 'number'
+      ? { plantBackElapsedDays }
+      : {}),
+    ...(typeof distanceRaw === 'number'
+      ? { distanceToSensitiveM: distanceRaw }
+      : {}),
+  };
+}

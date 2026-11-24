@@ -128,8 +128,9 @@ describe('within-day memory scratchpad', () => {
     await invokeTool(session, 'end_phase');
     await invokeTool(session, 'end_phase', { reflect: true });
     await invokeTool(session, 'get_memory');
-    await invokeTool(session, 'get_memory');
-    const exhausted = await invokeTool(session, 'get_memory');
+    await invokeTool(session, 'reflect');
+    await invokeTool(session, 'reflect');
+    const exhausted = await invokeTool(session, 'reflect');
 
     expect(exhausted.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',

@@ -8,8 +8,37 @@ export {
   springFrostRestrictionsActive,
 } from './calibrated-livestock.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
+import {
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_BULK_DISCOUNT_TIERS,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  fuelBulkDiscountRate,
+  fuelDeliveryCostCents,
+} from './fuel-pricing.ts';
+
+export {
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_BULK_DISCOUNT_TIERS,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  fuelBulkDiscountRate,
+  fuelDeliveryCostCents,
+};
+
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import type { MachineState } from './state/types.ts';
+import {
+  commodityReferenceMovePct,
+  macroAdjustedUnitPriceCents,
+} from './input-market.ts';
+import type {
+  FarmState,
+  MachineState,
+  SupplyShockState,
+} from './state/types.ts';
+import {
+  activeSupplyShocks,
+  supplyShockPriceMultiplier,
+} from './supply-shocks.ts';
 import { appraisalResaleCents } from './transaction-friction.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 
@@ -155,10 +184,8 @@ export function applyMachineWear(
   const engineHours =
     machine.engineHours === null ? hours : machine.engineHours + hours;
   return {
-    ...machine,
+    ...withRecomputedResale(machine, condition),
     engineHours,
-    condition,
-    resaleValueCents: resaleValueAtCondition(machine, condition),
     ...(weatherMultiplier > 1
       ? {
           mudWorkHours:
@@ -219,13 +246,8 @@ export function repairMachine(
   conditionGain: number,
   costCents: number,
 ): { machine: MachineState; costCents: number } {
-  const condition = Math.min(100, machine.condition + conditionGain);
   return {
-    machine: {
-      ...machine,
-      condition,
-      resaleValueCents: resaleValueAtCondition(machine, condition),
-    },
+    machine: withRecomputedResale(machine, machine.condition + conditionGain),
     costCents: Math.max(0, Math.round(costCents)),
   };
 }
@@ -253,6 +275,24 @@ export function resaleValueAtCondition(
         100,
     ),
   );
+}
+
+/**
+ * Canonical condition-write site: stamp a machine's condition and recompute its
+ * resale from the stable full-condition basis in the same write. Every caller
+ * that changes condition (wear, repair, shop jobs, event damage, calibration)
+ * routes through here so a value can never be left stale at the old condition.
+ */
+export function withRecomputedResale(
+  machine: MachineState,
+  condition: number,
+): MachineState {
+  const bounded = Math.max(0, Math.min(100, condition));
+  return {
+    ...machine,
+    condition: bounded,
+    resaleValueCents: resaleValueAtCondition(machine, bounded),
+  };
 }
 
 /** Refuels a tank without exceeding capacity. */
@@ -703,34 +743,49 @@ export function machineWeightFuelUpliftPct(input: {
   );
 }
 
-/* ---------------- fuel bulk tiers ----------------------------- */
-
-/** Bulk discount tiers for yard diesel deliveries (litres → rate). */
-export const FUEL_BULK_DISCOUNT_TIERS = [
-  { minLitres: 1000, discountRate: 0.05 },
-  { minLitres: 500, discountRate: 0.02 },
-] as const;
-
-// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
-/** Discount rate (0..1) for a yard diesel delivery of the given size. */
-export function fuelBulkDiscountRate(litres: number): number {
-  if (!Number.isFinite(litres) || litres < 0) {
-    throw new RangeError('delivery litres must be finite and non-negative');
-  }
-  for (const tier of FUEL_BULK_DISCOUNT_TIERS) {
-    if (litres >= tier.minLitres) return tier.discountRate;
-  }
-  return 0;
+/**
+ * Work-order fuel posting: one expense account (`fuel`) debited at the
+ * marginal delivered price, with the matching credit to the diesel inventory
+ * asset instead of a second cash/expense track.
+ */
+export function fuelConsumptionPosting(
+  burnLitres: number,
+  dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
+): {
+  readonly fuelCents: number;
+  readonly entries: readonly {
+    readonly accountId: string;
+    readonly direction: 'debit' | 'credit';
+    readonly amountCents: number;
+  }[];
+} {
+  const fuelCents = Math.max(
+    1,
+    Math.round(
+      burnLitres * deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
+    ),
+  );
+  return {
+    fuelCents,
+    entries: [
+      { accountId: 'fuel', direction: 'debit', amountCents: fuelCents },
+      { accountId: 'inventory', direction: 'credit', amountCents: fuelCents },
+    ],
+  };
 }
 
-/** Delivered-diesel cost in cents for a yard order after the bulk tier. */
-export function fuelDeliveryCostCents(litres: number): number {
-  if (!Number.isSafeInteger(litres) || litres < 0) {
-    throw new RangeError('delivery litres must be a non-negative safe integer');
+/** Effective delivered price per litre after the bulk tier. */
+export function deliveredFuelPriceCentsPerL(
+  litres: number,
+  dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
+): number {
+  if (!Number.isFinite(litres) || litres < 0) {
+    throw new RangeError('litres must be finite and non-negative');
   }
-  const gross =
-    litres * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L);
-  return gross - Math.round(gross * fuelBulkDiscountRate(litres));
+  return (
+    (dieselCentsPerL + FUEL_DELIVERY_FEE_CENTS_PER_L) *
+    (1 - fuelBulkDiscountRate(litres))
+  );
 }
 
 /* ---------------- fuel as logistics ----------------------------- */
@@ -738,15 +793,124 @@ export function fuelDeliveryCostCents(litres: number): number {
 /** Yard diesel tank capacity in litres. */
 export const YARD_TANK_CAPACITY_L = 2000;
 
-/** Delivered-diesel price and fee components (cents per litre). */
-export const DIESEL_PRICE_CENTS_PER_L = 120;
-/** Shared fuel delivery fee cents per l constant used across machinery calculations. */
-export const FUEL_DELIVERY_FEE_CENTS_PER_L = 15;
 /** Shared elevator pump premium cents per l constant used across machinery calculations. */
 export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
 
-/** Machine tanks stay usable below 5 L: the pickup cannot reach the dregs. */
+/** Machine tanks keep 5 L as an unreachable pickup reserve floor. */
 export const FUEL_TANK_RESERVE_L = 5;
+
+/** Catalog shape the shared diesel quoter reads (a published product row). */
+export interface DieselCatalogQuote {
+  readonly base_price?: { readonly amount_cents: number } | null;
+  readonly price_index?: string | null;
+}
+
+/** Inputs to the one shared catalog/shock/macro diesel quote. */
+export interface DieselQuoteInput {
+  /** Catalog diesel product; the published 120c/L fallback applies when absent. */
+  readonly catalogProduct?: DieselCatalogQuote | null | undefined;
+  readonly supplyShocks?: SupplyShockState | undefined;
+  readonly market?: FarmState['market'] | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly productId?: string | undefined;
+}
+
+/**
+ * The single diesel quote shared by input orders and yard-fuel/refuel paths:
+ * catalog base when published (120c/L otherwise), then the fuel/supply-shock
+ * price multiplier and the same macro coupling `placeInputOrder` applies.
+ */
+export function dieselQuoteCentsPerL(input: DieselQuoteInput): number {
+  const catalogCents = input.catalogProduct?.base_price?.amount_cents;
+  const base =
+    typeof catalogCents === 'number' &&
+    Number.isFinite(catalogCents) &&
+    catalogCents > 0
+      ? catalogCents
+      : DIESEL_PRICE_CENTS_PER_L;
+  const active = activeSupplyShocks(input.supplyShocks?.records, {
+    yearIndex: input.yearIndex,
+    day: input.day,
+  });
+  const multiplier = supplyShockPriceMultiplier(
+    active,
+    'fuel',
+    input.productId ?? 'diesel',
+  );
+  const shocked = Math.max(1, Math.round(base * multiplier));
+  const market = input.market;
+  const commodityMove =
+    market === undefined
+      ? 0
+      : commodityReferenceMovePct(
+          market.pricesCents['corn'] ?? 0,
+          market.priceProfiles?.['corn']?.basePriceCents ?? 0,
+        );
+  return macroAdjustedUnitPriceCents(
+    shocked,
+    input.catalogProduct?.price_index ?? 'diesel',
+    commodityMove,
+  );
+}
+
+/** Notice code published when a machine tank is at or below its reserve. */
+export const FUEL_RESERVE_LOW_ALERT_CODE = 'FUEL_RESERVE_LOW';
+
+/** Bounded readout of a machine tank's reserve position for observations. */
+export interface LowFuelReserveObservation {
+  readonly fuelTankL: number;
+  readonly reserveL: number;
+  readonly usableL: number;
+  readonly lowReserve: boolean;
+  readonly alertCode: typeof FUEL_RESERVE_LOW_ALERT_CODE | null;
+}
+
+/** Named observation/alert helper: tank litres above the reserve floor. */
+export function lowFuelReserveObservation(
+  machine: Pick<MachineState, 'fuelTankL'>,
+): LowFuelReserveObservation {
+  const fuelTankL = Math.max(0, machine.fuelTankL ?? 0);
+  const usableL = Math.max(
+    0,
+    Math.round((fuelTankL - FUEL_TANK_RESERVE_L) * 100) / 100,
+  );
+  const lowReserve = usableL <= 0;
+  return {
+    fuelTankL,
+    reserveL: FUEL_TANK_RESERVE_L,
+    usableL,
+    lowReserve,
+    alertCode: lowReserve ? FUEL_RESERVE_LOW_ALERT_CODE : null,
+  };
+}
+
+/**
+ * Draws work-phase burn from above the reserve floor. The tank never falls
+ * below FUEL_TANK_RESERVE_L; a burn the usable litres cannot cover stalls the
+ * order after consuming everything above the floor.
+ */
+export function fuelBurnAgainstReserve(
+  currentLitres: number,
+  burnL: number,
+): {
+  readonly appliedBurnL: number;
+  readonly tankAfterL: number;
+  readonly dry: boolean;
+  readonly lowReserve: boolean;
+} {
+  const before = Math.max(0, currentLitres);
+  const requested = Math.max(0, burnL);
+  const usable = Math.max(0, before - FUEL_TANK_RESERVE_L);
+  const appliedBurnL = Math.min(requested, usable);
+  const tankAfterL = Math.round((before - appliedBurnL) * 100) / 100;
+  return {
+    appliedBurnL,
+    tankAfterL,
+    dry: requested > usable + 1e-9,
+    lowReserve: lowFuelReserveObservation({ fuelTankL: tankAfterL }).lowReserve,
+  };
+}
 
 /**
  * Freezing-season predicate. With a temperature reading the weather drives the

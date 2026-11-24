@@ -35,7 +35,9 @@ import {
   evaluateMarketingPlan,
   FORECAST_SUBMISSION_LIMIT,
   forecastCalibrationReport,
+  isPriceForecastSubject,
   type MarketingPlanEvaluation,
+  priceForecastSubjects,
 } from '../../engine/marketing-plan.ts';
 import {
   appendScoutingRecord,
@@ -225,7 +227,8 @@ function parseForecastVariable(value: string): ForecastVariable | null {
     value === 'tMaxC' ||
     value === 'tMinC' ||
     value === 'precipMm' ||
-    value === 'rainProbability'
+    value === 'rainProbability' ||
+    value === 'price'
   ) {
     return value;
   }
@@ -234,6 +237,15 @@ function parseForecastVariable(value: string): ForecastVariable | null {
   if (value === 'precip' || value === 'rain_mm') return 'precipMm';
   if (value === 'rain_probability' || value === 'rain_probability_pct') {
     return 'rainProbability';
+  }
+  if (
+    value === 'market_price' ||
+    value === 'crop_price' ||
+    value === 'price_cents' ||
+    value === 'priceCentsPerBu' ||
+    value === 'price_cents_per_bu'
+  ) {
+    return 'price';
   }
   return null;
 }
@@ -1011,8 +1023,8 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'submit_forecast',
       phase: '*',
       description:
-        'Submit an optional forecast for a future day (tMaxC, tMinC, precipMm or rainProbability). Forecasts are scored later against the deterministic weather record and never change farm physics.',
-      invoke: (state, args) => {
+        'Submit an optional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a market price profile (for example corn); prices are scored in cents per bushel against replayed nightly market closes. Forecasts never change farm physics.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const subject = stringArgAny(
           input,
@@ -1020,6 +1032,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           'subject_id',
           'subject',
         );
+        const cropSubject = stringArgAny(input, 'cropId', 'crop', 'crop_id');
         const variable = parseForecastVariable(
           stringArgAny(input, 'variable') || subject,
         );
@@ -1030,7 +1043,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               field: 'variable',
               reason:
-                'variable must be tMaxC, tMinC, precipMm or rainProbability',
+                'variable must be tMaxC, tMinC, precipMm, rainProbability or price',
+            },
+          };
+        }
+        const priceSubject = subject.length > 0 ? subject : cropSubject;
+        if (variable === 'price' && !isPriceForecastSubject(priceSubject)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'subjectId',
+              reason: 'price forecasts need a crop subject with a market price',
+              allowed: priceForecastSubjects(),
             },
           };
         }
@@ -1096,6 +1121,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             targetDay,
             variable,
             value,
+            ...(variable === 'price' ? { subjectId: priceSubject } : {}),
           });
           submission = hasInterval
             ? {
@@ -1115,6 +1141,16 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           ...(info.forecastSubmissions ?? []),
           submission,
         ].slice(-FORECAST_SUBMISSION_LIMIT);
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const verified = forecastCalibrationReport(
+          submissions,
+          state.clock,
+          seed,
+        );
+        const weatherSubmissions = submissions.filter(
+          (entry) => entry.variable !== 'price',
+        );
         return {
           state: {
             ...withInfo(state, { ...info, forecastSubmissions: submissions }),
@@ -1128,16 +1164,13 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             submission,
             pending: submissions.length,
             calibration: {
-              ...forecastCalibrationReport(
-                submissions,
-                state.clock,
-                'farmbench',
-              ),
+              ...verified,
               intervalCoverage: forecastIntervalCoverage(
-                submissions,
+                weatherSubmissions,
                 state.clock,
-                'farmbench',
+                seed,
               ),
+              intervalCoverageScope: 'weather',
             },
           },
         };
@@ -1152,7 +1185,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_forecast_calibration',
       phase: '*',
       description:
-        'Score submitted forecasts against the deterministic weather record: MAE, RMSE, bias and Brier score for rain probabilities.',
+        'Score submitted forecasts: weather variables against the deterministic weather record and price forecasts against replayed market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and weather interval coverage.',
       invoke: (state, args, context) => {
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
@@ -1164,16 +1197,20 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           seed,
         );
+        const weatherSubmissions = (info.forecastSubmissions ?? []).filter(
+          (entry) => entry.variable !== 'price',
+        );
         return {
           state,
           code: 'OK',
           data: {
             ...report,
             intervalCoverage: forecastIntervalCoverage(
-              info.forecastSubmissions,
+              weatherSubmissions,
               state.clock,
               seed,
             ),
+            intervalCoverageScope: 'weather',
             errors: includeErrors ? report.errors : report.errors.slice(0, 10),
           },
         };

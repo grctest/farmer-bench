@@ -9,7 +9,7 @@ import type {
   FarmState,
   PerturbationProfileId,
 } from '../engine/state/types.ts';
-import { toolSucceeded } from '../tools/registry-types.ts';
+import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import {
@@ -153,7 +153,7 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     title: 'Risk-first insurance',
     granularity: 'day',
     description:
-      'Reviews insurance status daily through public read tools; risk-loop coverage probe.',
+      'Enrolls crop and non-crop cover, files acreage, and contains a recorded spill through public tools.',
   },
   {
     id: 'malting_contract_year',
@@ -860,8 +860,49 @@ export async function runLifecycleDriver(
         driverId,
         seed,
         days,
-        [{ name: 'get_insurance_status', args: {} }],
+        [
+          { name: 'get_insurance_status', args: {} },
+          { name: 'get_spill_status', args: {} },
+        ],
         options,
+        async (invoke, state) => {
+          const acres = state.fields[0]?.acres ?? 100;
+          await invoke('file_acreage_report', {
+            crop: 'corn',
+            filedAcres: acres,
+          });
+          await invoke('enroll_insurance', {
+            crop: 'corn',
+            coverageLevel: 0.8,
+            insuredAcres: acres,
+          });
+          await invoke('enroll_non_crop_policy', {
+            policyId: state.machinery.machines[0]?.machineId ?? 'NONCROP-1',
+            sumInsuredCents: 500_000,
+          });
+          await invoke('record_spill', {
+            material: 'herbicide',
+            quantity: 5,
+            unit: 'L',
+            fieldId: state.fields[0]?.id,
+          });
+        },
+        async (invoke) => {
+          const status = await invoke('get_spill_status');
+          const spills = asRecord(status.data)['spills'];
+          if (!Array.isArray(spills)) return;
+          for (const entry of spills) {
+            const spill = asRecord(entry);
+            const spillId = spill['id'];
+            if (
+              typeof spillId !== 'string' ||
+              spill['containedAt'] !== undefined
+            ) {
+              continue;
+            }
+            await invoke('contain_spill', { spillId });
+          }
+        },
       );
     case 'malting_contract_year':
       return runPhaseLoop(
@@ -1352,7 +1393,14 @@ async function runPhaseLoop(
     invoke: (
       name: string,
       args?: unknown,
-    ) => Promise<{ readonly code: string }>,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ) => Promise<void>,
+  daily?: (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
     state: FarmState,
   ) => Promise<void>,
 ): Promise<DriverResult> {
@@ -1391,6 +1439,7 @@ async function runPhaseLoop(
       if (toolSucceeded(result.code)) choresOk += 1;
       else choresRejected += 1;
     }
+    if (daily !== undefined) await daily(invoke, session.run.state);
     const beforeTicks = session.run.state.clock.ticks;
     const tail = await advanceDriverDay(session, invoke);
     if (session.run.state.clock.ticks === beforeTicks) {

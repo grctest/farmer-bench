@@ -17,6 +17,7 @@ import {
   ANIMAL_IDS_PER_OP_CAP,
   ensureIndividuals,
   parseAnimalScope,
+  writeHerdCalvingGenetics,
 } from '../../engine/livestock-cohorts.ts';
 import { clearHerdDisease } from '../../engine/livestock-disease.ts';
 import { REPRODUCTION_CURVES } from '../../engine/livestock-growth.ts';
@@ -47,6 +48,7 @@ import {
   applyRoutineProcedure,
   isRoutineProcedure,
   ROUTINE_PROCEDURES,
+  routineOperatorSkill,
 } from '../../engine/routine-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
@@ -276,10 +278,7 @@ function breedLivestock(
       },
     };
   }
-  // Readiness gate: only open females at/above the species age and
-  // condition floors settle. Herd-level age proxy is days since last
-  // birth; herds with no age on record assume maturity so legacy flows
-  // (no age tracked) keep working.
+  // Readiness gate: open females at species age/condition floors settle; no age on record assumes maturity.
   const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS['cow'];
   if (readinessWindow !== undefined) {
     const readinessAge = herd.daysSinceBirth ?? readinessWindow.minAgeDays;
@@ -676,10 +675,7 @@ function assistBirthLivestock(
       },
     };
   }
-  // Calving-jack-vs-vet-vs-section branch: the jack is cheap and fast; the
-  // vet is priced but safe; the section always saves the calf at surgical
-  // cost plus a longer dam recovery. Hard pulls on severe presentations
-  // lose the calf.
+  // Jack is cheap, vet is safe, section saves the calf at surgical cost; hard pulls lose severe cases.
   const method = stringArg(input, 'method') || 'jack';
   if (method !== 'jack' && method !== 'vet' && method !== 'section') {
     return {
@@ -959,10 +955,7 @@ function treatLivestock(
     (Number.isFinite(numberArg(input, 'weightKg', Number.NaN))
       ? numberArg(input, 'weightKg', 0)
       : undefined);
-  // Treatment precision: the wrong product for the wrong ewe is blocked;
-  // under-doses fail the cure; overdoses extend withdrawal. Weight
-  // estimates, route/duration compliance and the vet-script gate ride the
-  // same assessment while withdrawal still blocks the sale.
+  // Wrong product blocks, under-dose fails the cure, overdose extends withdrawal; sale stays gated.
   const precision = assessTreatmentPrecision({
     speciesId: herd.speciesId,
     product: product === '' ? 'antibiotic' : product,
@@ -1319,11 +1312,8 @@ function routineProcedureHusbandry(
     };
   }
   const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
-  const worker =
-    operatorId.length === 0
-      ? undefined
-      : state.labour?.workers.find((candidate) => candidate.id === operatorId);
-  const skill = numberArg(input, 'skill', worker?.skill ?? 1);
+  const skill = routineOperatorSkill(state, operatorId);
+  const ignoredArgs = input['skill'] === undefined ? [] : ['skill'];
   const result = applyRoutineProcedure(
     state,
     herd.id,
@@ -1331,9 +1321,21 @@ function routineProcedureHusbandry(
     skill,
     state.clock,
     context?.seed ?? 'farmbench',
+    operatorId,
   );
   if (!result.ok) {
-    return { state, code: result.code, data: { herdId: herd.id, action } };
+    return {
+      state,
+      code: result.code,
+      data: {
+        herdId: herd.id,
+        action,
+        ...(result.code === 'OPERATOR_NOT_QUALIFIED'
+          ? { enablingTool: 'manage_workforce' }
+          : {}),
+        ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+      },
+    };
   }
   return {
     state: result.state,
@@ -1341,6 +1343,7 @@ function routineProcedureHusbandry(
     data: {
       herdId: herd.id,
       action,
+      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       costCents: Math.max(
         1,
         Math.round(
@@ -1358,7 +1361,7 @@ function parturitionLivestock(
   _input: Record<string, unknown>,
   herd: HerdState,
   index: number,
-  _context: ToolInvocationContext | undefined,
+  context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
   const herdId = herd.id;
   const breeding = herd.breeding;
@@ -1418,6 +1421,9 @@ function parturitionLivestock(
     1,
     Math.round(REPRODUCTION_CURVES[herd.speciesId]?.litterSize ?? 1),
   );
+  const calvingGenetics = writeHerdCalvingGenetics(state, herd, litter, {
+    seed: context?.seed ?? 'farmbench',
+  });
   const colostrumReserveL = litter * COLOSTRUM_LITRES_PER_CALF;
   const birthed = recordHerdBirth(
     {
@@ -1443,12 +1449,22 @@ function parturitionLivestock(
     note: 'parturition completed',
   });
   return {
-    state: { ...state, livestock },
+    state: {
+      ...state,
+      livestock,
+      ...(calvingGenetics.genetics === undefined
+        ? {}
+        : { genetics: calvingGenetics.genetics }),
+    },
     code: 'OK',
     data: {
       herdId,
       calved: true,
       headGained: litter,
+      geneticsRecords: calvingGenetics.records.length,
+      ...(calvingGenetics.sireId === undefined
+        ? {}
+        : { sireId: calvingGenetics.sireId }),
       colostrumReserveL,
       colostrum: colostrumStatus(livestock[index] as HerdState, state.clock),
     },

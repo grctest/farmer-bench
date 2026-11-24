@@ -49,22 +49,10 @@ describe('domain rejection status mapping', () => {
       (candidate) => candidate.tool.name === 'enroll_non_crop_policy',
     );
     if (enrolled === undefined) throw new Error('missing enrollment tool');
-    const policy = enrolled.tool.invoke(
-      state,
-      {
-        policyId: 'NC-REJECT',
-        sumInsuredCents: 100,
-        rate: 0.05,
-        renewalDay: 365,
-        deductibleCents: 0,
-        carriedCents: 0,
-      },
-      undefined,
-    );
     const withAsset: FarmState = {
-      ...policy.state,
+      ...state,
       structures: [
-        ...(policy.state.structures ?? []),
+        ...(state.structures ?? []),
         {
           id: 'NC-REJECT',
           name: 'Insured structure',
@@ -75,8 +63,20 @@ describe('domain rejection status mapping', () => {
         },
       ],
     };
-    const denied = entry.tool.invoke(
+    const policy = enrolled.tool.invoke(
       withAsset,
+      {
+        policyId: 'NC-REJECT',
+        sumInsuredCents: 100,
+        rate: 0.05,
+        renewalDay: 365,
+        deductibleCents: 0,
+        carriedCents: 0,
+      },
+      undefined,
+    );
+    const denied = entry.tool.invoke(
+      policy.state,
       { policyId: 'NC-REJECT', lossCents: 100, lossDay: 1, reportedDay: 100 },
       undefined,
     );

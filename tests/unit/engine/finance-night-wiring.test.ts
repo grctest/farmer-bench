@@ -16,6 +16,7 @@ import {
   lienSaleGuard,
 } from '../../../src/farmbench/engine/lender.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
 import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 
 /** Runs one finance Night against a crafted clock. */
@@ -267,6 +268,7 @@ describe('tax underpayment penalty at Night', () => {
     const run = await createRun({ seed: 'underpayment-tool' });
     const withIncome = {
       ...run.state,
+      clock: { ...run.state.clock, day: TAX_FILING_WINDOW_START_DAY },
       ledger: postLedgerEntry(run.state.ledger, run.state.clock, 'crop sale', [
         {
           accountId: 'crop_sales',

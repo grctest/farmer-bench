@@ -392,10 +392,29 @@ export function pondingMmFromRunoff(
   return Math.max(0, Math.min(runoffMm, runoffMm - drainageMmPerDay));
 }
 
+/**
+ * Fraction of plant-available water at or above which a field is too wet to
+ * traffic. Shared by the gate and its reason so wetness is priced identically
+ * in both paths (CT-05).
+ */
+export const TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.95;
+
+/**
+ * Explicit standing-forage floor after cover grazing, in kg/ha. This is a
+ * mass-per-area residual, not the 8 cm sward height in `RESIDUAL_MIN_CM`;
+ * keeping it explicit avoids reading a centimetre constant as kilograms.
+ */
+export const COVER_FORAGE_MIN_KG_HA = 800;
+
 /** Returns a trafficability reason for the current soil state. */
 export function soilTrafficabilityReason(soil: SoilState): string {
   if (soil.temperatureC < 2) return 'frozen';
-  if (plantAvailableWaterFraction(soil) >= 0.95) return 'saturated';
+  if (
+    plantAvailableWaterFraction(soil) >=
+    TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION
+  ) {
+    return 'saturated';
+  }
   return 'trafficable';
 }
 
@@ -557,10 +576,10 @@ export function isTrafficable(soil: SoilState): boolean {
   if (soil.temperatureC < 2) {
     return false;
   }
-  const fraction =
-    (soil.waterMm - soil.wiltingPointMm) /
-    (soil.fieldCapacityMm - soil.wiltingPointMm);
-  return fraction < 0.95;
+  return (
+    plantAvailableWaterFraction(soil) <
+    TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION
+  );
 }
 
 // @lat: [[crops#Crops and soil#Nutrients and fertilizer]]

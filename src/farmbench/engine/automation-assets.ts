@@ -396,3 +396,111 @@ export function serviceAutomationAsset(
     },
   };
 }
+
+/** Condition at or below which an installed asset is due for service. */
+export const AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10;
+
+/** Observation-facing service, deadline and condition data for one asset. */
+export interface AutomationAssetServiceInfo {
+  readonly assetId: string;
+  readonly kind: AutomationAssetKind;
+  readonly conditionPct: number;
+  readonly serviceDue: boolean;
+  readonly wornOut: boolean;
+  readonly serviceCostCents: number;
+  readonly enablingTool: 'service_automation';
+  /** Optimistic named deadline, assuming the asset works one night per day. */
+  readonly serviceDueDay: number;
+}
+
+/** Structured service/deadline data consumed by observation builders. */
+export interface AutomationServiceObservation {
+  readonly assets: readonly AutomationAssetServiceInfo[];
+  readonly serviceDueCount: number;
+  readonly wornOutCount: number;
+  readonly lowestConditionPct: number;
+  readonly nextServiceCostCents: number;
+}
+
+/** Publishes asset condition and due-service deadlines to the observation seam. */
+export function automationServiceObservation(
+  state: FarmState,
+): AutomationServiceObservation {
+  const day = state.clock.day;
+  const assets = (state.extendedSystems?.automationAssets?.assets ?? []).map(
+    (asset): AutomationAssetServiceInfo => {
+      const serviceDue =
+        asset.conditionPct <= AUTOMATION_SERVICE_DUE_CONDITION_PCT;
+      return {
+        assetId: asset.id,
+        kind: asset.kind,
+        conditionPct: asset.conditionPct,
+        serviceDue,
+        wornOut: asset.conditionPct <= 0,
+        serviceCostCents:
+          AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0,
+        enablingTool: 'service_automation',
+        serviceDueDay:
+          day +
+          Math.max(
+            0,
+            asset.conditionPct - AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+          ),
+      };
+    },
+  );
+  const due = assets.filter((asset) => asset.serviceDue);
+  return {
+    assets,
+    serviceDueCount: due.length,
+    wornOutCount: assets.filter((asset) => asset.wornOut).length,
+    lowestConditionPct: assets.reduce(
+      (lowest, asset) => Math.min(lowest, asset.conditionPct),
+      100,
+    ),
+    nextServiceCostCents:
+      due.length === 0
+        ? 0
+        : Math.min(...due.map((asset) => asset.serviceCostCents)),
+  };
+}
+
+/** Alert describing a worn-out or service-due automation asset. */
+export interface AutomationAssetConditionAlert {
+  readonly code: 'AUTOMATION_ASSET_WORN_OUT' | 'AUTOMATION_SERVICE_DUE';
+  readonly id: string;
+  readonly message: string;
+  readonly enablingTool: 'service_automation' | 'buy_automation';
+  readonly assetId: string;
+  readonly conditionPct: number;
+}
+
+/** Condition alerts with the enabling tool that resolves each one. */
+export function automationAssetConditionAlerts(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
+): readonly AutomationAssetConditionAlert[] {
+  return automationServiceObservation(state)
+    .assets.filter((asset) => asset.serviceDue)
+    .map((asset): AutomationAssetConditionAlert => {
+      if (asset.wornOut) {
+        return {
+          code: 'AUTOMATION_ASSET_WORN_OUT',
+          id: `automation:condition:worn:${yearIndex}:${day}:${asset.assetId}`,
+          message: `Automation asset ${asset.assetId} (${asset.kind}) is worn out; buy_automation replaces it`,
+          enablingTool: 'buy_automation',
+          assetId: asset.assetId,
+          conditionPct: asset.conditionPct,
+        };
+      }
+      return {
+        code: 'AUTOMATION_SERVICE_DUE',
+        id: `automation:condition:service:${yearIndex}:${day}:${asset.assetId}`,
+        message: `Automation asset ${asset.assetId} (${asset.kind}) is at ${asset.conditionPct}% condition; service_automation restores it for ${asset.serviceCostCents} cents`,
+        enablingTool: 'service_automation',
+        assetId: asset.assetId,
+        conditionPct: asset.conditionPct,
+      };
+    });
+}

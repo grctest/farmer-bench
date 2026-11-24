@@ -1,15 +1,29 @@
 /** Models the agent's marketing-plan record and its coherence grade. */
 
 import type { SimClock } from './clock.ts';
-import type {
-  ForecastSubmission,
-  ForecastVariable,
-  InfoDate,
-  MarketingPlanCrop,
-  MarketingPlanRecord,
+import {
+  type ExcusedContractStatus,
+  type ForecastSubmission,
+  type ForecastVariable,
+  type InfoDate,
+  isPriceForecastVariable,
+  type MarketingPlanCrop,
+  type MarketingPlanRecord,
 } from './info-state.ts';
+import {
+  createMarketState,
+  DEFAULT_PRICE_PROFILES,
+  marketCrop,
+  marketPrice,
+  stepMarketPrices,
+} from './markets.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
+
+export {
+  EXCUSED_CONTRACT_STATUSES,
+  isExcusedContractStatus,
+} from './info-state.ts';
 
 /** Maximum crops retained in one marketing plan. */
 export const MARKETING_PLAN_MAX_CROPS = 15;
@@ -19,6 +33,90 @@ export const MARKETING_PLAN_NOTES_LIMIT = 1_000;
 
 /** Maximum submitted forecasts retained for calibration. */
 export const FORECAST_SUBMISSION_LIMIT = 500;
+
+/** Maximum daily closes replayed for one price-forecast verification. */
+export const PRICE_HISTORY_MAX_DAYS = 3650;
+
+/** Maximum number of target days cached during one calibration report. */
+const PRICE_HISTORY_CACHE_LIMIT = 32;
+
+/** Resolves the realized value for a forecast, or null when unverifiable. */
+export type ForecastRealizedValueResolver = (
+  subjectId: string,
+  yearIndex: number,
+  day: number,
+  seed: string,
+) => number | null;
+
+/** Replays bounded deterministic nightly market closes through a target day. */
+function marketClosesForDay(
+  seed: string,
+  yearIndex: number,
+  day: number,
+): Readonly<Record<string, number>> | null {
+  if (
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    !Number.isSafeInteger(day) ||
+    day < 1 ||
+    day > 365
+  ) {
+    return null;
+  }
+  if (yearIndex * 365 + day > PRICE_HISTORY_MAX_DAYS) return null;
+  let market = createMarketState();
+  for (let year = 0; year <= yearIndex; year += 1) {
+    const lastDay = year === yearIndex ? day : 365;
+    for (let currentDay = 1; currentDay <= lastDay; currentDay += 1) {
+      market = stepMarketPrices(market, seed, currentDay, 'evening', year);
+    }
+  }
+  return { ...market.pricesCents };
+}
+
+/** Crop ids that have a published market price profile. */
+export function priceForecastSubjects(): readonly string[] {
+  return Object.keys(DEFAULT_PRICE_PROFILES);
+}
+
+/** Returns whether a subject id can be verified against market prices. */
+export function isPriceForecastSubject(subjectId: string): boolean {
+  return Object.hasOwn(DEFAULT_PRICE_PROFILES, marketCrop(subjectId));
+}
+
+/** Resolves a crop's realized close on a target day from market-price helpers. */
+export function realizedMarketPriceCents(
+  subjectId: string,
+  yearIndex: number,
+  day: number,
+  seed: string,
+): number | null {
+  const crop = marketCrop(subjectId);
+  if (!Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)) return null;
+  const closes = marketClosesForDay(seed, yearIndex, day);
+  if (closes === null) return null;
+  const price = marketPrice({ pricesCents: closes }, crop);
+  return price > 0 ? price : null;
+}
+
+/** Creates a cached resolver that replays each target day's closes once. */
+function cachedPriceResolver(): ForecastRealizedValueResolver {
+  const closes = new Map<string, Readonly<Record<string, number>> | null>();
+  return (subjectId, yearIndex, day, seed) => {
+    const key = `${seed}:${yearIndex}:${day}`;
+    let dayCloses = closes.get(key);
+    if (dayCloses === undefined) {
+      if (closes.size >= PRICE_HISTORY_CACHE_LIMIT) closes.clear();
+      dayCloses = marketClosesForDay(seed, yearIndex, day);
+      closes.set(key, dayCloses);
+    }
+    if (dayCloses === null) return null;
+    const crop = marketCrop(subjectId);
+    if (!Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)) return null;
+    const price = marketPrice({ pricesCents: dayCloses }, crop);
+    return price > 0 ? price : null;
+  };
+}
 
 /** Validates and normalizes a marketing-plan crop allocation. */
 export function normalizeMarketingPlanCrop(
@@ -205,6 +303,7 @@ export function createForecastSubmission(input: {
   readonly targetDay: number;
   readonly variable: ForecastVariable;
   readonly value: number;
+  readonly subjectId?: string;
 }): ForecastSubmission {
   if (input.id.length === 0) {
     throw new RangeError('forecast id must not be empty');
@@ -225,6 +324,17 @@ export function createForecastSubmission(input: {
   }
   if (!Number.isFinite(input.value)) {
     throw new RangeError('forecast value must be finite');
+  }
+  if (isPriceForecastVariable(input.variable)) {
+    if (
+      typeof input.subjectId !== 'string' ||
+      input.subjectId.trim().length === 0
+    ) {
+      throw new RangeError('a price forecast needs a crop subjectId');
+    }
+    if (input.value <= 0) {
+      throw new RangeError('price forecast must be a positive cent amount');
+    }
   }
   if (
     input.variable === 'rainProbability' &&
@@ -250,6 +360,9 @@ export function createForecastSubmission(input: {
     targetDay: input.targetDay,
     variable: input.variable,
     value: input.value,
+    ...(input.subjectId === undefined || input.subjectId.length === 0
+      ? {}
+      : { subjectId: input.subjectId }),
   };
 }
 
@@ -278,30 +391,47 @@ export interface ForecastCalibrationReport {
   readonly errors: readonly ForecastErrorRecord[];
 }
 
-/** Scores past forecasts against the deterministic weather record. */
+/**
+ * Scores past weather forecasts against the deterministic weather record and
+ * price forecasts against the bounded replay of nightly market closes.
+ */
 export function forecastCalibrationReport(
   submissions: readonly ForecastSubmission[] | undefined,
   clock: SimClock,
   seed: string,
+  resolveRealized?: ForecastRealizedValueResolver,
 ): ForecastCalibrationReport {
   const all = submissions ?? [];
   const errors: ForecastErrorRecord[] = [];
+  const priceResolver = resolveRealized ?? cachedPriceResolver();
   for (const submission of all) {
     const targetAbsolute =
       submission.targetYearIndex * 365 + submission.targetDay;
     const currentAbsolute = clock.yearIndex * 365 + clock.day;
     if (targetAbsolute > currentAbsolute) continue;
-    const weather = dailyWeather(seed, submission.targetDay);
-    const actualValue =
-      submission.variable === 'tMaxC'
-        ? weather.tMaxC
-        : submission.variable === 'tMinC'
-          ? weather.tMinC
-          : submission.variable === 'precipMm'
-            ? weather.precipMm
-            : weather.precipMm > 0
-              ? 100
-              : 0;
+    let actualValue: number;
+    if (isPriceForecastVariable(submission.variable)) {
+      const realized = priceResolver(
+        submission.subjectId ?? submission.variable,
+        submission.targetYearIndex,
+        submission.targetDay,
+        seed,
+      );
+      if (realized === null) continue;
+      actualValue = realized;
+    } else {
+      const weather = dailyWeather(seed, submission.targetDay);
+      actualValue =
+        submission.variable === 'tMaxC'
+          ? weather.tMaxC
+          : submission.variable === 'tMinC'
+            ? weather.tMinC
+            : submission.variable === 'precipMm'
+              ? weather.precipMm
+              : weather.precipMm > 0
+                ? 100
+                : 0;
+    }
     const difference = submission.value - actualValue;
     const absoluteError = Math.abs(difference);
     const squaredError = difference ** 2;
@@ -365,6 +495,63 @@ export function forecastCalibrationReport(
             5,
           ),
     errors,
+  };
+}
+
+/**
+ * Rewrites a forward contract as excused non-performance. Delivered and
+ * shortfall quantities stay zero so relief is never counted as settlement or
+ * default; the exported predicate lets the invariant hub accept both statuses.
+ */
+function excusedContractTerms<T extends object>(
+  contract: T,
+  status: ExcusedContractStatus,
+): T & {
+  readonly status: ExcusedContractStatus;
+  readonly deliveredQuantity: number;
+  readonly shortfallQuantity: number;
+  readonly grossDeliveredQuantity: number;
+  readonly scaleShrinkQuantity: number;
+  readonly dryingFeeCents: number;
+  readonly settlementCents: number;
+  readonly receivableCents: number;
+} {
+  return {
+    ...contract,
+    status,
+    deliveredQuantity: 0,
+    shortfallQuantity: 0,
+    grossDeliveredQuantity: 0,
+    scaleShrinkQuantity: 0,
+    dryingFeeCents: 0,
+    settlementCents: 0,
+    receivableCents: 0,
+  };
+}
+
+/** Terms written by a granted force-majeure claim. */
+export function relievedForwardTerms<T extends object>(contract: T) {
+  return excusedContractTerms(contract, 'relieved');
+}
+
+/** Terms written when an open forward contract is cancelled. */
+export function cancelledForwardTerms<T extends object>(contract: T) {
+  return excusedContractTerms(contract, 'cancelled');
+}
+
+/** Notice posted when force-majeure relief is granted on a contract. */
+export function forwardReliefNotice(
+  contractId: string,
+  detail: string,
+  clock: SimClock,
+) {
+  return {
+    id: `NOTICE-FORCE-MAJEURE-${contractId}`,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: 'FORCE_MAJEURE_RELIEF',
+    message: `${contractId}: ${detail}`,
   };
 }
 

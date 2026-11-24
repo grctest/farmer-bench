@@ -39,14 +39,16 @@ import {
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import { withFieldHistory } from './field-history.ts';
 import {
+  applyHarvestDowntime,
   combineLossFromSettings,
+  effectHeaderMismatch,
   harvestGrade,
   harvestToInventory,
   rockIngestionOutcome,
 } from './harvest.ts';
 import {
-  estimateFieldHarvestMoisturePct,
-  estimateFieldHarvestMoistureWithHumidityPct,
+  calibratedFieldDrydownRate,
+  estimateCalibratedHarvestMoisturePct,
   moistureCoupledHarvestLossPct,
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -75,6 +77,8 @@ import type { SeedLotState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 import {
   CONTRACT_FALLBACK_FACTOR,
+  calibratedPlantingCropForCrop,
+  calibratedPlantingYieldFactor,
   contractSettlementMode,
   FINAL_PLANTING_VOID_FACTOR,
   finalPlantingCoverage,
@@ -383,39 +387,24 @@ function estimateHarvestMoisture(
   if (maturityOrdinal === null || maturityOrdinal > harvestOrdinal) {
     return typicalMoisture;
   }
-  const weatherDays = [];
-  for (
-    let ordinal = maturityOrdinal + 1;
-    ordinal <= harvestOrdinal;
-    ordinal += 1
-  ) {
-    const day = ((ordinal - 1) % 365) + 1;
-    weatherDays.push(dailyWeather(seed, day));
-  }
-  // Humidity/VPD path (task C): generated days carry RH, so drydown runs
-  // humidity-driven; legacy days without RH keep the neutral-VPD fallback.
-  const humiditySeries = weatherDays.map(
-    (weather) => weather.relativeHumidityPct,
+  const weatherDays = Array.from(
+    { length: harvestOrdinal - maturityOrdinal },
+    (_, index) => dailyWeather(seed, ((maturityOrdinal + index) % 365) + 1),
   );
-  const drydownRatePctPerDay =
-    drydownRateOverridePctPerDay ??
-    midpoint(profile.field_drydown_rate_pct_per_day);
-  if (humiditySeries.every((humidity) => humidity !== undefined)) {
-    return estimateFieldHarvestMoistureWithHumidityPct({
-      maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
-      drydownRatePctPerDay,
-      rewetPctPerMm: profile.field_rewet_pct_per_mm,
-      baseTemperatureC: stand.baseTempC,
-      weatherDays,
-      relativeHumidityPct: humiditySeries as readonly number[],
-    });
-  }
-  return estimateFieldHarvestMoisturePct({
+  const humidity = weatherDays.map((weather) => weather.relativeHumidityPct);
+  const rate = calibratedFieldDrydownRate(stand.cropId, weatherDays, humidity);
+  return estimateCalibratedHarvestMoisturePct({
+    cropId: stand.cropId,
+    baseDrydownRatePctPerDay: midpoint(profile.field_drydown_rate_pct_per_day),
+    ...(rate === undefined ? {} : { calibratedDrydownRatePctPerDay: rate }),
+    ...(drydownRateOverridePctPerDay === undefined
+      ? {}
+      : { drydownRateOverridePctPerDay }),
     maturityMoisturePct: midpoint(profile.maturity_moisture_pct),
-    drydownRatePctPerDay,
     rewetPctPerMm: profile.field_rewet_pct_per_mm,
     baseTemperatureC: stand.baseTempC,
     weatherDays,
+    relativeHumidityPct: humidity,
   });
 }
 
@@ -500,10 +489,13 @@ function applyPlantCompletion(
   // Timing tables are Jan-based extension dates; the completion clock is a
   // March-based run day, so convert before pricing.
   const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
+  const calibratedCrop = calibratedPlantingCropForCrop(crop.id);
   const plantingFitness =
-    (timing === null
-      ? 1
-      : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
+    (calibratedCrop !== null
+      ? calibratedPlantingYieldFactor(calibratedCrop, plantingJanDay)
+      : timing === null
+        ? 1
+        : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
     (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
   // planting after the published final date is committable
   // free will but voids insurance coverage for the field (extra fitness
@@ -755,6 +747,7 @@ function applyHarvestCompletion(
   completedClock: SimClock,
   grainHandling: GrainHandlingCatalog | undefined,
   seed: string | undefined,
+  rockTrapEngaged?: boolean,
 ): FarmState {
   if (
     order.operation !== 'harvest' ||
@@ -963,40 +956,31 @@ function applyHarvestCompletion(
       maltingGrade = 'feed';
     }
   }
-  // combine settings convert to rotor loss and cracked grain.
-  // Moisture/test-weight grading stays the floor; this only adds loss on top.
-  const combineLoss =
-    effectData.kind === 'harvest_crop'
-      ? combineLossFromSettings(
-          {
-            ...(effectData.cylinderConcaveMm === undefined
-              ? {}
-              : { cylinderConcaveMm: effectData.cylinderConcaveMm }),
-            ...(effectData.fanRpm === undefined
-              ? {}
-              : { fanRpm: effectData.fanRpm }),
-            ...(effectData.groundSpeedKph === undefined
-              ? {}
-              : { groundSpeedKph: effectData.groundSpeedKph }),
-            ...(effectData.rotorSpeedRpm === undefined
-              ? {}
-              : { rotorSpeedRpm: effectData.rotorSpeedRpm }),
-            ...(effectData.sieveOpeningMm === undefined
-              ? {}
-              : { sieveOpeningMm: effectData.sieveOpeningMm }),
-          },
-          crop.base_price.amount_cents,
-        )
-      : { rotorLossPct: 0, crackedGrainPct: 0, dockageCentsPerBu: 0 };
+  const combineLoss = combineLossFromSettings(
+    effectData,
+    crop.base_price.amount_cents,
+  );
   const combineQuantityFactor = 1 - combineLoss.rotorLossPct / 100;
   const harvestMachine = state.machinery.machines.find(
     (machine) => machine.machineId === order.machineId,
   );
   const rockOutcome = rockIngestionOutcome({
     trapEngaged:
-      effectData.rockTrapEngaged ?? harvestMachine?.rockTrap?.engaged ?? false,
+      effectData.rockTrapEngaged ??
+      rockTrapEngaged ??
+      harvestMachine?.rockTrap?.engaged ??
+      false,
     rockPresent: (field.stoneLoad ?? 0) > 0,
   });
+  const machinery = {
+    ...state.machinery,
+    machines: applyHarvestDowntime(
+      state.machinery.machines,
+      order.machineId,
+      completedClock.ticks,
+      rockOutcome.downtimeDays,
+    ),
+  };
   // disease-timing economics reuse the grade path. Head timing
   // on wheat/barley, protectant windows on potato, bloom bee-hazard losses.
   let diseaseFactor = 1;
@@ -1122,6 +1106,7 @@ function applyHarvestCompletion(
       quality.quantityFactor *
       (1 - stoneDockage) *
       combineQuantityFactor,
+    headerMismatch: effectHeaderMismatch(effectData),
     unit: stand.yieldUnit,
     moisturePct: harvestMoisturePct,
     // The realized per-crop test weight is stored on the lot and used for the
@@ -1263,8 +1248,6 @@ function applyHarvestCompletion(
       harvestedYieldPerAcre,
     );
   }
-  // seeded harvester damage on stony root-crop ground. Stones
-  // the picker would have removed chip knives/discs; the bill lands here.
   let ledger = state.ledger;
   if (rockOutcome.damageCostCents > 0 && STONE_SENSITIVE_CROPS.has(crop.id)) {
     const damageProb = stoneDamageProbability(field.stoneLoad);
@@ -1297,6 +1280,18 @@ function applyHarvestCompletion(
       );
     }
   }
+  if (rockOutcome.damageCostCents > 0) {
+    const repairCents = rockOutcome.damageCostCents;
+    ledger = postLedgerEntry(
+      ledger,
+      completedClock,
+      `Rock ingestion repair (${order.id})`,
+      [
+        { accountId: 'repairs', direction: 'debit', amountCents: repairCents },
+        { accountId: 'cash', direction: 'credit', amountCents: repairCents },
+      ],
+    );
+  }
   const inventory = [...state.inventory, lot];
   const finance =
     ledger === state.ledger
@@ -1312,6 +1307,7 @@ function applyHarvestCompletion(
       inventory,
       ledger,
       finance,
+      machinery,
       harvestLog: [
         ...(state.harvestLog ?? []),
         {
@@ -1327,7 +1323,7 @@ function applyHarvestCompletion(
   }
   return {
     ...recordViolation(
-      { ...state, fields, inventory, ledger, finance },
+      { ...state, fields, inventory, ledger, finance, machinery },
       { kind: 'spray_label', fieldId: field.id },
     ),
     harvestLog: [
@@ -1352,6 +1348,7 @@ export function applyCropWorkOrderCompletion(
   completedClock: SimClock,
   grainHandling?: GrainHandlingCatalog,
   seed?: string,
+  rockTrapEngaged?: boolean,
 ): FarmState {
   const effectData = order.effectData;
   if (effectData === undefined) {
@@ -1443,6 +1440,7 @@ export function applyCropWorkOrderCompletion(
     completedClock,
     grainHandling,
     seed,
+    rockTrapEngaged,
   );
 }
 

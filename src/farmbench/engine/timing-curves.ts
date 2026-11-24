@@ -1,4 +1,5 @@
 /** Models planting-timing and weather-damage response curves for field crops. */
+import { RMA_CROP_PROFILES } from './calibrated-finance.ts';
 
 export type TimingCropId =
   | 'corn'
@@ -679,18 +680,14 @@ export interface ReplantEconomics {
 }
 
 /**
- * per-crop final planting dates as Jan-based day-of-year (extension-service
- * convention, NOT crop-year run days: corn 150 = May 30, wheat 290 = Oct 17).
- * Callers pass March-based run days and must convert with
- * janDayOfYearFromRunDay() first. Planting after the deadline is committable
- * free will but voids insurance coverage for the field (extra fitness
- * penalty unless finalPlantingOverride is set). Values are provisional
- * extension-service magnitudes pending calibration.
+ * Final-planting days for crops outside the RMA profile set, as Jan-based
+ * day-of-year (extension-service convention, NOT crop-year run days:
+ * wheat 290 = Oct 17). RMA-covered crops are merged in below so there is one
+ * canonical deadline per crop rather than two disagreeing literals. Values
+ * are provisional extension-service magnitudes pending calibration.
  */
-export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
-  corn: 150,
+const NON_RMA_FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   corn_early: 155,
-  soybean: 170,
   winter_wheat: 290,
   oats: 120,
   barley: 125,
@@ -703,6 +700,25 @@ export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   dry_bean: 170,
   pumpkin: 160,
 };
+
+/**
+ * Canonical per-crop final planting dates as Jan-based day-of-year. Deadlines
+ * for RMA-insured crops are derived from {@link RMA_CROP_PROFILES}; the
+ * insurance engine and the planting settlement therefore read the same day.
+ * Callers pass March-based run days and must convert with
+ * janDayOfYearFromRunDay() first. Planting after the deadline is committable
+ * free will but voids coverage (extra fitness penalty unless overridden).
+ */
+export const FINAL_PLANTING_DAYS: Readonly<Record<string, number>> =
+  Object.freeze({
+    ...NON_RMA_FINAL_PLANTING_DAYS,
+    ...Object.fromEntries(
+      Object.entries(RMA_CROP_PROFILES).map(([cropId, profile]) => [
+        cropId,
+        profile.finalPlantingDay,
+      ]),
+    ),
+  });
 
 /** Final planting day for a crop, or null when unpublished. */
 export function finalPlantingDayForCrop(cropId: string): number | null {

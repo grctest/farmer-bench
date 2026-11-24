@@ -44,7 +44,6 @@ describe('specialty settlement wiring', () => {
     stageLot(session);
     const cashBefore = session.run.state.finance.cashCents;
     const settled = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'ip_corn',
       lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
@@ -74,7 +73,6 @@ describe('specialty settlement wiring', () => {
     const session = eveningSession(await createRun({ seed: 'specialty-slot' }));
     stageLot(session);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'ip_corn',
       lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
@@ -114,7 +112,6 @@ describe('specialty settlement wiring', () => {
 
     stageLot(session);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'ip_corn',
       lotId: 'LOT-SPEC',
       quantity: 100,
       buyer: 'specialty_processor',
@@ -186,7 +183,7 @@ describe('specialty settlement wiring', () => {
       operation: 'plant' as const,
       fieldId: field.id,
       acres: field.acres,
-      machineId: null,
+      machineId: 'M-SPEC',
       operatorId: null,
       priority: 0,
       createdTick: 0,
@@ -245,7 +242,13 @@ describe('specialty settlement wiring', () => {
           ...base.run.state.extendedSystems,
           signedSpecialtyContracts: { contracts: [completeContract] },
           sprayerHygiene: {
-            machines: [],
+            machines: [
+              {
+                machineId: 'M-SPEC',
+                lastCleanoutYearIndex: base.run.state.clock.yearIndex,
+                lastCleanoutDay: base.run.state.clock.day,
+              },
+            ],
             rinsate: [],
             notices: [],
             storage: [],
@@ -280,7 +283,7 @@ describe('specialty settlement wiring', () => {
     );
     stageLot(session);
     const malting = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'malting_barley',
+      contractKind: 'barley',
       lotId: 'LOT-SPEC',
       quantity: 100,
     });

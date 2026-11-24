@@ -153,6 +153,7 @@ describe('observation leakage', () => {
       'lease_rent:obligation-rent-due',
       'obligation:rent-due',
       'filing:insurance_sales_closing',
+      'lender:review:0',
       'filing:property_tax_installment_1',
       'labour_filing:minimum_wage_report:0',
       'insurance:rma:dec10_cutoff',

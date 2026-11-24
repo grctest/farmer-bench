@@ -8,6 +8,10 @@
  */
 import type { SimClock } from './clock.ts';
 import { allDuties } from './lifecycle-chains.ts';
+import {
+  DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+  DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+} from './livestock-reserves.ts';
 import type { CareTaskRecord, FarmState, HerdState } from './state/types.ts';
 
 /** Husbandry actions accepted by `husbandry_task`. */
@@ -41,18 +45,26 @@ export interface CareTaskSpec {
 // @lat: [[community-welfare#Community and welfare#Animal care]]
 /** Published time/cost/health outcome for each husbandry action. */
 export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
-  feed: { label: 'Feed herd', hours: 0.5, costCents: 0, healthDelta: 0.5 },
+  feed: {
+    label: 'Feed herd',
+    hours: 0.5,
+    costCents: 0,
+    healthDelta: 0.5,
+    dutyId: 'feed-water',
+  },
   water: {
     label: 'Check and refill water',
     hours: 0.25,
     costCents: 0,
     healthDelta: 0.5,
+    dutyId: 'feed-water',
   },
   bedding: {
     label: 'Replace bedding',
     hours: 0.5,
     costCents: 0,
     healthDelta: 0.5,
+    dutyId: 'housing',
   },
   clean: { label: 'Clean housing', hours: 1, costCents: 0, healthDelta: 0.5 },
   vaccinate: {
@@ -74,7 +86,13 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     costCents: 3_000,
     healthDelta: 1,
   },
-  shear: { label: 'Shear flock', hours: 1.5, costCents: 2_000, healthDelta: 0 },
+  shear: {
+    label: 'Shear flock',
+    hours: 1.5,
+    costCents: 2_000,
+    healthDelta: 0,
+    dutyId: 'growth',
+  },
   inspect: {
     label: 'Inspect herd',
     hours: 0.25,
@@ -335,6 +353,69 @@ export function recordCareTask(
   return { ...state, livestock };
 }
 
+/**
+ * Book value per credited kilogram of on-farm feed. Care tasks draw from
+ * stores already paid for, so the credit keeps reserve quality from falling
+ * without inventing a new cash price.
+ */
+export const CARE_FEED_VALUE_CENTS_PER_KG = 30;
+
+/** Published daily needs an unweighed/unknown-species herd is held to. */
+export interface CareReserveNeeds {
+  readonly dailyFeedKgPerHead?: number;
+  readonly dailyWaterLPerHead?: number;
+}
+
+/**
+ * Reuses the feed/water reserve crediting of the dedicated livestock actions
+ * for daily care tasks. One task credits a full day of the herd's published
+ * needs, so a current care ledger can no longer coexist with empty reserves.
+ */
+export function creditCareReserves(
+  state: FarmState,
+  herdId: string,
+  task: CareTask,
+  needs: CareReserveNeeds = {},
+): FarmState {
+  if (task !== 'feed' && task !== 'water') return state;
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  const target = state.livestock[index];
+  if (index < 0 || target === undefined) return state;
+  const head = Math.max(0, target.head);
+  if (head === 0) return state;
+  const feedPerHead = Math.max(
+    0,
+    needs.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+  );
+  const waterPerHead = Math.max(
+    0,
+    needs.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+  );
+  const livestock = [...state.livestock];
+  livestock[index] =
+    task === 'feed'
+      ? {
+          ...target,
+          feedReserveKg:
+            Math.round(
+              ((target.feedReserveKg ?? 0) + head * feedPerHead) * 100,
+            ) / 100,
+          feedReserveValueCents:
+            (target.feedReserveValueCents ?? 0) +
+            Math.round(head * feedPerHead * CARE_FEED_VALUE_CENTS_PER_KG),
+        }
+      : {
+          ...target,
+          waterReserveL:
+            Math.round(
+              ((target.waterReserveL ?? 0) + head * waterPerHead) * 100,
+            ) / 100,
+        };
+  return { ...state, livestock };
+}
+
 /** Bounded recent-task log for a herd (empty when no ledger exists). */
 export function recentCareTasks(herd: HerdState): readonly CareTaskRecord[] {
   return herd.care?.recentTasks ?? [];
@@ -374,4 +455,53 @@ export function careDutyCoverage(): readonly {
       tasks: tasksByDuty.get(duty.id) ?? [],
     }))
     .filter((entry) => entry.tasks.length > 0);
+}
+
+/** Structured dam-side calving risk exchanged with observation callers. */
+export interface DamDystociaRisk {
+  readonly sireWeightKnown: boolean;
+  readonly severity: 'routine' | 'watch' | 'severe';
+  readonly score: number;
+  readonly reasons: readonly string[];
+}
+
+/**
+ * Dam-side dystocia baseline for bred herds with no recorded sire birth
+ * weight. Thin or overconditioned dams, poor health and an unweighed dam
+ * raise the risk; a known sire weight stays authoritative on the sire side.
+ */
+export function damSideDystociaRisk(herd: HerdState): DamDystociaRisk {
+  const sireWeightKnown = herd.breedingInputs?.sireBirthWeightKg !== undefined;
+  if (sireWeightKnown) {
+    return { sireWeightKnown, severity: 'routine', score: 0, reasons: [] };
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const condition = herd.conditionScore;
+  if (condition !== undefined) {
+    if (condition < 2) {
+      score += 0.35;
+      reasons.push('thin dam');
+    } else if (condition > 4) {
+      score += 0.3;
+      reasons.push('overconditioned dam');
+    }
+  }
+  const health = herd.healthPct;
+  if (health !== undefined && health < 70) {
+    score += 0.35;
+    reasons.push('dam health below 70');
+  }
+  if (herd.avgWeightKg === undefined) {
+    score += 0.1;
+    reasons.push('dam weight unrecorded');
+  }
+  const severity =
+    score >= 0.5 ? 'severe' : score >= 0.25 ? 'watch' : 'routine';
+  return {
+    sireWeightKnown: false,
+    severity,
+    score: Math.round(score * 100) / 100,
+    reasons,
+  };
 }

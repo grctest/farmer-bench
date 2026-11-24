@@ -25,19 +25,19 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 2. **Lease acquisition** — land-auction/lease tools, `createLeaseAgreement` terms (fixed/flex/50-50/pasture), notice day, term start/end, rent schedule; can an agent actually lease from a cold start?
 3. **Farming the leased acres** — do leased parcels become fields usable by `plant_field`/work orders, and do water rights/drainage apply?
 4. **Rent and settlement** — `leaseRentDueToday`, `leaseInstallments`, `settleeDueCropShare`, `flexLeaseRentWithTriggerCents`, `cropShareFiftyFiftyCents`, `grazingLeaseCents`; are due amounts visible in the payable wall?
-5. **Renewal/exit** — `leaseNoticeRequiredDay`, `leaseRenews`, `missedNoticeRecurrenceDay`, `renegotiateLeaseRent`, `settleLeaseAuction`; does missing a notice silently roll forward a bad lease?
-6. **Compliance/acreage** — acreage reports and programs tied to leased acres.
+5. **Renewal/exit** — `leaseNoticeRequiredDay`, `leaseRenews`, `missedNoticeRecurrenceDay`, `renegotiateLeaseRent`, public `bid_on_land_auction`; does missing a notice silently roll forward a bad lease?
+6. **Compliance/acreage** — acreage reports keyed by crop-year and filed acres and programs that spot-check planted history on the payment day.
 7. **Profit** — can a fixed-seed 365-day lease-only year actually clear rent and leave cash/NAV positive?
 
 ## 4. Verify reality against intent in the codebase
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
-- `src/farmbench/engine/lease-engine.ts` (`createLeaseAgreement`, `LEASE_TERM_LENGTH_DAYS`, `LEASE_TERM_START_DAY`, `LEASE_TERM_END_DAY`, `leaseRentDueToday`, `cropShareSettlement`, `flexLeaseRentCents`, `renegotiateLeaseRent`, `renewLeasesOnNoticeDay`, `settleLeaseAuction`, `settleDueCropShare`), `src/farmbench/engine/leases.ts` (`leaseNoticeRequiredDay`, `leaseRenews`, `missedNoticeRecurrenceDay`, `leaseInstallments`), `src/farmbench/engine/lease-shared.ts`.
+- `src/farmbench/engine/lease-engine.ts` (`createLeaseAgreement`, `LEASE_TERM_LENGTH_DAYS`, `LEASE_TERM_START_DAY`, `LEASE_TERM_END_DAY`, `leaseRentDueToday`, `cropShareSettlement`, `flexLeaseRentCents`, `renegotiateLeaseRent`, `renewLeasesOnNoticeDay`, `settleDueCropShare`), `src/farmbench/engine/leases.ts` (`leaseNoticeRequiredDay`, `leaseRenews`, `missedNoticeRecurrenceDay`, `leaseInstallments`), `src/farmbench/engine/lease-shared.ts`, and `registry/land-auctions.ts#landAuctionsToolEntries` for the public `bid_on_land_auction` tool (the internal `settleLeaseAuction` helper is not an agent tool).
 - `src/farmbench/engine/parcel-transfers.ts` (`flexLeaseRentWithTriggerCents`, `cropShareFiftyFiftyCents`, `grazingLeaseCents`), `src/farmbench/tools/registry/leases.ts`, `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`.
 - `src/farmbench/engine/state/land-state.ts`, `src/farmbench/engine/state/opening-scenarios.ts`, `src/farmbench/engine/run-config.ts` — zero-owned-acre opening is constructible and leased parcels enter the field list used by `plant_field`.
 - `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/nav.ts`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/observe.ts#buildObservation` — rent is a visible payable and tenant NAV is computed sensibly.
-- `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/programs.ts#acreageReportKey`, `src/farmbench/tools/input-schema-fallbacks.*` — leased acres are accepted by acreage/water paths.
+- `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/programs.ts#acreageReportKey`, `src/farmbench/tools/input-schema-fallbacks.*` — acreage reports are keyed by crop-year, crop and filed acres (no parcel/lease binding) and water paths read the irrigated field state.
 
 ## 5. Scope guardrails
 

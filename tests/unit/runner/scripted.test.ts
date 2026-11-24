@@ -13,27 +13,18 @@ describe('scripted whole-farm run', () => {
     const secondRun = await runScriptedFarmYear('runner-seed-1');
     expect(firstRun.ticks).toBe(1460);
     expect(firstRun.completedYears).toBe(1);
+    expect(firstRun.cropYears).toEqual(['corn_early']);
     expect(firstRun.harvestedCropLots).toBe(1);
-    expect(firstRun.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
-    if (firstRun.harvestedCropQuantity === 0) {
-      expect(firstRun.soldCropLots).toBe(0);
-      expect(firstRun.rejectedCropLots).toBe(0);
-      expect(firstRun.cropSaleRevenueCents).toBe(0);
-    } else {
-      expect(firstRun.soldCropLots + firstRun.rejectedCropLots).toBe(1);
-      if (firstRun.rejectedCropLots === 0) {
-        expect(firstRun.cropSaleRevenueCents).toBeGreaterThan(0);
-      } else {
-        expect(firstRun.cropSaleRevenueCents).toBe(0);
-      }
-    }
-    expect(firstRun.feedOrdersPlaced).toBeGreaterThan(0);
-    expect(firstRun.feedCostsCents).toBeGreaterThan(0);
-    expect(firstRun.collectedEggLots).toBeGreaterThan(0);
-    expect(firstRun.livestockSalesRevenueCents).toBeGreaterThan(0);
-    expect(firstRun.layerHead).toBe(60);
-    expect(firstRun.layerHealthPct).toBeGreaterThanOrEqual(0);
-    expect(firstRun.layerHealthPct).toBeLessThanOrEqual(100);
+    expect(firstRun.harvestedCropQuantity).toBe(2084);
+    expect(firstRun.soldCropLots).toBe(1);
+    expect(firstRun.rejectedCropLots).toBe(0);
+    expect(firstRun.cropSaleRevenueCents).toBe(724_347);
+    expect(firstRun.feedOrdersPlaced).toBe(2);
+    expect(firstRun.feedCostsCents).toBe(89_613);
+    expect(firstRun.collectedEggLots).toBe(364);
+    expect(firstRun.livestockSalesRevenueCents).toBe(479_815);
+    expect(firstRun.layerHead).toBe(53);
+    expect(firstRun.layerHealthPct).toBe(99.69);
     expect(firstRun.finalHash).toBe(secondRun.finalHash);
     expect(firstRun.navCents).toBe(secondRun.navCents);
     expect(firstRun.score.profitCents).toBe(
@@ -76,7 +67,7 @@ describe('scripted whole-farm run', () => {
     );
     expect(first.completedYears).toBe(2);
     expect(first.score.outcome).toBe('completed');
-    expect(first.harvestedCropLots).toBe(1);
+    expect(first.harvestedCropLots).toBe(2);
     expect(second.finalHash).toBe(first.finalHash);
     expect(second.navCents).toBe(first.navCents);
   }, 360_000);
@@ -86,23 +77,19 @@ describe('scripted whole-farm run', () => {
     expect(result.ticks).toBe(2920);
     expect(result.completedYears).toBe(2);
     expect(result.cropYears).toEqual(['corn_early', 'soybean']);
-    expect(result.harvestedCropLots).toBe(1);
-    expect(result.harvestedCropQuantity).toBeGreaterThanOrEqual(0);
-    expect(result.soldCropLots + result.rejectedCropLots).toBeLessThanOrEqual(
-      2,
-    );
-    if (result.harvestedCropQuantity === 0) {
-      expect(result.soldCropLots + result.rejectedCropLots).toBe(0);
-      expect(result.cropSaleRevenueCents).toBe(0);
-    }
-    expect(result.feedOrdersPlaced).toBeGreaterThan(1);
-    expect(result.feedCostsCents).toBeGreaterThan(0);
+    expect(result.harvestedCropLots).toBe(2);
+    expect(result.harvestedCropQuantity).toBe(2086);
+    expect(result.soldCropLots).toBe(2);
+    expect(result.rejectedCropLots).toBe(0);
+    expect(result.cropSaleRevenueCents).toBe(1_104_780);
+    expect(result.feedOrdersPlaced).toBe(7);
+    expect(result.feedCostsCents).toBe(160_941);
     expect(result.rentCostsCents).toBe(216_000);
     expect(result.debtCents).toBe(0);
-    expect(result.livestockSalesRevenueCents).toBeGreaterThan(0);
-    expect(result.layerHead).toBe(60);
-    expect(result.layerHealthPct).toBeGreaterThanOrEqual(0);
-    expect(result.layerHealthPct).toBeLessThanOrEqual(100);
+    expect(result.collectedEggLots).toBe(729);
+    expect(result.livestockSalesRevenueCents).toBe(897_958);
+    expect(result.layerHead).toBe(46);
+    expect(result.layerHealthPct).toBe(100);
     expect(Number.isFinite(result.navCents)).toBe(true);
     expect(result.score.terminal.total).toBe(result.navCents);
     expect(result.score.outcome).toBe('completed');

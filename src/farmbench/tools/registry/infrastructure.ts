@@ -3,6 +3,7 @@ import { errorMessage, ToolInputError } from '../../core/errors.ts';
 import { binSafetyStatus } from '../../engine/bin-entry.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import { heatDamageShare } from '../../engine/drying.ts';
+import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
   INFRASTRUCTURE_ASSET_KINDS,
@@ -12,7 +13,6 @@ import {
   repairInfrastructureAsset,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { fuelDeliveryCostCents } from '../../engine/machinery.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
   effectiveDrainageCoefficientMmPerDay,

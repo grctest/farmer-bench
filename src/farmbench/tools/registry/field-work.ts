@@ -31,7 +31,6 @@ import {
   soilTestNitrateCredit,
   soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
-import type { FarmState } from '../../engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
   installTile,
@@ -63,6 +62,11 @@ import {
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
+import {
+  sprayResistanceDecision,
+  sprayThresholdBlock,
+  withRecordedSprayMode,
+} from './field-work-resistance.ts';
 
 declare module '../../engine/state/field-state.ts' {
   interface ScoutingObservationState {
@@ -73,84 +77,6 @@ declare module '../../engine/state/field-state.ts' {
       readonly profileId: string;
     } | null;
   }
-}
-
-/** How long a scouting threshold decision stays valid for spray gating. */
-const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
-
-/** Resistance level above which another chemistry pass is refused. */
-const SPRAY_RESISTANCE_GATE = 0.9;
-
-/** Refuses sprays contradicted by fresh scouting or extreme resistance. */
-function sprayThresholdBlock(
-  state: FarmState,
-  fieldId: string,
-): { readonly code: string; readonly data: Record<string, unknown> } | null {
-  const field = state.fields.find((candidate) => candidate.id === fieldId);
-  if (field === undefined || field.cropStand === undefined) return null;
-  const now = state.clock.yearIndex * 365 + state.clock.day;
-  const latest = (field.scoutingHistory ?? []).find(
-    (entry) => now - (entry.yearIndex * 365 + entry.day) >= 0,
-  );
-  if (latest !== undefined) {
-    const age = now - (latest.yearIndex * 365 + latest.day);
-    if (age <= SPRAY_SCOUT_FRESHNESS_DAYS) {
-      const treatment = latest.treatment;
-      if (treatment !== undefined && treatment !== null && !treatment.treat) {
-        return {
-          code: 'BELOW_ACTION_THRESHOLD',
-          data: {
-            fieldId,
-            enablingTool: 'scout_field',
-            scoutedDay: latest.day,
-            reason:
-              'most recent scouting is below the economic treatment threshold',
-          },
-        };
-      }
-    }
-  }
-  const cropConsult = (state.extendedSystems?.consultations?.requests ?? [])
-    .filter(
-      (request) =>
-        request.topic === 'crop' &&
-        request.specialistId === 'agronomist' &&
-        request.suggestion !== undefined,
-    )
-    .sort(
-      (left, right) =>
-        right.arrivalYearIndex * 365 +
-        right.arrivalDay -
-        (left.arrivalYearIndex * 365 + left.arrivalDay),
-    )[0];
-  if (
-    cropConsult !== undefined &&
-    (cropConsult.suggestion === 'seek_second_opinion' ||
-      (cropConsult.confidence ?? 1) < 0.6)
-  ) {
-    return {
-      code: 'BELOW_ACTION_THRESHOLD',
-      data: {
-        fieldId,
-        enablingTool: 'manage_consultation',
-        reason:
-          'the latest paid crop consult advises verification before spraying',
-      },
-    };
-  }
-  const resistance = Math.min(1, (field.sprayApplications ?? 0) * 0.05);
-  if (resistance >= SPRAY_RESISTANCE_GATE) {
-    return {
-      code: 'RESISTANCE_LIMIT',
-      data: {
-        fieldId,
-        enablingTool: 'scout_field',
-        resistance,
-        reason: 'same-mode resistance too high for another spray pass',
-      },
-    };
-  }
-  return null;
 }
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
@@ -202,7 +128,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (blocked !== null) {
           return { state, code: blocked.code, data: blocked.data };
         }
-        return createSprayWorkOrder(state, args, context);
+        const created = createSprayWorkOrder(state, args, context);
+        if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
+        return withRecordedSprayMode(created);
       },
     },
   },
@@ -511,6 +439,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           Math.max(0, daysPlanted),
         );
         const profile = pestProfileForCrop(stand.cropId, components);
+        const resistance = sprayResistanceDecision(state, fieldId);
         const quality = fieldPestQuality(
           seed,
           state.clock.day,
@@ -521,7 +450,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           false,
           outbreak,
           false,
-          Math.min(0.5, (field.sprayApplications ?? 0) * 0.05),
+          Math.min(0.5, resistance.resistance),
           field.weedSeedbank ?? 0,
           beneficialFieldFactor(
             field,
@@ -676,18 +605,23 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             expectedLossPct: Math.round((1 - observedQuality) * 100),
             recentlyTreated: treated,
             outbreakActive: outbreak,
+            resistance: resistance.resistance,
+            resistanceLimit: resistance.blocked,
             // the applied water-value weight at this stage,
             // so the same mm can be aimed at the peak window.
             irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),
             ...(epidemiology === undefined ? {} : { epidemiology }),
-            advice:
-              epidemiology?.treatment.treat === true && !treated
-                ? 'above economic threshold: treatment is expected to pay'
-                : expectedLoss >= 15 && !treated
-                  ? 'above threshold: spray or mechanical weeding pays'
-                  : expectedLoss >= 15
-                    ? 'above threshold but recently treated: re-scout before retreating (resistance)'
-                    : 'below threshold: hold and re-scout',
+            advice: resistance.blocked
+              ? 'resistance limit: rotate mode of action before another spray pass'
+              : epidemiology?.treatment.treat === false
+                ? 'below economic threshold: hold and re-scout'
+                : epidemiology?.treatment.treat === true && treated
+                  ? 'above threshold but recently treated: re-scout before retreating (resistance)'
+                  : epidemiology?.treatment.treat === true
+                    ? 'above economic threshold: treatment is expected to pay'
+                    : expectedLoss >= 15 && !treated
+                      ? 'above threshold: spray or mechanical weeding pays'
+                      : 'below threshold: hold and re-scout',
           },
         };
       },

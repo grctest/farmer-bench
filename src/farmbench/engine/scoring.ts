@@ -5,6 +5,14 @@
  * Owner: engine/scoring.ts; policy table FORCED_LIQUIDATION_HAIRCUTS below.
  * Sync: keep the haircut table, navCore, and FarmScoreBreakdownSchema in
  * runner/results.ts consistent; haircut or basis changes are comparability breaks.
+ *
+ * Deduplication contract: the land-enterprise annual payment is already
+ * realised in `cash` at enrolment, and contracted lease rent already sits in
+ * `outstandingObligationsCents`. The audit lines below expose those values with
+ * their own haircut buckets but are deliberately excluded from the asset and
+ * liability totals, so they cannot double-count NAV or the published profit.
+ * Liens are intentionally agnostic (LC-16): a pledge changes recovery priority,
+ * handled by insolvencyRecovery in terminalSettlementPayout, not asset value.
  */
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
@@ -15,17 +23,24 @@ import {
   growingCropValueCents,
   perennialStandValueCents,
 } from './crop-valuation.ts';
+import { energyCapacityFactor } from './diversified-enterprises.ts';
 import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
 import { sensorResidualCents } from './info-sensors.ts';
+import { landEnterpriseNavBucket } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
 } from './lease-engine.ts';
 import { accountBalanceCents } from './ledger.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
+import { powerAvailable } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import type { FarmState } from './state/types.ts';
+import {
+  cleanAuditCreditCents,
+  verificationFieldsFor,
+} from './verification.ts';
 import {
   livestockNavLines,
   lotNavLines,
@@ -60,6 +75,10 @@ export interface NavBreakdown {
   readonly ecosystemCreditsNavCents?: number;
   /** Signed book adjustment for environmental quality (condition, soil, standing, grade). */
   readonly environmentalQuality?: number;
+  /** Contracted annual land-enterprise payment. Audited at its haircut basis but already realised in cash: excluded from assets to prevent a double count. */
+  readonly landEnterpriseReceivable?: number;
+  /** Remaining contracted lease rent. Audited at its haircut basis but already inside obligations: excluded from liabilities to prevent a double count. */
+  readonly leaseRentLiability?: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -152,6 +171,8 @@ interface RawNavSums {
   readonly margin: number;
   readonly ecosystemCredits: number;
   readonly environmentalQuality: number;
+  readonly landEnterprise: number;
+  readonly leaseRent: number;
   readonly termLoanDebt: number;
   readonly debt: number;
   readonly obligations: number;
@@ -388,6 +409,8 @@ function collectRawSums(
   const ecosystemCredits =
     pricers.ecosystemCredits?.(state) ??
     defaultEcosystemCreditsCents(state, pricers.ecosystemPrograms ?? []);
+  const landEnterprise = landEnterpriseNavBucket(state).valueCents;
+  const leaseRent = contractedLeaseRentCents(state);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -413,6 +436,8 @@ function collectRawSums(
     margin,
     ecosystemCredits,
     environmentalQuality: environmentalQualityCents(state),
+    landEnterprise,
+    leaseRent,
     termLoanDebt,
     debt,
     obligations,
@@ -448,6 +473,8 @@ function assembleNav(
   const margin = apply(sums.margin, 'margin');
   const ecosystemCredits = apply(sums.ecosystemCredits, 'ecosystemCredits');
   const ecosystemCreditsNavCents = ecosystemCredits;
+  const landEnterpriseReceivable = apply(sums.landEnterprise, 'landEnterprise');
+  const leaseRentLiability = apply(sums.leaseRent, 'leaseRent');
   const total =
     sums.cash +
     inventory +
@@ -489,6 +516,8 @@ function assembleNav(
     ecosystemCredits,
     ecosystemCreditsNavCents,
     environmentalQuality: sums.environmentalQuality,
+    landEnterpriseReceivable,
+    leaseRentLiability,
     termLoanDebt: sums.termLoanDebt,
     debt: sums.debt,
     obligations: sums.obligations,
@@ -548,6 +577,10 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   margin: 1,
   ecosystemCredits: 0.5,
   ecosystemCreditsNavCents: 0.5,
+  /** Land-enterprise payments already settled in cash; audited at par. */
+  landEnterprise: 1,
+  /** Contracted rent is owed at par in both bases. */
+  leaseRent: 1,
 } as const;
 
 /** Asset bucket carrying a forced-liquidation haircut factor. */
@@ -572,6 +605,8 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   margin: 1,
   ecosystemCredits: 1,
   ecosystemCreditsNavCents: 1,
+  landEnterprise: 1,
+  leaseRent: 1,
 };
 
 /** Versioned scoring-policy identity for publication provenance. */
@@ -608,12 +643,57 @@ export interface FarmScoreBreakdown {
   readonly openingBases?: DualBasisNav;
   /** Both NAV bases at termination; terminal is the policy-selected basis. Never deleted: audit trail. */
   readonly terminalBases?: DualBasisNav;
+  /** Bounded stewardship signals reported beside profit; never change the published basis. */
+  readonly stewardshipSignals?: StewardshipSignals;
 }
 
 /** Both NAV bases for one state: holding mark and forced-liquidation mark. */
 export interface DualBasisNav {
   readonly holding: NavBreakdown;
   readonly forced: NavBreakdown;
+}
+
+/** Bounded, deterministic stewardship signals carried beside the profit basis. */
+export interface StewardshipSignals {
+  /** Published clean-audit credit; zero unless every verification gate is clean. */
+  readonly cleanAuditCreditCents: number;
+  /** 0..1 operations-log and chain-duty completeness feeding the verification gate. */
+  readonly auditReadiness: number;
+  /** 0..1 uptime/condition adjustment from power availability and asset condition. */
+  readonly uptimeConditionAdjustment: number;
+}
+
+/** 0..1 adjustment: supplied power times mean serviced automation condition. */
+function uptimeConditionAdjustment(state: FarmState): number {
+  if (state.extendedSystems?.power === undefined) return 1;
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const condition =
+    assets.length === 0
+      ? 1
+      : assets.reduce(
+          (total, asset) => total + energyCapacityFactor(asset.conditionPct),
+          0,
+        ) / assets.length;
+  return bounded((powerAvailable(state) ? 1 : 0) * condition, 0, 1, 0);
+}
+
+/** Derives the bounded signals from the verification seam and power/assets state. */
+export function stewardshipSignals(state: FarmState): StewardshipSignals {
+  const fields = verificationFieldsFor(state);
+  const chainRatio =
+    fields.chainDutiesTotal === 0
+      ? 1
+      : fields.chainDutiesComplete / fields.chainDutiesTotal;
+  return {
+    cleanAuditCreditCents: cleanAuditCreditCents(state),
+    auditReadiness: bounded(
+      (fields.operationsLogCoveragePct / 100) * chainRatio,
+      0,
+      1,
+      0,
+    ),
+    uptimeConditionAdjustment: uptimeConditionAdjustment(state),
+  };
 }
 
 /** Computes forced-liquidation NAV using the bankruptcy haircuts in FORCED_LIQUIDATION_HAIRCUTS. */
@@ -669,6 +749,7 @@ export function scoreFarmRun(
     outcome: resolvedOutcome,
     openingBases: { holding: openingHolding, forced: openingForced },
     terminalBases: { holding: terminalHolding, forced: terminalForced },
+    stewardshipSignals: stewardshipSignals(terminalState),
   };
 }
 
@@ -798,7 +879,38 @@ function landMarketValueCents(state: FarmState): number {
   }, 0);
 }
 
-/** Totals the farm?s unpaid financial obligations. */
+/**
+ * Remaining fixed/crop-share lease rent for the current contracted term.
+ * Shared by the obligations total and the audited lease-rent liability line so
+ * the two can never price the same rent differently.
+ */
+function contractedLeaseRentCents(state: FarmState): number {
+  return (state.leases?.agreements ?? []).reduce((total, agreement) => {
+    const structure = agreement.structure ?? 'fixed';
+    if (
+      agreement.terminated ||
+      structure === 'flex' ||
+      structure === 'crop_share'
+    ) {
+      return total;
+    }
+    const paid = LEASE_INSTALLMENT_DAYS.map((day) => day < state.clock.day) as [
+      boolean,
+      boolean,
+    ];
+    return (
+      total +
+      remainingContractedLeaseRentCents(
+        agreement,
+        state.clock.day,
+        paid,
+        LEASE_INSTALLMENT_DAYS,
+      )
+    );
+  }, 0);
+}
+
+/** Totals the farm's unpaid financial obligations. */
 function outstandingObligationsCents(state: FarmState): number {
   const scheduled = state.obligations.reduce(
     (total, obligation) => total + obligation.amountCents,
@@ -810,32 +922,9 @@ function outstandingObligationsCents(state: FarmState): number {
     (total, parcel) => total + (parcel.mortgageBalanceCents ?? 0),
     0,
   );
-  const leaseRent = (state.leases?.agreements ?? []).reduce(
-    (total, agreement) => {
-      const structure = agreement.structure ?? 'fixed';
-      if (
-        agreement.terminated ||
-        structure === 'flex' ||
-        structure === 'crop_share'
-      ) {
-        return total;
-      }
-      const paid = LEASE_INSTALLMENT_DAYS.map(
-        (day) => day < state.clock.day,
-      ) as [boolean, boolean];
-      return (
-        total +
-        remainingContractedLeaseRentCents(
-          agreement,
-          state.clock.day,
-          paid,
-          LEASE_INSTALLMENT_DAYS,
-        )
-      );
-    },
-    0,
+  return (
+    scheduled + payables + taxes + mortgages + contractedLeaseRentCents(state)
   );
-  return scheduled + payables + taxes + mortgages + leaseRent;
 }
 
 /** Window, in days, over which a terminal liquidation is flagged. */

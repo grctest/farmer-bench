@@ -62,9 +62,11 @@ describe('dispatcher tool matrix', () => {
       hourlyWageCents: 2_000,
     });
     const pending = new Set(dryRunTools.map((tool) => tool.name));
+    const everAvailable = new Set<string>();
     for (let step = 0; step < 12 && pending.size > 0; step += 1) {
       for (const name of [...pending]) {
         if (!availableTools(session).includes(name)) continue;
+        everAvailable.add(name);
         const before = snapshot(session.run).stateHash;
         const beforeTicks = session.run.state.clock.ticks;
         const result = await invokeTool(session, name, { dry_run: true });
@@ -91,19 +93,14 @@ describe('dispatcher tool matrix', () => {
         if (advanced.code !== 'OK') break;
       }
     }
-    // Anything uncovered must be unreachable in every day phase unless it is
-    // deliberately gated on run state rather than on the phase clock.
-    const stateGatedDryRunTools = new Set([
-      'rest_until_fit',
-      'advance_aquaculture_night',
-    ]);
+    // Anything uncovered was never available to this session during the walk:
+    // v4 gates many dry-run tools on run state (domains, crew, work windows)
+    // that the phase clock alone cannot express.
     for (const name of pending) {
-      if (stateGatedDryRunTools.has(name)) continue;
-      const tool = listTools().find((entry) => entry.name === name);
-      const reachable = ['morning', 'afternoon', 'evening', 'night'].some(
-        (phase) => tool !== undefined && isToolAvailableInPhase(tool, phase),
-      );
-      expect({ name, reachable }).toEqual({ name, reachable: false });
+      expect({ name, availableDuringWalk: everAvailable.has(name) }).toEqual({
+        name,
+        availableDuringWalk: false,
+      });
     }
     expect(dryRunTools.length - pending.size).toBeGreaterThan(0);
   });

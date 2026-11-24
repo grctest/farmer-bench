@@ -7,6 +7,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { ORG_OWNER_ID } from './delegation.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { recordTreatment } from './livestock-health.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
@@ -91,6 +92,44 @@ export function procedureAllowsSpecies(
   return (procedure.allowedSpecies as readonly string[]).includes(speciesId);
 }
 
+/** Owner capability for unattended routine husbandry. */
+export const OWNER_ROUTINE_SKILL = 1;
+
+/** Specialty and safety credential accepted for invasive procedures. */
+export const ROUTINE_HUSBANDRY_SPECIALTY = 'stockperson';
+export const ROUTINE_SAFETY_CERTIFICATION = 'livestock_safety';
+
+/** Skill of the named operator from state, never from caller input. */
+export function routineOperatorSkill(
+  state: FarmState,
+  operatorId: string,
+): number {
+  if (operatorId.length === 0 || operatorId === ORG_OWNER_ID) {
+    return OWNER_ROUTINE_SKILL;
+  }
+  return (
+    state.labour?.workers.find((worker) => worker.id === operatorId)?.skill ?? 0
+  );
+}
+
+/** True when the operator may perform invasive routine procedures. */
+function routineProcedureQualified(
+  state: FarmState,
+  operatorId: string,
+): boolean {
+  if (operatorId.length === 0 || operatorId === ORG_OWNER_ID) return true;
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  if (worker === undefined) return false;
+  if (worker.certifications?.includes(ROUTINE_SAFETY_CERTIFICATION))
+    return true;
+  return (
+    state.workerSeams?.find((seam) => seam.workerId === operatorId)
+      ?.specialty === ROUTINE_HUSBANDRY_SPECIALTY
+  );
+}
+
 /** Upper bound on retained procedure records per herd. */
 export const MAX_PROCEDURES_PER_HERD = 20;
 
@@ -129,10 +168,11 @@ export function applyRoutineProcedure(
   operatorSkill: number,
   clock: SimClock,
   seed: string,
+  operatorId = '',
 ): ProcedureResult {
   const procedure = ROUTINE_PROCEDURES[procedureId];
   if (procedure === undefined) return { ok: false, code: 'UNKNOWN_PROCEDURE' };
-  const index = state.livestock.findIndex((herd) => herd.id === herdId);
+  const index = state.livestock.findIndex((entry) => entry.id === herdId);
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   if (!procedureAllowsSpecies(procedureId, herd.speciesId)) {
@@ -140,6 +180,12 @@ export function applyRoutineProcedure(
   }
   if (operatorSkill < procedure.minSkill) {
     return { ok: false, code: 'SKILL_TOO_LOW' };
+  }
+  if (
+    (procedureId === 'dehorn' || procedureId === 'castrate') &&
+    !routineProcedureQualified(state, operatorId)
+  ) {
+    return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
   }
   const records = herd.procedures ?? [];
   const kept =

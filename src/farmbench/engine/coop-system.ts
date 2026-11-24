@@ -1,8 +1,19 @@
 /** Settles cooperative patronage distributions and related member obligations. */
+import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
+import {
+  CONTRACTOR_CANCELLATION_PCT,
+  cancellationPenaltyFromCostCents,
+} from './contractor-capacity.ts';
 import { coopFailureExposure } from './coop.ts';
+import { applyCropWorkOrderCompletion } from './crop-completion.ts';
+import {
+  applyFieldOperationCompletion,
+  applySprayWorkOrder,
+} from './crop-operations.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState } from './state/types.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type { FarmState, ScheduledItemState } from './state/types.ts';
 
 /** Calculates a member?s cooperative patronage distribution from eligible business. */
 export function coopPatronageCents(
@@ -213,4 +224,266 @@ export function writeDownCoopFailure(
       coop: { ...coop, equityCents: 0 },
     },
   };
+}
+
+/** Scheduled-item kind used by booked custom-hire contractor work. */
+export const CONTRACTOR_BOOKING_KIND = 'contractor_booking';
+
+/** Single published cancellation rate for locked contractor bookings. */
+export const CONTRACTOR_BOOKING_CANCELLATION_PCT = CONTRACTOR_CANCELLATION_PCT;
+
+/** Small nonzero relevance floor for co-op, contract and diversified levers. */
+export const BASELINE_OPPORTUNITY_RELEVANCE = 5;
+
+/** Returns the forfeited penalty for cancelling a locked booking. */
+export function contractorBookingCancellationCents(
+  lockedCostCents: number,
+): number {
+  return cancellationPenaltyFromCostCents(lockedCostCents);
+}
+
+/** Bounded relevance used before a co-op/contract/diversified domain is active. */
+export function coopOpportunityRelevance(active: boolean): number {
+  return active ? 25 : BASELINE_OPPORTUNITY_RELEVANCE;
+}
+
+/** Zeroed-or-live diversified observation block emitted unconditionally. */
+export function diversifiedObservationBlock(state: FarmState): {
+  readonly active: boolean;
+  readonly energySites: number;
+  readonly digesters: number;
+  readonly relevance: number;
+} {
+  const diversified = state.extendedSystems?.diversified;
+  const energySites = diversified?.energySites.length ?? 0;
+  const digesters = diversified?.digesters.length ?? 0;
+  const active = energySites + digesters > 0;
+  return {
+    active,
+    energySites,
+    digesters,
+    relevance: coopOpportunityRelevance(active),
+  };
+}
+
+/** Inputs the Night settlement path needs to turn a booking into field work. */
+export interface ContractorBookingEffectInput {
+  readonly sprayProductId?: string;
+  readonly sprayRateLPerAcre?: number;
+  readonly plantCropId?: string;
+  readonly seedUnits?: number;
+  readonly seedUnit?: string;
+  readonly crops?: CropCatalog;
+}
+
+/** Builds the completed work order described by a settled contractor booking. */
+export function contractorBookingWorkOrder(
+  item: ScheduledItemState,
+  fieldId: string,
+  acres: number,
+  clock: SimClock,
+  effectData?: WorkOrderState['effectData'],
+): WorkOrderState {
+  const service = item.productId ?? '';
+  const operation =
+    service === 'spraying'
+      ? 'spray'
+      : service === 'plant' || service === 'drill'
+        ? 'plant'
+        : service === 'till' || service === 'tiling'
+          ? 'till'
+          : 'haul';
+  return {
+    id: `WO-CONTRACTOR-${item.id}`,
+    operation,
+    fieldId,
+    acres,
+    machineId: 'CONTRACTOR',
+    operatorId: 'CONTRACTOR',
+    priority: 0,
+    createdTick: clock.ticks,
+    dueDay: null,
+    status: 'complete',
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 0,
+    startedTick: clock.ticks,
+    lastProgressTick: clock.ticks,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    ...(effectData === undefined ? {} : { effectData }),
+  };
+}
+
+/** Applies a booked contractor's real field effect when effect inputs exist. */
+function contractorBookingFieldEffect(
+  state: FarmState,
+  item: ScheduledItemState,
+  clock: SimClock,
+  seed = 'farmbench',
+  input: ContractorBookingEffectInput = {},
+): FarmState {
+  const field = state.fields.find(
+    (candidate) => candidate.id === (item.supplierId ?? ''),
+  );
+  if (field === undefined) return state;
+  const service = item.productId ?? '';
+  if (service === 'spraying') {
+    if (
+      typeof input.sprayProductId !== 'string' ||
+      input.sprayProductId.length === 0 ||
+      !Number.isFinite(input.sprayRateLPerAcre) ||
+      (input.sprayRateLPerAcre ?? 0) <= 0
+    ) {
+      return state;
+    }
+    const order = contractorBookingWorkOrder(
+      item,
+      field.id,
+      field.acres,
+      clock,
+      {
+        kind: 'spray_field',
+        productId: input.sprayProductId,
+        rateLPerAcre: input.sprayRateLPerAcre ?? 0,
+      },
+    );
+    return applySprayWorkOrder(
+      state,
+      order,
+      order.effectData as Extract<
+        NonNullable<WorkOrderState['effectData']>,
+        { readonly kind: 'spray_field' }
+      >,
+      clock,
+      seed,
+    );
+  }
+  if (service === 'plant' || service === 'drill') {
+    const cropId = input.plantCropId ?? field.cropStand?.cropId;
+    if (cropId === undefined || input.crops === undefined) return state;
+    const order = contractorBookingWorkOrder(
+      item,
+      field.id,
+      field.acres,
+      clock,
+      {
+        kind: 'plant_crop',
+        cropId,
+        seedUnits: input.seedUnits ?? 0,
+        seedUnit: input.seedUnit ?? 'seed',
+        populationFactor: 1,
+      },
+    );
+    return applyCropWorkOrderCompletion(
+      state,
+      order,
+      input.crops,
+      clock,
+      undefined,
+      seed,
+    );
+  }
+  if (service === 'till' || service === 'tiling') {
+    const order = contractorBookingWorkOrder(
+      item,
+      field.id,
+      field.acres,
+      clock,
+    );
+    return applyFieldOperationCompletion(state, order, clock, seed);
+  }
+  return state;
+}
+
+/** Charges due contractor bookings at Night and releases their capacity item. */
+export function settleDueContractorBookings(
+  state: FarmState,
+  clock: SimClock,
+  seed = 'farmbench',
+  effectInput: ContractorBookingEffectInput = {},
+): FarmState {
+  const due = state.scheduled.filter(
+    (item) =>
+      item.kind === CONTRACTOR_BOOKING_KIND &&
+      (item.dueYearIndex ?? clock.yearIndex) === clock.yearIndex &&
+      item.dueDay === clock.day &&
+      (item.amountCents ?? 0) > 0,
+  );
+  let next = state;
+  for (const item of due) {
+    const noticeId = `NOTICE-CONTRACTOR-BOOKING-${item.id}`;
+    if (next.notices.some((notice) => notice.id === noticeId)) continue;
+    const costCents = item.amountCents ?? 0;
+    if (next.finance.cashCents < costCents) {
+      const deferralKey = `contractor_booking_deferrals:${item.id}`;
+      const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
+      if (deferrals < 3) {
+        next = {
+          ...next,
+          scheduled: next.scheduled.map((scheduled) =>
+            scheduled.id === item.id
+              ? { ...scheduled, dueDay: Math.min(365, clock.day + 1) }
+              : scheduled,
+          ),
+          programsState: {
+            applications: next.programsState?.applications ?? [],
+            funds: {
+              ...(next.programsState?.funds ?? {}),
+              [deferralKey]: deferrals + 1,
+            },
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-CONTRACTOR-BOOKING-DEFERRED-${item.id}-${deferrals}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CONTRACTOR_BOOKING_DEFERRED',
+              message: `Contractor booking ${item.id} deferred one day: insufficient cash`,
+            },
+          ],
+        };
+      }
+      continue;
+    }
+    next = contractorBookingFieldEffect(next, item, clock, seed, effectInput);
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Contractor booking ${item.id}`,
+      [
+        {
+          accountId: 'contractor_expense',
+          direction: 'debit',
+          amountCents: costCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ],
+    );
+    next = {
+      ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      scheduled: next.scheduled.filter((scheduled) => scheduled.id !== item.id),
+      notices: [
+        ...next.notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'CONTRACTOR_BOOKING_SETTLED',
+          message: `Contractor booking ${item.id} settled for ${costCents}c`,
+        },
+      ],
+    };
+  }
+  return next;
 }

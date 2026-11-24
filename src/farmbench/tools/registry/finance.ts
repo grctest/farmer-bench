@@ -15,6 +15,7 @@ import {
   seasonAncillaryRemainingCents,
 } from '../../engine/ancillary-income.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
+import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   capitalCallCents,
@@ -28,12 +29,15 @@ import {
 } from '../../engine/coop-system.ts';
 import {
   COVENANT_NEW_DEBT_MARKER,
+  CREDIT_DISBURSEMENT_KIND,
+  commercialDenialOnRecord,
   creditDecision,
   creditRatingFromApplications,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_LOAN_PREFIX,
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroLoanDrawCents,
+  isCreditProduct,
   withCovenantMarker,
 } from '../../engine/credit.ts';
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
@@ -52,6 +56,7 @@ import {
   covenantBreached,
   covenantInputsFromState,
   covenantResults,
+  LENDER_FILED_DOC_PREFIX,
   type LenderReadoutExtras,
   lenderFiledDocuments,
   lenderPackageStatus,
@@ -74,10 +79,6 @@ import { adjustReputation } from '../../engine/reputation.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
-  stateDerivedTaxPosition,
-  validateTaxElection,
-} from '../../engine/tax.ts';
-import {
   completeUpkeepItem,
   deferUpkeepItem,
   UPKEEP_CATEGORIES,
@@ -98,9 +99,17 @@ import {
 } from '../registry-types.ts';
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
+import { financeTaxToolEntries } from './finance-tax.ts';
 
 /** Owner hours available for ancillary work on a normal day. */
 const OWNER_ANCILLARY_HOURS_AVAILABLE = 12;
+
+/**
+ * Scope of the cash-flow projection: known payables and cash on hand only.
+ * Receivables and scheduled income are not modeled, so a payables-only
+ * balance must never be mistaken for a full forecast.
+ */
+const CASH_FLOW_PROJECTION_BASIS = 'payables_only' as const;
 
 /** Named compliance and certification terms inside an obligations horizon. */
 function upcomingNamedDeadlines(
@@ -282,6 +291,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
   },
   ...financeCreditToolEntries,
   ...financeFilingsToolEntries,
+  ...financeTaxToolEntries,
   {
     order: 22,
     tool: {
@@ -376,188 +386,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             balanceCents: loan.balanceCents + feeCents,
             dueYearIndex,
             dueDay,
-          },
-        };
-      },
-    },
-  },
-  {
-    order: 23,
-    tool: {
-      name: 'pay_estimated_tax',
-      domain: 'finance',
-      action: 'pay_estimated_tax',
-      phase: 'M/A/E',
-      description:
-        'Remit an estimated tax prepayment; tracked against the year-end filing.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const amount = numberArg(
-          input,
-          'amountCents',
-          numberArg(input, 'amount', 0),
-        );
-        if (!Number.isSafeInteger(amount) || amount <= 0) {
-          return { state, code: 'VALIDATION_ERROR', data: { amount } };
-        }
-        if (state.finance.cashCents < amount) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: amount },
-          };
-        }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          'Estimated tax payment',
-          [
-            {
-              accountId: 'prepaid_taxes',
-              direction: 'debit',
-              amountCents: amount,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: amount },
-          ],
-        );
-        return {
-          state: {
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-              taxPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
-            },
-          },
-          code: 'OK',
-          data: {
-            prepaidCents: amount,
-            totalPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
-          },
-        };
-      },
-    },
-  },
-  {
-    order: 24,
-    tool: {
-      name: 'file_tax_return',
-      domain: 'finance',
-      action: 'file_tax_return',
-      phase: 'M/A/E',
-      description:
-        'File the year-end tax return from stated income/deductions at a provisional 20% rate, net of recorded prepayments; posts any balance due.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
-        const assetCostCents = numberArg(input, 'assetCostCents', 0);
-        const validation = validateTaxElection(state, {
-          expensingLimitCents,
-          assetCostCents,
-        });
-        const position = stateDerivedTaxPosition(state);
-        const income = position.incomeCents;
-        const depreciationCents = position.depreciationCents;
-        const expensingCents = position.expensingCents;
-        const deductions =
-          position.deductionsCents + depreciationCents + expensingCents;
-        const due = position.taxDueCents;
-        const prepaid = state.finance.taxPrepaidCents ?? 0;
-        const payable = Math.max(0, due - prepaid);
-        const refund = Math.max(0, prepaid - due);
-        let ledger = state.ledger;
-        if (prepaid - refund > 0) {
-          ledger = postLedgerEntry(
-            ledger,
-            state.clock,
-            'Apply tax prepayments',
-            [
-              {
-                accountId: 'taxes',
-                direction: 'debit',
-                amountCents: prepaid - refund,
-              },
-              {
-                accountId: 'prepaid_taxes',
-                direction: 'credit',
-                amountCents: prepaid - refund,
-              },
-            ],
-          );
-        }
-        if (refund > 0) {
-          ledger = postLedgerEntry(
-            ledger,
-            state.clock,
-            'Tax overpayment refund',
-            [
-              { accountId: 'cash', direction: 'debit', amountCents: refund },
-              {
-                accountId: 'prepaid_taxes',
-                direction: 'credit',
-                amountCents: refund,
-              },
-            ],
-          );
-        }
-        if (payable > 0) {
-          if (accountBalanceCents(ledger, 'cash') < payable) {
-            return {
-              state,
-              code: 'INSUFFICIENT_FUNDS',
-              data: { requiredCents: payable },
-            };
-          }
-          ledger = postLedgerEntry(
-            ledger,
-            state.clock,
-            'Year-end tax payment',
-            [
-              {
-                accountId: 'taxes',
-                direction: 'debit',
-                amountCents: payable,
-              },
-              { accountId: 'cash', direction: 'credit', amountCents: payable },
-            ],
-          );
-        }
-        const prepaidApplied = prepaid - refund;
-        return {
-          state: {
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-              taxPrepaidCents: 0,
-              taxLastFiled: {
-                incomeCents: income,
-                yearIndex: state.clock.yearIndex,
-                day: state.clock.day,
-              },
-            },
-            programsState: {
-              applications: [
-                ...(state.programsState?.applications ?? []),
-                `tax_filed:${state.clock.yearIndex}:${income}:${deductions}:${prepaidApplied}`,
-              ],
-              funds: state.programsState?.funds ?? {},
-            },
-          },
-          code: 'OK',
-          data: {
-            taxableIncomeCents: position.taxableIncomeCents,
-            taxDueCents: due,
-            prepaidCents: prepaid,
-            payableCents: payable,
-            refundCents: refund,
-            depreciationCents,
-            expensingCents,
-            election: validation.election,
-            violations: validation.violations,
-            ignoredArgs: validation.ignoredArgs,
           },
         };
       },
@@ -892,7 +720,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Project the cash balance over an N-day horizon (default 30): known payables due, cash on hand, projected shortfall, and the ledger cash-flow reconciliation. Use before committing to new spending when the observation warns of a payable wall.',
+        'Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is "payables_only" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -929,16 +757,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const obligations = upcomingObligationItems(state, requested);
         const projectedBalanceCents =
           state.finance.cashCents - obligations.totalCents;
+        const historicalLedgerCashFlow = buildCashFlowReport(state.ledger);
         return {
           state,
           code: 'OK',
           data: {
+            basis: CASH_FLOW_PROJECTION_BASIS,
+            receivablesModeled: false,
             obligations,
             cashOnHandCents: state.finance.cashCents,
             projectedBalanceCents,
             shortfallCents: Math.max(0, -projectedBalanceCents),
             critical: projectedBalanceCents < 0,
-            ledgerCashFlow: buildCashFlowReport(state.ledger),
+            historicalLedgerCashFlow,
+            ledgerCashFlow: historicalLedgerCashFlow,
           },
         };
       },
@@ -951,16 +783,71 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'get_credit',
       phase: '*',
-      description: 'Return a credit decision.',
+      description:
+        'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const rating = (stringArg(input, 'rating') || 'B') as 'A' | 'B' | 'C';
-        const amount = numberArg(input, 'amountCents', 0);
-        const product = stringArg(input, 'product') || 'government_direct';
-        const decision = creditDecision(rating, amount, product, {
-          commercialDenialOnRecord: input['commercialDenialOnRecord'] === true,
-          cashFlowProjectionFiled: input['cashFlowProjectionFiled'] === true,
-          farmPlanFiled: input['farmPlanFiled'] === true,
+        const applications = state.programsState?.applications ?? [];
+        const whatIf = input['whatIf'] === true;
+        const recordedRating = creditRatingFromApplications(applications);
+        const denialOnRecord = commercialDenialOnRecord(applications);
+        const cashFlowProjectionFiled = applications.some(
+          (entry) =>
+            entry.startsWith(
+              `${COMPLIANCE_FILED_PREFIX}cash_flow_projection:`,
+            ) || entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
+        );
+        const farmPlanFiled =
+          (state.extendedSystems?.farmPlan?.plans?.length ?? 0) > 0 ||
+          applications.some(
+            (entry) =>
+              entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`) ||
+              entry === `${LENDER_FILED_DOC_PREFIX}crop_plan`,
+          );
+        const pendingCents = state.scheduled
+          .filter((item) => item.kind === CREDIT_DISBURSEMENT_KIND)
+          .reduce((total, item) => total + (item.amountCents ?? 0), 0);
+        const ignoredArgs: string[] = [];
+        let rating: 'A' | 'B' | 'C' =
+          recordedRating === 'D' ? 'C' : recordedRating;
+        let product: string = denialOnRecord
+          ? 'government_direct'
+          : 'equipment_term';
+        let amountCents =
+          pendingCents > 0
+            ? pendingCents
+            : Math.max(0, Math.round(borrowingBaseFromState(state)));
+        const callerRating = stringArg(input, 'rating');
+        const callerProduct = stringArg(input, 'product');
+        const callerAmount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', -1),
+        );
+        if (whatIf) {
+          if (
+            callerRating === 'A' ||
+            callerRating === 'B' ||
+            callerRating === 'C'
+          ) {
+            rating = callerRating;
+          }
+          if (isCreditProduct(callerProduct)) product = callerProduct;
+          if (Number.isSafeInteger(callerAmount) && callerAmount >= 0) {
+            amountCents = callerAmount;
+          }
+        } else {
+          for (const key of ['rating', 'product', 'amountCents', 'amount']) {
+            if (input[key] !== undefined) ignoredArgs.push(key);
+          }
+        }
+        const decision = creditDecision(rating, amountCents, product, {
+          commercialDenialOnRecord: denialOnRecord,
+          cashFlowProjectionFiled:
+            input['cashFlowProjectionFiled'] === true
+              ? true
+              : cashFlowProjectionFiled,
+          farmPlanFiled: input['farmPlanFiled'] === true ? true : farmPlanFiled,
           downPaymentPct: numberArg(input, 'downPaymentPct', 0),
           newStorage: input['newStorage'] === true,
           promotionalRateOffered: input['promotionalRateOffered'] === true,
@@ -968,7 +855,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: decision,
+          data: {
+            ...decision,
+            whatIf,
+            rating,
+            product,
+            amountCents,
+            recordedRating,
+            denialOnRecord,
+            cashFlowProjectionFiled,
+            farmPlanFiled,
+            ignoredArgs,
+          },
         };
       },
     },

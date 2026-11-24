@@ -204,8 +204,8 @@ describe('physical delivery and hauling', () => {
       distanceKm: 18,
       freightCents: 3_330,
       queuedBu: 500,
-      queueWaitHours: 1,
-      queueIdleCents: 4_500,
+      queueWaitHours: 0,
+      queueIdleCents: 0,
     });
     expect(session.run.state.finance.cashCents).toBe(cashBefore - 3_330);
   });

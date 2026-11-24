@@ -12,11 +12,14 @@ import {
   REQUIRED_AID_DOCUMENTS,
 } from '../../engine/disaster-aid.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import { parseAcreageReportKey } from '../../engine/programs.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 
 /** Kind-specific evidence within the canonical required-document set. */
@@ -24,6 +27,55 @@ const KIND_DOCUMENTS: Readonly<Record<DisasterAidKind, readonly string[]>> = {
   feed: ['feed_inventory'],
   grazing: ['pasture_records'],
 };
+
+/** A shared eligibility prerequisite and the tool that clears it. */
+export interface DisasterPrerequisite {
+  readonly code: 'DISASTER_PREREQUISITE_MISSING';
+  readonly enablingTool: 'file_acreage_report' | 'enroll_insurance';
+  readonly reason: string;
+}
+
+/**
+ * The single eligibility policy shared by `apply_grant` and
+ * `claim_disaster_aid`: an acreage report and active crop insurance are both
+ * required before any disaster pool can pay.
+ */
+export function disasterProgramPrerequisites(
+  state: FarmState,
+): readonly DisasterPrerequisite[] {
+  const applications = state.programsState?.applications ?? [];
+  const missing: DisasterPrerequisite[] = [];
+  if (
+    !applications.some(
+      (application) =>
+        parseAcreageReportKey(application)?.yearIndex === state.clock.yearIndex,
+    )
+  ) {
+    missing.push({
+      code: 'DISASTER_PREREQUISITE_MISSING',
+      enablingTool: 'file_acreage_report',
+      reason: 'a filed acreage report is required for the crop year',
+    });
+  }
+  if ((state.insurance?.policies ?? []).length === 0) {
+    missing.push({
+      code: 'DISASTER_PREREQUISITE_MISSING',
+      enablingTool: 'enroll_insurance',
+      reason: 'active crop insurance is required for disaster aid',
+    });
+  }
+  return missing;
+}
+
+/** Stable per-event, per-field key that prevents duplicate disaster claims. */
+export function disasterAidDedupeKey(
+  kind: DisasterAidKind,
+  eventId: string,
+  fieldId: string | undefined,
+  yearIndex: number,
+): string {
+  return `disaster_aid:${kind}:${encodeURIComponent(eventId)}:${encodeURIComponent(fieldId ?? 'farm')}:${yearIndex}`;
+}
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
 export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
@@ -35,7 +87,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_disaster_aid',
       phase: 'M/A/E',
       description:
-        'Claim feed or grazing disaster aid linked to an active catalog event. The loss must be reported within 30 days with required documents; payment is a provisional per-acre amount with a 45-day lag.',
+        'Claim feed or grazing disaster aid linked to an active catalog event. The same prerequisites as apply_grant apply: a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance). The loss must be reported within 30 days with required documents; one claim per event and field; payment is a provisional per-acre amount with a 45-day lag.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -47,6 +99,14 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const eventId = stringArg(input, 'eventId');
+        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+        const field =
+          fieldId.length === 0
+            ? undefined
+            : state.fields.find((candidate) => candidate.id === fieldId);
+        if (fieldId.length > 0 && field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
         const lossDay = numberArg(input, 'lossDay', 0);
         const reportedDay = numberArg(input, 'reportedDay', state.clock.day);
         const acres = numberArg(input, 'acres', 0);
@@ -58,8 +118,11 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
         const aidKind = kind as DisasterAidKind;
         const filing = aidFilingFor(state, eventId, state.clock.yearIndex);
         const verifiedLossDay = filing?.lossDay ?? lossDay;
-        const verifiedAcres =
-          filing === undefined ? acres : Math.min(acres, filing.acres);
+        const verifiedAcres = Math.min(
+          acres,
+          filing?.acres ?? Number.POSITIVE_INFINITY,
+          field?.acres ?? Number.POSITIVE_INFINITY,
+        );
         const verifiedDocuments = filing?.documents ?? filedDocuments;
         const requiredDocuments = REQUIRED_AID_DOCUMENTS.filter(
           (documentId) =>
@@ -108,6 +171,34 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             data: { ...decision, noticeDays: DISASTER_AID_NOTICE_DAYS },
           };
         }
+        const prerequisites = disasterProgramPrerequisites(state);
+        if (prerequisites.length > 0) {
+          return {
+            state,
+            code: 'DISASTER_PREREQUISITE_MISSING',
+            data: {
+              kind: aidKind,
+              eventId,
+              fieldId: fieldId.length === 0 ? null : fieldId,
+              missing: prerequisites,
+              enablingTool: prerequisites[0]?.enablingTool,
+            },
+          };
+        }
+        const dedupeKey = disasterAidDedupeKey(
+          aidKind,
+          eventId,
+          fieldId.length === 0 ? undefined : fieldId,
+          state.clock.yearIndex,
+        );
+        const applications = state.programsState?.applications ?? [];
+        if (applications.includes(dedupeKey)) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: { dedupeKey, kind: aidKind, eventId, fieldId },
+          };
+        }
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -133,10 +224,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             ...state,
             ledger,
             programsState: {
-              applications: [
-                ...(state.programsState?.applications ?? []),
-                applicationId,
-              ],
+              applications: [...applications, applicationId, dedupeKey],
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [poolKey]: decision.poolRemainingCents,
@@ -145,7 +233,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             scheduled: [
               ...state.scheduled,
               {
-                id: `AID-${applicationId}-${state.clock.yearIndex}-${state.clock.day}`,
+                id: `AID-${dedupeKey}`,
                 dueDay,
                 dueYearIndex,
                 kind: 'grant_payment',
@@ -160,6 +248,8 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             kind: aidKind,
             eventId,
+            fieldId: fieldId.length === 0 ? null : fieldId,
+            dedupeKey,
             acres: verifiedAcres,
             lossDay: verifiedLossDay,
             verifiedByFiling: filing !== undefined,

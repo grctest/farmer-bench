@@ -9,10 +9,24 @@ import type { SimClock } from './clock.ts';
 import { RESIDUE_TESTED_PRODUCTS } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
+import { nextBcsHistory } from './livestock-depth.ts';
 import { recordTreatment } from './livestock-health.ts';
-import { drenchEfficacy } from './livestock-husbandry.ts';
+import {
+  drenchEfficacy,
+  TREATMENT_PRODUCT_RULES,
+} from './livestock-husbandry.ts';
+import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import { powerAvailable } from './power-system.ts';
+import {
+  availableCrewHours,
+  capacityResourcesForState,
+  DEFAULT_CAPACITY_RESOURCES,
+  phaseCapacity,
+  resolveOverheadReserveHours,
+} from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
+
+export { vaccineEfficacy } from './vaccine-efficacy.ts';
 
 /** Published herd-work session kinds. */
 export const HERD_WORK_KINDS = {
@@ -86,6 +100,41 @@ function withWork(state: FarmState, value: HerdWorkState): FarmState {
     ...state,
     extendedSystems: { ...state.extendedSystems, herdWork: value },
   };
+}
+
+/**
+ * Crew hours available to mustered work in the supplied phase. The scheduler
+ * module is not a local owner, so this wraps its published capacity pipeline
+ * (phase window, live crew, owner capacity and the daily overhead reserve).
+ */
+export function herdWorkPhaseHours(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): number {
+  const resources = capacityResourcesForState(
+    state,
+    DEFAULT_CAPACITY_RESOURCES,
+  );
+  const capacity = phaseCapacity(clock, resources);
+  return availableCrewHours(
+    capacity,
+    resolveOverheadReserveHours(state, resources),
+  );
+}
+
+/** Shared timing and budget gate for every mustered completion path. */
+export function herdWorkCompletionGate(
+  state: FarmState,
+  session: HerdWorkSession,
+  clock: SimClock,
+): string | undefined {
+  const dueOrdinal = session.scheduledYearIndex * 365 + session.scheduledDay;
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  if (dueOrdinal > nowOrdinal) return 'NOT_YET_DUE';
+  if (herdWorkPhaseHours(state, clock) < HERD_WORK_KINDS[session.kind].hours) {
+    return 'CAPACITY_EXCEEDED';
+  }
+  return undefined;
 }
 
 /** Books a priced, mustered herd-work session. */
@@ -172,6 +221,8 @@ export function runWeighSession(
   if (session.kind !== 'weigh')
     return { ok: false, state, code: 'WRONG_SPECIES' };
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const gate = herdWorkCompletionGate(state, session, state.clock);
+  if (gate !== undefined) return { ok: false, state, code: gate };
   const noise = uniform(
     seed,
     'livestock.condition',
@@ -179,6 +230,26 @@ export function runWeighSession(
     `weigh:${sessionId}`,
     0,
   );
+  const weighed = state.livestock.find((herd) => herd.id === session.herdId);
+  const avgWeightKg = Math.round(
+    (weighed?.avgWeightKg ??
+      DEFAULT_CULL_WEIGHT_KG[weighed?.speciesId ?? ''] ??
+      80) *
+      (0.97 + noise * 0.06),
+  );
+  // A muster is the natural moment to seed or refresh the condition trend;
+  // unweighed/empty herds keep their absent history untouched.
+  const bcsHistory =
+    weighed === undefined || weighed.head <= 0
+      ? undefined
+      : nextBcsHistory({
+          history: weighed.conditionScoreHistory ?? [],
+          conditionScore:
+            weighed.conditionScore ??
+            conditionScoreFromHealth(weighed.healthPct ?? 100),
+          head: weighed.head,
+          night: true,
+        });
   const sessions = [...current.sessions];
   sessions[index] = { ...session, complete: true };
   return {
@@ -189,17 +260,20 @@ export function runWeighSession(
         herd.id === session.herdId
           ? {
               ...herd,
-              avgWeightKg: Math.round(
-                (herd.avgWeightKg ??
-                  DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ??
-                  80) *
-                  (0.97 + noise * 0.06),
-              ),
+              avgWeightKg,
+              ...(bcsHistory === undefined
+                ? {}
+                : { conditionScoreHistory: bcsHistory }),
             }
           : herd,
       ),
     },
-    data: { id: sessionId, costCents: 0 },
+    data: {
+      id: sessionId,
+      costCents: 0,
+      avgWeightKg,
+      hours: HERD_WORK_KINDS.weigh.hours,
+    },
   };
 }
 
@@ -215,6 +289,8 @@ export function runHoofTrimSession(
   if (session.kind !== 'hoof_trim')
     return { ok: false, state, code: 'WRONG_SPECIES' };
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const gate = herdWorkCompletionGate(state, session, state.clock);
+  if (gate !== undefined) return { ok: false, state, code: gate };
   const herd = state.livestock.find((item) => item.id === session.herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const sessions = [...current.sessions];
@@ -223,7 +299,11 @@ export function runHoofTrimSession(
   return {
     ok: true,
     state: withWork(cared, { ...current, sessions }),
-    data: { id: sessionId, costCents: 0 },
+    data: {
+      id: sessionId,
+      costCents: 0,
+      hours: HERD_WORK_KINDS.hoof_trim.hours,
+    },
   };
 }
 
@@ -244,10 +324,17 @@ export function runDrenchDecision(
   if (session.kind !== 'drench')
     return { ok: false, state, code: 'WRONG_SPECIES' };
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
-  const dueOrdinal = session.scheduledYearIndex * 365 + session.scheduledDay;
-  const nowOrdinal = clock.yearIndex * 365 + clock.day;
-  if (dueOrdinal > nowOrdinal) {
-    return { ok: false, state, code: 'NOT_YET_DUE' };
+  const gate = herdWorkCompletionGate(state, session, clock);
+  if (gate !== undefined) return { ok: false, state, code: gate };
+  const herd = state.livestock.find((item) => item.id === session.herdId);
+  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  if (product.length === 0)
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  const rule = TREATMENT_PRODUCT_RULES.find(
+    (candidate) => candidate.productId === product,
+  );
+  if (rule !== undefined && !rule.species.includes(herd.speciesId)) {
+    return { ok: false, state, code: 'PRODUCT_SPECIES_MISMATCH' };
   }
   const resistance = current.drenchResistance[session.herdId] ?? 0;
   const lastProduct = current.lastDrenchProduct?.[session.herdId] ?? null;
@@ -277,8 +364,6 @@ export function runDrenchDecision(
   );
   const sessions = [...current.sessions];
   sessions[index] = { ...session, complete: true };
-  const herd = state.livestock.find((item) => item.id === session.herdId);
-  if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const withdrawalTicks = Math.round(14 * 4);
   const treatment = recordTreatment(
     herd.id,
@@ -312,6 +397,7 @@ export function runDrenchDecision(
     data: {
       id: sessionId,
       costCents: 0,
+      hours: HERD_WORK_KINDS.drench.hours,
       product,
       rotated,
       efficacy: outcome.efficacy,
@@ -348,21 +434,20 @@ function checkVaccineFridge(
   };
 }
 
-/** Night pass: fridge warms only when the farm has no power. */
+/** Night pass: the fridge is created on first cold-chain risk, not by booking. */
 export function advanceHerdWorkNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
 ): FarmState {
-  if (state.extendedSystems?.herdWork === undefined) return state;
+  // A powered farm with no seam has nothing to record yet; an outage (or an
+  // already-materialized seam) must still warm the fridge so a never-mustered
+  // herd cannot report a permanently perfect cold chain.
+  if (state.extendedSystems?.herdWork === undefined && powerAvailable(state)) {
+    return state;
+  }
   const result = checkVaccineFridge(state, clock, seed);
   return result.ok ? result.state : state;
-}
-
-/** Efficacy of stored vaccine after fridge excursions. */
-export function vaccineEfficacy(state: FarmState): number {
-  const work = herdWorkFor(state);
-  return Math.max(0, 1 - work.fridgeExcursions * 0.1);
 }
 
 /** Alerts for due sessions and fridge excursions. */

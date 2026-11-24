@@ -123,7 +123,7 @@ describe('P2 precision agronomy wiring', () => {
         candidate.id === field.id ? field : candidate,
       ),
     };
-    expect(wildlifeFieldFactor(field, clock, SEED)).toBe(1);
+    expect(wildlifeFieldFactor(field, clock, SEED)).toBeLessThan(1);
     expect(freshWildlifeObservation(field, clock)?.id).toBe('WS-high');
     const alerts = wildlifeAlerts(withWildlife);
     expect(

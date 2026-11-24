@@ -3,7 +3,6 @@ import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
-  CALIBRATED_LENDERS,
   commercialDenialReason,
   fsaFallbackProduct,
 } from '../../engine/calibrated-finance.ts';
@@ -21,6 +20,7 @@ import {
   creditDecision,
   creditDisbursementRateKey,
   creditProcessingLagDays,
+  creditProductCapCents,
   creditRateBps,
   creditRatingFromApplications,
   creditYearAndDay,
@@ -156,14 +156,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`) ||
               entry === `${LENDER_FILED_DOC_PREFIX}crop_plan`,
           );
-        const productCapCents =
-          product === 'government_direct'
-            ? CALIBRATED_LENDERS.fsaDirectOperating.maxCents
-            : product === 'government_direct_ownership'
-              ? CALIBRATED_LENDERS.fsaDirectOwnership.maxCents
-              : product === 'government_guaranteed'
-                ? CALIBRATED_LENDERS.fsaGuaranteed.maxCents
-                : Number.POSITIVE_INFINITY;
+        const productCapCents = creditProductCapCents(product);
         const amountCents = Math.min(requestedAmountCents, productCapCents);
         const supplierId =
           stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');

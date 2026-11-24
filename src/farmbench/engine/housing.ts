@@ -126,8 +126,37 @@ export interface HousingGuideRow {
   readonly housingCostCentsPerHeadDay: number;
   /** Welfare index housing points (cf. livestock-welfare space/housing). */
   readonly welfareHousingPoints: number;
+  /** Published adequate bunk space (cm/head) for this housing kind. */
+  readonly defaultBunkCmPerHead: number;
+  /** Published adequate trough spaces per head for this housing kind. */
+  readonly defaultTroughSpacesPerHead: number;
+  /** Published creep-zone warmth default for this housing kind. */
+  readonly defaultCreepZoneWarmed: boolean;
   readonly gradeLabel: string;
   readonly provenance: typeof HOUSING_PROVENANCE;
+}
+
+/** Facility defaults published for a housing kind, usable by every herd. */
+export interface HousingFacilityDefaults {
+  readonly bunkCmPerHead: number;
+  readonly troughSpacesPerHead: number;
+  readonly creepZoneWarmed: boolean;
+}
+
+/**
+ * Facility defaults for a housing kind. Every kind publishes values so a herd
+ * with no recorded husbandry ledger is still scored on bunk/trough/creep
+ * adequacy instead of being skipped as "unmanaged".
+ */
+export function housingFacilityDefaults(
+  kind: HousingKind,
+): HousingFacilityDefaults {
+  const row = HOUSING_GUIDE_MATRIX[kind];
+  return {
+    bunkCmPerHead: row.defaultBunkCmPerHead,
+    troughSpacesPerHead: row.defaultTroughSpacesPerHead,
+    creepZoneWarmed: row.defaultCreepZoneWarmed,
+  };
 }
 
 /**
@@ -147,6 +176,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1.12,
     housingCostCentsPerHeadDay: 0,
     welfareHousingPoints: 20,
+    defaultBunkCmPerHead: 30,
+    defaultTroughSpacesPerHead: 0.05,
+    defaultCreepZoneWarmed: false,
     gradeLabel: 'free-range premium',
     provenance: HOUSING_PROVENANCE,
   },
@@ -160,6 +192,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 0,
     welfareHousingPoints: 20,
+    defaultBunkCmPerHead: 30,
+    defaultTroughSpacesPerHead: 0.05,
+    defaultCreepZoneWarmed: false,
     gradeLabel: 'pasture-raised',
     provenance: HOUSING_PROVENANCE,
   },
@@ -173,6 +208,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 2,
     welfareHousingPoints: 12,
+    defaultBunkCmPerHead: 30,
+    defaultTroughSpacesPerHead: 0.05,
+    defaultCreepZoneWarmed: true,
     gradeLabel: 'standard',
     provenance: HOUSING_PROVENANCE,
   },
@@ -186,6 +224,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 3,
     welfareHousingPoints: 12,
+    defaultBunkCmPerHead: 60,
+    defaultTroughSpacesPerHead: 0.1,
+    defaultCreepZoneWarmed: true,
     gradeLabel: 'standard',
     provenance: HOUSING_PROVENANCE,
   },
@@ -199,6 +240,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 1,
     welfareHousingPoints: 12,
+    defaultBunkCmPerHead: 10,
+    defaultTroughSpacesPerHead: 0.05,
+    defaultCreepZoneWarmed: true,
     gradeLabel: 'standard',
     provenance: HOUSING_PROVENANCE,
   },
@@ -212,6 +256,9 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 1,
     welfareHousingPoints: 10,
+    defaultBunkCmPerHead: 30,
+    defaultTroughSpacesPerHead: 0.05,
+    defaultCreepZoneWarmed: false,
     gradeLabel: 'standard',
     provenance: HOUSING_PROVENANCE,
   },

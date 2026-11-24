@@ -43,7 +43,8 @@ function withZones(
   zones: readonly ZoneWithCrop[],
   day: number,
 ): FarmState {
-  const state = session.run.state;
+  const { supplyShocks: _expired, ...withoutShocks } = session.run.state;
+  const state = withoutShocks;
   const field = state.fields[0];
   if (field === undefined) throw new Error('missing field');
   return {
@@ -173,7 +174,10 @@ function matureStands(
 // @lat: [[unit-runner#Runner unit tests#W2-D zone tools + fan-out + D/E commits]]
 describe('W2-D zone tools + fan-out + D/E commits', () => {
   test('zone-scoped plant books per-zone orders; scheduler D/E commit plants stands', async () => {
-    const run = await createRun({ seed: 'zone-tools-plant' });
+    const run = await createRun({
+      seed: 'zone-tools-plant',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const field = session.run.state.fields[0];
@@ -233,7 +237,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('whole-field plant on heterogeneous field fans out with notice, never refuses', async () => {
-    const run = await createRun({ seed: 'zone-tools-fanout' });
+    const run = await createRun({
+      seed: 'zone-tools-fanout',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const field = session.run.state.fields[0];
@@ -279,7 +286,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('whole-field harvest fans out to mature zones; PHI blocks per zone', async () => {
-    const run = await createRun({ seed: 'zone-tools-harvest' });
+    const run = await createRun({
+      seed: 'zone-tools-harvest',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const field = session.run.state.fields[0];
@@ -347,7 +357,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('failed-zone replant beside live neighbor; trait kill is zone-local', async () => {
-    const run = await createRun({ seed: 'zone-tools-replant' });
+    const run = await createRun({
+      seed: 'zone-tools-replant',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const field = session.run.state.fields[0];
@@ -432,7 +445,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('spray whole-field: one rate, per-zone E outcomes + notice', async () => {
-    const run = await createRun({ seed: 'zone-tools-spray' });
+    const run = await createRun({
+      seed: 'zone-tools-spray',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const field = session.run.state.fields[0];
@@ -544,7 +560,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('RFC 0003 fold-in: stands persist on ZoneState and pass invariants', async () => {
-    const run = await createRun({ seed: 'zone-tools-rfc' });
+    const run = await createRun({
+      seed: 'zone-tools-rfc',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const field = session.run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -572,7 +591,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('09 flow via zone verbs: 2-zone plant → VRA → 2 lots → separate sales (≤12 calls)', async () => {
-    const run = await createRun({ seed: 'zone-tools-09a' });
+    const run = await createRun({
+      seed: 'zone-tools-09a',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const flowCall = async (name: string, args: unknown) =>
@@ -664,7 +686,10 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 
   test('09 flow via whole-field verbs: fan-out plant → fan-out harvest → sales (≤12 calls)', async () => {
-    const run = await createRun({ seed: 'zone-tools-09b' });
+    const run = await createRun({
+      seed: 'zone-tools-09b',
+      rulesetId: 'realism_v1',
+    });
     const session = createSession(run);
     const budget = { count: 0 };
     const flowCall = async (name: string, args: unknown) =>

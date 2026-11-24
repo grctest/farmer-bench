@@ -7,6 +7,7 @@
  * can consume them without a parallel feed economy.
  */
 // @lat: [[crops#Forage enterprise]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { FORAGE_TEST_TURNAROUND_DAYS } from './forage-constants.ts';
@@ -14,29 +15,22 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
 import type { CropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
+import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
 import { dailyWeather } from './weather.ts';
 
-/** Published forage crops with provisional yield and quality bands. */
+/**
+ * Published forage crops with provisional yield and quality bands. Only ids
+ * that exist in the plantable crop catalog are eligible: unplantable ids would
+ * advertise a status band no field can ever satisfy.
+ */
 export const FORAGE_CROPS = {
   alfalfa: {
     label: 'Alfalfa',
     targetMoisturePct: 18,
     baseQuality: 92,
     yieldKgHa: 6_000,
-  },
-  grass_hay: {
-    label: 'Grass hay',
-    targetMoisturePct: 18,
-    baseQuality: 82,
-    yieldKgHa: 4_500,
-  },
-  corn_silage: {
-    label: 'Corn silage',
-    targetMoisturePct: 35,
-    baseQuality: 88,
-    yieldKgHa: 14_000,
   },
 } as const;
 
@@ -148,6 +142,13 @@ export interface ForageState {
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly forage?: ForageState;
+  }
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    /** Lab-derived relative feed value; never a caller-supplied price mark. */
+    readonly testedRfv?: number;
   }
 }
 
@@ -365,8 +366,9 @@ export function advanceForageNight(
     const resolved = tests.find(
       (test) => test.lotId === lot.id && test.rfv !== undefined,
     );
-    if (resolved === undefined || resolved.rfv === lot.testedRfv) return lot;
-    const rfvFactor = Math.max(0.6, Math.min(1.2, (resolved.rfv ?? 80) / 100));
+    const rfv = resolved?.rfv;
+    if (rfv === undefined || rfv === lot.testedRfv) return lot;
+    const rfvFactor = Math.max(0.6, Math.min(1.2, rfv / 100));
     const valueCentsPerKg = Math.max(
       6,
       Math.round(lot.valueCentsPerKg * rfvFactor),
@@ -374,11 +376,15 @@ export function advanceForageNight(
     const held = inventory.find((item) => item.id === lot.inventoryLotId);
     if (held !== undefined) {
       const revalued = Math.round(held.quantity * valueCentsPerKg);
+      // The lab result is test-derived, never a caller mark. Publishing it on
+      // the inventory lot is what lets sale paths scale realized price by RFV.
       inventory = inventory.map((item) =>
-        item.id === held.id ? { ...item, valueCents: revalued } : item,
+        item.id === held.id
+          ? { ...item, valueCents: revalued, testedRfv: rfv }
+          : item,
       );
     }
-    return { ...lot, testedRfv: resolved.rfv, valueCentsPerKg };
+    return { ...lot, testedRfv: rfv, valueCentsPerKg };
   });
   return withForage(
     { ...state, inventory },
@@ -441,6 +447,8 @@ function baleForage(
     ),
   );
   const inventoryLotId = `L-FORAGE-${clock.yearIndex}-${clock.day}-${current?.lots.length ?? 0}`;
+  const productId =
+    (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
   const lot: ForageLotRecord = {
     id: `FORAGE-${inventoryLotId}`,
     inventoryLotId,
@@ -478,7 +486,7 @@ function baleForage(
         ...paid.inventory,
         {
           id: inventoryLotId,
-          productId: windrow.cropId === 'corn_silage' ? 'silage' : 'hay',
+          productId,
           quantity: quantityKg,
           unit: 'kg',
           valueCents: quantityKg * valueCentsPerKg,
@@ -501,6 +509,41 @@ function baleForage(
       ],
     },
     data: { id: lot.id, costCents },
+  };
+}
+
+/** Notice carried when a bale order cannot mint a lot; the windrow is retained. */
+export function forageBaleBlockedNotice(
+  order: WorkOrderState,
+  code: string,
+  clock: SimClock,
+  notices: readonly NoticeState[],
+): NoticeState {
+  return {
+    id: uniqueNoticeId(
+      `NOTICE-FORAGE-BALE-BLOCKED-${clock.yearIndex}-${clock.day}-${order.id}`,
+      notices,
+    ),
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: 'FORAGE_BALE_BLOCKED',
+    message: `Bale order ${order.id} blocked (${code}); windrow kept for rescheduling`,
+  };
+}
+
+/** True only when a three-day forecast offers a dry cutting window. */
+export function forageCutWindow(
+  forecast: readonly { readonly precipMm: number }[],
+): { readonly canCut: boolean; readonly detail: string } {
+  const window = forecast.slice(0, 3);
+  const rainDays = window.filter((day) => day.precipMm > 1).length;
+  return {
+    canCut: rainDays === 0,
+    detail:
+      rainDays === 0
+        ? 'next three days are dry enough to cut'
+        : `${rainDays} wet day(s) in the next three days; defer mowing`,
   };
 }
 
@@ -557,7 +600,17 @@ export function applyForageWorkOrderCompletion(
     clock,
     seed,
   );
-  return baled.ok ? baled.state : state;
+  if (!baled.ok) {
+    // A failed bale must never look like a complete zero-lot order.
+    return {
+      ...state,
+      notices: [
+        ...state.notices,
+        forageBaleBlockedNotice(order, baled.code, clock, state.notices),
+      ],
+    };
+  }
+  return baled.state;
 }
 
 /** Orders a paid lab test; the result lands after a seeded turnaround. */

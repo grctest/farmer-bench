@@ -533,6 +533,68 @@ export function assessCopperPoisoning(input: {
   };
 }
 
+export const COPPER_RISK_BANDS = [
+  'none',
+  'low',
+  'moderate',
+  'high',
+  'severe',
+] as const;
+
+export type CopperRiskBand = (typeof COPPER_RISK_BANDS)[number];
+
+export const COPPER_RISK_BAND_THRESHOLDS = {
+  low: 0.25,
+  moderate: 0.5,
+  high: 0.75,
+} as const;
+
+export interface CopperRiskAssessment {
+  readonly band: CopperRiskBand;
+  readonly severity: number;
+  readonly doseMgPerHead: number;
+  readonly poisoned: boolean;
+  readonly recommendedProductId: string | null;
+  readonly provisional: true;
+  readonly note: string;
+}
+
+function copperRiskBandFor(
+  assessment: CopperPoisoningAssessment,
+): CopperRiskBand {
+  if (!assessment.poisoned) return 'none';
+  if (assessment.doseMgPerHead <= 0) return 'moderate';
+  if (assessment.severity < COPPER_RISK_BAND_THRESHOLDS.low) return 'low';
+  if (assessment.severity < COPPER_RISK_BAND_THRESHOLDS.moderate) {
+    return 'moderate';
+  }
+  if (assessment.severity < COPPER_RISK_BAND_THRESHOLDS.high) return 'high';
+  return 'severe';
+}
+
+export function assessCopperRisk(input: {
+  readonly speciesId: string;
+  readonly productId: string;
+  readonly quantityKg: number;
+  readonly head: number;
+}): CopperRiskAssessment {
+  const poisoning = assessCopperPoisoning(input);
+  const band = copperRiskBandFor(poisoning);
+  const sheepMismatch =
+    input.speciesId === 'sheep' && input.productId === 'mineral-mix';
+  return {
+    band,
+    severity: poisoning.severity,
+    doseMgPerHead: poisoning.doseMgPerHead,
+    poisoned: poisoning.poisoned,
+    recommendedProductId: sheepMismatch ? 'sheep-mineral' : null,
+    provisional: true,
+    note: poisoning.poisoned
+      ? poisoning.warning
+      : 'no copper risk for this species and product pair',
+  };
+}
+
 /** Day-ordinal withdrawal horizon for per-head copper stamps. */
 export function copperWithdrawalUntilDay(input: {
   readonly yearIndex: number;

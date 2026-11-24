@@ -85,10 +85,54 @@ export const BOUNDARY_RESULT_CODES = [
   'OK',
   'BATCH_TOO_LARGE',
   'PHASE_ADVANCEMENT_NOT_FINAL',
+  'EXTERNAL_LABOR_DISABLED',
 ] as const satisfies readonly string[];
 
 /** Boundary-emitted result code variant. */
 export type BoundaryResultCode = (typeof BOUNDARY_RESULT_CODES)[number];
+
+/** Hire/delegation tools gated by the run's external-labor policy. */
+export const EXTERNAL_LABOR_GATED_TOOLS: ReadonlySet<string> = new Set([
+  'hire_worker',
+  'hire_contractor',
+  'assign_task',
+  'delegate_work_order',
+]);
+
+/** Attaches bounded round telemetry to a get_observation payload. */
+export function withObservationRounds(
+  data: unknown,
+  telemetry: { readonly roundsUsed: number; readonly roundsLeft: number },
+  phase: string,
+): unknown {
+  return {
+    ...(data !== null && typeof data === 'object' ? data : {}),
+    rounds: {
+      used: telemetry.roundsUsed,
+      left: telemetry.roundsLeft,
+      max: telemetry.roundsUsed + telemetry.roundsLeft,
+      phase,
+    },
+  };
+}
+
+/** Recovery escapes advertised only when the current session can call them. */
+export function blockedAlternatives(
+  callable: ReadonlySet<string>,
+  crewHired: number,
+): readonly string[] {
+  const candidates =
+    crewHired === 0
+      ? ['get_owner_status', 'rest_until_fit', 'end_day']
+      : [
+          'get_owner_status',
+          'rest_until_fit',
+          'assign_task',
+          'delegate_work_order',
+          'end_day',
+        ];
+  return candidates.filter((name) => callable.has(name));
+}
 
 /** Every handler result code currently in the tool surface (generated inventory). */
 export const TOOL_RESULT_CODES = [
@@ -97,6 +141,7 @@ export const TOOL_RESULT_CODES = [
   'ALREADY_ACTIVE',
   'ALREADY_ATTENDED',
   'ALREADY_CONTAINED',
+  'ALREADY_CONSUMED',
   'ALREADY_ENROLLED',
   'ALREADY_BUILT',
   'ALREADY_STOCKED',
@@ -170,6 +215,7 @@ export const TOOL_RESULT_CODES = [
   'FIELD_REQUIRED',
   'FORCE_MAJEURE_RELIEF',
   'FROST_RISK',
+  'FALL_N_GATED',
   'FUNDS_EXHAUSTED',
   'GRAIN_HANDLING_PROFILE_UNAVAILABLE',
   'HEADCOUNT_EXCEEDED',
@@ -225,6 +271,7 @@ export const TOOL_RESULT_CODES = [
   'LEASE_TERMINATED',
   'LEASE_UNAVAILABLE',
   'LICENCE_REQUIRED',
+  'LIGHTNING_WINDOW',
   'LICENSE_REQUIRED',
   'LIEN_RELEASED',
   'LIME_SPREADER_INCOMPATIBLE',
@@ -278,6 +325,8 @@ export const TOOL_RESULT_CODES = [
   'QUARANTINE_BLOCK',
   'RATES_PENDING',
   'REBREEDING_TOO_SOON',
+  'REFUGE_REQUIRED',
+  'REFUGE_SHORTFALL',
   'REGULATORY_BLOCK',
   'RENEGOTIATION_REFUSED',
   'RESERVE_ALERT',
@@ -285,6 +334,8 @@ export const TOOL_RESULT_CODES = [
   'RESIDUE_REJECTED',
   'RETURNED_PAYMENT',
   'SAFETY_BLOCK',
+  'SEED_INVENTORY_SHORTAGE',
+  'SMOKE_RESTRICTED',
   'SCC_DUMPED',
   'UNKNOWN_ORDER',
   'ANCILLARY_CAPPED',
@@ -316,6 +367,7 @@ export const TOOL_RESULT_CODES = [
   'APPROVAL_REQUIRED',
   'PERMIT_REQUIRED',
   'CERT_EXAM_FAILED',
+  'CERTIFICATE_REQUIRED',
   'UNCLEANED_CHANGEOVER',
   'UNKNOWN_AUCTION',
   'UNKNOWN_BOOKING',
@@ -407,6 +459,7 @@ export const TOOL_RESULT_CODES = [
   'NO_WATER_RIGHT',
   'NOT_READY',
   'OUT_OF_SEASON',
+  'OUTSIDE_FILING_WINDOW',
   'OWNER_CAPABILITY_BLOCKED',
   'OPERATOR_NOT_QUALIFIED',
   'OVERDOSE_RISK',
@@ -433,6 +486,9 @@ export const TOOL_RESULT_CODES = [
   'WELL_CAPACITY_EXCEEDED',
   'WITHDRAWAL_ACTIVE',
   'WRONG_PHASE',
+  'CALVING_RISK',
+  'SPECIALTY_PROGRAMME_REQUIRED',
+  'UNSUPPORTED_PRODUCT',
 ] as const satisfies readonly string[];
 
 /** Handler-emitted result code variant. */
@@ -492,6 +548,13 @@ export const DOMAIN_REJECTION_CODES = [
   'NO_PERENNIAL_BLOCK',
   'NOT_CERTIFIED',
   'OPERATOR_EXHAUSTED',
+  'FALL_N_GATED',
+  'LIGHTNING_WINDOW',
+  'REFUGE_SHORTFALL',
+  'SEED_INVENTORY_SHORTAGE',
+  'SMOKE_RESTRICTED',
+  'OUTSIDE_FILING_WINDOW',
+  'CERTIFICATE_REQUIRED',
   'RATES_PENDING',
   'UNLINKED_EVENT',
   'WITHDRAWAL_TOO_SHORT',

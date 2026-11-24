@@ -7,6 +7,10 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
+import {
+  loggedActionsFor,
+  withAutoRecordedWorkOrders,
+} from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
   availableCrewHours,
@@ -60,6 +64,7 @@ import {
   calibrationKindForCheck,
   checkKindForOperation,
   evaluateVerificationCheck,
+  recordVerificationOutcome,
 } from '../../engine/verification.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
@@ -75,6 +80,10 @@ import {
   createFertilizerWorkOrder,
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
+import {
+  missingRecordFindings,
+  priceMissingRecord,
+} from './scheduler-verification.ts';
 
 /**
  * Work-order id acceptance: canonical `id` plus the alias spellings the
@@ -634,13 +643,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               ? { grainMoisturePct: grainMoisture }
               : {}),
           },
-          ...(state.extendedSystems?.operationsLog === undefined
-            ? {}
-            : {
-                loggedActions: state.extendedSystems.operationsLog.map(
-                  (entry) => entry.action,
-                ),
-              }),
+          loggedActions: loggedActionsFor(state),
         });
         const field = state.fields.find(
           (candidate) => candidate.id === prior.fieldId,
@@ -724,18 +727,25 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // Priced downstream effects: no observation is dead. A stand-count
-        // finding proposes the reseed against the originating planting; a
-        // spray-card finding files the drift record; a feed-audit finding
-        // orders the ration correction; a bin-probe finding docks spoiled
-        // grain; a calibration finding books the uniformity fix.
+        // Priced downstream effects: no observation is dead. A missing field
+        // record is priced first, independent of check kind and operator; a
+        // stand-count finding proposes the reseed, a spray-card finding files
+        // the drift record, a feed-audit finding orders the ration correction,
+        // a bin-probe finding docks spoiled grain, a calibration finding books
+        // the uniformity fix.
         let followUpOrderId: string | undefined;
         let downstreamCode = 'VERIFY_PASS';
         let extraCostCents = 0;
         let spoilageDockedCents = 0;
         if (outcome.finding === 'ISSUE_FOUND') {
           downstreamCode = 'VERIFY_ISSUE';
-          if (checkKind === 'stand_count') {
+          const missing = missingRecordFindings(outcome);
+          if (missing > 0) {
+            const priced = priceMissingRecord(next, missing);
+            next = priced.state;
+            extraCostCents = priced.costCents;
+            downstreamCode = 'MISSING_RECORD_REFILE';
+          } else if (checkKind === 'stand_count') {
             downstreamCode = 'VERIFY_RESEED';
             if (prior.effectData?.kind === 'plant_crop') {
               followUpOrderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-R`;
@@ -884,6 +894,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
         };
+        next = withAutoRecordedWorkOrders(next);
+        next = recordVerificationOutcome(next, checkKind, outcome);
         return {
           state: next,
           code: 'OK',

@@ -572,3 +572,70 @@ export function yardRunoffRouting(input: {
     warnings: ['yard_runoff:effluent_splash_routed_to_ditch_contain_yard'],
   };
 }
+
+/** Inputs for one field-night's published drainage effects. */
+export interface DrainageNightInput {
+  readonly waterMm: number;
+  readonly fieldCapacityMm: number;
+  readonly runoffMm: number;
+  readonly infiltrationMmPerDay: number;
+  readonly rainMm: number;
+  readonly yardRunoffTowardDitch: boolean;
+  readonly contained: boolean;
+  readonly years?: number;
+  readonly drainageRetentionFactor?: number;
+}
+
+/** Pure drainage effects a night pass can apply without duplicating the curves. */
+export interface DrainageNightEffects {
+  readonly drainedMm: number;
+  readonly pondDepthMm: number;
+  readonly trafficabilityGain: number;
+  readonly tileAnnualMaintenanceCents: number;
+  readonly waterwayAnnualMaintenanceCents: number;
+  readonly annualMaintenanceCents: number;
+  readonly yardRunoff: YardRunoffRouting;
+  readonly decayed: FieldDrainage;
+}
+
+/**
+ * Published pure seam over the caller-free drainage helpers. Night soil,
+ * trafficability and upkeep passes can read one field-night's drainage,
+ * ponding, maintenance, decay and yard-runoff outcome without re-deriving any
+ * of the individual curves. No state is mutated.
+ */
+export function drainageNightEffects(
+  field: FieldDrainage,
+  input: DrainageNightInput,
+): DrainageNightEffects {
+  const drainedMm = tileDrainageForSoilWater({
+    field,
+    waterMm: input.waterMm,
+    fieldCapacityMm: input.fieldCapacityMm,
+    ...(input.drainageRetentionFactor === undefined
+      ? {}
+      : { drainageRetentionFactor: input.drainageRetentionFactor }),
+  });
+  const pondDepthMm = pondDepthMmForField(
+    field,
+    input.runoffMm,
+    input.infiltrationMmPerDay,
+  );
+  const trafficabilityGain = drainageTrafficabilityGain(field);
+  const tileMaintenance = tileAnnualMaintenanceCents(field);
+  const waterwayMaintenance = waterwayAnnualMaintenanceCents(field);
+  return {
+    drainedMm,
+    pondDepthMm,
+    trafficabilityGain,
+    tileAnnualMaintenanceCents: tileMaintenance,
+    waterwayAnnualMaintenanceCents: waterwayMaintenance,
+    annualMaintenanceCents: tileMaintenance + waterwayMaintenance,
+    yardRunoff: yardRunoffRouting({
+      yardRunoffTowardDitch: input.yardRunoffTowardDitch,
+      contained: input.contained,
+      rainMm: input.rainMm,
+    }),
+    decayed: decayTileCondition(field, input.years ?? 1),
+  };
+}

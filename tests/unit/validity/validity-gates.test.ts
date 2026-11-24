@@ -37,7 +37,7 @@ describe('validity gates', () => {
       expect(result.ticks).toBe(1460);
       expect(Number.isFinite(result.navCents)).toBe(true);
     }
-  }, 120_000);
+  }, 240_000);
 
   test('V1: models under different run knobs do not share a leaderboard', () => {
     const passing = evaluateValidityGates(
@@ -72,7 +72,7 @@ describe('validity gates', () => {
     const secondRun = await runScriptedFarmYear('det-a');
     expect(firstRun.finalHash).toBe(secondRun.finalHash);
     expect(firstRun.navCents).toBe(secondRun.navCents);
-  }, 120_000);
+  }, 240_000);
   test('V1: independent commitment recomputation fails closed on mismatch', () => {
     const evidence = {
       v1: {

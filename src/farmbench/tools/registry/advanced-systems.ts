@@ -14,14 +14,23 @@ import {
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
   ecosystemNavCents,
+  ecosystemPendingClawbackCents,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { supplyShockReadContext } from '../../engine/market-rhythm.ts';
 import {
   contractCancelOutcome,
+  contractFeeBandMenu,
   contractRollOutcome,
   forceMajeureClaimStatus,
 } from '../../engine/marketing-contracts.ts';
+import {
+  cancelledForwardTerms,
+  forwardReliefNotice,
+  isExcusedContractStatus,
+  relievedForwardTerms,
+} from '../../engine/marketing-plan.ts';
 import {
   contractPricingType,
   createMarketState,
@@ -55,11 +64,6 @@ import type {
   FarmState,
   OptionsPositionState,
 } from '../../engine/state/types.ts';
-import {
-  activeSupplyShocks,
-  supplyShockPriceMultiplier,
-  supplyShockRationingPct,
-} from '../../engine/supply-shocks.ts';
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
@@ -95,6 +99,7 @@ const negotiationTool: OrderedToolDefinition = {
         code: 'OK',
         data: {
           sessions: publicNegotiationSessions(state, sessionId),
+          contractFeeBands: contractFeeBandMenu(),
           lastNegotiationYearIndex: state.negotiation?.lastNegotiationYearIndex,
           lastNegotiationDay: state.negotiation?.lastNegotiationDay,
         },
@@ -190,6 +195,10 @@ const ecosystemTool: OrderedToolDefinition = {
           ...record,
           navCents:
             program === undefined ? 0 : ecosystemNavCents(record, program),
+          pendingClawbackCents:
+            program === undefined
+              ? 0
+              : ecosystemPendingClawbackCents(record, program, state.clock),
         };
       });
       return {
@@ -199,6 +208,10 @@ const ecosystemTool: OrderedToolDefinition = {
           records,
           totalNavCents: records.reduce(
             (total, record) => total + record.navCents,
+            0,
+          ),
+          totalPendingClawbackCents: records.reduce(
+            (total, record) => total + record.pendingClawbackCents,
             0,
           ),
         },
@@ -216,41 +229,18 @@ const supplyShocksTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report active supply-chain and infrastructure shocks, rationing and price multipliers.',
+      'Report active supply-chain and infrastructure shocks as input-cost and contractor-capacity context: rationing and price multipliers apply to input orders, fuel burn and contractor rates, not to crop sale prices.',
     invoke: (state, args) => {
       const input = asRecord(args);
-      const category = stringArg(input, 'category');
-      const active = activeSupplyShocks(state.supplyShocks?.records, {
-        yearIndex: state.clock.yearIndex,
-        day: state.clock.day,
-      });
-      const shippableCategory =
-        category.length === 0
-          ? undefined
-          : (category as Parameters<typeof supplyShockRationingPct>[1]);
       return {
         state,
         code: 'OK',
-        data: {
-          active,
-          expired: (state.supplyShocks?.records ?? []).filter(
-            (record) => record.status === 'expired',
-          ),
-          ...(shippableCategory === undefined
-            ? {}
-            : {
-                rationingPct: supplyShockRationingPct(
-                  active,
-                  shippableCategory,
-                ),
-                priceMultiplier: supplyShockPriceMultiplier(
-                  active,
-                  shippableCategory,
-                  stringArg(input, 'productId') || undefined,
-                ),
-              }),
-          severity: Math.max(0, ...active.map((record) => record.severity)),
-        },
+        data: supplyShockReadContext(
+          state.supplyShocks?.records,
+          { yearIndex: state.clock.yearIndex, day: state.clock.day },
+          stringArg(input, 'category'),
+          stringArg(input, 'productId'),
+        ),
       };
     },
   },
@@ -1138,10 +1128,15 @@ const cancelForwardContractTool: OrderedToolDefinition = {
       }
       const cancelled = {
         ...contract,
-        status: 'defaulted' as const,
-        shortfallQuantity: remaining,
-        settlementCents: outcome.netCents,
-      };
+        ...cancelledForwardTerms({}),
+      } as unknown as (typeof contracts)[number];
+      if (!isExcusedContractStatus(cancelled.status)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { contractId, reason: 'unrecognised excused status' },
+        };
+      }
       return {
         state: {
           ...state,
@@ -1237,14 +1232,15 @@ const claimForceMajeureTool: OrderedToolDefinition = {
       }
       const relieved = {
         ...contract,
-        status: 'settled' as const,
-        deliveredQuantity: contract.quantity,
-        grossDeliveredQuantity: contract.quantity,
-        scaleShrinkQuantity: 0,
-        dryingFeeCents: 0,
-        shortfallQuantity: 0,
-        settlementCents: 0,
-      };
+        ...relievedForwardTerms({}),
+      } as unknown as (typeof contracts)[number];
+      if (!isExcusedContractStatus(relieved.status)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { contractId, reason: 'unrecognised excused status' },
+        };
+      }
       return {
         state: {
           ...state,
@@ -1256,14 +1252,7 @@ const claimForceMajeureTool: OrderedToolDefinition = {
           },
           notices: [
             ...state.notices,
-            {
-              id: `NOTICE-FORCE-MAJEURE-${contractId}`,
-              day: state.clock.day,
-              yearIndex: state.clock.yearIndex,
-              phase: state.clock.phase,
-              code: 'FORCE_MAJEURE_RELIEF',
-              message: `${contractId}: ${claim.detail}`,
-            },
+            forwardReliefNotice(contractId, claim.detail, state.clock),
           ],
         },
         code: 'OK',
@@ -1740,7 +1729,7 @@ const competitorsTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report scripted NPC competitor farms and elevator slots when an arena exists, plus the seeded regional contractor capacity and rates that are always available.',
+      'Report scripted NPC competitor farms and elevator slots when an arena exists, plus seeded regional contractor capacity and rates as input-cost context; no competitor NPC sale price is published.',
     invoke: (state: FarmState, _args, context) => {
       const seed = context?.seed ?? 'farmbench';
       const contractorWeekIndex = Math.max(

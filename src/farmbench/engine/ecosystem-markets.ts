@@ -612,6 +612,30 @@ export function ecosystemPermanenceClawback(input: {
   };
 }
 
+/** Whole permanence years held by a verified record on a given clock. */
+function ecosystemYearsHeld(
+  record: EcosystemMarketRecordState,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  let years = clock.yearIndex - record.startedYearIndex;
+  if (years > 0 && clock.day < record.startedDay) years -= 1;
+  return Math.max(0, years);
+}
+
+/** Clawback liability projected for a record without mutating or cancelling it. */
+export function ecosystemPendingClawbackCents(
+  record: EcosystemMarketRecordState,
+  program: EcosystemProgram,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  if (record.status !== 'verified') return 0;
+  return ecosystemPermanenceClawback({
+    record,
+    program,
+    yearsHeld: ecosystemYearsHeld(record, clock),
+  }).clawbackCents;
+}
+
 /** Add years. */
 function addYears(
   yearIndex: number,

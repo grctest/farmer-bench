@@ -16,11 +16,13 @@ import {
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
 import {
+  applyReputationTermsToSettlement,
   BIN_GRADE_LADDER,
   binGradeAfterMixing,
   binMixingDockageCents,
   buildSettlementTicket,
   crackedGrainDockageCents,
+  destinationRealizedPriceCents,
   ELEVATOR_OPERATING_HOURS_PER_DAY,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   type ElevatorBuyerOffer,
@@ -28,17 +30,17 @@ import {
   elevatorBuyerAlternatives,
   elevatorDryingFeeCents,
   elevatorQueueCost,
-  elevatorQueueWaitHours,
   elevatorScaleShrink,
-  elevatorSettlementCents,
+  elevatorSettlementWithReputation,
   freightCostCents,
   inspectionDefectReveal,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
-  queueIdleCostCents,
   type SettlementTicketInput,
   truckCapacityBu,
   truckLoadsForBushels,
+  unifiedElevatorQueueBu,
+  unifiedQueueIdleCostCents,
 } from '../../engine/elevator.ts';
 import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -63,6 +65,7 @@ import {
 import {
   getReputationScore,
   recordSaleReputation,
+  reputationTermsMultiplier,
 } from '../../engine/reputation.ts';
 import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
 import {
@@ -281,6 +284,34 @@ export function bookedDeliveryBu(
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
 }
 
+/** One farm + NPC receiving queue, priced after the current load is consumed. */
+function unifiedReceivingQueue(
+  state: Parameters<typeof createOperationWorkOrder>[0],
+  dest: string,
+  consumedBu: number,
+  offeredBu: number,
+) {
+  const farmBookedBu = bookedDeliveryBu(
+    state,
+    canonicalDeliveryDest(dest),
+    state.clock.day,
+    state.clock.yearIndex,
+  );
+  const npcBookedBu = competitorQueueBuForDay(state, state.clock.day);
+  const cost = unifiedQueueIdleCostCents({
+    farmBookedBu,
+    npcBookedBu,
+    consumedBu,
+    offeredBu,
+  });
+  return {
+    farmBookedBu,
+    npcBookedBu,
+    queuedBu: unifiedElevatorQueueBu(farmBookedBu, npcBookedBu, consumedBu),
+    ...cost,
+  };
+}
+
 /** Allocates a scheduled id that never collides after bookings are consumed. */
 function nextDeliveryId(
   state: Parameters<typeof createOperationWorkOrder>[0],
@@ -369,9 +400,116 @@ export function scheduleHaulBooking(
   };
 }
 
+const getElevatorMatrix: OrderedToolDefinition = {
+  order: 54.25,
+  tool: {
+    name: 'get_elevator_matrix',
+    domain: 'logistics',
+    action: 'preview_haul_destinations',
+    phase: '*',
+    description:
+      'Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.',
+    readOnly: true,
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const lotId = stringArgAny(input, 'lotId', 'lot_id');
+      const lot =
+        lotId.length > 0
+          ? state.inventory.find((candidate) => candidate.id === lotId)
+          : undefined;
+      if (lotId.length > 0 && lot === undefined) {
+        return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+      }
+      const cropId = lot?.productId ?? stringArgAny(input, 'cropId', 'crop');
+      if (cropId.length === 0) {
+        return { state, code: 'VALIDATION_ERROR', data: { field: 'cropId' } };
+      }
+      const quantityBu =
+        lot?.quantity ??
+        numberArg(input, 'bushels', numberArg(input, 'quantityBu', 0));
+      if (!Number.isFinite(quantityBu) || quantityBu <= 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { bushels: quantityBu },
+        };
+      }
+      const moisturePct =
+        lot?.moisturePct ?? numberArg(input, 'moisturePct', 15);
+      const ranked = rankHaulDestinations(
+        state,
+        context,
+        cropId,
+        quantityBu,
+        moisturePct,
+      );
+      const requested = stringArgAny(input, 'dest', 'destination');
+      const chosen =
+        ranked.find((offer) => offer.buyerId === requested) ?? ranked[0];
+      const market = state.market ?? createMarketState();
+      const quoteCents = marketPrice(market, marketCrop(cropId)) ?? 0;
+      const realized = destinationRealizedPriceCents(
+        quoteCents,
+        ranked,
+        chosen?.buyerId,
+        quantityBu,
+      );
+      const receiving = unifiedReceivingQueue(
+        state,
+        chosen?.buyerId ?? 'elevator',
+        quantityBu,
+        quantityBu,
+      );
+      const ticket = buildSettlementTicket({
+        quantityBu,
+        priceCentsPerBu: realized.realizedPriceCentsPerBu,
+        ...(chosen === undefined ? {} : { dryingFeeCents: chosen.dryingCents }),
+        ...(chosen === undefined
+          ? {}
+          : { gradeDiscountCents: chosen.discountCents }),
+        queueCostCents: receiving.idleCostCents,
+      });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          cropId,
+          quantityBu,
+          moisturePct,
+          dest: chosen?.buyerId ?? null,
+          marketQuoteCentsPerBu: quoteCents,
+          ...realized,
+          queueWaitHours: receiving.queueWaitHours,
+          queueIdleCostCents: receiving.idleCostCents,
+          farmBookedBu: receiving.farmBookedBu,
+          npcBookedBu: receiving.npcBookedBu,
+          queuedBu: receiving.queuedBu,
+          ticketLines: ticket.lines,
+          settlementCents: ticket.netCents,
+          destinations: ranked.map((offer) => ({
+            buyerId: offer.buyerId,
+            disposition: offer.disposition,
+            netRevenueCents: offer.netRevenueCents,
+            premiumCentsPerBu: Math.round(offer.premiumCents / quantityBu),
+            basisCentsPerBu: Math.round(offer.basisCents / quantityBu),
+            discountCents: offer.discountCents,
+            dryingCents: offer.dryingCents,
+            transportCostCents: offer.transportCostCents,
+            queueWaitHours: offer.queueWaitHours,
+            queueIdleCostCents: offer.queueIdleCostCents ?? 0,
+            acceptedTodayBu: offer.acceptedTodayBu,
+            deferredBu: offer.deferredBu,
+          })),
+        },
+      };
+    },
+  },
+};
+
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared logistics tool entries constant used across logistics calculations. */
 export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
+  getElevatorMatrix,
   {
     order: 18,
     tool: {
@@ -469,13 +607,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             data: { requiredCents: freightCents, freightCents },
           };
         }
-        const queuedBu = Math.max(0, booked - bushels);
+        const receiving = unifiedReceivingQueue(state, dest, bushels, bushels);
+        const queuedBu = receiving.queuedBu;
         const queue = elevatorQueueCost(queuedBu, bushels);
-        const queueWaitHours = elevatorQueueWaitHours(
-          queuedBu,
-          ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
-        );
-        const queueIdleCents = queueIdleCostCents(queueWaitHours);
+        const queueWaitHours = receiving.queueWaitHours;
+        const queueIdleCents = receiving.idleCostCents;
         // Consume delivery bookings covering today's haul. All catalog buyers
         // share one physical receiving key, so a default booking covers a
         // ranked buyer's haul.
@@ -731,14 +867,16 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lot.quantity,
           typeof lot.moisturePct === 'number' ? lot.moisturePct : 15,
         );
+        const rawMarketQuoteCents = marketPrice(market, marketCrop) ?? 0;
+        const realized = destinationRealizedPriceCents(
+          rawMarketQuoteCents,
+          ranked,
+          dest,
+          lot.quantity,
+        );
         const buyerOffer = ranked.find((offer) => offer.buyerId === dest);
         const buyerPremiumCentsPerBu =
-          buyerOffer === undefined
-            ? 0
-            : Math.round(
-                (buyerOffer.premiumCents + buyerOffer.basisCents) /
-                  Math.max(1, lot.quantity),
-              );
+          realized.premiumCentsPerBu + realized.basisCentsPerBu;
         // Lot settlement marks to the engine market price (see the tool
         // description). A caller quote would let the agent set its own elevator
         // revenue, so it is accepted for compatibility but never used here.
@@ -747,8 +885,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const callerPrice = numberArg(input, 'priceCentsPerBu', 0);
         const callerBasis = numberArg(input, 'basisCentsPerBu', 0);
         const callerPremium = numberArg(input, 'premiumCentsPerBu', 0);
-        const marketPriceCents =
-          (marketPrice(market, marketCrop) ?? 0) + buyerPremiumCentsPerBu;
+        const marketPriceCents = realized.realizedPriceCentsPerBu;
         // Delivery-window misses write `counterpartyStanding`; folding that
         // standing into the price score makes missed windows change the terms
         // this elevator actually pays instead of a cosmetic ledger note.
@@ -778,20 +915,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'quantityBu', lot.quantity),
         );
         const queueDest = lot.storageStructureId ?? 'elevator';
-        const queuedBu = Math.max(
-          0,
-          bookedDeliveryBu(
-            state,
-            queueDest,
-            state.clock.day,
-            state.clock.yearIndex,
-          ) - quantity,
+        const receiving = unifiedReceivingQueue(
+          state,
+          dest,
+          quantity,
+          quantity,
         );
+        const queuedBu = receiving.queuedBu;
         const queue = elevatorQueueCost(queuedBu, quantity);
-        const queueWaitHours = elevatorQueueWaitHours(
-          queuedBu,
-          ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
-        );
+        const queueWaitHours = receiving.queueWaitHours;
         if (queue.throughput.deferredOfferedBu > 1e-9) {
           return {
             state,
@@ -963,7 +1095,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           counterpartyScore: buyerScore,
           deliveryMissPenaltyCents: deliveryMissCents,
         });
-        let price = settledPricing.priceCentsPerUnit;
+        const flooredPriceCentsPerUnit = settledPricing.priceCentsPerUnit;
+        let price = applyReputationTermsToSettlement(
+          flooredPriceCentsPerUnit,
+          buyerScore,
+        );
         const crackedDockage = crackedGrainDockageCents(
           settlement.paidQuantityBu,
           price,
@@ -1071,7 +1207,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           dest,
           finalRevenue,
         );
-        const queueCostCents = queueIdleCostCents(queueWaitHours);
+        const queueCostCents = receiving.idleCostCents;
         if (queueCostCents > 0) {
           ledger = postLedgerEntry(
             ledger,
@@ -1106,8 +1242,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           inspectionDockageCents: inspectionDockage,
           queueCostCents,
         };
-        const settlementTicket = buildSettlementTicket(settlementTicketInput);
-        const settlementCents = elevatorSettlementCents(settlementTicketInput);
+        const settlementTicket = elevatorSettlementWithReputation(
+          settlementTicketInput,
+          buyerScore,
+        );
+        const settlementCents = settlementTicket.netCents;
         return {
           state: {
             ...reputedState,
@@ -1143,6 +1282,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             lotId,
             quantity,
             dest,
+            buyerId: realized.buyerId ?? dest,
             rankedBuyerId: rankedBuyerId ?? dest,
             buyerReputationScore: buyerScore,
             buyerStanding:
@@ -1154,6 +1294,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               input['enforceDelivery'],
             ),
             rankedBuyerPremiumCentsPerBu: buyerPremiumCentsPerBu,
+            premiumCentsPerBu: realized.premiumCentsPerBu,
+            basisCentsPerBu: realized.basisCentsPerBu,
+            realizedPriceCentsPerBu: realized.realizedPriceCentsPerBu,
+            rankedNetRevenueCents: buyerOffer?.netRevenueCents ?? 0,
+            flooredPriceCentsPerUnit,
+            reputationTermsMultiplier: reputationTermsMultiplier(buyerScore),
             deliveryMissPenaltyCents: deliveryMissCents,
             paidQuantity: settlement.paidQuantityBu,
             priceCentsPerUnit: price,
@@ -1203,6 +1349,8 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 }),
             queuedBu,
+            farmBookedBu: receiving.farmBookedBu,
+            npcBookedBu: receiving.npcBookedBu,
             queueWaitHours,
             queueCostCents,
             revenueCents: finalRevenue,

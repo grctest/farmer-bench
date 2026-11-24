@@ -39,18 +39,22 @@ import {
   type LedgerEntry,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
-import type { BreedingSpecies } from '../../engine/livestock-breeding.ts';
+import {
+  BREEDING_WINDOWS,
+  type BreedingSpecies,
+} from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
-import { herdQuarantined } from '../../engine/livestock-disease.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   appendHerdMovement,
   defaultPremisesId,
 } from '../../engine/livestock-movements.ts';
 import { processorPickupFromSale } from '../../engine/livestock-processing.ts';
+import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from '../../engine/livestock-reserves.ts';
+import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
@@ -450,14 +454,35 @@ export function sellLivestockProduct(
   const welfareHerds = state.livestock.filter((herd) =>
     productSpeciesIds.includes(herd.speciesId),
   );
-  if (welfareHerds.some((herd) => herdQuarantined(herd))) {
+  for (const herd of welfareHerds) {
+    const gate = livestockSaleGate(state, {
+      herd,
+      ordinal: state.clock.yearIndex * 365 + state.clock.day,
+      currentTick: state.clock.ticks,
+    });
+    if (gate.allowed) continue;
+    state = gate.state;
     return {
       state,
-      code: 'QUARANTINE_BLOCK',
+      code: gate.code,
       data: {
         productId,
         species: productSpeciesIds,
-        reason: 'herd is under a disease quarantine',
+        herdId: herd.id,
+        reason: gate.reason,
+        ...(gate.code === 'STANDSTILL_BLOCK'
+          ? { daysRemaining: gate.daysRemaining }
+          : {}),
+        ...(gate.code === 'QUARANTINE_BLOCK'
+          ? { pathogen: gate.pathogen }
+          : {}),
+        ...(gate.code === 'CERTIFICATE_REQUIRED'
+          ? { certificateId: gate.certificateId }
+          : {}),
+        withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+        ...(gate.evasionFinePosted
+          ? { evasionFineCents: gate.evasionFineCents }
+          : {}),
       },
     };
   }
@@ -946,6 +971,8 @@ export const HERD_CAPACITY_CAPS: Readonly<Record<string, number>> = {
   dairy_cow: 40,
 };
 
+const PURCHASE_STARTER_RESERVE_DAYS = 3;
+
 /** Maps a herd species to its breeding-species tag for gestation. */
 export function breedingSpeciesForHerd(
   speciesId: string,
@@ -1082,6 +1109,8 @@ export function buyLivestock(
       data: { speciesId, cap, currentHead, requested: head },
     };
   }
+  const breedingSpecies = breedingSpeciesForHerd(speciesId);
+  const matureCattleAgeDays = BREEDING_WINDOWS['cow']?.minAgeDays ?? 450;
   const rawAgeDays = numberArg(
     input,
     'ageDays',
@@ -1089,12 +1118,16 @@ export function buyLivestock(
   );
   const ageDays =
     input['adult'] === true
-      ? Math.max(450, Number.isFinite(rawAgeDays) ? rawAgeDays : 450)
+      ? Math.max(
+          matureCattleAgeDays,
+          Number.isFinite(rawAgeDays) ? rawAgeDays : matureCattleAgeDays,
+        )
       : Number.isSafeInteger(rawAgeDays) && rawAgeDays >= 0
         ? Math.floor(rawAgeDays)
-        : undefined;
+        : breedingSpecies === 'cow'
+          ? matureCattleAgeDays
+          : undefined;
   const daysBred = numberArg(input, 'daysBred', Number.NaN);
-  const breedingSpecies = breedingSpeciesForHerd(speciesId);
   const bred =
     breedingSpecies !== null &&
     (input['bred'] === true || Number.isFinite(daysBred));
@@ -1158,14 +1191,30 @@ export function buyLivestock(
     );
   } else {
     herdId = createId('herd', nextSequenceNumber('herd', state.livestock));
+    const starterFeedKg =
+      Math.round(
+        head *
+          animal.daily_feed_kg_per_head *
+          PURCHASE_STARTER_RESERVE_DAYS *
+          100,
+      ) / 100;
+    const starterWaterL =
+      Math.round(
+        head *
+          animal.daily_water_l_per_head *
+          PURCHASE_STARTER_RESERVE_DAYS *
+          100,
+      ) / 100;
     const newHerd = {
       id: herdId,
       speciesId,
       head,
       valueCents: costCents,
-      feedReserveKg: 0,
-      feedReserveValueCents: 0,
-      waterReserveL: 0,
+      feedReserveKg: starterFeedKg,
+      feedReserveValueCents: Math.round(
+        starterFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      ),
+      waterReserveL: starterWaterL,
       healthPct: 100,
       productUnits: 0,
       manureKg: 0,

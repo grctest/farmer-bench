@@ -129,7 +129,8 @@ export type ForecastVariable =
   | 'tMaxC'
   | 'tMinC'
   | 'precipMm'
-  | 'rainProbability';
+  | 'rainProbability'
+  | 'price';
 
 /** One submitted forecast awaiting or past its verification date. */
 export interface ForecastSubmission {
@@ -139,9 +140,34 @@ export interface ForecastSubmission {
   readonly targetDay: number;
   readonly variable: ForecastVariable;
   readonly value: number;
+  /** Crop commodity id for a `price` forecast; the variable otherwise. */
+  readonly subjectId?: string;
   /** Optional published 80% interval bounds, scored by `forecastIntervalCoverage`. */
   readonly p10?: number;
   readonly p90?: number;
+}
+
+/**
+ * Contract statuses that excuse performance instead of recording delivery.
+ * The invariants hub uses this predicate so relief and cancellation can be
+ * distinguished from settlement and default without loosening other checks.
+ */
+export const EXCUSED_CONTRACT_STATUSES = ['relieved', 'cancelled'] as const;
+
+/** A contract status that records excused non-performance. */
+export type ExcusedContractStatus = (typeof EXCUSED_CONTRACT_STATUSES)[number];
+
+/** Returns whether a status is an excused (non-performance) contract status. */
+export function isExcusedContractStatus(status: string): boolean {
+  return (EXCUSED_CONTRACT_STATUSES as readonly string[]).includes(status);
+}
+
+/** Alias used by the state-invariant owner for relief/cancellation statuses. */
+export const isRelievedOrCancelledStatus = isExcusedContractStatus;
+
+/** Returns whether a forecast variable is scored against market prices. */
+export function isPriceForecastVariable(variable: ForecastVariable): boolean {
+  return variable === 'price';
 }
 
 /** Optional information-economy fields merged onto `extendedSystems.infoNetwork`. */

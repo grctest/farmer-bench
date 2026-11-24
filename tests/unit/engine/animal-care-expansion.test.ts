@@ -43,18 +43,22 @@ describe('animal routine husbandry', () => {
     expect(typeof herd?.procedures?.[0]?.complication).toBe('boolean');
   });
 
-  test('low-skill operators are refused and the cap is bounded', async () => {
+  test('low-skill operators are refused and caller skill is ignored', async () => {
     const run = await createRun({ seed: 'routine-skill' });
     const session = createSession(run);
     const herdId = await cattleHerdId(session);
     const refused = await invokeTool(session, 'manage_livestock', {
       action: 'dehorn',
       herdId,
-      skill: 0.2,
+      operatorId: 'W-LOW-SKILL',
+      skill: 1,
     });
     expect(refused.code).toBe('SKILL_TOO_LOW');
+    expect((refused.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'skill',
+    );
     expect(MAX_PROCEDURES_PER_HERD).toBe(20);
-    expect(ROUTINE_PROCEDURES.dehorn.minSkill).toBeGreaterThan(0.2);
+    expect(ROUTINE_PROCEDURES.dehorn.minSkill).toBeGreaterThan(0);
   });
 
   test('procedures are deterministic under a fixed seed', async () => {

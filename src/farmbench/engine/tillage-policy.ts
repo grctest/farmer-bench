@@ -77,7 +77,7 @@ export const TILLAGE_FORBIDDEN_OPERATIONS: Readonly<
 > = {
   conventional: [],
   reduced: [],
-  strip_till: ['plow'],
+  strip_till: ['till', 'plow'],
   no_till: ['till', 'plow'],
   ridge: ['plow'],
 };
@@ -92,6 +92,14 @@ export function tillageConflictReason(
     return undefined;
   }
   return `${system.toUpperCase()}_FORBIDS_${operation.toUpperCase()}`;
+}
+
+/** True when the field's published policy refuses the operation. */
+export function tillageSystemForbids(
+  field: FieldState,
+  operation: string,
+): boolean {
+  return tillageConflictReason(field, operation) !== undefined;
 }
 
 /** Refuses a field operation that breaks the field's tillage policy. */

@@ -9,13 +9,21 @@ export interface FieldHistoryRecord {
   readonly yieldPerAcre?: number;
 }
 
-/** Appends a record, keeping only the most recent four seasons. */
+/**
+ * Appends a record, keeping only the most recent four seasons. `yieldPerAcre`
+ * is optional so the same helper seeds a planting (no yield yet) as well as a
+ * harvested season.
+ */
 export function withFieldHistory<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
->(field: T, cropId: string, yearIndex: number, yieldPerAcre: number): T {
+>(field: T, cropId: string, yearIndex: number, yieldPerAcre?: number): T {
   const history = [
     ...(field.fieldHistory ?? []),
-    { cropId, yearIndex, yieldPerAcre },
+    {
+      cropId,
+      yearIndex,
+      ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
+    },
   ].slice(-4);
   return { ...field, fieldHistory: history };
 }
@@ -380,4 +388,91 @@ export function zonedRotationPenaltyFactor(
   return totalAcres <= 0
     ? 1
     : Math.round((weightedPenalty / totalAcres) * 1000) / 1000;
+}
+
+/** A zone's bounded crop-history series mirrored into a field at harvest. */
+export interface ZoneHistoryContribution {
+  readonly zoneId: string;
+  readonly history: readonly FieldHistoryEntry[] | undefined;
+}
+
+/**
+ * Mirrors per-zone harvest histories into `field.zoneHistories` and refreshes
+ * the legacy field merge. This makes the per-zone rotation store live for
+ * `zonedRotationPenaltyFactor` on realism fields; zone-less fields are left
+ * untouched so their legacy hashes stay frozen.
+ */
+export function withFieldZoneHistories<
+  T extends Pick<FieldState, 'fieldHistory' | 'zoneHistories' | 'zones'>,
+>(field: T, contributions: readonly ZoneHistoryContribution[]): T {
+  const zones = field.zones ?? [];
+  if (zones.length === 0) return field;
+  const zoneHistories: Record<string, readonly FieldHistoryEntry[]> = {
+    ...(field.zoneHistories ?? {}),
+  };
+  for (const contribution of contributions) {
+    if (
+      contribution.zoneId.length === 0 ||
+      !zones.some((zone) => zone.id === contribution.zoneId)
+    ) {
+      continue;
+    }
+    zoneHistories[contribution.zoneId] = (contribution.history ?? []).slice(-4);
+  }
+  return {
+    ...field,
+    zoneHistories,
+    fieldHistory: mergeFieldZoneHistoriesToField(zoneHistories),
+  };
+}
+
+/** Field shape carrying an initial stand-quality factor set at planting. */
+export interface PlantingQualityField
+  extends Pick<
+    FieldState,
+    'acres' | 'fieldHistory' | 'zoneHistories' | 'zones'
+  > {
+  readonly initialQuality?: number;
+}
+
+/**
+ * Initial 0..1 stand quality carried into a planting from prior harvest
+ * history. Zoned fields with mirrored zone histories use the acre-weighted
+ * zone penalty; legacy fields use the field-level rotation acceptance.
+ */
+export function plantingRotationQuality(
+  field: Pick<FieldState, 'acres' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
+  cropId: string,
+  yearIndex: number,
+): number {
+  if (
+    (field.zones ?? []).length > 0 &&
+    Object.keys(field.zoneHistories ?? {}).length > 0
+  ) {
+    return zonedRotationPenaltyFactor(field, cropId, yearIndex);
+  }
+  return rotationAcceptance({
+    history: field.fieldHistory,
+    cropId,
+    currentYearIndex: yearIndex,
+  }).penaltyFactor;
+}
+
+/**
+ * Seeds a planting with a history record (no yield yet) and the rotation-
+ * derived initial quality factor, so prior harvests price the next season.
+ */
+export function withPlantingHistoryQuality<T extends PlantingQualityField>(
+  field: T,
+  cropId: string,
+  yearIndex: number,
+): T {
+  return withFieldHistory(
+    {
+      ...field,
+      initialQuality: plantingRotationQuality(field, cropId, yearIndex),
+    },
+    cropId,
+    yearIndex,
+  );
 }

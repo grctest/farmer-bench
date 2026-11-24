@@ -814,6 +814,14 @@ export function assertHarvestLogisticsState(state: FarmState): void {
   if (value.carts.length > 12 || value.crews.length > 8) {
     throw new TypeError('harvest logistics collections exceed their caps');
   }
+  const cartIds = new Set(value.carts.map((cart) => cart.id));
+  const crewIds = new Set(value.crews.map((crew) => crew.id));
+  if (
+    cartIds.size !== value.carts.length ||
+    crewIds.size !== value.crews.length
+  ) {
+    throw new TypeError('harvest logistics ids must be unique');
+  }
   if (
     value.carts.some(
       (cart) =>

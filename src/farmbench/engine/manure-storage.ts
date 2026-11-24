@@ -11,9 +11,20 @@ import { bernoulli, uniform } from '../core/rng.ts';
 import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
 import { manureForDays } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import {
+  MMP_ANNUAL_UPDATE_GRACE_DAYS,
+  MMP_LATE_PENALTY_CAP_CENTS,
+  MMP_LATE_PENALTY_PCT,
+  MMP_PENALTY_PREFIX,
+} from './compliance.ts';
 import { freightCostCents, TRUCK_PAYLOAD_LB } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { calculateManureNutrients } from './manure-application.ts';
+import {
+  MMP_ANNUAL_FEE_CAP_CENTS,
+  MMP_ANNUAL_FEE_CENTS_PER_AU,
+  MMP_ANNUAL_FEE_MIN_CENTS,
+} from './manure-management.ts';
 import { applyNutrients, type NutrientApplication } from './soil.ts';
 import { applySoilAmendment } from './soil-amendments.ts';
 import type { FarmState } from './state/types.ts';
@@ -174,6 +185,31 @@ function calibratedSpecies(speciesId: string): CalibratedSpeciesId {
   return 'beef_cow_calf';
 }
 
+/** Provisional registration cents per kilogram of design capacity, by kind. */
+export const MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY: Readonly<
+  Record<ManureStorageKind, number>
+> = {
+  pit: 1.2,
+  lagoon: 0.8,
+  stockpile: 0.4,
+};
+
+/** Prices a storage facility by kind and design capacity in whole cents. */
+export function manureFacilityRegistrationCostCents(
+  kind: ManureStorageKind,
+  capacityKg: number,
+): number {
+  if (!Object.hasOwn(MANURE_STORAGE_KINDS, kind)) {
+    throw new RangeError('unknown manure storage kind');
+  }
+  if (!Number.isFinite(capacityKg) || capacityKg < 1) {
+    throw new RangeError('facility capacity must be finite and positive');
+  }
+  return Math.round(
+    capacityKg * MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY[kind],
+  );
+}
+
 /** Registers a priced storage facility into the opt-in domain. */
 export function registerManureFacility(
   state: FarmState,
@@ -199,9 +235,20 @@ export function registerManureFacility(
   if (facilities.length >= MAX_MANURE_FACILITIES) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const costCents = manureFacilityRegistrationCostCents(kind, capacityKg);
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const paid = pay(
+    state,
+    state.clock,
+    costCents,
+    `Manure facility registration: ${facilityId}`,
+    'storage',
+  );
   return {
     ok: true,
-    state: withStorage(state, {
+    state: withStorage(paid, {
       facilities: [
         ...facilities,
         { id: facilityId, kind, capacityKg, levelKg: 0, conditionPct: 100 },
@@ -209,7 +256,7 @@ export function registerManureFacility(
       windrows: current?.windrows ?? [],
       hauls: current?.hauls ?? [],
     }),
-    data: { id: facilityId, costCents: 0 },
+    data: { id: facilityId, costCents },
   };
 }
 
@@ -600,4 +647,104 @@ export function manureAlerts(state: FarmState): readonly {
     }
   }
   return alerts;
+}
+
+/** Live MMP cadence and penalty readout derived from stored plan state. */
+export interface MmpCadenceView {
+  readonly planFiled: boolean;
+  readonly anniversaryDayOfCropYear?: number;
+  readonly annualUpdateDue: boolean;
+  readonly annualUpdateOverdue: boolean;
+  readonly unpaidDueYears: readonly number[];
+  readonly overdueYears: readonly number[];
+  readonly overduePenaltyCents: number;
+}
+
+/**
+ * Computes MMP annual-update due flags and overdue penalties from stored
+ * last-update years rather than a constant "unconfigured" status. Years
+ * already paid or already penalized are excluded so a night sweep can post
+ * each penalty once.
+ */
+export function mmpCadenceView(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): MmpCadenceView {
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  const filedAt = plan?.initialFiledAt;
+  const anniversary = plan?.anniversaryDayOfCropYear;
+  if (
+    plan === undefined ||
+    filedAt === undefined ||
+    anniversary === undefined
+  ) {
+    return {
+      planFiled: filedAt !== undefined,
+      annualUpdateDue: false,
+      annualUpdateOverdue: false,
+      unpaidDueYears: [],
+      overdueYears: [],
+      overduePenaltyCents: 0,
+    };
+  }
+  const applications = state.programsState?.applications ?? [];
+  const filings = plan.filings ?? [];
+  const capacity = filings[filings.length - 1]?.animalUnitCapacity ?? 0;
+  const fee =
+    capacity > 0
+      ? Math.min(
+          MMP_ANNUAL_FEE_CAP_CENTS,
+          Math.max(
+            MMP_ANNUAL_FEE_MIN_CENTS,
+            Math.round(capacity * MMP_ANNUAL_FEE_CENTS_PER_AU),
+          ),
+        )
+      : 0;
+  const perYearPenalty = Math.min(
+    MMP_LATE_PENALTY_CAP_CENTS,
+    Math.round(fee * MMP_LATE_PENALTY_PCT),
+  );
+  const unpaid: number[] = [];
+  const overdue: number[] = [];
+  let penalty = 0;
+  for (
+    let dueYear = filedAt.yearIndex + 1;
+    dueYear <= clock.yearIndex;
+    dueYear += 1
+  ) {
+    const reached = dueYear < clock.yearIndex || clock.day >= anniversary;
+    if (!reached) continue;
+    if (
+      plan.lastAnnualFeePaidYearIndex !== undefined &&
+      dueYear <= plan.lastAnnualFeePaidYearIndex
+    ) {
+      continue;
+    }
+    if (applications.includes(`${MMP_PENALTY_PREFIX}${dueYear}`)) continue;
+    unpaid.push(dueYear);
+    const graceReached =
+      dueYear < clock.yearIndex ||
+      clock.day >= anniversary + MMP_ANNUAL_UPDATE_GRACE_DAYS;
+    if (graceReached) {
+      overdue.push(dueYear);
+      penalty += perYearPenalty;
+    }
+  }
+  return {
+    planFiled: true,
+    anniversaryDayOfCropYear: anniversary,
+    annualUpdateDue: unpaid.length > 0,
+    annualUpdateOverdue: overdue.length > 0,
+    unpaidDueYears: unpaid,
+    overdueYears: overdue,
+    overduePenaltyCents: penalty,
+  };
+}
+
+/** Total live MMP overdue penalty cents for the current crop-year clock. */
+export function mmpOverduePenaltyCents(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): number {
+  return mmpCadenceView(state, clock).overduePenaltyCents;
 }

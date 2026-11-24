@@ -608,9 +608,13 @@ export async function runScriptedFarmYears(
             operatorId: 'W-owner',
           });
           if (!result.ok) {
-            throw new Error(`scripted planting failed: ${result.code}`);
+            const code = String(result.code);
+            if (code !== 'COLD_SEEDBED_ZERO_YIELD') {
+              throw new Error(`scripted planting failed: ${result.code}`);
+            }
+          } else {
+            planted = true;
           }
-          planted = true;
         }
       }
 
@@ -627,9 +631,13 @@ export async function runScriptedFarmYears(
           operatorId: 'W-owner',
         });
         if (!result.ok) {
-          throw new Error(`scripted harvest failed: ${result.code}`);
+          const code = String(result.code);
+          if (code !== 'SMOKE_RESTRICTED' && code !== 'LIGHTNING_WINDOW') {
+            throw new Error(`scripted harvest failed: ${result.code}`);
+          }
+        } else {
+          harvestStarted = true;
         }
-        harvestStarted = true;
       }
 
       const morningEnd = await invoke('end_phase');

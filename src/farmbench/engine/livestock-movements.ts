@@ -255,6 +255,39 @@ export function movementPage(
   };
 }
 
+/**
+ * Certificate on file for a herd at a calendar ordinal (yearIndex * 365 + day).
+ *
+ * A herd that never arrived from off-farm is self-certifying: there is no
+ * arrival to document, so it receives a deterministic native id and sale
+ * outlets do not block it (internal processing/sale ledger rows do not create
+ * a paperwork requirement). Once a purchase is on file, a real certificate
+ * issued on or before `ordinal` is required and its newest id is returned;
+ * otherwise the helper returns null and the gate publishes CERTIFICATE_REQUIRED.
+ */
+export function certificateForHerd(
+  herd: HerdState,
+  ordinal: number,
+): string | null {
+  const movements = herd.movements ?? [];
+  if (!movements.some((movement) => movement.kind === 'purchase')) {
+    return `CERT-NATIVE-${herd.id}`;
+  }
+  let certificateId: string | null = null;
+  let issuedAt = Number.NEGATIVE_INFINITY;
+  for (const movement of movements) {
+    const candidate = movement.certificateId;
+    if (candidate === undefined || candidate.trim().length === 0) continue;
+    const candidateOrdinal = movement.yearIndex * 365 + movement.day;
+    if (Number.isFinite(ordinal) && candidateOrdinal > ordinal) continue;
+    if (candidateOrdinal >= issuedAt) {
+      certificateId = candidate;
+      issuedAt = candidateOrdinal;
+    }
+  }
+  return certificateId;
+}
+
 /** Movement report. */
 export function movementReport(herd: HerdState): {
   readonly herdId: string;

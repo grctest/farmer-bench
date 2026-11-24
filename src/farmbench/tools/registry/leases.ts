@@ -26,6 +26,10 @@ import {
   parcelSaleNetCashCents,
   parcelSaleQuoteCents,
 } from '../../engine/parcel-transfers.ts';
+import {
+  programStackingAllowed,
+  programStackingConflict,
+} from '../../engine/programs.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import {
   asRecord,
@@ -41,6 +45,24 @@ export const CRP_PAYMENT_CENTS_PER_ACRE = 15000;
 
 /** Notice code emitted when a termination notice is filed. */
 const LEASE_NOTICE_GIVEN_CODE = 'LEASE_NOTICE_GIVEN';
+
+/** Bookkeeping keys that are not programme elections for stacking checks. */
+const NON_PROGRAM_APPLICATION_PREFIXES = [
+  'acreage_report:',
+  'filed:',
+  'applied:',
+  'compliance_penalized:',
+  'compliance_audited:',
+  'certification_audited:',
+  'fsa_paid:',
+  'fsa_election_day:',
+  'fsa_acreage_day:',
+  'lease_notice:',
+  'arc_base:',
+  'program_doc:',
+  'program_docs_closed:',
+  'missing:',
+] as const;
 
 /** Lease structures accepted by the creation tools. */
 const LEASE_STRUCTURES: ReadonlySet<string> = new Set([
@@ -1098,6 +1120,25 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'ALREADY_ENROLLED',
             data: { parcelId },
+          };
+        }
+        const stackable = applications.filter(
+          (entry) =>
+            !NON_PROGRAM_APPLICATION_PREFIXES.some((prefix) =>
+              entry.startsWith(prefix),
+            ) && !entry.startsWith('crp:'),
+        );
+        const conflicting = stackable.find((entry) =>
+          programStackingConflict(entry, key),
+        );
+        if (
+          conflicting !== undefined ||
+          !programStackingAllowed([...stackable, key])
+        ) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: { parcelId, programId: key, conflictsWith: conflicting },
           };
         }
         return {

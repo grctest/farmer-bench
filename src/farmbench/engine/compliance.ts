@@ -165,6 +165,14 @@ export function compliancePenalizedKey(
   return `compliance_penalized:${filingId}:${yearIndex}`;
 }
 
+/** Marker recording that an unfiled requirement was evaluated for a crop year. */
+export function complianceMissingKey(
+  filingId: string,
+  yearIndex: number,
+): string {
+  return `missing:${filingId}:${yearIndex}`;
+}
+
 /** Latest filed day recorded for a compliance filing id, or null when unfiled. */
 export function complianceFiledDay(
   applications: readonly string[],
@@ -229,9 +237,10 @@ function withApplications(
 /**
  * Compliance Night sweeper: filed-but-late reports auto-post their
  * penaltyCents plus a reputation hit through recordViolationReputation.
- * Granted force majeure extends the deadline (dueDay += window) and waives
- * the penalty. Unfiled requirements are never penalized here. Property-tax
- * installments stay owned by the property-tax Night path.
+ * Fixed-deadline requirements that were never filed are evaluated once after
+ * their due day and marked `missing:<id>:<year>` so the penalty is not posted
+ * again. Granted force majeure extends the deadline and waives the penalty.
+ * Property-tax installments stay owned by the property-tax Night path.
  */
 export function sweepComplianceFilings(
   state: FarmState,
@@ -243,10 +252,12 @@ export function sweepComplianceFilings(
     clock,
   );
   const applications = swept.programsState?.applications ?? [];
-  if (applications.length === 0) return swept;
   let next = swept;
   const apps = [...applications];
   let appsChanged = false;
+  if (!Number.isSafeInteger(clock.day) || clock.day < 1 || clock.day > 365) {
+    return swept;
+  }
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
     if (
       requirement.id === 'property_tax_installment_1' ||
@@ -255,7 +266,12 @@ export function sweepComplianceFilings(
       continue;
     }
     const filedDay = complianceFiledDay(apps, requirement.id);
-    if (filedDay === null) continue;
+    const missing = filedDay === null;
+    if (missing && requirement.dueDay === undefined) continue;
+    const marker = missing
+      ? complianceMissingKey(requirement.id, clock.yearIndex)
+      : compliancePenalizedKey(requirement.id, clock.yearIndex);
+    if (apps.includes(marker)) continue;
     let dueDay: number;
     try {
       dueDay = scheduledComplianceDueDay(requirement, {
@@ -275,28 +291,32 @@ export function sweepComplianceFilings(
       });
       continue;
     }
-    const penalizedKey = compliancePenalizedKey(
-      requirement.id,
-      clock.yearIndex,
-    );
-    if (apps.includes(penalizedKey)) continue;
+    if (missing && clock.day <= dueDay) continue;
     const evaluation = evaluateComplianceFiling(
       requirement,
       { filedDay },
       clock.day,
     );
-    if (evaluation.state === 'on_time' || evaluation.penaltyCents <= 0) {
+    if (
+      evaluation.state === 'on_time' ||
+      evaluation.state === 'upcoming' ||
+      evaluation.penaltyCents <= 0
+    ) {
+      if (missing) {
+        apps.push(marker);
+        appsChanged = true;
+      }
       continue;
     }
     if (forceMajeureGrantedNight) {
-      apps.push(penalizedKey);
+      apps.push(marker);
       appsChanged = true;
       next = {
         ...next,
         notices: [
           ...next.notices,
           {
-            id: `NOTICE-COMPLIANCE-WAIVED-${requirement.id}-${clock.yearIndex}`,
+            id: `NOTICE-COMPLIANCE-${missing ? 'MISSING-' : ''}WAIVED-${requirement.id}-${clock.yearIndex}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
@@ -334,12 +354,12 @@ export function sweepComplianceFilings(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-COMPLIANCE-PENALTY-${requirement.id}-${clock.yearIndex}`,
+          id: `NOTICE-COMPLIANCE-${missing ? 'MISSING-' : ''}PENALTY-${requirement.id}-${clock.yearIndex}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMPLIANCE_PENALTY',
-          message: `${requirement.name} filed late (${evaluation.daysLate}d); penalty ${evaluation.penaltyCents}c`,
+          message: `${requirement.name} ${missing ? 'not filed' : 'filed late'} (${evaluation.daysLate}d); penalty ${evaluation.penaltyCents}c`,
         },
       ],
     };
@@ -356,7 +376,7 @@ export function sweepComplianceFilings(
       evaluation.reputationDelta,
       `${requirement.id} ${evaluation.state}`,
     );
-    apps.push(penalizedKey);
+    apps.push(marker);
     appsChanged = true;
   }
   return appsChanged ? withApplications(next, apps) : next;
@@ -386,8 +406,8 @@ export const FILING_AUDIT_DAY = 330;
  * Annual filing audit (day 330+): re-verifies the submitted nitrogen
  * application snapshot against current history. A drifted or superseded
  * snapshot posts the schedule's own 30-day penalty as an audit finding;
- * a matching snapshot passes with a notice. Runs once per year and is a
- * no-op when no snapshot was submitted.
+ * a matching snapshot (including an empty snapshot with no history) passes
+ * with a notice. Runs once per year and is a no-op with no snapshot.
  */
 export function auditComplianceFilings(
   state: FarmState,
@@ -400,8 +420,8 @@ export function auditComplianceFilings(
   const latest = latestAnnualNitrogenApplicationFiling(state, clock.yearIndex);
   if (latest === null) return state;
   const history = nitrogenApplicationsForYear(state, clock.yearIndex);
-  const matches =
-    history.length > 0 && applicationRecordMatchesHistory(latest, history);
+  // An honest empty snapshot with an empty history is a match, not a finding.
+  const matches = applicationRecordMatchesHistory(latest, history);
   const apps = [...applications, auditedKey];
   if (matches) {
     return {

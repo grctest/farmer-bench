@@ -132,6 +132,13 @@ export function checkLivestockSaleAllowed(
   };
 }
 
+/** Bounded disease-risk multiplier from preventive programme coverage. */
+export function healthCoverageRiskFactor(coveragePct: number): number {
+  if (!Number.isFinite(coveragePct)) return 1;
+  const share = Math.max(0, Math.min(100, coveragePct)) / 100;
+  return 1 - share * 0.5;
+}
+
 /**
  * Hazard-lot downgrade: contaminated feed lots cut the effective health
  * contribution of the ration toward daily condition.

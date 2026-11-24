@@ -9,6 +9,10 @@ import {
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
+  acceptCustomJob,
+  quoteCustomJob,
+} from '../../engine/custom-job-market.ts';
+import {
   channelPremiumPct,
   clampStanding,
   directCapacityRemaining,
@@ -338,12 +342,24 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { quantity },
           };
         }
-        const lot = state.inventory.find(
-          (candidate) =>
-            candidate.productId === crop &&
-            candidate.quantity > 0 &&
-            (livestockProduct || candidate.quantity >= quantity - 1e-9),
+        const requestedLotId =
+          stringArgAny(input, 'lotId', 'lot_id') || undefined;
+        const lot = state.inventory.find((candidate) =>
+          requestedLotId === undefined
+            ? candidate.productId === crop &&
+              candidate.quantity > 0 &&
+              (livestockProduct || candidate.quantity >= quantity - 1e-9)
+            : candidate.id === requestedLotId &&
+              candidate.productId === crop &&
+              candidate.quantity > 0,
         );
+        if (lot === undefined && requestedLotId !== undefined) {
+          return {
+            state,
+            code: 'NO_SUCH_LOT',
+            data: { channel: channelId, crop, lotId: requestedLotId, quantity },
+          };
+        }
         if (lot === undefined) {
           const available = state.inventory
             .filter((candidate) => candidate.productId === crop)
@@ -650,6 +666,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               channel: channelId,
               crop,
+              lotId: lot.id,
               quantity,
               priceCentsPerUnit: price,
               basePriceCentsPerUnit: basePrice,
@@ -673,6 +690,48 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
+      },
+    },
+  },
+  {
+    order: 78.5,
+    tool: {
+      name: 'quote_custom_job',
+      domain: 'markets',
+      action: 'quote_custom_job',
+      phase: 'M/A/E',
+      description:
+        'Quote neighbour-authored custom-work offers with their published rate, units, deadline and licence terms. Pass offerId for one quote or omit it to list every published offer; quoting never settles a job.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const offerId = stringArgAny(input, 'offerId', 'offer_id', 'id');
+        return { state, ...quoteCustomJob(state, offerId) };
+      },
+    },
+  },
+  {
+    order: 78.6,
+    tool: {
+      name: 'accept_custom_job',
+      domain: 'markets',
+      action: 'accept_custom_job',
+      phase: 'M/A/E',
+      description:
+        'Accept one published neighbour custom-work offer and settle it at the published terms. Owner hours are derived unconditionally, so an oversized job is refused instead of bypassing the hour conflict; accepting the same offer twice does not pay twice.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const offerId = stringArgAny(input, 'offerId', 'offer_id', 'id');
+        return acceptCustomJob(state, offerId, {
+          ...(typeof input['hours'] === 'number'
+            ? { offFarmHours: input['hours'] }
+            : {}),
+          ...(typeof input['completed'] === 'boolean'
+            ? { completed: input['completed'] }
+            : {}),
+          ...(typeof input['daysLate'] === 'number'
+            ? { daysLate: input['daysLate'] }
+            : {}),
+        });
       },
     },
   },

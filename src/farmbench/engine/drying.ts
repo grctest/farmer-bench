@@ -10,7 +10,15 @@ import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
   BIN_PREP_MULTIPLIER_PREPPED,
+  BIN_PREP_MULTIPLIER_UNPREPPED,
+  binMixingSpoilageLoss,
+  binMixingSpoilageShare,
+  binSpoilageLossBu,
+  binSpoilageLossByUnit,
+  grainQualityDecayBu,
+  isRootWeightUnit,
   storageDecayBu as logisticsStorageDecayBu,
+  siloHeatingRisk,
 } from './storage-logistics.ts';
 
 export { BIN_PREP_MULTIPLIER_BAITED, BIN_PREP_MULTIPLIER_PREPPED };
@@ -206,6 +214,90 @@ export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
 
 /** Provisional hourly wet-bin spoilage rate used when a lot is aerated out of the wet window. */
 export const WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001;
+
+/** Inputs to the one-lot night-shrink loss shared with the market Night pass. */
+export interface GrainNightShrinkInput {
+  readonly lot: InventoryLotState;
+  readonly prepMultiplier: number;
+  readonly moistureSpreadPct: number;
+  readonly stagedOutdoor: boolean;
+}
+
+/**
+ * One lot's Night shrink: open-air staging, wet holding, neglected bin, or a
+ * prepped bin, with the bin-mixing share added for co-located moisture spread.
+ * Root weight units go through the unit-aware bin helper instead of being
+ * skipped. The market Night pass calls this so there is one shrink formula.
+ */
+export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
+  readonly loss: number;
+  readonly mixingShare: number;
+} {
+  const mixingShare = binMixingSpoilageShare(input.moistureSpreadPct);
+  const mixingLoss = binMixingSpoilageLoss(
+    input.lot.quantity,
+    mixingShare,
+    input.prepMultiplier,
+  );
+  if (isRootWeightUnit(input.lot.unit)) {
+    return {
+      loss: binSpoilageLossByUnit(
+        input.lot.quantity,
+        input.lot.unit,
+        1,
+        0.001,
+        input.prepMultiplier,
+        mixingShare,
+      ),
+      mixingShare,
+    };
+  }
+  if (input.stagedOutdoor) {
+    return {
+      loss: openAirExposureLossBu(
+        input.lot.quantity,
+        1,
+        0.001,
+        input.prepMultiplier,
+      ),
+      mixingShare,
+    };
+  }
+  if (input.lot.wetHoldingLimitHours !== undefined) {
+    return {
+      loss:
+        wetBinSpoilageBu(
+          input.lot.quantity,
+          1,
+          WET_BIN_SPOILAGE_RATE_PER_HOUR,
+          input.prepMultiplier,
+        ) + mixingLoss,
+      mixingShare,
+    };
+  }
+  if (input.prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED) {
+    return {
+      loss:
+        grainQualityDecayBu(
+          input.lot.quantity,
+          1,
+          0.001,
+          input.prepMultiplier,
+        ) + mixingLoss,
+      mixingShare,
+    };
+  }
+  return {
+    loss: binSpoilageLossBu(
+      input.lot.quantity,
+      1,
+      0.001,
+      input.prepMultiplier,
+      mixingShare,
+    ),
+    mixingShare,
+  };
+}
 
 /** Share of reference price retained at a grade, used to reprice aerated lots. */
 function gradeValueRetention(grade: string | null | undefined): number {
@@ -464,6 +556,158 @@ export function mycotoxinRiskIndex(
   const warmth = Math.max(0, grainTemperatureC - 10);
   const index = wetness * warmth * storageHours * MYCOTOXIN_RISK_COEFFICIENT;
   return Math.min(100, Math.max(0, index));
+}
+
+/** Wet-holding clock fields carried by a wet lot from harvest onward. */
+export interface WetHoldingClockFields {
+  readonly wetHoldingHours: number;
+  readonly wetHoldingLimitHours: number;
+}
+
+/** Profile inputs used to stamp a wet-holding clock at harvest completion. */
+export interface WetHoldingHarvestInput {
+  readonly moisturePct: number | null | undefined;
+  readonly safeStorageMoisturePct?: number | null;
+  readonly shortTermHoldingHoursMin?: number | null;
+  readonly initialHours?: number;
+}
+
+/**
+ * Harvest-facing wet-holding clock. A lot only carries the clock when it is
+ * wetter than the handling profile's safe moisture and the profile publishes a
+ * positive conservative holding window; dry or profile-less lots stay clean.
+ */
+export function wetHoldingClockAtHarvest(
+  input: WetHoldingHarvestInput,
+): WetHoldingClockFields | undefined {
+  if (
+    typeof input.moisturePct !== 'number' ||
+    !Number.isFinite(input.moisturePct)
+  ) {
+    return undefined;
+  }
+  assertPercentage(input.moisturePct, 'grain moisture');
+  const maxMoisture = input.safeStorageMoisturePct;
+  if (
+    typeof maxMoisture !== 'number' ||
+    !Number.isFinite(maxMoisture) ||
+    maxMoisture < 0 ||
+    maxMoisture > 100
+  ) {
+    return undefined;
+  }
+  if (input.moisturePct <= maxMoisture) return undefined;
+  const limitHours = input.shortTermHoldingHoursMin;
+  if (
+    typeof limitHours !== 'number' ||
+    !Number.isFinite(limitHours) ||
+    limitHours <= 0
+  ) {
+    return undefined;
+  }
+  const initialHours = input.initialHours ?? 0;
+  if (!Number.isFinite(initialHours) || initialHours < 0) {
+    throw new RangeError('initial wet-holding hours must be non-negative');
+  }
+  return { wetHoldingHours: initialHours, wetHoldingLimitHours: limitHours };
+}
+
+/** Stamps the resolved wet-holding clock onto one harvested grain lot. */
+export function withWetHoldingClockAtHarvest(
+  lot: InventoryLotState,
+  input: WetHoldingHarvestInput,
+): InventoryLotState {
+  const clock = wetHoldingClockAtHarvest(input);
+  return clock === undefined ? lot : { ...lot, ...clock };
+}
+
+/** Publishable pre-sale risk and storage status for one stored lot. */
+export interface GrainStorageRiskReadout {
+  readonly lotId: string;
+  readonly moisturePct: number | null;
+  readonly wetHoldingHours: number;
+  readonly wetHoldingLimitHours: number | null;
+  readonly mycotoxinRiskIndex: number;
+  readonly siloHeatingRisk: boolean;
+  readonly nextDaySpoilagePct: number;
+  readonly sampleGradeSuspected: boolean;
+  readonly status:
+    | 'unknown'
+    | 'dry_safe'
+    | 'wet_holding'
+    | 'wet_limit_exceeded'
+    | 'heating';
+}
+
+/**
+ * Pre-sale readout from the existing assay helpers: mycotoxin index, silo
+ * heating and one more day of wet-bin spoilage are published rather than left
+ * as latent calculator inputs, so a buyer-facing status tool can surface them.
+ */
+export function grainStorageRiskReadout(
+  lot: Pick<
+    InventoryLotState,
+    | 'id'
+    | 'quantity'
+    | 'moisturePct'
+    | 'wetHoldingHours'
+    | 'wetHoldingLimitHours'
+  >,
+  grainTemperatureC: number = 25,
+): GrainStorageRiskReadout {
+  const moisturePct =
+    typeof lot.moisturePct === 'number' &&
+    Number.isFinite(lot.moisturePct) &&
+    lot.moisturePct >= 0 &&
+    lot.moisturePct <= 100
+      ? lot.moisturePct
+      : null;
+  const hours = lot.wetHoldingHours ?? 0;
+  const limit = lot.wetHoldingLimitHours ?? null;
+  const riskIndex =
+    moisturePct === null
+      ? 0
+      : mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours);
+  const heating =
+    moisturePct !== null &&
+    siloHeatingRisk(moisturePct, grainTemperatureC, hours);
+  const nextDayLoss =
+    moisturePct === null
+      ? 0
+      : wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR);
+  const nextDaySpoilagePct =
+    lot.quantity > 0 ? Math.round((nextDayLoss / lot.quantity) * 1000) / 10 : 0;
+  const status =
+    moisturePct === null
+      ? 'unknown'
+      : heating
+        ? 'heating'
+        : limit !== null && hours >= limit
+          ? 'wet_limit_exceeded'
+          : limit !== null || moisturePct > 15
+            ? 'wet_holding'
+            : 'dry_safe';
+  return {
+    lotId: lot.id,
+    moisturePct,
+    wetHoldingHours: hours,
+    wetHoldingLimitHours: limit,
+    mycotoxinRiskIndex: riskIndex,
+    siloHeatingRisk: heating,
+    nextDaySpoilagePct,
+    sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+    status,
+  };
+}
+
+/** Pre-sale risk/status for every inventory lot, keyed by lot id order. */
+export function preSaleStorageRiskView(
+  inventory: readonly InventoryLotState[],
+  grainTemperatureC: number = 25,
+): readonly GrainStorageRiskReadout[] {
+  return inventory.map((lot) =>
+    grainStorageRiskReadout(lot, grainTemperatureC),
+  );
 }
 
 /** Bin-entry guard: oxygen, crusting and standby support are all required. */

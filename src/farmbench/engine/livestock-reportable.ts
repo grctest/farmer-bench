@@ -23,6 +23,7 @@ export const REPORTABLE_PATHOGENS = [
   'high_path_ai',
   'asf',
   'prrs',
+  'respiratory',
 ] as const;
 
 /** Named reportable pathogen variant used across livestock reportable. */
@@ -34,6 +35,11 @@ export const NATURAL_NOTIFIABLE_PATHOGENS = [
   'mastitis',
   'lameness',
 ] as const;
+
+/** Natural herd pathogens mapped to their reportable classification. */
+export const NATURAL_NOTIFIABLE_CLASSIFICATIONS = {
+  respiratory: 'respiratory',
+} as const;
 
 export const SWINE_REPORTABLE_PATHOGENS = ['asf', 'prrs'] as const;
 
@@ -52,7 +58,19 @@ export function isReportablePathogen(
 export function isNotifiablePathogen(value: string): boolean {
   return (
     isReportablePathogen(value) ||
+    Object.hasOwn(NATURAL_NOTIFIABLE_CLASSIFICATIONS, value) ||
     (NATURAL_NOTIFIABLE_PATHOGENS as readonly string[]).includes(value)
+  );
+}
+
+/** Notifiable classification of a live outbreak pathogen, or null. */
+export function notifiableClassificationFor(herd: HerdState): string | null {
+  const pathogen = herd.disease?.pathogen;
+  if (pathogen === undefined || !isNotifiablePathogen(pathogen)) return null;
+  return (
+    NATURAL_NOTIFIABLE_CLASSIFICATIONS[
+      pathogen as keyof typeof NATURAL_NOTIFIABLE_CLASSIFICATIONS
+    ] ?? pathogen
   );
 }
 
@@ -164,7 +182,11 @@ export function depopulationPlan(
   input: DepopulationInput,
 ): DepopulationPlan {
   const status = standstillStatus(herd);
-  if (!status.active || !status.reportable) {
+  if (
+    !status.active ||
+    !status.reportable ||
+    notifiableClassificationFor(herd) === null
+  ) {
     return {
       allowed: false,
       headCount: 0,

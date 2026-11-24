@@ -413,9 +413,14 @@ describe('— livestock and dairy depth', () => {
       qty: 100,
     });
     expect(withdrawalBlocked.code).toBe('WITHDRAWAL_BLOCKED');
+    // Product sales go through the unified livestock sale gate, so the
+    // withdrawal block now reports the herd scope and remaining clock.
     expect(withdrawalBlocked.data).toMatchObject({
       productId: 'milk',
-      blockReason: 'WITHDRAWAL',
+      species: ['dairy_cow'],
+      herdId: 'H-D01',
+      reason: 'herd H-D01 sale blocked by withdrawal gate',
+      withdrawalTicksRemaining: 48,
     });
   });
 

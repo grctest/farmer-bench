@@ -26,8 +26,19 @@ import {
 /** Days a machine stays committed to a paused order before it goes stale. */
 export const MACHINE_HOLD_DAYS = 5;
 
-/** Hard cap: a order paused longer than this is auto-cancelled. */
+/** Hard cap: an order paused at or beyond this age is auto-cancelled. */
 export const AUTO_CANCEL_PAUSED_DAYS = 21;
+
+/**
+ * The single auto-cancel threshold comparator.
+ *
+ * Both the night stale-cancel path and `autoResumeDecision` call this helper,
+ * so a pause of exactly `AUTO_CANCEL_PAUSED_DAYS` days is always cancelled and
+ * the read and mutating paths can never disagree by a day.
+ */
+export function isPastAutoCancelThreshold(daysPaused: number): boolean {
+  return daysPaused >= AUTO_CANCEL_PAUSED_DAYS;
+}
 
 /**
  * Hard cap: an order this many days past its due day is auto-cancelled by
@@ -150,6 +161,60 @@ export function resumeConditionsMet(
     return false;
   }
   return true;
+}
+
+/** Pause kinds accepted by `pauseWorkOrder` and published by pause tools. */
+export type PausedKind = 'weather' | 'operator' | 'zone_blocked';
+
+const WEATHER_PAUSE_TERMS = [
+  'weather',
+  'storm',
+  'rain',
+  'snow',
+  'hail',
+  'frost',
+  'blizzard',
+  'wind',
+  'flood',
+  'drought',
+  'heat',
+  'ice',
+] as const;
+
+const ZONE_PAUSE_TERMS = [
+  'zone',
+  'blocked',
+  'access',
+  'locked',
+  'fenced',
+  'gate',
+] as const;
+
+/** True when a tool-supplied pause kind is one of the published three. */
+export function isPausedKind(value: unknown): value is PausedKind {
+  return (
+    typeof value === 'string' &&
+    (value === 'weather' || value === 'operator' || value === 'zone_blocked')
+  );
+}
+
+/**
+ * Maps a caller's pause reason to a pause kind.
+ *
+ * Weather and zone terms select the auto-resumable pause classes; every other
+ * reason (including `machine breakdown` and `machine refuel`) stays an
+ * operator pause so existing recovery paths keep working. Pause tools use this
+ * instead of passing the literal `'operator'`.
+ */
+export function pausedKindForReason(reason: string | undefined): PausedKind {
+  const normalised = (reason ?? '').trim().toLowerCase();
+  if (WEATHER_PAUSE_TERMS.some((term) => normalised.includes(term))) {
+    return 'weather';
+  }
+  if (ZONE_PAUSE_TERMS.some((term) => normalised.includes(term))) {
+    return 'zone_blocked';
+  }
+  return 'operator';
 }
 
 /** True for any paused status (weather, operator, or zone-blocked). */
@@ -417,7 +482,7 @@ export function autoResumeDecision(
     context.currentYearIndex,
   );
 
-  if (daysPaused > AUTO_CANCEL_PAUSED_DAYS) {
+  if (isPastAutoCancelThreshold(daysPaused)) {
     return {
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',

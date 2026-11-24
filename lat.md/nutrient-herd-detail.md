@@ -26,7 +26,7 @@ Application timing, fall anhydrous limits, and nitrate decay change nutrient val
 
 Cohort and individual detail have explicit caps and paging to bound payloads.
 
-[[src/farmbench/engine/livestock-cohorts.ts#FULL_INDIVIDUAL_TABLE_CAP]] and [[src/farmbench/engine/livestock-cohorts.ts#SENTINEL_SAMPLE_CAP]] bound detail expansion. [[src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT]] and [[src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP]] bound observation and movement history.
+[[src/farmbench/engine/livestock-cohorts.ts#FULL_INDIVIDUAL_TABLE_CAP]] and [[src/farmbench/engine/livestock-cohorts.ts#SENTINEL_SAMPLE_CAP]] bound detail expansion. [[src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT]] bounds observation paging, and the live movement-history cap is [[src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP]] used by [[src/farmbench/engine/livestock-movements.ts#appendHerdMovement]]; the same-valued `MOVEMENT_RECORD_CAP` in [[src/farmbench/engine/livestock-cohorts.ts]] is a legacy constant with no callers.
 
 ## Body condition and hazards
 

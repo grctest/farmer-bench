@@ -131,9 +131,10 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
     expect(finished).toBeDefined();
     if (finished === undefined) throw new TypeError('no finished lot');
     expect(
-      session.run.state.inventory.find((lot) => lot.id === rawLot.lotId)
-        ?.quantity,
-    ).toBe(0);
+      session.run.state.inventory.some(
+        (lot) => lot.id === rawLot.lotId && lot.quantity > 0,
+      ),
+    ).toBe(false);
     expect(session.run.state.finance.cashCents).toBeLessThan(
       cashBeforeProcessing,
     );

@@ -36,7 +36,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/storage-logistics.ts#` (`BIN_PREP_MULTIPLIER_PREPPED`, `BIN_PREP_MULTIPLIER_BAITED`, `binMixingSpoilageShare`, `siloHeatingRisk`, `advanceWetHoldingClocks`, `storageCapacityAvailable`).
 - `src/farmbench/engine/drying.ts#` (`aerationEquilibriumMoisturePct`, `mycotoxinRiskIndex`, `safeStorageMoisture`), `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`.
-- `src/farmbench/engine/land-water.ts` power/infrastructure seams (`failedStorageSpoilageFactor`) and `src/farmbench/engine/infrastructure-assets.ts#` (bin/silo inspection, failure rolls).
+- `src/farmbench/engine/infrastructure-assets.ts#` (bin/silo inspection, failure rolls, and `failedStorageSpoilageFactor` — not `land-water.ts` or `storage-logistics.ts`; the factor is also read on the sale side in `src/farmbench/engine/market-system.ts`) and `src/farmbench/engine/power-system.ts`.
 - Storage/intake tools in `src/farmbench/tools/registry/logistics.ts#` and `src/farmbench/tools/registry/field-work.ts#` — are prep, intake, and aeration actions registered with usable schemas?
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do holding clocks, heating risk, and shrink warnings surface with enabling tools before grain is lost?
 

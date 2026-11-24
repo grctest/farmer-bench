@@ -21,6 +21,7 @@ import {
   crackedGrainDockPct,
   dayOrdinal,
   equipmentLeadTimeDays,
+  FUEL_TANK_RESERVE_L,
   headerCoversCrop,
   isPeakRepairSeason,
   machineDelivered,
@@ -415,7 +416,11 @@ describe('09 gaps: fuel as logistics', () => {
         machinery: {
           machines: state.machinery.machines.map((candidate) =>
             candidate.machineId === machine.machineId
-              ? { ...candidate, fuelTankL: 1, fuelCapacityL: 200 }
+              ? {
+                  ...candidate,
+                  fuelTankL: FUEL_TANK_RESERVE_L,
+                  fuelCapacityL: 200,
+                }
               : candidate,
           ),
         },
@@ -427,7 +432,7 @@ describe('09 gaps: fuel as logistics', () => {
       result.machinery.machines.find(
         (matchingMachine) => matchingMachine.machineId === machine.machineId,
       )?.fuelTankL,
-    ).toBe(0);
+    ).toBe(FUEL_TANK_RESERVE_L);
     expect(result.workOrders[0]?.status).toBe('paused_operator');
     expect(result.workOrders[0]?.pausedReason).toBe(
       'machine refuel — tank dry',

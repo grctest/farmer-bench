@@ -22,7 +22,7 @@ export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'register_species_detail',
       phase: 'M/A/E',
       description:
-        'Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free and idempotent-safe.',
+        'Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free; repeat registration returns PRECONDITION_FAILED. Performing a chore also enables the seam.',
       invoke: (state, args) => {
         const herdId = stringArgAny(asRecord(args), 'herdId', 'herd_id');
         const result = registerSpeciesDetail(state, herdId);

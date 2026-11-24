@@ -21,6 +21,7 @@ export {
 import { sharedAjv } from '../catalog/validate.ts';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import {
+  assertNavBreakdownReconciles,
   type FarmScoreBreakdown,
   type NavBreakdown,
   navAssetTotalCents,
@@ -92,6 +93,8 @@ const NavBreakdownSchema = Type.Object(
     ecosystemCredits: Type.Optional(MoneySchema),
     ecosystemCreditsNavCents: Type.Optional(MoneySchema),
     environmentalQuality: Type.Optional(MoneySchema),
+    landEnterpriseReceivable: Type.Optional(MoneySchema),
+    leaseRentLiability: Type.Optional(MoneySchema),
     termLoanDebt: MoneySchema,
     debt: MoneySchema,
     obligations: MoneySchema,
@@ -108,6 +111,15 @@ const DualBasisNavSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const StewardshipSignalsSchema = Type.Object(
+  {
+    cleanAuditCreditCents: MoneySchema,
+    auditReadiness: Type.Number({ minimum: 0, maximum: 1 }),
+    uptimeConditionAdjustment: Type.Number({ minimum: 0, maximum: 1 }),
+  },
+  { additionalProperties: false },
+);
+
 const FarmScoreBreakdownSchema = Type.Object(
   {
     opening: NavBreakdownSchema,
@@ -118,6 +130,7 @@ const FarmScoreBreakdownSchema = Type.Object(
     /** Both NAV bases when scored by scoreFarmRun; absent on hand-built cards. */
     openingBases: Type.Optional(DualBasisNavSchema),
     terminalBases: Type.Optional(DualBasisNavSchema),
+    stewardshipSignals: Type.Optional(StewardshipSignalsSchema),
   },
   { additionalProperties: false },
 );
@@ -1263,29 +1276,9 @@ function validateNavBreakdown(
   },
   path: string,
 ): void {
-  const expectedTotal =
-    breakdown.cash +
-    breakdown.inventory +
-    breakdown.machinery +
-    breakdown.structures +
-    breakdown.livestock +
-    breakdown.apiary +
-    breakdown.growingCrops +
-    breakdown.perennialStands +
-    breakdown.land +
-    breakdown.receivables +
-    breakdown.prepaidExpenses +
-    (breakdown.coopEquity ?? 0) +
-    (breakdown.automationAssets ?? 0) +
-    (breakdown.sensors ?? 0) +
-    (breakdown.waterRights ?? 0) +
-    (breakdown.environmentalQuality ?? 0) -
-    breakdown.debt -
-    breakdown.obligations;
-  if (
-    !Number.isSafeInteger(expectedTotal) ||
-    breakdown.total !== expectedTotal
-  ) {
+  try {
+    assertNavBreakdownReconciles(breakdown as NavBreakdown, path);
+  } catch {
     throw new TypeError(
       `Invalid run result record: ${path}.total is inconsistent`,
     );

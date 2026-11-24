@@ -5,6 +5,7 @@ import {
   DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS,
 } from './market-sale-paths.ts';
+import { reputationTermsMultiplier } from './reputation.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Scale ticket. */
@@ -919,4 +920,157 @@ export function harvestIntakeCeiling(
       ? `inflow ${input.harvestInflowBuPerDay} bu exceeds the ${storableBuPerDay} bu intake + wet-bin ceiling by ${overflowBu} bu; pause combines or spoil the overflow`
       : `inflow ${input.harvestInflowBuPerDay} bu fits the ${storableBuPerDay} bu intake + wet-bin ceiling`,
   };
+}
+
+/** Settlement grade after bin commingling; night-shrink aging is applied first. */
+export function settlementGradeAfterStorage(
+  grade: string | null | undefined,
+  moistureSpreadPct: number,
+): string | null | undefined {
+  if (typeof grade !== 'string' || grade.length === 0) return grade;
+  return binGradeAfterMixing(grade, moistureSpreadPct);
+}
+
+/**
+ * Grade-haircut line that reconciles a raw-quote gross (less moisture shrink)
+ * with the already-discounted per-unit value actually paid in cash.
+ */
+export function ticketGradeDiscountCents(
+  grossCents: number,
+  shrinkCents: number,
+  discountedValueCents: number,
+): number {
+  for (const [label, value] of [
+    ['gross', grossCents],
+    ['shrink', shrinkCents],
+    ['discounted value', discountedValueCents],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be non-negative whole cents`);
+    }
+  }
+  return Math.max(0, grossCents - shrinkCents - discountedValueCents);
+}
+
+/** Checks a settlement ticket's net against the cash that was actually posted. */
+export function settlementCashReconciliation(
+  ticket: SettlementTicket,
+  cashReceivedCents: number,
+): { readonly reconciled: boolean; readonly varianceCents: number } {
+  if (!Number.isSafeInteger(cashReceivedCents) || cashReceivedCents < 0) {
+    throw new RangeError('cash received must be non-negative whole cents');
+  }
+  const varianceCents = cashReceivedCents - ticket.netCents;
+  return { reconciled: varianceCents === 0, varianceCents };
+}
+
+/** Resolved per-bushel premium/basis and realized price for a destination. */
+export interface DestinationRealizedPrice {
+  readonly buyerId: string | undefined;
+  readonly premiumCentsPerBu: number;
+  readonly basisCentsPerBu: number;
+  readonly realizedPriceCentsPerBu: number;
+}
+
+/**
+ * Folds a ranked destination's premium and basis into the market price so the
+ * chosen buyer sets realized revenue. Unknown destinations fall back to the
+ * top-ranked offer; no offer means no premium and no basis.
+ */
+export function destinationRealizedPriceCents(
+  marketPriceCentsPerBu: number,
+  offers: readonly Pick<
+    ElevatorBuyerOffer,
+    'buyerId' | 'premiumCents' | 'basisCents'
+  >[],
+  dest: string | undefined,
+  quantityBu: number,
+): DestinationRealizedPrice {
+  assertNonNegative(marketPriceCentsPerBu, 'elevator market price');
+  if (!Number.isFinite(quantityBu) || quantityBu <= 0) {
+    throw new RangeError('destination quantity must be positive');
+  }
+  const selected =
+    dest === undefined || dest.length === 0
+      ? offers[0]
+      : (offers.find((offer) => offer.buyerId === dest) ?? offers[0]);
+  const premiumCentsPerBu =
+    selected === undefined ? 0 : Math.round(selected.premiumCents / quantityBu);
+  const basisCentsPerBu =
+    selected === undefined ? 0 : Math.round(selected.basisCents / quantityBu);
+  return {
+    buyerId: selected?.buyerId,
+    premiumCentsPerBu,
+    basisCentsPerBu,
+    realizedPriceCentsPerBu: Math.max(
+      0,
+      Math.round(marketPriceCentsPerBu) + premiumCentsPerBu + basisCentsPerBu,
+    ),
+  };
+}
+
+/**
+ * Applies counterparty terms to an already-floored settlement price. The price
+ * floor stays authoritative; terms only scale it and never lift a zero bid.
+ */
+export function applyReputationTermsToSettlement(
+  priceCentsPerUnit: number,
+  reputationScore: number,
+): number {
+  if (!Number.isFinite(priceCentsPerUnit) || priceCentsPerUnit < 0) {
+    throw new RangeError('settlement price must be finite and non-negative');
+  }
+  return Math.max(
+    0,
+    Math.round(priceCentsPerUnit * reputationTermsMultiplier(reputationScore)),
+  );
+}
+
+/** Settlement ticket priced from the floored price after reputation terms. */
+export function elevatorSettlementWithReputation(
+  input: SettlementTicketInput,
+  reputationScore: number,
+): SettlementTicket {
+  return buildSettlementTicket({
+    ...input,
+    priceCentsPerBu: applyReputationTermsToSettlement(
+      input.priceCentsPerBu,
+      reputationScore,
+    ),
+  });
+}
+
+/** Farm bookings plus NPC arena slots still queued after today's consumption. */
+export function unifiedElevatorQueueBu(
+  farmBookedBu: number,
+  npcBookedBu: number,
+  consumedBu: number,
+): number {
+  assertNonNegative(farmBookedBu, 'farm bookings');
+  assertNonNegative(npcBookedBu, 'NPC bookings');
+  assertNonNegative(consumedBu, 'consumed bushels');
+  return Math.max(0, farmBookedBu + npcBookedBu - consumedBu);
+}
+
+/** Idle cost priced from the unified farm + NPC receiving queue. */
+export function unifiedQueueIdleCostCents(input: {
+  readonly farmBookedBu: number;
+  readonly npcBookedBu: number;
+  readonly consumedBu: number;
+  readonly offeredBu: number;
+  readonly unloadingRateBuPerHour?: number;
+  readonly operatingHoursPerDay?: number;
+  readonly idleCentsPerHour?: number;
+}): ReturnType<typeof elevatorQueueCost> {
+  return elevatorQueueCost(
+    unifiedElevatorQueueBu(
+      input.farmBookedBu,
+      input.npcBookedBu,
+      input.consumedBu,
+    ),
+    input.offeredBu,
+    input.unloadingRateBuPerHour,
+    input.operatingHoursPerDay,
+    input.idleCentsPerHour,
+  );
 }

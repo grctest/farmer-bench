@@ -10,6 +10,12 @@
 
 /** Derived quality of the feed and water a group can actually use. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import {
+  type GrazingHerd,
+  grazingDaysAvailable,
+  type PastureState,
+} from './housing-grazing.ts';
+import type { FarmState } from './state/types.ts';
 
 export interface ReserveQuality {
   /** Usable feed share 0..1 after spoilage/mould discount. */
@@ -341,6 +347,68 @@ export function reserveQualityReport(input: {
   };
 }
 
+export const UNBOUNDED_DAYS_SENTINEL = 999;
+
+export function publishedCoverDays(reserve: number, dailyNeed: number): number {
+  return roundDays(reserveCoverageDays(reserve, dailyNeed));
+}
+
+export function publishedGrazingDaysAvailable(
+  pasture: PastureState,
+  herd: GrazingHerd,
+  utilizationPct = 50,
+): number {
+  return roundDays(grazingDaysAvailable(pasture, herd, utilizationPct));
+}
+
+export interface PublishedReserveStatus {
+  readonly feedDaysRemaining: number;
+  readonly waterDaysRemaining: number;
+  readonly grazingDaysAvailable: number;
+  readonly alerts: readonly string[];
+}
+
+export function publishedReserveStatus(input: {
+  readonly feedReserveKg: number;
+  readonly feedReserveValueCents: number;
+  readonly waterReserveL: number;
+  readonly tMinC: number;
+  readonly heatedWater?: boolean;
+  readonly dailyFeedKg: number;
+  readonly dailyWaterL: number;
+  readonly head: number;
+  readonly pasture?: PastureState;
+  readonly utilizationPct?: number;
+  readonly dailyForageKgPerAu?: number;
+  readonly animalUnitPerHead?: number;
+}): PublishedReserveStatus {
+  const report = reserveQualityReport(input);
+  const grazingDays =
+    input.pasture === undefined
+      ? 0
+      : publishedGrazingDaysAvailable(
+          input.pasture,
+          {
+            head: input.head,
+            animalUnitPerHead: input.animalUnitPerHead ?? 1,
+            dailyForageKgPerAu: input.dailyForageKgPerAu ?? input.dailyFeedKg,
+          },
+          input.utilizationPct,
+        );
+  return {
+    feedDaysRemaining: publishedCoverDays(
+      report.usableFeedKg,
+      input.dailyFeedKg * Math.max(0, input.head),
+    ),
+    waterDaysRemaining: publishedCoverDays(
+      report.usableWaterL,
+      input.dailyWaterL * Math.max(0, input.head),
+    ),
+    grazingDaysAvailable: grazingDays,
+    alerts: report.alerts,
+  };
+}
+
 /** Round days.
  *
  * Phase-2 §F append-only block below (per-head hunger/thirst + cohort
@@ -643,4 +711,175 @@ function assertCondition(value: number): number {
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
+}
+
+export const DEFAULT_FEED_ALERT_DAYS = 3;
+export const DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD = 5;
+export const DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD = 30;
+export const DEFAULT_ALERT_T_MIN_C = 10;
+export const CONDITION_FALLING_SLOPE = -0.05;
+
+export interface ReserveAlert {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}
+
+export interface ReserveAlertOptions {
+  readonly feedAlertDays?: number;
+  readonly tMinC?: number;
+  readonly heatedWater?: boolean;
+  readonly dailyFeedKgPerHead?: number;
+  readonly dailyWaterLPerHead?: number;
+}
+
+function conditionSlopePerEntry(scores: readonly number[] | undefined): number {
+  const entries = (scores ?? []).filter((score) => Number.isFinite(score));
+  if (entries.length < 2) return 0;
+  const n = entries.length;
+  const meanX = (n - 1) / 2;
+  const meanY = entries.reduce((total, score) => total + score, 0) / n;
+  let numerator = 0;
+  let denominator = 0;
+  entries.forEach((score, index) => {
+    numerator += (index - meanX) * (score - meanY);
+    denominator += (index - meanX) * (index - meanX);
+  });
+  return denominator > 0
+    ? Math.round((numerator / denominator) * 1000) / 1000
+    : 0;
+}
+
+export function conditionTrendIsFalling(
+  scores: readonly number[] | undefined,
+): boolean {
+  return conditionSlopePerEntry(scores) < CONDITION_FALLING_SLOPE;
+}
+
+export function reserveAlerts(
+  state: FarmState,
+  options: ReserveAlertOptions = {},
+): readonly ReserveAlert[] {
+  const alertDays = Math.max(
+    0,
+    options.feedAlertDays ?? DEFAULT_FEED_ALERT_DAYS,
+  );
+  const tMinC = options.tMinC ?? DEFAULT_ALERT_T_MIN_C;
+  const dailyFeedKg = Math.max(
+    0,
+    options.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+  );
+  const dailyWaterL = Math.max(
+    0,
+    options.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+  );
+  const alerts: ReserveAlert[] = [];
+  for (const herd of state.livestock ?? []) {
+    const report = reserveQualityReport({
+      feedReserveKg: herd.feedReserveKg ?? 0,
+      feedReserveValueCents: herd.feedReserveValueCents ?? 0,
+      waterReserveL: herd.waterReserveL ?? 0,
+      tMinC,
+      heatedWater: options.heatedWater ?? herd.waterQuality?.heated === true,
+      dailyFeedKg,
+      dailyWaterL,
+      head: herd.head,
+    });
+    if (report.feedDaysRemaining < alertDays) {
+      alerts.push({
+        id: `reserve:feed:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} feed cover ${report.feedDaysRemaining}d is under ${alertDays}d`,
+        severity: report.feedDaysRemaining < 1 ? 'high' : 'medium',
+        enablingTool: 'feed_livestock',
+      });
+    }
+    if (report.frozenWaterFraction > 0) {
+      alerts.push({
+        id: `reserve:water-frozen:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} water is ${Math.round(report.frozenWaterFraction * 100)}% frozen; thaw or heat`,
+        severity: 'medium',
+        enablingTool: 'manage_water',
+      });
+    }
+    if (conditionTrendIsFalling(herd.conditionScoreHistory)) {
+      alerts.push({
+        id: `reserve:condition:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} body condition is falling; check feed and health`,
+        severity: 'medium',
+        enablingTool: 'get_herd_status',
+      });
+    }
+  }
+  return alerts;
+}
+
+export interface HerdDetailNutritionStatus {
+  readonly herdId: string;
+  readonly head: number;
+  readonly worstHunger: HungerTier;
+  readonly worstThirst: ThirstTier;
+  readonly affectedHead: number;
+  readonly hungryHeads: number;
+  readonly thirstyHeads: number;
+  readonly hungryShare: number;
+  readonly thirstyShare: number;
+  readonly feedShortfall: boolean;
+  readonly waterShortfall: boolean;
+}
+
+export function herdDetailNutritionStatus(input: {
+  readonly herdId: string;
+  readonly needs: readonly HeadNeed[];
+  readonly usableFeed: number;
+  readonly usableWater: number;
+}): HerdDetailNutritionStatus {
+  const { flags } = rollupCohortsHungerThirst(
+    input.needs,
+    input.usableFeed,
+    input.usableWater,
+  );
+  const affected = new Set([...flags.hungryIds, ...flags.thirstyIds]);
+  return {
+    herdId: input.herdId,
+    head: flags.head,
+    worstHunger: flags.worstHunger,
+    worstThirst: flags.worstThirst,
+    affectedHead: affected.size,
+    hungryHeads: flags.hungryHeads,
+    thirstyHeads: flags.thirstyHeads,
+    hungryShare: flags.hungryShare,
+    thirstyShare: flags.thirstyShare,
+    feedShortfall: flags.feedShortfall,
+    waterShortfall: flags.waterShortfall,
+  };
+}
+
+export function nutritionShareAlerts(
+  status: HerdDetailNutritionStatus,
+): readonly ReserveAlert[] {
+  const alerts: ReserveAlert[] = [];
+  if (status.feedShortfall) {
+    alerts.push({
+      id: `nutrition:feed-share:${status.herdId}`,
+      kind: 'event',
+      message: `${status.herdId} ${status.hungryHeads}/${status.head} heads short of feed (worst ${status.worstHunger})`,
+      severity: status.worstHunger === 'starving' ? 'high' : 'medium',
+      enablingTool: 'feed_livestock',
+    });
+  }
+  if (status.waterShortfall) {
+    alerts.push({
+      id: `nutrition:water-share:${status.herdId}`,
+      kind: 'event',
+      message: `${status.herdId} ${status.thirstyHeads}/${status.head} heads short of water (worst ${status.worstThirst})`,
+      severity: status.worstThirst === 'parched' ? 'high' : 'medium',
+      enablingTool: 'manage_water',
+    });
+  }
+  return alerts;
 }

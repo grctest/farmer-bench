@@ -4,6 +4,7 @@ import { expectTypeOf } from 'expect-type';
 import { residueKgHaForHarvest } from '../../../src/farmbench/engine/crop-completion.ts';
 
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
 import {
   createSession,
   invokeTool,
@@ -266,17 +267,33 @@ describe('implementation-gaps closure', () => {
       amountCents: 5000,
     });
     expect(prepay.code).toBe('OK');
-    const filed = await invokeTool(session, 'file_tax_return', {
+    const filingSession = createSession({
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: TAX_FILING_WINDOW_START_DAY,
+        },
+      },
+    });
+    const filed = await invokeTool(filingSession, 'file_tax_return', {
       incomeCents: 100000,
       deductionsCents: 20000,
     });
     expect(filed.code).toBe('OK');
-    const repair = await invokeTool(session, 'repair_structure', {
+    const filedData = filed.data as {
+      violations: readonly string[];
+      unsupportedPenaltyCents: number;
+    };
+    expect(filedData.violations).toContain('UNSUPPORTED_DEDUCTIONS');
+    expect(filedData.unsupportedPenaltyCents).toBeGreaterThan(0);
+    const repair = await invokeTool(filingSession, 'repair_structure', {
       structureId: 'barn',
       conditionGain: 0,
     });
     expect(repair.code).toBe('VALIDATION_ERROR');
-    const repairOk = await invokeTool(session, 'repair_structure', {
+    const repairOk = await invokeTool(filingSession, 'repair_structure', {
       structureId: 'perimeter_fence',
       conditionGain: 10,
     });
@@ -330,6 +347,23 @@ describe('implementation-gaps closure', () => {
     });
     if (sheep.code !== 'OK') return;
     const herdId = (sheep.data as { herdId: string }).herdId;
+    const blocked = await invokeTool(session, 'send_to_processing', {
+      species: 'sheep',
+      headCount: 2,
+    });
+    expect(blocked.code).toBe('STANDSTILL_BLOCK');
+    const daysRemaining = (blocked.data as { daysRemaining: number })
+      .daysRemaining;
+    expect(daysRemaining).toBeGreaterThan(0);
+    for (let day = 0; day < daysRemaining; day += 1) {
+      expect((await invokeTool(session, 'advance_one_day')).code).toBe('OK');
+    }
+    const movement = await invokeTool(session, 'manage_livestock', {
+      action: 'movement',
+      herdId,
+      certificateId: 'CERT-PHASE2-SHEEP',
+    });
+    expect(movement.code).toBe('OK');
     const proc = await invokeTool(session, 'send_to_processing', {
       species: 'sheep',
       headCount: 2,
@@ -338,7 +372,6 @@ describe('implementation-gaps closure', () => {
     expect((proc.data as { payoutCents: number }).payoutCents).toBeGreaterThan(
       0,
     );
-    void herdId;
   });
 });
 

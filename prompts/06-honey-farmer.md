@@ -24,9 +24,9 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 1. **Orientation** — `get_apiary_quality`, `get_bee_treatment_guard`, observation alerts; can the agent see colony strength, bloom calendar, and buyer standing?
 2. **Establishment** — how hives are acquired (is there a buy/establish tool, or only `manage_bees place`?), `manage_bees place`, `requireStandPlan`/`parseHiveBriefing`/`upsertApiarySeam`, site quality via `assessHiveSiting`/`geographyForageFactor` and `bloomBonusForField`.
-3. **Colony management** — `manage_bees` actions `inspect`, `feed`, `water`, `treat`, `requeen`, `split`, `reposition` — check `hiveMoveStress`, Varroa treatment economics, winter-loss curve, and whether each action is routed by the single `manage_bees` tool.
+3. **Colony management** — `manage_bees` actions `inspect`, `establish`, `place`, `feed`, `water`, `treat`, `requeen`, `split`, `reposition`, `plan_move` and `stand_upkeep` — check `hiveMoveStress`, Varroa treatment economics, winter-loss curve, and whether every routed action (including the two apiary-upkeep actions) is reachable through the single tool.
 4. **Pollination** — `manage_bees` actions `offers`, `accept_contract`, `inspect_contracts` routed to `manageApiaryContracts`; `pollinationFactor`, `effectiveHives`, `requiredHivesPerAcre`, contract terms.
-5. **Harvest** — `manage_bees harvest`, `extraction`/`extraction_plan`, `grade`/`honey_grade`, `storage`/`dry_storage`, `forage`/`forage_report`, `standing`/`buyer_standing`; `harvestCapacity`, `HONEY_EXTRACTION_KG_PER_WORKER_DAY`, `honeyGrade`, quality gates.
+5. **Harvest** — `manage_bees harvest`, `extraction`/`extraction_plan` (a `quantityKg` extraction mutates the lot), `grade`/`honey_grade`, `storage`/`dry_storage`, `forage`/`forage_report`, `standing`/`buyer_standing` (derived from state, caller counters ignored); `harvestCapacity`, `HONEY_EXTRACTION_KG_PER_WORKER_DAY`, `honeyGrade`, quality gates.
 6. **Sale and profit** — how honey lots actually settle into cash; `resolveHoneyOversupply`, `HONEY_OVERSUPPLY_DISCOUNT_SHARE`, carryover cost, `buyerChannelGate`; does a fixed-seed 365-day apiary year turn a profit after feed, treatment, extraction labor, and storage?
 
 ## 4. Verify reality against intent in the codebase

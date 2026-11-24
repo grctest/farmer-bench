@@ -1,0 +1,423 @@
+/** W4 work-order regressions: planting windows, frost, tillage, lime, plans and activation. */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { runDayFromJanDayOfYear } from '../../src/farmbench/core/calendar.ts';
+import { applyCropWorkOrderCompletion } from '../../src/farmbench/engine/crop-completion.ts';
+import {
+  cropPlanVarianceReadout,
+  latestCropPlan,
+  recordCropPlan,
+} from '../../src/farmbench/engine/crop-plan.ts';
+import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
+import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import type { WorkOrderState } from '../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { tillageSystemForbids } from '../../src/farmbench/engine/tillage-policy.ts';
+import {
+  FINAL_PLANTING_DAYS,
+  PLANTING_SLOPES,
+} from '../../src/farmbench/engine/timing-curves.ts';
+import { variableRateApply } from '../../src/farmbench/tools/registry/observability-variable-rate.ts';
+import { createHarvestWorkOrder } from '../../src/farmbench/tools/registry-work-order-harvest.ts';
+import { createPlantingWorkOrder } from '../../src/farmbench/tools/registry-work-order-planting.ts';
+import {
+  createFertilizerWorkOrder,
+  createOperationWorkOrder,
+} from '../../src/farmbench/tools/registry-work-orders.ts';
+import {
+  fallNitrogenOrderCheck,
+  plantingFrostStandFails,
+  plantingWindowDeadlines,
+  plantingWindowsForCrop,
+  sprayLegalContextWithBuffer,
+} from '../../src/farmbench/tools/work-order-planning.ts';
+
+const catalog = await loadCatalogBundle();
+const context = { catalog, seed: 'w4-workorders' };
+
+function freshState(): FarmState {
+  return buildStartingState(catalog);
+}
+
+describe('W4 work-order planning seams', () => {
+  test('planting windows expose canonical run days and actionable deadlines', () => {
+    const corn = plantingWindowsForCrop('corn');
+    expect(corn).not.toBeNull();
+    if (corn === null) throw new TypeError('corn window missing');
+    const calibrated = catalog.crops.crops.find((crop) => crop.id === 'corn');
+    expect(corn.minSoilTempC).toBe(10);
+    expect(corn.finalPlantingRunDay).toBe(
+      runDayFromJanDayOfYear(FINAL_PLANTING_DAYS['corn'] ?? 151),
+    );
+    expect(corn.lateTiers.length).toBeGreaterThan(0);
+    expect(calibrated).toBeDefined();
+
+    const sorghum = plantingWindowsForCrop('sorghum');
+    expect(sorghum?.minSoilTempC).toBe(PLANTING_SLOPES.sorghum.minSoilTempC);
+    expect(plantingWindowsForCrop('bogus')).toBeNull();
+
+    const base = freshState();
+    const withZones: FarmState = {
+      ...base,
+      fields: base.fields.map((field) => ({
+        ...field,
+        zones: [{ id: 'Z-W4', acres: field.acres, cropId: 'corn' }],
+      })),
+    };
+    const deadlines = plantingWindowDeadlines(withZones);
+    expect(deadlines.length).toBeGreaterThan(0);
+    expect(deadlines[0]?.kind).toBe('planting_window');
+    expect(deadlines[0]?.enablingTool).toBe('plant_field');
+    expect(deadlines[0]?.amountCents).toBeNull();
+  });
+
+  test('plant orders stamp quality and intended day, and block zero quality for any crop', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const seedRate = catalog.crops.crops.find((crop) => crop.id === 'corn')
+      ?.planting.seed_rates[0];
+    if (seedRate === undefined) throw new TypeError('no corn seed rate');
+    const result = createPlantingWorkOrder(
+      base,
+      {
+        fieldId: field.id,
+        cropId: 'corn',
+        seedUnits: seedRate.quantity * field.acres,
+      },
+      context,
+    );
+    expect(['OK', 'QUEUED']).toContain(result.code);
+    const order = result.state.workOrders.at(-1);
+    expect(order?.effectData?.kind).toBe('plant_crop');
+    const effect = order?.effectData as
+      | { seedQuality?: number; intendedPlantingDay?: number }
+      | undefined;
+    expect(effect?.seedQuality).toBeGreaterThan(0);
+    expect(effect?.intendedPlantingDay).toBe(base.clock.day);
+    const data = result.data as {
+      plantingWindow?: { finalPlantingRunDay: number | null };
+    };
+    expect(data.plantingWindow?.finalPlantingRunDay).toBe(cornFinalRunDay());
+
+    const frozen: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              soil: { ...candidate.soil, temperatureC: -20 },
+            }
+          : candidate,
+      ),
+    };
+    const cold = createPlantingWorkOrder(
+      frozen,
+      {
+        fieldId: field.id,
+        cropId: 'oats',
+        seedUnits: 25 * field.acres,
+      },
+      context,
+    );
+    expect(cold.code).toBe('COLD_SEEDBED_ZERO_YIELD');
+    expect((cold.data as { enablingTool?: string }).enablingTool).toBe(
+      'plant_field',
+    );
+  });
+
+  test('settlement consumes the booked seed quality instead of completion-day soil', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const seedRate = catalog.crops.crops.find((crop) => crop.id === 'corn')
+      ?.planting.seed_rates[0];
+    if (seedRate === undefined) throw new TypeError('no corn seed rate');
+    const order = {
+      id: 'WO-W4-PLANT',
+      operation: 'plant',
+      fieldId: field.id,
+      acres: field.acres,
+      machineId: null,
+      operatorId: null,
+      priority: 0,
+      createdTick: 0,
+      dueDay: null,
+      status: 'complete',
+      progressPct: 100,
+      effectData: {
+        kind: 'plant_crop',
+        cropId: 'corn',
+        seedUnits: seedRate.quantity * field.acres,
+        seedUnit: seedRate.unit,
+        populationFactor: 1,
+        seedQuality: 0.42,
+        intendedPlantingDay: 110,
+      },
+    } as unknown as WorkOrderState;
+    const frozen: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              soil: { ...candidate.soil, temperatureC: -10 },
+            }
+          : candidate,
+      ),
+    };
+    const settled = applyCropWorkOrderCompletion(frozen, order, catalog.crops, {
+      ...frozen.clock,
+      day: 300,
+    });
+    expect(
+      settled.fields.find((candidate) => candidate.id === field.id)?.cropStand
+        ?.seedQuality,
+    ).toBeCloseTo(0.42);
+  });
+
+  test('frost override draws stand failure on its own stream', () => {
+    expect(
+      plantingFrostStandFails({
+        seed: 'w4-frost',
+        yearIndex: 0,
+        day: 120,
+        fieldId: 'F-001',
+        failedStandRisk: 0,
+      }),
+    ).toBe(false);
+    const draw = plantingFrostStandFails({
+      seed: 'w4-frost',
+      yearIndex: 0,
+      day: 120,
+      fieldId: 'F-001',
+      failedStandRisk: 1,
+    });
+    expect(draw).toBe(true);
+    expect(
+      plantingFrostStandFails({
+        seed: 'w4-frost',
+        yearIndex: 0,
+        day: 120,
+        fieldId: 'F-001',
+        failedStandRisk: 1,
+      }),
+    ).toBe(draw);
+  });
+
+  test('RN-7 tillage predicate covers strip till with a reason', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const stripTilled: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, tillageSystem: 'strip_till' as const }
+          : candidate,
+      ),
+    };
+    const stripped = stripTilled.fields.find(
+      (candidate) => candidate.id === field.id,
+    );
+    if (stripped === undefined) throw new TypeError('no stripped field');
+    expect(tillageSystemForbids(stripped, 'till')).toBe(true);
+    const denied = createOperationWorkOrder(stripTilled, 'till', {
+      fieldId: field.id,
+    });
+    expect(denied.code).toBe('TILLAGE_SYSTEM_CONFLICT');
+    expect((denied.data as { reason?: string }).reason).toContain('STRIP_TILL');
+  });
+
+  test('LIME-3 variable-rate lime is refused with an apply_lime redirect', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const zoned: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              zones: [{ id: 'Z-LIME', acres: candidate.acres }],
+              managementZones: [{ id: 'Z-LIME', acres: candidate.acres }],
+            }
+          : candidate,
+      ),
+    };
+    const result = variableRateApply.tool.invoke(zoned, {
+      zoneRates: [{ zoneId: 'Z-LIME', productId: 'lime', ratePerAcre: 2 }],
+    });
+    const row = (
+      result.data as {
+        results: { code?: string; redirect?: readonly string[] }[];
+      }
+    ).results[0];
+    expect(row?.code).toBe('UNSUPPORTED_PRODUCT');
+    expect(row?.redirect).toContain('apply_lime');
+    expect(result.state).toBe(zoned);
+  });
+
+  test('crop plans carry revision/supersedes and a variance readout', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const plan = {
+      fieldId: field.id,
+      cropId: 'corn',
+      plannedAcres: field.acres,
+      targetYieldBuPerAcre: 180,
+      seedCostCentsPerAcre: 3000,
+      fertilizerCostCentsPerAcre: 4000,
+      chemicalCostCentsPerAcre: 2000,
+      expectedPriceCentsPerBu: 600,
+    };
+    const first = recordCropPlan(base, plan, base.clock);
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new TypeError('plan failed');
+    const second = recordCropPlan(
+      first.state,
+      {
+        ...plan,
+        amend: true,
+        seedCostCentsPerAcre: 3500,
+      },
+      base.clock,
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new TypeError('amend failed');
+    expect(second.plan.revision).toBe(1);
+    expect(second.plan.supersedes).toBe(first.plan.id);
+    expect(latestCropPlan(second.state, field.id)?.id).toBe(second.plan.id);
+    const readout = cropPlanVarianceReadout(second.plan, {
+      priceCentsPerBu: 500,
+      yieldBuPerAcre: 200,
+    });
+    expect(readout.priceVsReferencePct).toBe(20);
+    expect(readout.yieldVsReferencePct).toBe(-10);
+    expect(readout.revision).toBe(1);
+  });
+
+  test('harvest orders are bound or queued, never left proposed', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    const crop = catalog.crops.crops.find(
+      (candidate) => candidate.id === 'corn',
+    );
+    if (field === undefined || crop === undefined || crop.base_price === null) {
+      throw new TypeError('missing harvest fixtures');
+    }
+    const stand = {
+      ...createCropStand({
+        cropId: 'corn',
+        baseTempC: 8,
+        gddTarget: 1400,
+        plantingDay: 110,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 900,
+        yieldUnit: crop.base_price.unit,
+        valuation: {
+          kind: 'annual' as const,
+          referencePriceCentsPerUnit: crop.base_price.amount_cents,
+          harvestCostCentsPerUnit: 10,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      stage: 'mature' as const,
+      cumulativeQuality: 0.9,
+      biologicalYieldPerAcre: 810,
+    };
+    const state: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, cropStand: stand }
+          : candidate,
+      ),
+    };
+    const result = createHarvestWorkOrder(
+      state,
+      { fieldId: field.id },
+      context,
+    );
+    expect(['OK', 'QUEUED']).toContain(result.code);
+    expect(result.state.workOrders.at(-1)?.status).not.toBe('proposed');
+  });
+
+  test('NM-8 rate alias works and NM-2 gates fall anhydrous', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const state: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, soil: { ...candidate.soil, temperatureC: 15 } }
+          : candidate,
+      ),
+      inventory: [
+        {
+          id: 'N-LOT-W4',
+          productId: 'fertilizer-n',
+          quantity: 100_000,
+          unit: 'lb',
+          valueCents: 1_000_000,
+        },
+      ] as FarmState['inventory'],
+    };
+    const gated = createFertilizerWorkOrder(
+      state,
+      {
+        fieldId: field.id,
+        productId: 'fertilizer-n',
+        rateLbPerAc: 100,
+        nitrogenForm: 'anhydrous',
+        springPrecipMm: 200,
+      },
+      context,
+    );
+    expect(gated.code).toBe('FALL_N_GATED');
+    const allowed = createFertilizerWorkOrder(
+      state,
+      {
+        fieldId: field.id,
+        productId: 'fertilizer-n',
+        rateLbPerAc: 100,
+        nitrogenForm: 'urea',
+        springPrecipMm: 0,
+      },
+      context,
+    );
+    expect(['OK', 'QUEUED']).toContain(allowed.code);
+    expect((allowed.data as { rateSource?: string }).rateSource).toBe('manual');
+    expect(
+      fallNitrogenOrderCheck({
+        productId: 'fertilizer-p2o5',
+        rateLbPerAcre: 100,
+        applicationDay: 280,
+        soilTempC: 15,
+        form: 'anhydrous',
+      }),
+    ).toBeNull();
+  });
+
+  test('WF-09 accepts bufferM as a spray-ticket distance alias', () => {
+    expect(sprayLegalContextWithBuffer({ bufferM: 12 })).toEqual({
+      distanceToSensitiveM: 12,
+    });
+    expect(
+      sprayLegalContextWithBuffer({ distance_to_sensitive_m: 30, bufferM: 12 }),
+    ).toEqual({ distanceToSensitiveM: 30 });
+  });
+});
+
+function cornFinalRunDay(): number | null {
+  const day = FINAL_PLANTING_DAYS['corn'];
+  return day === undefined ? null : runDayFromJanDayOfYear(day);
+}

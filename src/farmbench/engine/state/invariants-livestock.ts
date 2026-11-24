@@ -1,4 +1,5 @@
 /** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
+import { POLLINATION_BOOKING_FEE_SHARE } from '../apiary-booking-fee.ts';
 import { assertHousingInvariants } from '../housing.ts';
 import type { FarmState } from './types.ts';
 
@@ -439,7 +440,9 @@ export function assertApiaryContracts(state: FarmState): void {
       contract.acceptedDay > 365 ||
       (contract.acceptedYearIndex === contract.yearIndex &&
         contract.acceptedDay >= contract.startDay) ||
-      !['accepted', 'settled'].includes(contract.status)
+      !['accepted', 'settled'].includes(contract.status) ||
+      (contract.settlementKind !== undefined &&
+        !['booking', 'delivery'].includes(contract.settlementKind))
     ) {
       throw new TypeError(`pollination contract ${contract.id} is invalid`);
     }
@@ -466,7 +469,17 @@ export function assertApiaryContracts(state: FarmState): void {
       }
     } else {
       const expectedSettlement =
-        contract.feeCentsPerHive * (contract.fulfilledColonies ?? -1);
+        contract.settlementKind === 'booking'
+          ? Math.round(
+              contract.feeCentsPerHive *
+                contract.colonyIds.length *
+                POLLINATION_BOOKING_FEE_SHARE,
+            )
+          : Math.round(
+              contract.feeCentsPerHive *
+                (contract.fulfilledColonies ?? -1) *
+                (contract.feeFactor ?? 1),
+            );
       if (
         !Number.isSafeInteger(contract.fulfilledColonies) ||
         (contract.fulfilledColonies ?? -1) < 0 ||

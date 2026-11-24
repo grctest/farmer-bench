@@ -50,7 +50,11 @@ describe('P7 seeded sales-mechanic drivers', () => {
       expect(result.finalHash).toMatch(/^[a-f0-9]{64}$/);
       expect(result.outcome).toBe('completed');
       expect(result.toolCodes.length).toBeGreaterThan(0);
-      for (const tool of result.toolCodes) expect(tool.code).toBe('OK');
+      for (const tool of result.toolCodes) {
+        expect(tool.code).toBe(
+          scenario === 'limit_order_fill' ? 'NOT_SIMULATED' : 'OK',
+        );
+      }
     },
   );
 
@@ -71,7 +75,7 @@ describe('P7 seeded sales-mechanic drivers', () => {
     expect(result.targetValueFlowCents).toBe(0);
     expect(result.toolCodes).toContainEqual({
       tool: 'place_limit_order',
-      code: 'OK',
+      code: 'NOT_SIMULATED',
     });
   });
 

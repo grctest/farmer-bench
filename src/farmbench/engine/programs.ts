@@ -914,6 +914,106 @@ export function arcBenchmarkRevenueCents(
   return Math.round(avgYieldBuPerAcre * priceCentsPerBu);
 }
 
+/** Relative tolerance allowed when checking a claimed yield against real history. */
+export const ARC_BENCHMARK_YIELD_TOLERANCE_PCT = 25;
+
+/** Seasons of base history required before an Olympic average is authoritative. */
+export const ARC_OLYMPIC_MIN_YEARS = 3;
+
+/** Outcome of cross-checking an ARC benchmark against state-backed yields. */
+export type ArcBenchmarkValidationStatus =
+  | 'verified'
+  | 'invalid'
+  | 'not_recorded';
+
+/** Structured result of one ARC benchmark cross-check. */
+export interface ArcBenchmarkValidation {
+  readonly status: ArcBenchmarkValidationStatus;
+  readonly reason: string;
+  readonly historyYears: number;
+  readonly referenceYieldBuPerAcre: number;
+}
+
+/** State-backed yield reference: APH first, then per-field history for the crop. */
+function arcReferenceYieldFor(state: FarmState, crop: string): number {
+  const aph = state.programs.aph[crop] ?? 0;
+  if (aph > 0) return aph;
+  const yields = state.fields.flatMap((field) =>
+    (field.fieldHistory ?? [])
+      .filter(
+        (entry) =>
+          entry.cropId === crop &&
+          Number.isFinite(entry.yieldPerAcre) &&
+          (entry.yieldPerAcre ?? 0) > 0,
+      )
+      .map((entry) => entry.yieldPerAcre ?? 0),
+  );
+  if (yields.length === 0) return 0;
+  return (
+    Math.round(
+      (yields.reduce((total, value) => total + value, 0) / yields.length) *
+        1000,
+    ) / 1000
+  );
+}
+
+/** True when a claimed yield sits within the published tolerance of its reference. */
+function arcYieldWithinTolerance(
+  yieldBuPerAcre: number,
+  referenceYieldBuPerAcre: number,
+): boolean {
+  if (!Number.isFinite(yieldBuPerAcre) || yieldBuPerAcre <= 0) return false;
+  if (!Number.isFinite(referenceYieldBuPerAcre)) return false;
+  if (referenceYieldBuPerAcre <= 0) return true;
+  return (
+    Math.abs(yieldBuPerAcre - referenceYieldBuPerAcre) <=
+    (ARC_BENCHMARK_YIELD_TOLERANCE_PCT / 100) * referenceYieldBuPerAcre
+  );
+}
+
+/** Human-readable defect in a claimed yield history, or null when it is sound. */
+function arcBenchmarkYieldIssue(
+  yields: readonly number[],
+  referenceYieldBuPerAcre: number,
+): string | null {
+  if (yields.length < ARC_OLYMPIC_MIN_YEARS) {
+    return `Olympic averaging needs ${ARC_OLYMPIC_MIN_YEARS} yield years (got ${yields.length})`;
+  }
+  for (const yieldBuPerAcre of yields) {
+    if (!arcYieldWithinTolerance(yieldBuPerAcre, referenceYieldBuPerAcre)) {
+      return `yield ${yieldBuPerAcre} is outside ${ARC_BENCHMARK_YIELD_TOLERANCE_PCT}% of reference ${referenceYieldBuPerAcre}`;
+    }
+  }
+  return null;
+}
+
+/** Cross-checks a benchmark's base history against APH/field-history evidence. */
+export function validateArcBenchmarkAgainstState(
+  state: FarmState,
+  crop: string,
+  yields: readonly number[] = arcBaseHistoryFor(
+    state.programsState?.applications ?? [],
+    crop,
+  ).map((entry) => entry.yieldBuPerAcre),
+): ArcBenchmarkValidation {
+  const referenceYieldBuPerAcre = arcReferenceYieldFor(state, crop);
+  if (yields.length === 0) {
+    return {
+      status: 'not_recorded',
+      reason: 'no base-history yields recorded for this crop',
+      historyYears: 0,
+      referenceYieldBuPerAcre,
+    };
+  }
+  const issue = arcBenchmarkYieldIssue(yields, referenceYieldBuPerAcre);
+  return {
+    status: issue === null ? 'verified' : 'invalid',
+    reason: issue ?? 'base history matches state-backed yield evidence',
+    historyYears: yields.length,
+    referenceYieldBuPerAcre,
+  };
+}
+
 /** Writer result for one crop's ARC benchmark and base history. */
 export interface ArcBenchmarkRecord {
   readonly crop: string;
@@ -935,6 +1035,7 @@ export function recordArcBenchmark(input: {
   readonly yieldsBuPerAcre: readonly number[];
   readonly priceCentsPerBu: number;
   readonly latestYearIndex: number;
+  readonly referenceYieldBuPerAcre?: number;
 }): ArcBenchmarkRecord {
   if (input.crop.trim().length === 0) {
     throw new RangeError('ARC crop must not be blank');
@@ -953,6 +1054,15 @@ export function recordArcBenchmark(input: {
     input.priceCentsPerBu <= 0
   ) {
     throw new RangeError('ARC price must be positive whole cents');
+  }
+  if (input.referenceYieldBuPerAcre !== undefined) {
+    const issue = arcBenchmarkYieldIssue(
+      input.yieldsBuPerAcre,
+      input.referenceYieldBuPerAcre,
+    );
+    if (issue !== null) {
+      throw new RangeError(`ARC benchmark rejected: ${issue}`);
+    }
   }
   const averageYieldBuPerAcre = olympicAverageYield(input.yieldsBuPerAcre);
   const benchmarkCentsPerAcre = arcBenchmarkRevenueCents(
@@ -1066,6 +1176,27 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
     } else {
       const benchmark =
         next.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
+      const history = arcBaseHistoryFor(apps, crop).map(
+        (entry) => entry.yieldBuPerAcre,
+      );
+      const validation = validateArcBenchmarkAgainstState(next, crop, history);
+      if (history.length > 0 && validation.status === 'invalid') {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-ARC-BENCHMARK-${crop}-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'ARC_BENCHMARK_INVALID',
+              message: `ARC payment withheld for ${crop}: ${validation.reason}`,
+            },
+          ],
+        };
+        continue;
+      }
       if (benchmark > 0) {
         paymentCents = arcPaymentCents({
           baseAcres,

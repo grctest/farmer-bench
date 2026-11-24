@@ -4,6 +4,7 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   activePollinationContractColonyIds,
+  COLONY_WATER_L_PER_TICK,
   createApiarySystem,
   deriveSplitReady,
   deriveWinterRisk,
@@ -126,6 +127,7 @@ describe('pollination', () => {
             population: 20_000,
             honeyKg: 0,
             miteLevel: 0.1,
+            waterL: 240 * PHASES.length * COLONY_WATER_L_PER_TICK,
           },
           valueCents: 25_000,
           syrupReserveKg: 80,

@@ -253,11 +253,10 @@ export function manageApiaryContracts(
     const reserved = new Set(
       (state.apiaryContracts ?? [])
         .filter(
-          (contract) =>
-            contract.status === 'accepted' &&
-            contract.yearIndex === offer.yearIndex,
+          (prior) =>
+            prior.status === 'accepted' && prior.yearIndex === offer.yearIndex,
         )
-        .flatMap((contract) => contract.colonyIds),
+        .flatMap((prior) => prior.colonyIds),
     );
     const colonyIds = state.apiary
       .filter(
@@ -288,13 +287,32 @@ export function manageApiaryContracts(
       ...(offer.fieldId === undefined ? {} : { fieldId: offer.fieldId }),
       ...(offer.cropId === undefined ? {} : { cropId: offer.cropId }),
     };
+    // A rented colony must be briefed onto the contracted field at signing;
+    // otherwise settlement pays for a service no crop ever received (HF-6).
+    const seams = [...(state.apiarySeams ?? [])];
+    for (const colonyId of colonyIds) {
+      if (offer.fieldId === undefined) continue;
+      const index = seams.findIndex((seam) => seam.colonyId === colonyId);
+      if (index >= 0) {
+        seams[index] = {
+          ...(seams[index] as (typeof seams)[number]),
+          fieldId: offer.fieldId,
+        };
+      } else {
+        seams.push({ colonyId, fieldId: offer.fieldId });
+      }
+    }
     return {
       state: {
         ...state,
         apiaryContracts: [...(state.apiaryContracts ?? []), contract],
+        ...(seams.length === (state.apiarySeams ?? []).length &&
+        seams.every((seam, index) => seam === (state.apiarySeams ?? [])[index])
+          ? {}
+          : { apiarySeams: seams }),
       },
       code: 'OK',
-      data: { contract },
+      data: { contract, apiarySeams: seams },
     };
   }
   return { state, code: 'VALIDATION_ERROR', data: { action } };

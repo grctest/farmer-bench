@@ -25,7 +25,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 1. **Orientation** — `get_field_status`; does the agent see pH, class, and lime history per field?
 2. **Testing** — composite sampling costs and conditions, turnaround days, result availability.
 3. **Recommendation** — variable-rate lime tons per acre from management zones.
-4. **Application** — lime settling into soil, stale-season aging, class-multiplier interaction.
+4. **Application** — lime settling into soil, stale-season aging, and the class-multiplier interaction: `soilClassYieldMultiplier` is a fixed class ceiling separate from `phQualityFactor`, so liming lifts pH sufficiency but cannot lift a class-B yield ceiling.
 5. **Sufficiency** — pH quality factors converting nutrient pools into growth limits.
 6. **Cost control** — lime, testing, and application spend against yield gain.
 7. **Profit** — does a fixed-seed 365-day year reward corrected pH and punish acidic neglect through sufficiency, or is liming cosmetic?

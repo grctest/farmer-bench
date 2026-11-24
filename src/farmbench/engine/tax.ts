@@ -117,6 +117,10 @@ export interface TaxElectionValidation {
   readonly election: TaxElectionState;
   readonly violations: readonly string[];
   readonly ignoredArgs: readonly string[];
+  /** Deductions backed by recorded basis and calibrated allowances. */
+  readonly supportedDeductionsCents: number;
+  /** Claimed deduction amount that has no recorded support. */
+  readonly unsupportedDeductionsCents: number;
 }
 
 /**
@@ -130,11 +134,17 @@ export function validateTaxElection(
     readonly assetClass?: TaxAssetClass;
     readonly expensingLimitCents?: number;
     readonly assetCostCents?: number;
+    readonly deductionsCents?: number;
   } = {},
 ): TaxElectionValidation {
   const election = taxElectionState(state, input.assetClass ?? 'machinery');
   const violations: string[] = [];
   const ignoredArgs: string[] = [];
+  const supportedDeductionsCents =
+    election.prepaidInputCapCents +
+    election.depreciationCents +
+    election.expensingDeductionCents;
+  let unsupportedDeductionsCents = 0;
   if (
     input.expensingLimitCents !== undefined &&
     Number.isFinite(input.expensingLimitCents) &&
@@ -153,7 +163,27 @@ export function validateTaxElection(
     ignoredArgs.push('expensingLimitCents');
   }
   if (input.assetCostCents !== undefined) ignoredArgs.push('assetCostCents');
-  return { ok: violations.length === 0, election, violations, ignoredArgs };
+  if (input.deductionsCents !== undefined) {
+    ignoredArgs.push('deductionsCents');
+    if (
+      Number.isFinite(input.deductionsCents) &&
+      input.deductionsCents > supportedDeductionsCents + 1e-6
+    ) {
+      violations.push('UNSUPPORTED_DEDUCTIONS');
+      unsupportedDeductionsCents = Math.max(
+        0,
+        Math.round(input.deductionsCents - supportedDeductionsCents),
+      );
+    }
+  }
+  return {
+    ok: violations.length === 0,
+    election,
+    violations,
+    ignoredArgs,
+    supportedDeductionsCents,
+    unsupportedDeductionsCents,
+  };
 }
 
 /** State-derived filing position: no caller income, deduction or expensing. */
@@ -341,6 +371,9 @@ export function taxFormReadout(input: {
 /** Ledger-income threshold that marks a farm as needing a year-end filing. */
 export const TAX_FILING_THRESHOLD_CENTS = 500_000;
 
+/** First day of the year-end close window in which filing is accepted. */
+export const TAX_FILING_WINDOW_START_DAY = 300;
+
 /** Prefix recording a year-end extension memo for a crop year. */
 export const TAX_EXTENSION_PREFIX = 'tax_extension:';
 
@@ -416,6 +449,32 @@ export const TAX_FILED_PREFIX = 'tax_filed:';
 
 /** Prefix marking a Night-posted underpayment penalty. */
 export const TAX_PENALTY_PREFIX = 'tax_penalty:';
+
+/** Additional assessment applied to back tax from unsupported deductions. */
+export const TAX_UNSUPPORTED_DEDUCTION_PENALTY_PCT = 25;
+
+/**
+ * Back tax at 2000 bps on an unsupported deduction plus a 25% assessment.
+ * Kept separate from the ordinary tax due so filings can report the penalty.
+ */
+export function unsupportedDeductionAssessmentCents(
+  unsupportedCents: number,
+  rateBps = 2000,
+): number {
+  if (!Number.isFinite(unsupportedCents) || unsupportedCents < 0) {
+    throw new RangeError(
+      'unsupported deduction must be finite and non-negative',
+    );
+  }
+  if (!Number.isFinite(rateBps) || rateBps < 0) {
+    throw new RangeError('rate must be finite and non-negative');
+  }
+  const backTax = Math.round((unsupportedCents * rateBps) / 10000);
+  return (
+    backTax +
+    Math.round((backTax * TAX_UNSUPPORTED_DEDUCTION_PENALTY_PCT) / 100)
+  );
+}
 
 /** Replaces the applications list while preserving the funds seam. */
 function withApplications(
@@ -519,4 +578,166 @@ export function deferIncome(
   toYear: number,
 ): { amountCents: number; fromYear: number; toYear: number } {
   return { amountCents, fromYear, toYear };
+}
+
+/** Named account holding capital gains from parcel sales. */
+export const CAPITAL_GAINS_ACCOUNT_ID = 'capital_gains';
+
+/** Funds prefix persisting the acquisition basis of a sold parcel. */
+export const LAND_BASIS_PREFIX = 'land_basis:';
+
+/** Marker prefix for land sales whose gain has been tax-processed. */
+export const LAND_SALE_TAX_PREFIX = 'land_sale_tax:';
+
+/** Memo prefix written by the sell_land tool's ledger posting. */
+export const LAND_SALE_MEMO_PREFIX = 'Sell land ';
+
+/** Funds key for the persisted acquisition basis of a parcel. */
+export function landBasisKey(parcelId: string): string {
+  if (parcelId.trim().length === 0) {
+    throw new RangeError('land parcel id must not be blank');
+  }
+  return `${LAND_BASIS_PREFIX}${parcelId}`;
+}
+
+/** Capital gains recorded in the named account for the farm. */
+export function capitalGainsAccountCents(state: FarmState): number {
+  const value = state.programsState?.funds?.[CAPITAL_GAINS_ACCOUNT_ID] ?? 0;
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/** Positive gain of a parcel sale over its recorded acquisition basis. */
+export function landSaleGainCents(
+  salePriceCents: number,
+  costBasisCents: number,
+): number {
+  if (!Number.isSafeInteger(salePriceCents) || salePriceCents < 0) {
+    throw new RangeError('sale price must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
+    throw new RangeError('cost basis must be a non-negative safe integer');
+  }
+  return Math.max(0, salePriceCents - costBasisCents);
+}
+
+/**
+ * Persists a parcel's acquisition basis and posts its sale gain to the
+ * capital-gains account. When the chart exposes a capital_gains ledger
+ * account the ordinary-income credit is reclassified; otherwise the named
+ * funds account carries the gain and the ledger stays chart-balanced.
+ */
+export function postLandSaleGain(
+  state: FarmState,
+  clock: SimClock,
+  input: {
+    readonly parcelId: string;
+    readonly costBasisCents: number;
+    readonly capitalGainCents: number;
+    readonly postingId?: string;
+  },
+): FarmState {
+  if (
+    !Number.isSafeInteger(input.costBasisCents) ||
+    input.costBasisCents < 0 ||
+    !Number.isSafeInteger(input.capitalGainCents) ||
+    input.capitalGainCents < 0
+  ) {
+    throw new RangeError(
+      'land basis and gain must be non-negative whole cents',
+    );
+  }
+  const marker = `${LAND_SALE_TAX_PREFIX}${input.postingId ?? input.parcelId}`;
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) return state;
+  let ledger = state.ledger;
+  if (
+    input.capitalGainCents > 0 &&
+    ledger.accounts.some(
+      (account) => account.accountId === CAPITAL_GAINS_ACCOUNT_ID,
+    )
+  ) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Land sale capital gain ${input.parcelId}`,
+      [
+        {
+          accountId: 'other_income',
+          direction: 'debit',
+          amountCents: input.capitalGainCents,
+        },
+        {
+          accountId: CAPITAL_GAINS_ACCOUNT_ID,
+          direction: 'credit',
+          amountCents: input.capitalGainCents,
+        },
+      ],
+    );
+  }
+  const gains = capitalGainsAccountCents(state) + input.capitalGainCents;
+  const funds = {
+    ...(state.programsState?.funds ?? {}),
+    [landBasisKey(input.parcelId)]: input.costBasisCents,
+    [CAPITAL_GAINS_ACCOUNT_ID]: gains,
+  };
+  const next: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: [...applications, marker],
+      funds,
+    },
+  };
+  if (input.capitalGainCents <= 0) return next;
+  return {
+    ...next,
+    notices: [
+      ...state.notices,
+      {
+        id: `NOTICE-CAPITAL-GAIN-${marker}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'CAPITAL_GAIN_RECORDED',
+        message: `Land sale ${input.parcelId}: basis ${input.costBasisCents}c, gain ${input.capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
+      },
+    ],
+  };
+}
+
+/** Applies tax treatment to land-sale postings that have not been processed. */
+export function applyPendingLandSaleGains(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const posting of state.ledger.postings) {
+    if (!posting.memo.startsWith(LAND_SALE_MEMO_PREFIX)) continue;
+    const marker = `${LAND_SALE_TAX_PREFIX}${posting.id}`;
+    if ((next.programsState?.applications ?? []).includes(marker)) continue;
+    const parcelId =
+      posting.memo.slice(LAND_SALE_MEMO_PREFIX.length).split(' ')[0] ??
+      'unknown';
+    const basisCents =
+      posting.entries.find(
+        (entry) => entry.accountId === 'land' && entry.direction === 'credit',
+      )?.amountCents ?? 0;
+    const gainCents =
+      posting.entries.find(
+        (entry) =>
+          entry.accountId === 'other_income' && entry.direction === 'credit',
+      )?.amountCents ?? 0;
+    if (basisCents <= 0) continue;
+    next = postLandSaleGain(next, clock, {
+      parcelId,
+      costBasisCents: basisCents,
+      capitalGainCents: gainCents,
+      postingId: posting.id,
+    });
+  }
+  return next;
 }

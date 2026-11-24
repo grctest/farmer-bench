@@ -1,4 +1,9 @@
 /** Calculates crop yield potential and realized harvest output from crop conditions. */
+import {
+  cropHistorySequence,
+  type FieldHistoryRecord,
+} from './field-history.ts';
+
 export interface YieldPotentialInputs {
   readonly catalogMaxYield: number;
   readonly soilClassMultiplier: number;
@@ -27,13 +32,57 @@ export function biologicalYield(
   return potential * dailyQualityProduct;
 }
 
-/** Applies harvest efficiency and delay spoilage at harvest. */
+/** Rotation memory supplied by harvest settlement alongside yield inputs. */
+export interface HarvestRotationContext {
+  readonly fieldHistory: readonly FieldHistoryRecord[] | undefined;
+  readonly cropId: string;
+}
+
+/**
+ * Consecutive corn seasons ending with the current crop, derived from the
+ * bounded field history through the shared history-sequence helper. Non-corn
+ * crops never enter the continuous-corn ceiling.
+ */
+export function consecutiveCornSeasons(
+  fieldHistory: readonly FieldHistoryRecord[] | undefined,
+  cropId: string,
+): number {
+  if (cropId !== 'corn' && cropId !== 'corn_early') return 0;
+  const sequence = cropHistorySequence(fieldHistory);
+  let seasons = 1;
+  for (let index = sequence.length - 1; index >= 0; index -= 1) {
+    const prior = sequence[index];
+    if (prior !== 'corn' && prior !== 'corn_early') break;
+    seasons += 1;
+  }
+  return seasons;
+}
+
+/** Continuous-corn yield factor implied by a field's recorded history. */
+export function continuousCornFactorForHistory(
+  fieldHistory: readonly FieldHistoryRecord[] | undefined,
+  cropId: string,
+): number {
+  const seasons = consecutiveCornSeasons(fieldHistory, cropId);
+  return seasons <= 1 ? 1 : continuousCornYieldFactor(seasons);
+}
+
+/**
+ * Applies harvest efficiency and delay spoilage at harvest. When rotation
+ * context is supplied the yield is also multiplied by the continuous-corn
+ * ceiling factor; legacy three-argument callers keep the unpriced result.
+ */
 export function harvestedYield(
   biological: number,
   harvestEfficiency: number,
   delaySpoilageFactor: number,
+  rotation?: HarvestRotationContext,
 ): number {
-  return biological * harvestEfficiency * delaySpoilageFactor;
+  const base = biological * harvestEfficiency * delaySpoilageFactor;
+  return rotation === undefined
+    ? base
+    : base *
+        continuousCornFactorForHistory(rotation.fieldHistory, rotation.cropId);
 }
 
 /** Returns a bounded water-stress factor for crop yield. */

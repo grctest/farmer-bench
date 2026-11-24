@@ -96,10 +96,15 @@ function isBreedingReady(
 }
 
 /** Species ids with a breeding window that can be synchronised. */
-function breedable(speciesId: string): 'cow' | 'ewe' | 'doe' | null {
-  if (speciesId === 'dairy_cow' || speciesId === 'beef_cow_calf') return 'cow';
+export function breedable(speciesId: string): 'cow' | 'ewe' | null {
+  if (
+    speciesId === 'dairy_cow' ||
+    speciesId === 'beef_cow_calf' ||
+    speciesId === 'feedlot'
+  ) {
+    return 'cow';
+  }
   if (speciesId === 'sheep') return 'ewe';
-  if (speciesId === 'goat' || speciesId === 'doe') return 'doe';
   return null;
 }
 

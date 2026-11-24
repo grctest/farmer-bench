@@ -138,12 +138,10 @@ describe('records and logbooks', () => {
     expect(() => assertStateInvariants(invalid)).toThrow();
   });
 
-  test('verification flags a missing check record only when a log is supplied', () => {
+  test('verification flags a missing check record unless the action is logged', () => {
     const input = { checkKind: 'dig_check' as const, machineCondition: 90 };
     const noLog = evaluateVerificationCheck(input);
-    expect(
-      noLog.reasons.some((reason) => reason.startsWith('missing_record')),
-    ).toBe(false);
+    expect(noLog.reasons).toContain('missing_record:plant');
     const unlogged = evaluateVerificationCheck({ ...input, loggedActions: [] });
     expect(unlogged.reasons).toContain('missing_record:plant');
     const logged = evaluateVerificationCheck({

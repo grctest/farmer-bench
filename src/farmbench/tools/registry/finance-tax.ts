@@ -1,0 +1,294 @@
+/** Defines agent tools for estimated tax prepayments and year-end filing. */
+import type { SimClock } from '../../engine/clock.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import {
+  LAND_SALE_MEMO_PREFIX,
+  LAND_SALE_TAX_PREFIX,
+  landSaleGainCents,
+  postLandSaleGain,
+  stateDerivedTaxPosition,
+  TAX_FILED_PREFIX,
+  TAX_FILING_WINDOW_START_DAY,
+  unsupportedDeductionAssessmentCents,
+  validateTaxElection,
+} from '../../engine/tax.ts';
+import {
+  asRecord,
+  numberArg,
+  type OrderedToolDefinition,
+} from '../registry-types.ts';
+
+/**
+ * Posts the capital gain of every unsettled land-sale posting before filing.
+ * The recorded basis and other-income legs define the sale, and the named
+ * tax helpers recompute and persist the gain so the filing flow actually
+ * posts it. Re-running is a no-op because each posting is marker-guarded.
+ */
+function postFilingLandSaleGains(state: FarmState, clock: SimClock): FarmState {
+  let next = state;
+  for (const posting of state.ledger.postings) {
+    if (!posting.memo.startsWith(LAND_SALE_MEMO_PREFIX)) continue;
+    const marker = `${LAND_SALE_TAX_PREFIX}${posting.id}`;
+    if ((next.programsState?.applications ?? []).includes(marker)) continue;
+    const parcelId =
+      posting.memo.slice(LAND_SALE_MEMO_PREFIX.length).split(' ')[0] ??
+      'unknown';
+    const basisCents =
+      posting.entries.find(
+        (entry) => entry.accountId === 'land' && entry.direction === 'credit',
+      )?.amountCents ?? 0;
+    const recordedGainCents =
+      posting.entries.find(
+        (entry) =>
+          entry.accountId === 'other_income' && entry.direction === 'credit',
+      )?.amountCents ?? 0;
+    if (basisCents <= 0) continue;
+    const capitalGainCents = landSaleGainCents(
+      basisCents + recordedGainCents,
+      basisCents,
+    );
+    next = postLandSaleGain(next, clock, {
+      parcelId,
+      costBasisCents: basisCents,
+      capitalGainCents,
+      postingId: posting.id,
+    });
+  }
+  return next;
+}
+
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+/** Shared finance-tax tool entries covering prepayments and year-end filing. */
+export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 23,
+    tool: {
+      name: 'pay_estimated_tax',
+      domain: 'finance',
+      action: 'pay_estimated_tax',
+      phase: 'M/A/E',
+      description:
+        'Remit an estimated tax prepayment; tracked against the year-end filing.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const amount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', 0),
+        );
+        if (!Number.isSafeInteger(amount) || amount <= 0) {
+          return { state, code: 'VALIDATION_ERROR', data: { amount } };
+        }
+        if (state.finance.cashCents < amount) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: amount },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Estimated tax payment',
+          [
+            {
+              accountId: 'prepaid_taxes',
+              direction: 'debit',
+              amountCents: amount,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: amount },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+              taxPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
+            },
+          },
+          code: 'OK',
+          data: {
+            prepaidCents: amount,
+            totalPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 24,
+    tool: {
+      name: 'file_tax_return',
+      domain: 'finance',
+      action: 'file_tax_return',
+      phase: 'M/A/E',
+      description:
+        'File the year-end tax return from state-derived income/deductions at a provisional 20% rate, net of recorded prepayments; allowed only from day 300 of the close window and once per crop year. Unsupported claimed deductions are assessed back tax plus 25%.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const yearIndex = state.clock.yearIndex;
+        const applications = state.programsState?.applications ?? [];
+        if (state.clock.day < TAX_FILING_WINDOW_START_DAY) {
+          return {
+            state,
+            code: 'OUTSIDE_FILING_WINDOW',
+            data: {
+              yearIndex,
+              day: state.clock.day,
+              windowStartDay: TAX_FILING_WINDOW_START_DAY,
+            },
+          };
+        }
+        if (
+          state.finance.taxLastFiled?.yearIndex === yearIndex ||
+          applications.some(
+            (entry) =>
+              entry.startsWith(TAX_FILED_PREFIX) &&
+              entry.split(':')[1] === String(yearIndex),
+          )
+        ) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: { yearIndex, day: state.clock.day },
+          };
+        }
+        const taxState = postFilingLandSaleGains(state, state.clock);
+        const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
+        const assetCostCents = numberArg(input, 'assetCostCents', 0);
+        const claimedDeductionsCents = numberArg(
+          input,
+          'deductionsCents',
+          numberArg(input, 'deductions', 0),
+        );
+        const validation = validateTaxElection(taxState, {
+          expensingLimitCents,
+          assetCostCents,
+          ...(input['deductionsCents'] === undefined &&
+          input['deductions'] === undefined
+            ? {}
+            : { deductionsCents: claimedDeductionsCents }),
+        });
+        const unsupportedPenaltyCents = unsupportedDeductionAssessmentCents(
+          validation.unsupportedDeductionsCents,
+        );
+        const position = stateDerivedTaxPosition(taxState);
+        const income = position.incomeCents;
+        const depreciationCents = position.depreciationCents;
+        const expensingCents = position.expensingCents;
+        const deductions =
+          position.deductionsCents + depreciationCents + expensingCents;
+        const due = position.taxDueCents;
+        const prepaid = taxState.finance.taxPrepaidCents ?? 0;
+        const payable = Math.max(0, due - prepaid) + unsupportedPenaltyCents;
+        const refund = Math.max(0, prepaid - due);
+        let ledger = taxState.ledger;
+        if (prepaid - refund > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Apply tax prepayments',
+            [
+              {
+                accountId: 'taxes',
+                direction: 'debit',
+                amountCents: prepaid - refund,
+              },
+              {
+                accountId: 'prepaid_taxes',
+                direction: 'credit',
+                amountCents: prepaid - refund,
+              },
+            ],
+          );
+        }
+        if (refund > 0) {
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Tax overpayment refund',
+            [
+              { accountId: 'cash', direction: 'debit', amountCents: refund },
+              {
+                accountId: 'prepaid_taxes',
+                direction: 'credit',
+                amountCents: refund,
+              },
+            ],
+          );
+        }
+        if (payable > 0) {
+          if (accountBalanceCents(ledger, 'cash') < payable) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { requiredCents: payable },
+            };
+          }
+          ledger = postLedgerEntry(
+            ledger,
+            state.clock,
+            'Year-end tax payment',
+            [
+              {
+                accountId: 'taxes',
+                direction: 'debit',
+                amountCents: payable,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: payable },
+            ],
+          );
+        }
+        const prepaidApplied = prepaid - refund;
+        return {
+          state: {
+            ...taxState,
+            ledger,
+            finance: {
+              ...taxState.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+              taxPrepaidCents: 0,
+              taxLastFiled: {
+                incomeCents: income,
+                yearIndex,
+                day: state.clock.day,
+              },
+            },
+            programsState: {
+              applications: [
+                ...(taxState.programsState?.applications ?? []),
+                `${TAX_FILED_PREFIX}${yearIndex}:${income}:${deductions}:${prepaidApplied}`,
+                ...(unsupportedPenaltyCents > 0
+                  ? [
+                      `tax_unsupported_deduction:${yearIndex}:${unsupportedPenaltyCents}`,
+                    ]
+                  : []),
+              ],
+              funds: taxState.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            taxableIncomeCents: position.taxableIncomeCents,
+            taxDueCents: due,
+            prepaidCents: prepaid,
+            payableCents: payable,
+            refundCents: refund,
+            depreciationCents,
+            expensingCents,
+            unsupportedDeductionsCents: validation.unsupportedDeductionsCents,
+            unsupportedPenaltyCents,
+            supportedDeductionsCents: validation.supportedDeductionsCents,
+            election: validation.election,
+            violations: validation.violations,
+            ignoredArgs: validation.ignoredArgs,
+          },
+        };
+      },
+    },
+  },
+];

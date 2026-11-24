@@ -140,6 +140,7 @@ describe('v3 cross-file livestock notes', () => {
     const livestock = [...state.livestock];
     livestock[herdIndex] = {
       ...(livestock[herdIndex] as FarmState['livestock'][number]),
+      speciesId: 'beef_cow_calf',
       parasiteProgramme: {
         fecEpg: 800,
         lastFecYearIndex: state.clock.yearIndex,

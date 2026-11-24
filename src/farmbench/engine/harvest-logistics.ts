@@ -3,6 +3,7 @@
  * fate. Records are advisory/bounded; they do not replace the scheduler.
  */
 // @lat: [[crop-operations#Harvest logistics]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -78,6 +79,9 @@ export function assignGrainCart(
 ): HarvestResult {
   const order = state.workOrders.find((item) => item.id === orderId);
   if (order === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (!Number.isFinite(cartCapacityBu) || cartCapacityBu < 1) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
   const current = logisticsFor(state);
   if (current.carts.length >= MAX_CART_ASSIGNMENTS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
@@ -87,7 +91,7 @@ export function assignGrainCart(
     Math.min(1, 1 - cartCapacityBu / COMBINE_THROUGHPUT_BU_H),
   );
   const record: CartAssignment = {
-    id: `CART-${orderId}`,
+    id: uniqueNoticeId(`CART-${orderId}`, current.carts),
     orderId,
     cartId,
     cartCapacityBu,
@@ -112,11 +116,13 @@ export function bookCustomCrew(
   clock: SimClock,
 ): HarvestResult {
   const current = logisticsFor(state);
+  const bookingDays = days;
   if (
-    !Number.isFinite(startDay) ||
-    !Number.isFinite(days) ||
-    days < 1 ||
-    startDay < clock.day
+    !Number.isSafeInteger(startDay) ||
+    startDay < clock.day ||
+    startDay > 365 ||
+    !Number.isSafeInteger(bookingDays) ||
+    bookingDays < 1
   ) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
@@ -126,12 +132,13 @@ export function bookCustomCrew(
   if (
     current.crews.some(
       (crew) =>
-        startDay < crew.startDay + crew.days && crew.startDay < startDay + days,
+        startDay < crew.startDay + crew.days &&
+        crew.startDay < startDay + bookingDays,
     )
   ) {
     return { ok: false, state, code: 'SLOT_FULL' };
   }
-  const costCents = CUSTOM_CREW_COST_CENTS_PER_DAY * Math.floor(days);
+  const costCents = CUSTOM_CREW_COST_CENTS_PER_DAY * bookingDays;
   if (state.finance.cashCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -149,10 +156,10 @@ export function bookCustomCrew(
     ],
   );
   const record: CustomCrewBooking = {
-    id: `CREW-${clock.yearIndex}-${crewId}`,
+    id: uniqueNoticeId(`CREW-${clock.yearIndex}-${crewId}`, current.crews),
     crewId,
     startDay,
-    days: Math.floor(days),
+    days: bookingDays,
     costCents,
   };
   return {

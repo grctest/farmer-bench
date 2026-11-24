@@ -297,6 +297,10 @@ describe('calibration debits bite through dispatcher work ()', () => {
         'Spray F-001 with herbicide-broadleaf at 1.5 L per acre now',
     });
     expect(['OK', 'QUEUED']).toContain(preciseSpray.code);
+    await invokeTool(session, 'file_log_entry', {
+      action: 'spray',
+      targetId: 'F-001',
+    });
     const passed = await invokeTool(session, 'verify_field', {
       workOrderId: (preciseSpray.data as { id: string }).id,
       machineId: sprayer,
@@ -451,7 +455,7 @@ describe('fuel logistics through the dispatcher ()', () => {
     const machine = session.run.state.machinery.machines.find(
       (candidate) => candidate.machineId === machineId,
     );
-    expect(machine?.fuelTankL).toBe(0);
+    expect(machine?.fuelTankL).toBe(1);
   });
 });
 
@@ -739,6 +743,10 @@ describe('behind-the-machine verification per check kind ()', () => {
         workOrders: [...session.run.state.workOrders, harvest],
       },
     };
+    await invokeTool(session, 'file_log_entry', {
+      action: 'harvest',
+      targetId: field.id,
+    });
     const checked = await invokeTool(session, 'verify_field', {
       workOrderId: 'WO-HARVEST-D',
       checkKind: 'loss_check',

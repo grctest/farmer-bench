@@ -1230,6 +1230,14 @@ export function weedToolEconomics(tool: WeedTool): WeedToolEconomics {
   return WEED_TOOL_ECONOMICS[tool];
 }
 
+/** Charges the published ladder cost for one weeding pass over its acres. */
+export function weedPassChargeCents(tool: WeedTool, acres: number): number {
+  if (!Number.isFinite(acres) || acres < 0) {
+    throw new RangeError('weeding acres must be finite and non-negative');
+  }
+  return Math.round(weedToolEconomics(tool).costCentsPerAcre * acres);
+}
+
 /** Weed ladder ordered cheapest-first by cost per acre. */
 export function weedLadderCostOrdering(): readonly WeedTool[] {
   return (Object.keys(WEED_TOOL_ECONOMICS) as WeedTool[]).sort(

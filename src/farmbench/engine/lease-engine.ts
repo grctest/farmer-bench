@@ -1177,3 +1177,39 @@ export function expireRentRenegotiations(
       : request;
   });
 }
+
+/**
+ * Single entry point for a lease's annual settlement. Derives the structure
+ * and annual rent from the agreement so flex quotes and crop-share splits are
+ * not reimplemented by callers.
+ */
+export function leaseSettlementForAgreement(
+  agreement: LeaseAgreement,
+  input: Omit<
+    LeaseStructureSettlementInput,
+    'structure' | 'annualRentCents'
+  > = {},
+): { readonly landlordCents: number; readonly tenantCents: number } {
+  return leaseStructureSettlement({
+    structure: agreement.structure ?? 'fixed',
+    annualRentCents: agreement.annualRentCents,
+    ...input,
+  });
+}
+
+/** State-level form of the published rent-renegotiation expiry helper. */
+export function expireRentRenegotiationsForState(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const current = state.landAuctions?.renegotiations ?? [];
+  if (!current.some((request) => request.status === 'pending')) return state;
+  const updated = expireRentRenegotiations(current, clock.yearIndex, clock.day);
+  if (updated.every((request, index) => request === current[index])) {
+    return state;
+  }
+  return {
+    ...state,
+    landAuctions: { ...state.landAuctions, renegotiations: updated },
+  };
+}

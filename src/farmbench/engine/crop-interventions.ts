@@ -234,9 +234,13 @@ export function applySprayDriftComplaints(
     appliedAt.day,
   );
   // Wind widens the no-spray setback, so drift exposure and complaints grow
-  // on gusty days instead of using a static label buffer.
+  // on gusty days. A spray ticket's explicit buffer supersedes the label and
+  // reaches both the setback and the deposition target.
   const bufferM = driftSetbackDistanceM({
-    baseBufferM: CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ?? 0,
+    baseBufferM:
+      effectData.bufferM ??
+      CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ??
+      0,
     windMs: weather.windMs,
   });
   const sourceM = fieldLocationFromId(field.id);

@@ -21,7 +21,7 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
-1. **Orientation** — `get_herd_status`, weight/growth view, `get_market_status` weight classes, care-due and processing-slot notices.
+1. **Orientation** — `get_herd_status`, weight/growth view, `manage_markets`/`get_processor_queue` weight classes and queues, care-due and processing-slot notices.
 2. **Acquisition** — `buy_livestock` for swine, `order_input` feed and minerals, `mix_tmr`, housing capacity and stocking pressure.
 3. **Feeding** — `SPECIES_RATIONS` phases, `evaluateRation`, ration switch penalty, bunk space, heat intake factor, reserve coverage; does a single season reach market weight?
 4. **Breeding and health** — breeding windows/gestation, colostrum for piglets, vaccination/treatment with withdrawal, quarantine/reportable disease, routine castration/tagging, `manage_herd_work` weigh/drench.

@@ -1,11 +1,17 @@
 /** Estimates standing-crop moisture changes from weather before harvest. */
+import {
+  CALIBRATED_DRYDOWN,
+  calibratedDrydownRatePctPerDay,
+  soybeanEmcMoisturePct,
+  soybeanShatterBushelsPerAcre,
+} from './calibrated-weather.ts';
 import { type DailyWeather, NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
 export {
   calibratedDrydownRatePctPerDay,
   soybeanEmcMoisturePct,
   soybeanShatterBushelsPerAcre,
-} from './calibrated-weather.ts';
+};
 
 const FIELD_REWET_CEILING_PCT = 35;
 
@@ -165,6 +171,116 @@ export function estimateFieldHarvestMoistureWithHumidityPct(
     moisturePct = Math.max(0, moisturePct - drydownPct + rewetPct);
   }
   return Math.round(moisturePct * 10) / 10;
+}
+
+/** Mean temperature and VPD over humid, rain-free field drydown days. */
+export function harvestDrydownRegime(
+  weatherDays: readonly DailyWeather[],
+  relativeHumidityPct: readonly (number | undefined)[],
+): { readonly meanTemperatureC: number; readonly meanVpdKpa: number } | null {
+  const dryHumidDays = weatherDays
+    .map((weather, index) => ({
+      weather,
+      humidity: relativeHumidityPct[index],
+    }))
+    .filter(
+      (day): day is { weather: DailyWeather; humidity: number } =>
+        day.humidity !== undefined && day.weather.precipMm <= 0,
+    );
+  if (dryHumidDays.length === 0) return null;
+  let temperatureC = 0;
+  let vpdKpa = 0;
+  for (const day of dryHumidDays) {
+    const meanTempC = (day.weather.tMinC + day.weather.tMaxC) / 2;
+    temperatureC += meanTempC;
+    vpdKpa += vaporPressureDeficitKpa(meanTempC, day.humidity);
+  }
+  return {
+    meanTemperatureC: temperatureC / dryHumidDays.length,
+    meanVpdKpa: vpdKpa / dryHumidDays.length,
+  };
+}
+
+/** Calibrated corn drydown rate from a field's humid, rain-free days. */
+export function calibratedFieldDrydownRate(
+  cropId: string,
+  weatherDays: readonly DailyWeather[],
+  relativeHumidityPct: readonly (number | undefined)[],
+): number | undefined {
+  const regime = harvestDrydownRegime(weatherDays, relativeHumidityPct);
+  if (
+    regime === null ||
+    regime === undefined ||
+    (cropId !== 'corn' && cropId !== 'corn_early')
+  ) {
+    return undefined;
+  }
+  return calibratedDrydownRatePctPerDay(
+    'corn',
+    regime.meanTemperatureC,
+    regime.meanVpdKpa,
+  );
+}
+
+/** Inputs for the calibrated standing-crop harvest moisture estimate. */
+export interface CalibratedHarvestMoistureInput {
+  readonly cropId: string;
+  readonly baseDrydownRatePctPerDay: number;
+  readonly calibratedDrydownRatePctPerDay?: number;
+  readonly drydownRateOverridePctPerDay?: number;
+  readonly maturityMoisturePct: number;
+  readonly rewetPctPerMm: number;
+  readonly baseTemperatureC: number;
+  readonly weatherDays: readonly DailyWeather[];
+  readonly relativeHumidityPct: readonly (number | undefined)[];
+}
+
+/** Estimates harvest moisture with calibrated corn drydown and soybean EMC. */
+export function estimateCalibratedHarvestMoisturePct(
+  input: CalibratedHarvestMoistureInput,
+): number {
+  const humidDays = input.weatherDays
+    .map((weather, index) => ({
+      weather,
+      humidity: input.relativeHumidityPct[index],
+    }))
+    .filter(
+      (day): day is { weather: DailyWeather; humidity: number } =>
+        day.humidity !== undefined,
+    );
+  const dryHumidDays = humidDays.filter((day) => day.weather.precipMm <= 0);
+  const estimateInput = {
+    maturityMoisturePct: input.maturityMoisturePct,
+    drydownRatePctPerDay:
+      input.drydownRateOverridePctPerDay ??
+      input.calibratedDrydownRatePctPerDay ??
+      input.baseDrydownRatePctPerDay,
+    rewetPctPerMm: input.rewetPctPerMm,
+    baseTemperatureC: input.baseTemperatureC,
+    weatherDays: input.weatherDays,
+  };
+  const estimate =
+    input.relativeHumidityPct.length === input.weatherDays.length &&
+    input.relativeHumidityPct.every((humidity) => humidity !== undefined)
+      ? estimateFieldHarvestMoistureWithHumidityPct({
+          ...estimateInput,
+          relativeHumidityPct: input.relativeHumidityPct as readonly number[],
+        })
+      : estimateFieldHarvestMoisturePct(estimateInput);
+  if (input.cropId !== 'soybean') return estimate;
+  const lowRhHours = dryHumidDays.reduce(
+    (hours, day) =>
+      hours + (day.humidity <= CALIBRATED_DRYDOWN.soybean.lowRhPct ? 24 : 0),
+    0,
+  );
+  if (lowRhHours === 0) return estimate;
+  return Math.min(
+    estimate,
+    Math.max(
+      CALIBRATED_DRYDOWN.soybean.targetMoisturePct,
+      soybeanEmcMoisturePct(input.maturityMoisturePct, lowRhHours),
+    ),
+  );
 }
 
 /**

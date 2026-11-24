@@ -1,6 +1,6 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
-import { errorMessage } from '../../core/errors.ts';
 
+import { errorMessage } from '../../core/errors.ts';
 import { contractorRate } from '../../engine/commercial-helpers.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
@@ -11,18 +11,15 @@ import {
   matchingWithdrawalActive,
   traceabilityComplete,
 } from '../../engine/food-safety.ts';
-import {
-  bulkDiscountCents,
-  inputAvailability,
-} from '../../engine/input-market.ts';
+import { commodityReferenceMovePct } from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
-import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
 import {
   DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
   processorDeliveryAcceptance,
   processorDeliverySlots,
 } from '../../engine/livestock-processing.ts';
+import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
@@ -42,6 +39,7 @@ import {
   sellSpotLot,
 } from '../../engine/markets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { activeSupplyShocks } from '../../engine/supply-shocks.ts';
 import {
   spotSaleFrictionCents,
   transactionRoundTripLossCents,
@@ -56,6 +54,9 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { inputMarketQuote } from './market-input-quote.ts';
+import { inputMarketExtras } from './market-input-read.ts';
+import { cropSaleRedirectFor } from './market-sale-redirect.ts';
 import { sellSpotToolEntries } from './markets-tool-sell-spot.ts';
 
 /** Price-like argument names that finished-good sales never honour. */
@@ -260,7 +261,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         };
         return {
           state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
+          code: 'NOT_SIMULATED',
           data: {
             ...item,
             status: 'resting',
@@ -588,15 +589,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           catalogProduct === undefined &&
           state.inventory.some((lot) => lot.productId === product);
         if (cropIds.has(product) || hasHarvestLot) {
-          return {
+          const redirect = cropSaleRedirectFor(
             state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              product,
-              reason: 'crop products are sold through the crop-sale tools',
-              redirect: ['sell_spot', 'settle_elevator'],
-            },
-          };
+            product,
+            stringArgAny(input, 'lotId', 'lot_id') || undefined,
+          );
+          if (redirect.code === 'NO_SUCH_LOT') {
+            return { state, code: 'NO_SUCH_LOT', data: redirect };
+          }
+          return { state, code: 'VALIDATION_ERROR', data: redirect };
         }
         const lien = lienSaleGuard(
           state.programsState?.applications ?? [],
@@ -943,33 +944,35 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount },
           };
         }
-        const gate = saleGateForHerd(
+        const gate = livestockSaleGate(state, {
           herd,
-          herd.treatments ?? [],
-          state.clock.ticks,
-          undefined,
-          {
-            ...(herd.movements === undefined
-              ? {}
-              : { movements: herd.movements }),
-            clockOrdinal: state.clock.yearIndex * 365 + requestedPickupDay,
-          },
-        );
+          ordinal: state.clock.yearIndex * 365 + state.clock.day,
+          currentTick: state.clock.ticks,
+        });
         if (!gate.allowed) {
           return {
-            state,
+            state: gate.state,
             code: gate.code,
             data: {
               species,
               herdId: herd.id,
-              ...gate,
+              reason: gate.reason,
               ...(gate.code === 'STANDSTILL_BLOCK'
-                ? {
-                    daysRemaining: Math.ceil(gate.withdrawalTicksRemaining / 4),
-                  }
+                ? { daysRemaining: gate.daysRemaining }
                 : {}),
               ...(gate.code === 'QUARANTINE_BLOCK'
-                ? { pathogen: herd.disease?.pathogen }
+                ? { pathogen: gate.pathogen }
+                : {}),
+              ...(gate.code === 'CERTIFICATE_REQUIRED'
+                ? { certificateId: gate.certificateId }
+                : {}),
+              ...(gate.code === 'WITHDRAWAL_BLOCKED'
+                ? {
+                    withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+                  }
+                : {}),
+              ...(gate.evasionFinePosted
+                ? { evasionFineCents: gate.evasionFineCents }
                 : {}),
             },
           };
@@ -1209,24 +1212,48 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'get_input_market',
       phase: '*',
-      description: 'Return input market availability and discounts.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const available = inputAvailability(
-          numberArg(input, 'stock', 0),
-          numberArg(input, 'requested', 0),
-          numberArg(input, 'reputation', 1),
-        );
-        const discount = bulkDiscountCents(
-          numberArg(input, 'unitPriceCents', 0),
-          numberArg(input, 'quantity', 0),
-          numberArg(input, 'threshold', 0),
-          numberArg(input, 'discountRate', 0),
+      description:
+        'Return catalog-priced input quotes with live stock, delivery ETAs, supplier bulk tiers and active shock rationing.',
+      invoke: (state, _args, context) => {
+        const products = context?.catalog?.products.products ?? [];
+        const suppliers = context?.catalog?.products.supplier_policies ?? [];
+        const activeShocks = activeSupplyShocks(state.supplyShocks?.records, {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+        const marketRef = state.market;
+        const commodityMove =
+          marketRef === undefined
+            ? 0
+            : commodityReferenceMovePct(
+                marketRef.pricesCents['corn'] ?? 0,
+                marketRef.priceProfiles?.['corn']?.basePriceCents ?? 0,
+              );
+        const quotes = products.map((product) =>
+          inputMarketQuote(
+            state,
+            product,
+            suppliers,
+            activeShocks,
+            commodityMove,
+          ),
         );
         return {
           state,
           code: 'OK',
-          data: { available, discountCents: discount },
+          data: {
+            available: quotes.reduce(
+              (total, quote) => total + quote.available,
+              0,
+            ),
+            discountCents: quotes.reduce(
+              (max, quote) => Math.max(max, quote.discountCents),
+              0,
+            ),
+            products: quotes,
+            activeShocks,
+            ...inputMarketExtras(state),
+          },
         };
       },
     },

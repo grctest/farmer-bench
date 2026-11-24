@@ -14,6 +14,19 @@ import type {
   NeighbourKind,
   NeighbourState,
 } from './state/types.ts';
+import { wildlifeCropDamageComplaint } from './wildlife.ts';
+
+/** Upper bound on auto-filed wildlife crop-damage complaints per night. */
+export const MAX_WILDLIFE_CROP_DAMAGE_COMPLAINTS_PER_NIGHT = 1;
+
+/** Upper bound on auto-filed security-alarm complaints per night. */
+export const MAX_SECURITY_ALARM_COMPLAINTS_PER_NIGHT = 1;
+
+/** Magnitude of a neighbour trespass complaint raised by an open alarm. */
+export const SECURITY_ALARM_COMPLAINT_MAGNITUDE = 0.6;
+
+/** Standing restored when an open alarm is investigated. */
+export const SECURITY_ALARM_INVESTIGATION_STANDING_DELTA = 2;
 
 /** Kinds of community complaint the world can raise or the agent can file. */
 export type CommunityComplaintKind =
@@ -481,6 +494,290 @@ function causalComplaintSignals(state: unknown): readonly ComplaintDetail[] {
   return signals;
 }
 
+/** Nightly state seams used by wildlife and security complaint detection. */
+interface NightComplaintStateView {
+  readonly fields?: readonly {
+    readonly id: string;
+    readonly acres: number;
+    readonly wildlife?: unknown;
+  }[];
+  readonly extendedSystems?: {
+    readonly security?: {
+      readonly alarms?: readonly {
+        readonly id: string;
+        readonly siteId: string;
+        readonly investigated?: boolean;
+      }[];
+    };
+  };
+}
+
+/** Bounded, deterministic crop-damage complaints from fresh wildlife pressure. */
+function wildlifeCropDamageNightSignals(
+  state: unknown,
+  clock: SimClock,
+): readonly {
+  readonly kind: 'crop_damage';
+  readonly fieldId: string;
+  readonly pressure: number;
+}[] {
+  const fields = ((state as NightComplaintStateView).fields ??
+    []) as Parameters<typeof wildlifeCropDamageComplaint>[0][];
+  const signals = fields
+    .map((field) => wildlifeCropDamageComplaint(field, clock))
+    .filter(
+      (
+        signal,
+      ): signal is NonNullable<
+        ReturnType<typeof wildlifeCropDamageComplaint>
+      > => signal !== null,
+    )
+    .sort(
+      (left, right) =>
+        right.pressure - left.pressure ||
+        compareCodeUnits(left.fieldId, right.fieldId),
+    );
+  return signals.slice(0, MAX_WILDLIFE_CROP_DAMAGE_COMPLAINTS_PER_NIGHT);
+}
+
+/** Bounded trespass complaints and standing credits from nightly alarm state. */
+function securityAlarmNightSignals(state: unknown): readonly {
+  readonly alarmId: string;
+  readonly investigated: boolean;
+  readonly magnitude: number;
+}[] {
+  const alarms =
+    (state as NightComplaintStateView).extendedSystems?.security?.alarms ?? [];
+  const open = alarms.filter((alarm) => alarm.investigated !== true);
+  const investigated = alarms.filter((alarm) => alarm.investigated === true);
+  return [
+    ...open.slice(0, MAX_SECURITY_ALARM_COMPLAINTS_PER_NIGHT).map((alarm) => ({
+      alarmId: alarm.id,
+      investigated: false,
+      magnitude: SECURITY_ALARM_COMPLAINT_MAGNITUDE,
+    })),
+    ...investigated
+      .slice(0, MAX_SECURITY_ALARM_COMPLAINTS_PER_NIGHT)
+      .map((alarm) => ({
+        alarmId: alarm.id,
+        investigated: true,
+        magnitude: SECURITY_ALARM_COMPLAINT_MAGNITUDE,
+      })),
+  ];
+}
+
+/** Applies bounded neighbour standing effects for one security alarm. */
+function applySecurityAlarmCommunityEffect<
+  T extends { readonly neighbours?: readonly NeighbourState[] },
+>(
+  state: T,
+  signal: { readonly alarmId: string; readonly magnitude: number },
+  clock: SimClock,
+): T {
+  const target = complaintTargetForKind(state, 'trespass');
+  if (target === undefined) return state;
+  return recordNeighbourComplaint(state, target.id, clock, {
+    kind: 'trespass',
+    magnitude: signal.magnitude,
+  });
+}
+
+/** Applies a bounded standing credit when an alarm was investigated. */
+function applySecurityAlarmInvestigationEffect<
+  T extends { readonly neighbours?: readonly NeighbourState[] },
+>(state: T, clock: SimClock): T {
+  const target = complaintTargetForKind(state, 'trespass');
+  if (target === undefined) return state;
+  return adjustNeighbourStanding(
+    state,
+    target.id,
+    SECURITY_ALARM_INVESTIGATION_STANDING_DELTA,
+    clock,
+  );
+}
+
+/** Structured complaint chain projected from notices for observation reads. */
+export function complaintChain(state: {
+  readonly neighbours?: readonly NeighbourState[];
+  readonly notices?: readonly {
+    readonly id: string;
+    readonly day?: number;
+    readonly yearIndex?: number;
+    readonly code?: string;
+    readonly message?: string;
+  }[];
+}): readonly {
+  readonly id: string;
+  readonly code: string;
+  readonly kind: CommunityComplaintKind;
+  readonly source: 'event' | 'causal' | 'wildlife' | 'security' | 'spray';
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly standingDelta: number;
+}[] {
+  return (state.notices ?? [])
+    .filter((notice) => {
+      const code = notice.code ?? '';
+      return (
+        code === 'COMMUNITY_COMPLAINT' ||
+        code.startsWith('COMPLAINT_') ||
+        code === 'CROP_DAMAGE_COMPLAINT' ||
+        code === 'SECURITY_ALARM_COMPLAINT' ||
+        code === 'SPRAY_DRIFT_COMPLAINT'
+      );
+    })
+    .map((notice) => {
+      const code = notice.code ?? '';
+      const kind: CommunityComplaintKind =
+        code === 'CROP_DAMAGE_COMPLAINT'
+          ? 'crop_damage'
+          : code === 'SECURITY_ALARM_COMPLAINT'
+            ? 'trespass'
+            : code === 'SPRAY_DRIFT_COMPLAINT'
+              ? 'drift'
+              : (COMMUNITY_COMPLAINT_KINDS.find((candidate) =>
+                  code.includes(candidate.toUpperCase()),
+                ) ?? 'odour');
+      const source =
+        code === 'CROP_DAMAGE_COMPLAINT'
+          ? ('wildlife' as const)
+          : code === 'SECURITY_ALARM_COMPLAINT'
+            ? ('security' as const)
+            : code === 'SPRAY_DRIFT_COMPLAINT'
+              ? ('spray' as const)
+              : notice.id.includes('CAUSAL')
+                ? ('causal' as const)
+                : ('event' as const);
+      return {
+        id: notice.id,
+        code,
+        kind,
+        source,
+        day: notice.day ?? 0,
+        yearIndex: notice.yearIndex ?? 0,
+        standingDelta: complaintStandingDelta(kind),
+      };
+    });
+}
+
+/** Zeroed-or-live community observation block for read helpers. */
+export function communityObservationBlock(state: {
+  readonly neighbours?: readonly NeighbourState[];
+  readonly notices?: readonly {
+    readonly id: string;
+    readonly day?: number;
+    readonly yearIndex?: number;
+    readonly code?: string;
+    readonly message?: string;
+  }[];
+}): {
+  readonly averageStanding: number;
+  readonly band: CommunityStandingBand;
+  readonly complaintChain: ReturnType<typeof complaintChain>;
+  readonly neighbourCount: number;
+} {
+  return {
+    averageStanding: averageCommunityStanding(state),
+    band: communityStandingBand(averageCommunityStanding(state)),
+    complaintChain: complaintChain(state),
+    neighbourCount: (state.neighbours ?? []).length,
+  };
+}
+
+function applyWildlifeNightComplaints<
+  T extends {
+    readonly neighbours?: readonly NeighbourState[];
+    readonly notices?: readonly {
+      readonly id: string;
+      readonly code?: string;
+      readonly day?: number;
+    }[];
+  },
+>(state: unknown, next: T, clock: SimClock): T {
+  let updated = next;
+  for (const signal of wildlifeCropDamageNightSignals(state, clock)) {
+    const noticeId = `NOTICE-WILDLIFE-CROP-DAMAGE-${signal.fieldId}-${clock.yearIndex}-${clock.day}`;
+    if (
+      (updated.notices ?? []).some(
+        (notice) =>
+          notice.id === noticeId ||
+          (notice.code === 'CROP_DAMAGE_COMPLAINT' &&
+            (notice.day ?? 0) > clock.day - 7),
+      )
+    ) {
+      continue;
+    }
+    const target =
+      nearestSensitiveNeighbour(updated) ?? (updated.neighbours ?? [])[0];
+    if (target === undefined) continue;
+    const complained = recordNeighbourComplaint(updated, target.id, clock, {
+      kind: 'crop_damage',
+      magnitude: Math.min(1.5, Math.max(0.5, signal.pressure)),
+    });
+    updated = {
+      ...complained,
+      notices: [
+        ...(complained.notices ?? []),
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'CROP_DAMAGE_COMPLAINT',
+          message: `${target.name} filed a crop_damage complaint about ${signal.fieldId} (pressure ${Math.round(signal.pressure * 100)}%)`,
+        },
+      ],
+    } as T;
+  }
+  return updated;
+}
+
+function applySecurityNightComplaints<
+  T extends {
+    readonly neighbours?: readonly NeighbourState[];
+    readonly notices?: readonly {
+      readonly id: string;
+      readonly code?: string;
+      readonly day?: number;
+    }[];
+  },
+>(state: unknown, next: T, clock: SimClock): T {
+  let updated = next;
+  for (const signal of securityAlarmNightSignals(state)) {
+    const noticeId = `NOTICE-SECURITY-ALARM-${signal.investigated ? 'RESOLVED' : 'OPEN'}-${signal.alarmId}-${clock.yearIndex}-${clock.day}`;
+    if (
+      (updated.notices ?? []).some(
+        (notice) =>
+          notice.id === noticeId ||
+          (notice.code === 'SECURITY_ALARM_COMPLAINT' &&
+            (notice.day ?? 0) > clock.day - 7),
+      )
+    ) {
+      continue;
+    }
+    updated = signal.investigated
+      ? applySecurityAlarmInvestigationEffect(updated, clock)
+      : applySecurityAlarmCommunityEffect(updated, signal, clock);
+    updated = {
+      ...updated,
+      notices: [
+        ...(updated.notices ?? []),
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'SECURITY_ALARM_COMPLAINT',
+          message: signal.investigated
+            ? `Investigated alarm ${signal.alarmId}; neighbours' confidence restored`
+            : `Open alarm ${signal.alarmId} prompted a neighbour trespass complaint`,
+        },
+      ],
+    } as T;
+  }
+  return updated;
+}
+
 /**
  * Applies active neighbour-complaint events and causal night nuisance exactly
  * once. Called from the Night pass so the world answers back without a new tick
@@ -578,6 +875,8 @@ export function applyCommunityComplaintEvents<
         ],
       } as T;
     }
+    next = applyWildlifeNightComplaints(state, next, clock);
+    next = applySecurityNightComplaints(state, next, clock);
   }
   return next;
 }
@@ -603,6 +902,8 @@ export function communityAlerts(state: {
       (notice) =>
         notice.code === 'COMMUNITY_COMPLAINT' ||
         notice.code.startsWith('COMPLAINT_') ||
+        notice.code === 'CROP_DAMAGE_COMPLAINT' ||
+        notice.code === 'SECURITY_ALARM_COMPLAINT' ||
         notice.code === 'SPRAY_DRIFT_COMPLAINT',
     )
     .map((notice) => ({

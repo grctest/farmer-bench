@@ -51,7 +51,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
     operation,
     fieldId: field.id,
     acres: field.acres,
-    machineId: null,
+    machineId: 'M-IP-SPRAY',
     operatorId: null,
     priority: 0,
     createdTick: 0,

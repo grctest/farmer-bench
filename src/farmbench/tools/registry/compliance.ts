@@ -476,20 +476,9 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === reportType,
         );
         if (requirement !== undefined) {
-          const filedDay = Math.round(
-            numberArg(input, 'filedDay', state.clock.day),
-          );
-          if (
-            !Number.isSafeInteger(filedDay) ||
-            filedDay < 1 ||
-            filedDay > 365
-          ) {
-            return {
-              state,
-              code: 'VALIDATION_ERROR',
-              data: { filedDay },
-            };
-          }
+          // The filing day is observed from the clock, never trusted from the
+          // caller: a supplied filedDay cannot backdate a late filing.
+          const filedDay = state.clock.day;
           const applicationDay =
             requirement.dueDaysAfterApplication === undefined
               ? undefined

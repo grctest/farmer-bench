@@ -26,7 +26,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 2. **Label table** — product labels as data: rate, crop, stage, buffer, pollinator, re-entry, resistance.
 3. **Gate checks** — the single check function returning coded reasons for every application.
 4. **Zone blocks** — per-zone spray blocks adding to field-level decisions.
-5. **Rejection taxonomy** — blocking versus non-blocking reasons and their handling paths.
+5. **Rejection taxonomy** — only `PHI`, `REI`, `PLANT_BACK` and `BUFFER` block a zoned or whole-field spray; rate, wind, drift, pollinator and stage cuts are advisory/priced-only, so verify which path each reason takes.
 6. **Consequences** — REI entry outcomes, drift complaints, standing effects, and resistance penalties of gated versus ungated passes.
 7. **Profit** — does a fixed-seed 365-day year reward label discipline and punish violations through rejections and fines, or is the gate cosmetic?
 

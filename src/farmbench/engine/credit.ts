@@ -73,6 +73,34 @@ const RATING_SPREAD_PCT: Readonly<Record<'A' | 'B' | 'C', number>> = {
 /** Emergency micro-loan cap in cents ($5,000). */
 export const EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000;
 
+/** Finite maximum single exposure for commercial credit products ($1M). */
+export const COMMERCIAL_CREDIT_MAX_CENTS = 100_000_000;
+
+/**
+ * Per-product draw caps: calibrated FSA limits plus a finite commercial cap.
+ * Commercial products no longer accept an unbounded self-attested amount.
+ */
+export const CREDIT_PRODUCT_CAPS_CENTS: Readonly<
+  Record<CreditProduct, number>
+> = {
+  operating_line: COMMERCIAL_CREDIT_MAX_CENTS,
+  equipment_term: COMMERCIAL_CREDIT_MAX_CENTS,
+  emergency_micro: EMERGENCY_MICRO_LOAN_CAP_CENTS,
+  government_direct: CALIBRATED_LENDERS.fsaDirectOperating.maxCents,
+  government_direct_ownership: CALIBRATED_LENDERS.fsaDirectOwnership.maxCents,
+  government_guaranteed: CALIBRATED_LENDERS.fsaGuaranteed.maxCents,
+  storage_facility: COMMERCIAL_CREDIT_MAX_CENTS,
+  dealer_financing: COMMERCIAL_CREDIT_MAX_CENTS,
+  supplier_credit: COMMERCIAL_CREDIT_MAX_CENTS,
+};
+
+/** Returns the finite cap that applies to a credit product. */
+export function creditProductCapCents(product: CreditProduct | string): number {
+  return isCreditProduct(product)
+    ? CREDIT_PRODUCT_CAPS_CENTS[product]
+    : COMMERCIAL_CREDIT_MAX_CENTS;
+}
+
 /**
  * Term-loan id prefix marking emergency micro-loan draws. The finance Night
  * pass accrues the flat per-period charge on loans carrying this prefix;

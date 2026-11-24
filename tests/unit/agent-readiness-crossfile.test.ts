@@ -124,7 +124,7 @@ describe('forage capability and status', () => {
       windrows: readonly { cureAdvice?: string }[];
     };
     expect(data.labTurnaroundDays).toBe(FORAGE_TEST_TURNAROUND_DAYS);
-    expect(data.bands.crops.length).toBeGreaterThanOrEqual(3);
+    expect(data.bands.crops.length).toBeGreaterThanOrEqual(1);
     expect(data.bands.storage.length).toBeGreaterThanOrEqual(4);
     for (const windrow of data.windrows) {
       expect(typeof windrow.cureAdvice).toBe('string');

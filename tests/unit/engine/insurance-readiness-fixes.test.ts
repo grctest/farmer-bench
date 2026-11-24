@@ -42,7 +42,21 @@ describe('RF-17 non-crop recovery cap', () => {
 
   test('a claim or quote above the sum insured is rejected as INVALID_AMOUNT', async () => {
     const run = await createRun({ seed: 'rf17-noncrop-cap' });
-    const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
+    const withStructure: FarmState = {
+      ...run.state,
+      structures: [
+        ...(run.state.structures ?? []),
+        {
+          id: 'NC-SMALL',
+          name: 'Insured structure',
+          capacity: 1,
+          capacityUnit: 'head',
+          condition: 100,
+          resaleValueCents: 100,
+        },
+      ],
+    };
+    const enrolled = invokeInsurance(withStructure, 'enroll_non_crop_policy', {
       policyId: 'NC-SMALL',
       sumInsuredCents: 100,
       rate: 0.05,
@@ -75,19 +89,10 @@ describe('RF-17 non-crop recovery cap', () => {
 
   test('a valid claim cannot exceed the policy limit even with caller overrides', async () => {
     const run = await createRun({ seed: 'rf17-noncrop-limit' });
-    const enrolled = invokeInsurance(run.state, 'enroll_non_crop_policy', {
-      policyId: 'NC-LIMIT',
-      sumInsuredCents: 100,
-      rate: 0.05,
-      renewalDay: 365,
-      deductibleCents: 0,
-      carriedCents: 100,
-      requiredCents: 1,
-    });
-    const withAsset: FarmState = {
-      ...enrolled.state,
+    const withStructure: FarmState = {
+      ...run.state,
       structures: [
-        ...(enrolled.state.structures ?? []),
+        ...(run.state.structures ?? []),
         {
           id: 'NC-LIMIT',
           name: 'Insured structure',
@@ -98,7 +103,16 @@ describe('RF-17 non-crop recovery cap', () => {
         },
       ],
     };
-    const claim = invokeInsurance(withAsset, 'claim_non_crop_loss', {
+    const enrolled = invokeInsurance(withStructure, 'enroll_non_crop_policy', {
+      policyId: 'NC-LIMIT',
+      sumInsuredCents: 100,
+      rate: 0.05,
+      renewalDay: 365,
+      deductibleCents: 0,
+      carriedCents: 100,
+      requiredCents: 1,
+    });
+    const claim = invokeInsurance(enrolled.state, 'claim_non_crop_loss', {
       policyId: 'NC-LIMIT',
       lossCents: 100,
       lossDay: 1,

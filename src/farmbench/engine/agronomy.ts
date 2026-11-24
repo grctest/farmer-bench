@@ -1,7 +1,12 @@
 /** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
 
+import { settleAgronomyCharges } from './agronomy-charges.ts';
 import { settleFieldWeatherAndSoil } from './agronomy-field-weather.ts';
-import { resistanceFactorAfterSpray } from './application-constraints.ts';
+import { sprayEfficacyForField } from './agronomy-spray-efficacy.ts';
+import {
+  resistanceFactorAfterSpray,
+  weedPassChargeCents,
+} from './application-constraints.ts';
 import {
   activePollinationContractColonyIds,
   effectiveHives,
@@ -35,7 +40,6 @@ import { isEventActive } from './events.ts';
 import { zonedRotationPenaltyFactor } from './field-history.ts';
 import { greenhouseDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
-import { postLedgerEntry } from './ledger.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
 import { advancePestPressure, pestQuality } from './pests.ts';
 import { type CropStand, effectiveGddForDay, gddForDay } from './phenology.ts';
@@ -58,7 +62,7 @@ import {
   amendmentWaterFactor,
 } from './soil-amendments.ts';
 import { applyGridTickToState, type GridWorld } from './spatial/grid-tick.ts';
-import { productMode, sprayEfficacyMultiplier } from './sprayer-hygiene.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
@@ -77,7 +81,6 @@ import {
   frostKillFactor,
 } from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
-import { burstPipeOutcome, totalBurstRepairCostCents } from './water-rights.ts';
 import {
   advanceClimateState,
   fieldWeather,
@@ -208,11 +211,31 @@ function weededRecently(
   );
 }
 
+/** Mode of action stored on a spray effect, falling back to the product label. */
+export function sprayModeOfAction(effectData: {
+  readonly productId: string;
+  readonly modeOfAction?: string | undefined;
+}): string {
+  return (
+    effectData.modeOfAction ??
+    productMode(effectData.productId) ??
+    effectData.productId
+  );
+}
+
+/**
+ * Peak per-mode resistance from the consecutive same-mode streak of completed
+ * sprays. Streak count and accumulated resistance are tracked separately so
+ * consecutive uses of one mode compound; rotating to another mode resets the
+ * streak so an alternating program cannot trip the gate.
+ */
 export function fieldMoaResistance(
   workOrders: readonly WorkOrderState[],
   fieldId: string,
 ): number {
-  const byMode = new Map<string, number>();
+  const resistance = new Map<string, number>();
+  let lastMode: string | undefined;
+  let streak = 0;
   for (const order of workOrders) {
     if (
       order.fieldId !== fieldId ||
@@ -222,12 +245,12 @@ export function fieldMoaResistance(
     ) {
       continue;
     }
-    const mode =
-      productMode(order.effectData.productId) ?? order.effectData.productId;
-    const streak = (byMode.get(mode) ?? 0) + 1;
-    byMode.set(
+    const mode = sprayModeOfAction(order.effectData);
+    streak = mode === lastMode ? streak + 1 : 1;
+    lastMode = mode;
+    resistance.set(
       mode,
-      resistanceFactorAfterSpray(byMode.get(mode) ?? 0, {
+      resistanceFactorAfterSpray(resistance.get(mode) ?? 0, {
         underDosed: false,
         sameModeStreak: streak,
         tankMixConflict: false,
@@ -235,10 +258,41 @@ export function fieldMoaResistance(
     );
   }
   let peak = 0;
-  for (const resistance of byMode.values()) {
-    peak = Math.max(peak, resistance);
+  for (const factor of resistance.values()) {
+    peak = Math.max(peak, factor);
   }
   return peak;
+}
+
+/**
+ * Prices weed orders completed on this tick from the published tool ladder.
+ * Each order is charged once; its id in the ledger memo doubles as the dedupe
+ * key so a re-run of the same settlement cannot bill the pass twice.
+ */
+export function weedCompletionCharges(
+  state: FarmState,
+  completedClock: FarmState['clock'],
+): readonly { readonly orderId: string; readonly cents: number }[] {
+  const charges: { readonly orderId: string; readonly cents: number }[] = [];
+  for (const order of state.workOrders) {
+    if (order.operation !== 'weed' || order.status !== 'complete') continue;
+    if (order.lastProgressTick !== completedClock.ticks) continue;
+    if (
+      state.ledger.postings.some((posting) =>
+        posting.memo.includes(`(${order.id})`),
+      )
+    ) {
+      continue;
+    }
+    const attachment = (order.configuredAttachmentId ?? '').toLowerCase();
+    const tool =
+      attachment.includes('hoe') && !attachment.includes('weeder')
+        ? 'hoe'
+        : 'weeder';
+    const cents = weedPassChargeCents(tool, order.acres);
+    if (cents > 0) charges.push({ orderId: order.id, cents });
+  }
+  return charges;
 }
 
 export function fieldPestSuppression(
@@ -827,26 +881,11 @@ export function createAgronomySystem(
                 context.completedClock.day,
                 context.completedClock.yearIndex,
               );
-        const recentSpray = state.workOrders.findLast(
-          (order) =>
-            order.fieldId === field.id &&
-            order.operation === 'spray' &&
-            order.status === 'complete' &&
-            order.effectData?.kind === 'spray_field',
+        const sprayEfficacy = sprayEfficacyForField(
+          state,
+          field.id,
+          context.completedClock,
         );
-        const recentSprayProductId =
-          recentSpray?.effectData?.kind === 'spray_field'
-            ? recentSpray.effectData.productId
-            : undefined;
-        const sprayEfficacy =
-          recentSprayProductId === undefined
-            ? 1
-            : sprayEfficacyMultiplier(
-                state,
-                recentSprayProductId,
-                field.id,
-                context.completedClock,
-              );
         const pestQ =
           (field.cropStand === undefined
             ? 1
@@ -1227,46 +1266,23 @@ export function createAgronomySystem(
           : state.inventory;
       // Burst-pipe emergency repairs post at Night: one balanced entry per
       // burst field, bounded to one burst per field-year by the notice above.
-      const burstOutcomes = burstRepairs.map(() =>
-        burstPipeOutcome({
-          winterised: false,
-          overdue: true,
-          coldSnap: true,
-          day: context.completedClock.day,
-          yearIndex: context.completedClock.yearIndex,
-        }),
-      );
-      const burstCostCents = totalBurstRepairCostCents(burstOutcomes);
-      const ledger =
-        burstRepairs.length === 0
-          ? state.ledger
-          : postLedgerEntry(
-              state.ledger,
-              context.completedClock,
-              `Burst irrigation pipe repair (${burstRepairs.map((repair) => repair.fieldId).join(', ')})`,
-              [
-                {
-                  accountId: 'repairs',
-                  direction: 'debit',
-                  amountCents: burstCostCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: burstCostCents,
-                },
-              ],
-            );
+      const weedCharges = weedCompletionCharges(state, context.completedClock);
+      const { ledger, totalChargeCents } = settleAgronomyCharges({
+        ledger: state.ledger,
+        completedClock: context.completedClock,
+        burstRepairs,
+        weedCharges,
+      });
       const wired: FarmState = {
         ...state,
         fields: advancedFields,
         ledger,
         finance:
-          burstRepairs.length === 0
+          totalChargeCents === 0
             ? state.finance
             : {
                 ...state.finance,
-                cashCents: state.finance.cashCents - burstCostCents,
+                cashCents: state.finance.cashCents - totalChargeCents,
               },
         ...(climate === undefined || climate === state.climate
           ? {}

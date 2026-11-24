@@ -414,6 +414,15 @@ export function nonCropRateForAsset(
   return NON_CROP_BASE_RATE_PCT[nonCropAssetClass(state, policyId)] / 100;
 }
 
+/**
+ * Returns whether a policy id names a real machine, equipment item or
+ * structure. The `'other'` class is only a conservative rate fallback and is
+ * not a valid asset to insure.
+ */
+export function hasInsuredAsset(state: FarmState, policyId: string): boolean {
+  return nonCropAssetClass(state, policyId) !== 'other';
+}
+
 /** Book value of the asset a policy insures, matched by asset id. */
 function insuredAssetValueCents(
   state: FarmState,

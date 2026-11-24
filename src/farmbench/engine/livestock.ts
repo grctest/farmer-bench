@@ -91,6 +91,8 @@ export interface LivestockUpdate {
   readonly stressLoad?: number;
   /** Active husbandry/thermal health penalty; suppresses recovery while > 0. */
   readonly healthPenalty?: number;
+  /** Explicit integer head loss settled by the live tick's dailyMortality path. */
+  readonly mortalityHeadLost?: number;
 }
 
 /** Age of the group in days since inception. */
@@ -145,7 +147,7 @@ export function updateLivestockExtended(
   };
 }
 
-/** Returns the number of animals lost to mortality this tick. */
+/** Compatibility shim: the live tick settles mortality via dailyMortality(headLost). */
 export function mortalityCheck(group: LivestockGroupExtended): number {
   const result = dailyMortality({
     head: group.head,
@@ -197,7 +199,10 @@ export function updateLivestock(
   ];
   if (
     updateRates.some((value) => !Number.isFinite(value) || value < 0) ||
-    update.mortalityRate > 1
+    update.mortalityRate > 1 ||
+    (update.mortalityHeadLost !== undefined &&
+      (!Number.isSafeInteger(update.mortalityHeadLost) ||
+        update.mortalityHeadLost < 0))
   ) {
     throw new RangeError(
       'livestock update values are outside supported ranges',
@@ -239,9 +244,12 @@ export function updateLivestock(
     1,
     update.mortalityRate + shortfallMortalityRate,
   );
-  const mortality = starved
-    ? Math.ceil(group.head * effectiveMortalityRate)
-    : Math.floor(group.head * effectiveMortalityRate);
+  const mortality =
+    update.mortalityHeadLost !== undefined
+      ? Math.min(group.head, update.mortalityHeadLost)
+      : starved
+        ? Math.ceil(group.head * effectiveMortalityRate)
+        : Math.floor(group.head * effectiveMortalityRate);
   const head = Math.max(0, group.head - mortality);
   const feedValueConsumed =
     group.feedReserveKg > 0
@@ -482,38 +490,70 @@ export function createLivestockSystem(
         notices,
         ledger,
         detailGenetics,
+        pastureFeedKgByHerd: new Map(),
         updateLivestock,
       };
       const livestock = state.livestock.map((herd) =>
         advanceHerdForTick(herd, tickContext),
       );
       if (night && livestockDetail !== 'herd') {
-        for (const herd of livestock) {
+        livestock.forEach((herd, index) => {
+          const before = state.livestock[index];
+          if (before === undefined) return;
           const animals = herd.individuals ?? [];
           const animal = animalById.get(herd.speciesId);
-          if (animals.length === 0 || animal === undefined) continue;
+          if (animals.length === 0 || animal === undefined) return;
+          const pastureKg = tickContext.pastureFeedKgByHerd.get(herd.id) ?? 0;
           const hungerThirst = rollupCohortHungerThirst(animals, {
             baseFeedKgPerHead: animal.daily_feed_kg_per_head,
             baseWaterLPerHead: animal.daily_water_l_per_head,
             usableFeedKg:
-              (herd.feedReserveKg ?? 0) * (herd.feedQuality?.qualityScore ?? 1),
+              (before.feedReserveKg ?? 0) *
+                (before.feedQuality?.qualityScore ?? 1) +
+              pastureKg * Math.max(1, before.head),
             usableWaterL:
-              (herd.waterReserveL ?? 0) *
-              (herd.waterQuality?.qualityScore ?? 1) *
-              (1 - (herd.waterQuality?.frozenFraction ?? 0)),
+              (before.waterReserveL ?? 0) *
+              (before.waterQuality?.qualityScore ?? 1) *
+              (1 - (before.waterQuality?.frozenFraction ?? 0)),
           });
-          void hungerThirst;
-        }
+          if (
+            hungerThirst.flags.feedShortfall ||
+            hungerThirst.flags.waterShortfall
+          ) {
+            notices.push({
+              id: uniqueNoticeId(
+                `NOTICE-HUNGER-THIRST-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+                notices,
+              ),
+              day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
+              phase: context.completedClock.phase,
+              code: 'HERD_HUNGER_THIRST',
+              message: `${herd.id}: ${hungerThirst.flags.hungryHeads} hungry, ${hungerThirst.flags.thirstyHeads} thirsty after pasture and reserves`,
+            });
+          }
+        });
       }
       if (night) {
         state.livestock.forEach((before, index) => {
           const after = livestock[index];
-          if (after === undefined || after.head >= before.head) return;
-          const lost = before.head - after.head;
+          if (after === undefined) return;
+          const recordedDeaths = (after.movements ?? []).reduce(
+            (total, movement) =>
+              movement.kind === 'death' &&
+              movement.yearIndex === context.completedClock.yearIndex &&
+              movement.day === context.completedClock.day
+                ? total + movement.head
+                : total,
+            0,
+          );
+          const lost = Math.max(before.head - after.head, recordedDeaths);
+          if (lost <= 0) return;
+          const pastureKg = tickContext.pastureFeedKgByHerd.get(before.id) ?? 0;
           const cause =
             before.disease?.quarantined === true
               ? 'disease'
-              : (before.feedReserveKg ?? 0) <= 0
+              : (before.feedReserveKg ?? 0) <= 0 && pastureKg <= 0
                 ? 'feed shortage'
                 : (before.waterReserveL ?? 0) <= 0
                   ? 'water shortage'

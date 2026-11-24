@@ -41,10 +41,15 @@ import {
   scoreWorkInstruction,
 } from '../engine/task-assignments.ts';
 import {
+  tillageConflictReason,
+  tillageSystemForbids,
+} from '../engine/tillage-policy.ts';
+import {
   applyWinteriseCompletion,
   hasIrrigationSystem,
   winterisationStatus,
 } from '../engine/water-rights.ts';
+import { workWindowGate } from '../engine/work-windows.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -59,6 +64,13 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
+import {
+  fallNitrogenOrderCheck,
+  recordFertilizerSpill,
+  splitNStagingNotes,
+  sprayLegalContextWithBuffer,
+  withActivationView,
+} from './work-order-planning.ts';
 
 interface ZoneLike {
   readonly id: string;
@@ -160,7 +172,6 @@ import {
   applySprayLabelChecks,
   checkStandardSprayBlocks,
   checkZoneSprayBlocks,
-  type ZoneSprayLegalContext,
 } from './work-order-label-checks.ts';
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
@@ -188,11 +199,37 @@ export function createOperationWorkOrder(
   if (field.energyUse !== undefined) {
     return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
   }
-  if (operation === 'till' && field.tillageSystem === 'no_till') {
+  if (operation === 'till' && tillageSystemForbids(field, 'till')) {
     return {
       state,
       code: 'TILLAGE_SYSTEM_CONFLICT',
-      data: { fieldId, tillageSystem: 'no_till' },
+      data: {
+        fieldId,
+        tillageSystem: field.tillageSystem ?? 'conventional',
+        reason: tillageConflictReason(field, 'till'),
+      },
+    };
+  }
+  const windowOperation =
+    operation === 'spray' || operation === 'harvest' ? operation : undefined;
+  const windowGate =
+    windowOperation === undefined
+      ? null
+      : workWindowGate(
+          state,
+          windowOperation,
+          field.trafficable || trafficOverride,
+        );
+  if (windowGate !== null && windowGate.code !== 'OK') {
+    return {
+      state,
+      code: windowGate.code,
+      data: {
+        fieldId,
+        day: windowGate.day,
+        restartDelayHours: windowGate.restartDelayHours,
+        enablingTool: windowGate.enablingTool,
+      },
     };
   }
   if (operation === 'spray' && effectData === undefined) {
@@ -421,9 +458,12 @@ export function createFertilizerWorkOrder(
     };
   }
 
-  const requestedRate = input['rateLbPerAcre'] ?? input['rate_lb_ac'];
+  const requestedRate =
+    input['rateLbPerAcre'] ?? input['rate_lb_ac'] ?? input['rateLbPerAc'];
   const hasRequestedRate =
-    input['rateLbPerAcre'] !== undefined || input['rate_lb_ac'] !== undefined;
+    input['rateLbPerAcre'] !== undefined ||
+    input['rate_lb_ac'] !== undefined ||
+    input['rateLbPerAc'] !== undefined;
   if (
     hasRequestedRate &&
     (typeof requestedRate !== 'number' ||
@@ -573,32 +613,9 @@ export function createFertilizerWorkOrder(
     contained: typeof containedRaw === 'boolean' ? containedRaw : true,
     ...(typeof wellheadRaw === 'boolean' ? { nearWellhead: wellheadRaw } : {}),
   });
-  // Split staging warnings from completed-order history on this field.
-  const priorStages = state.workOrders
-    .filter(
-      (order) =>
-        order.fieldId === fieldId &&
-        order.status === 'complete' &&
-        order.effectData?.kind === 'fertilize_soil' &&
-        order.effectData.growthStageAtApplication !== undefined,
-    )
-    .map(
-      (order) =>
-        (order.effectData as { growthStageAtApplication?: SplitNStage })
-          .growthStageAtApplication as SplitNStage,
-    );
-  const stagingWarnings: string[] = [];
-  let splitNote: string | undefined;
-  if (growthStageAtApplication !== undefined && priorStages.length > 0) {
-    const distinct = new Set([...priorStages, growthStageAtApplication]);
-    if (distinct.size < 2) {
-      stagingWarnings.push('same_stage_split:second_layer_discounted');
-    } else {
-      splitNote = 'genuine_split:second_layer_counts_fully';
-    }
-  } else if (growthStageAtApplication === undefined && priorStages.length > 0) {
-    stagingWarnings.push('single_pass_upfront:leaching_before_peak_demand');
-  }
+  const staging = splitNStagingNotes(state, fieldId, growthStageAtApplication);
+  const stagingWarnings = staging.warnings;
+  const splitNote = staging.splitNote;
   // Corn-on-corn uplift at order time: warn when the second corn is budgeted
   // at the corn-after-soy rate.
   const cornWarnings: string[] = [];
@@ -722,6 +739,28 @@ export function createFertilizerWorkOrder(
     };
   }
 
+  const fallNitrogen = fallNitrogenOrderCheck({
+    productId,
+    rateLbPerAcre: rateValue,
+    applicationDay: state.clock.day,
+    soilTempC: field.soil.temperatureC,
+    ...(typeof input['nitrogenForm'] === 'string'
+      ? { form: input['nitrogenForm'] }
+      : {}),
+    ...(typeof input['inhibitorUsed'] === 'boolean'
+      ? { inhibitorUsed: input['inhibitorUsed'] }
+      : {}),
+    ...(typeof input['springPrecipMm'] === 'number'
+      ? { springPrecipMm: input['springPrecipMm'] }
+      : {}),
+  });
+  if (fallNitrogen !== null && !fallNitrogen.allowed) {
+    return {
+      state,
+      code: fallNitrogen.code ?? 'FALL_N_GATED',
+      data: { fieldId, productId, ...fallNitrogen },
+    };
+  }
   const created = createOperationWorkOrder(
     state,
     'fertilize',
@@ -736,7 +775,10 @@ export function createFertilizerWorkOrder(
         : { growthStageAtApplication }),
       ...(spreaderIdRaw.length === 0 ? {} : { spreaderId: spreaderIdRaw }),
       ...(incorporationPlanned === undefined ? {} : { incorporationPlanned }),
-    },
+      ...(fallNitrogen === null
+        ? {}
+        : { nitrogenRetentionFactor: fallNitrogen.retentionFactor }),
+    } as WorkOrderEffectData,
   );
   if (created.code !== 'OK') return created;
   const booked = maybeActivateCropWorkOrder(input, context, created, {
@@ -776,32 +818,14 @@ export function createFertilizerWorkOrder(
   }
   const spillKg =
     typeof spillRaw === 'number' && spillRaw > 0 ? spillRaw : null;
-  const priorSpills = spilledState.extendedSystems?.waste?.spills ?? [];
-  const spillRecord =
-    spillKg === null
-      ? null
-      : {
-          id: `SP-${String(priorSpills.length + 1).padStart(4, '0')}`,
-          material: `fertilizer:${productId}`,
-          quantity: spillKg,
-          unit: 'kg',
-          fieldId,
-          recordedAt: { ...spilledState.clock },
-          ...(spillOutcome.contained
-            ? { containedAt: { ...spilledState.clock } }
-            : {}),
-          reportingThresholdStatus: 'unconfigured' as const,
-        };
-  if (spillRecord !== null) {
-    const waste = spilledState.extendedSystems?.waste;
-    spilledState = {
-      ...spilledState,
-      extendedSystems: {
-        ...spilledState.extendedSystems,
-        waste: { ...waste, spills: [...priorSpills, spillRecord] },
-      },
-    };
-  }
+  const recordedSpill = recordFertilizerSpill(spilledState, {
+    spillKg,
+    productId,
+    fieldId,
+    contained: spillOutcome.contained,
+  });
+  spilledState = recordedSpill.state;
+  const spillRecord = recordedSpill.spill;
   // Recorded audit note: what the spreader metered against the plan, plus
   // the spill when one was metered. Warnings stay as-is; this is the book.
   // REALISM (D): whole-field rate on heterogeneous zones books with a
@@ -826,6 +850,7 @@ export function createFertilizerWorkOrder(
       ...asRecord(booked.data),
       rateSource: typeof requestedRate === 'number' ? 'manual' : 'prescription',
       effectiveRateLbPerAcre: rateValue,
+      ...(fallNitrogen === null ? {} : { fallNitrogen }),
       ...(prescriptionIds.length === 0 ? {} : { prescriptionIds }),
       ...(growthStageAtApplication === undefined
         ? {}
@@ -856,30 +881,6 @@ export function createFertilizerWorkOrder(
           }
         : {}),
     },
-  };
-}
-
-function sprayLegalContext(
-  input: Record<string, unknown>,
-): ZoneSprayLegalContext {
-  const harvestDay = input['harvestDay'] ?? input['harvest_day'];
-  const hoursSinceApplication =
-    input['hoursSinceApplication'] ?? input['hours_since_application'];
-  const plantBackElapsedDays =
-    input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
-  const distanceToSensitiveM =
-    input['distanceToSensitiveM'] ?? input['distance_to_sensitive_m'];
-  return {
-    ...(typeof harvestDay === 'number' ? { harvestDay } : {}),
-    ...(typeof hoursSinceApplication === 'number'
-      ? { hoursSinceApplication }
-      : {}),
-    ...(typeof plantBackElapsedDays === 'number'
-      ? { plantBackElapsedDays }
-      : {}),
-    ...(typeof distanceToSensitiveM === 'number'
-      ? { distanceToSensitiveM }
-      : {}),
   };
 }
 
@@ -1067,7 +1068,7 @@ export function createSprayWorkOrder(
     'operator_id',
   );
   const seed = typeof context?.seed === 'string' ? context.seed : 'farmbench';
-  const legal = sprayLegalContext(input);
+  const legal = sprayLegalContextWithBuffer(input);
   // REALISM (Phase 2 §E): a zone-targeted spray in realism_v1 refuses on
   // legal-mirror cuts per zone (PHI/REI/plant-back/setback). Off-label
   // rates stay on the BOOK path below (priced per zone at commit).
@@ -1435,25 +1436,6 @@ export function createTerminateWorkOrder(
     { ...input, fieldId, acres: field.acres },
     { kind: 'terminate_crop' },
   );
-}
-
-/** Annotates a crop-work result with the persisted order's lifecycle state. */
-function withActivationView(
-  result: ToolInvocationResult,
-  state: FarmState,
-  orderId: string,
-  enablingTool?: string,
-): ToolInvocationResult {
-  const order = state.workOrders.find((candidate) => candidate.id === orderId);
-  return {
-    ...result,
-    data: {
-      ...asRecord(result.data),
-      workOrderId: orderId,
-      workOrderStatus: order?.status ?? 'unknown',
-      ...(enablingTool === undefined ? {} : { enablingTool }),
-    },
-  };
 }
 
 /**

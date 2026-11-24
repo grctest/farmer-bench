@@ -264,6 +264,41 @@ describe('crop and animal expansion', () => {
     expect(lot?.quantity ?? 0).toBeGreaterThan(0);
     const again = await invokeTool(session, 'shear_wool', { herdId });
     expect(again.code).toBe('ALREADY_SHEARED');
+    // A freshly bought herd is inside its arrival standstill, and the unified
+    // sale gate applies that standstill (and certification) to product sales
+    // too, so the clip cannot flip cash on arrival day.
+    const standing = await invokeTool(session, 'sell_product', {
+      product: 'wool',
+      quantity: 1,
+    });
+    expect(standing.code).toBe('STANDSTILL_BLOCK');
+    expect(standing.data).toMatchObject({ productId: 'wool', herdId });
+    // Once the arrival ages out and the movement is certified, the same clean
+    // herd can still sell the wool lot it produced.
+    const arrivedDay = session.run.state.clock.day;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: { ...session.run.state.clock, day: arrivedDay + 7 },
+        livestock: session.run.state.livestock.map((herd) =>
+          herd.id === herdId
+            ? {
+                ...herd,
+                ...(herd.movements === undefined
+                  ? {}
+                  : {
+                      movements: herd.movements.map((movement) =>
+                        movement.kind === 'purchase'
+                          ? { ...movement, certificateId: 'CERT-WOOL' }
+                          : movement,
+                      ),
+                    }),
+              }
+            : herd,
+        ),
+      },
+    };
     const sold = await invokeTool(session, 'sell_product', {
       product: 'wool',
       quantity: 1,

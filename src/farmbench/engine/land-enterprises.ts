@@ -513,3 +513,102 @@ export function landEnterpriseAlerts(state: FarmState): readonly {
   );
   return [...base, ...duties];
 }
+
+/** One enrollment's early-exit repayment, for previews and status payloads. */
+export interface LandEnterpriseClawbackPreview {
+  readonly enrollmentId: string;
+  readonly clawbackCents: number;
+}
+
+/** Status-facing land-enterprise view consumed by readouts and tool payloads. */
+export interface LandEnterpriseStatusView {
+  readonly enrollments: readonly LandEnrollment[];
+  readonly alerts: ReturnType<typeof landEnterpriseAlerts>;
+  readonly bands: ReturnType<typeof publishedLandEnterpriseBands>;
+  readonly validKinds: readonly LandEnterpriseId[];
+  readonly clawbackPreviews: readonly LandEnterpriseClawbackPreview[];
+}
+
+/** Published kinds in catalog order, safe to return on an unknown-kind rejection. */
+function landEnterpriseValidKinds(): readonly LandEnterpriseId[] {
+  return publishedLandEnterpriseBands().map((band) => band.id);
+}
+
+/** Cents repaid if the identified active enrollment is ended early today. */
+export function landEnterpriseClawbackPreviewCents(
+  state: FarmState,
+  enrollmentId: string,
+): number {
+  const enrollment = (
+    state.extendedSystems?.landEnterprises?.enrollments ?? []
+  ).find((entry) => entry.id === enrollmentId);
+  if (
+    enrollment === undefined ||
+    enrollment.expiresYearIndex < state.clock.yearIndex
+  ) {
+    return 0;
+  }
+  return Math.round(enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE);
+}
+
+/**
+ * Status-facing readout publishing the bands, the valid kinds and a clawback
+ * preview alongside enrollments and alerts. Enrollment and termination tool
+ * payloads can source `bands`/`validKinds`/`clawbackCents` from this helper
+ * instead of duplicating the published terms.
+ */
+export function landEnterpriseStatusView(
+  state: FarmState,
+): LandEnterpriseStatusView {
+  const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  return {
+    enrollments,
+    alerts: landEnterpriseAlerts(state),
+    bands: publishedLandEnterpriseBands(),
+    validKinds: landEnterpriseValidKinds(),
+    clawbackPreviews: enrollments.map((entry) => ({
+      enrollmentId: entry.id,
+      clawbackCents: landEnterpriseClawbackPreviewCents(state, entry.id),
+    })),
+  };
+}
+
+/** Haircut-bucket key for the land-enterprise NAV line. */
+export const LAND_ENTERPRISE_NAV_HAIRCUT_KEY = 'landEnterprise' as const;
+
+/** Contracted annual value of active enrollments, before any forced-sale haircut. */
+function landEnterpriseNavCents(state: FarmState): number {
+  return (state.extendedSystems?.landEnterprises?.enrollments ?? [])
+    .filter((entry) => entry.expiresYearIndex >= state.clock.yearIndex)
+    .reduce((total, entry) => total + entry.annualPaymentCents, 0);
+}
+
+/** Named NAV bucket for scoring to expose with a matching haircut key. */
+export function landEnterpriseNavBucket(state: FarmState): {
+  readonly key: typeof LAND_ENTERPRISE_NAV_HAIRCUT_KEY;
+  readonly valueCents: number;
+} {
+  return {
+    key: LAND_ENTERPRISE_NAV_HAIRCUT_KEY,
+    valueCents: landEnterpriseNavCents(state),
+  };
+}
+
+/**
+ * Pre-commit relevance for the `land_enterprise` opportunity lever. When no
+ * enrollment exists, a plantable field still makes the published annual band
+ * worth discovering; the enrolled case keeps the existing 25-point signal.
+ */
+export function landEnterpriseOpportunityRelevance(state: FarmState): number {
+  const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  if (
+    enrollments.some((entry) => entry.expiresYearIndex >= state.clock.yearIndex)
+  ) {
+    return 25;
+  }
+  return state.fields.some(
+    (field) => field.acres > 0 && field.enterpriseUse === undefined,
+  )
+    ? 30
+    : 0;
+}

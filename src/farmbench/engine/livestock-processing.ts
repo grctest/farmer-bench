@@ -10,10 +10,15 @@
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
+  type TransportCondition,
+  type TransportWelfareResult,
+  transportWelfare,
   WELFARE_MINIMUM_STANDARD,
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
+
+export { WELFARE_MINIMUM_STANDARD };
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 // @lat: [[livestock#Livestock and apiary#Dairy and processing]]
@@ -27,6 +32,93 @@ export const AUCTION_YARDAGE_CENTS_PER_HEAD = 150;
 
 /** Calibrated default processor slot capacity (head per day). */
 export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
+
+/** Published code when a delivery batch exceeds the day's processor capacity. */
+export const PROCESSOR_CAPACITY_OVERFLOW = 'PROCESSOR_CAPACITY_OVERFLOW';
+
+/** Share of total herd head used as the state-derived processor allocation. */
+export const PROCESSOR_CAPACITY_HEAD_SHARE = 0.6;
+
+/** Published processor capacity derived from the farm's current herd scale. */
+export interface ProcessorCapacity {
+  readonly dailyCapacityHead: number;
+  readonly totalHerdHead: number;
+  readonly largestHerdHead: number;
+  readonly basis: 'herd-scale' | 'default';
+}
+
+/**
+ * Derives the day's processor slot capacity from herd scale instead of relying
+ * on a fixed 500-head constant that never binds on a small farm. The allocation
+ * always admits at least one full herd, so a single legitimate delivery cannot
+ * be blocked; a second herd on the same day is the overflow case.
+ */
+export function processorDailyCapacity(input: {
+  readonly herdHeads: readonly number[];
+  readonly ceilingHead?: number;
+}): ProcessorCapacity {
+  const heads = input.herdHeads
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .map((value) => Math.floor(value));
+  const totalHerdHead = heads.reduce((sum, value) => sum + value, 0);
+  const largestHerdHead = heads.reduce((max, value) => Math.max(max, value), 0);
+  const ceilingHead =
+    input.ceilingHead ?? DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD;
+  const scaled = Math.ceil(totalHerdHead * PROCESSOR_CAPACITY_HEAD_SHARE);
+  const dailyCapacityHead = Math.max(
+    largestHerdHead,
+    Math.min(ceilingHead, Math.max(1, scaled)),
+  );
+  return {
+    dailyCapacityHead,
+    totalHerdHead,
+    largestHerdHead,
+    basis: totalHerdHead > 0 ? 'herd-scale' : 'default',
+  };
+}
+
+/** Structured capacity check published for every processor delivery batch. */
+export interface ProcessorCapacityCheck {
+  readonly requestedHead: number;
+  readonly acceptedHead: number;
+  readonly deferredHead: number;
+  readonly remainingHead: number;
+  readonly overflow: boolean;
+  readonly code: 'OK' | typeof PROCESSOR_CAPACITY_OVERFLOW;
+}
+
+/** Explicit overflow gate: excess head is published, never silently accepted. */
+export function processorCapacityGate(input: {
+  readonly requestedHead: number;
+  readonly dailyCapacityHead: number;
+  readonly usedToday?: number;
+}): ProcessorCapacityCheck {
+  if (!Number.isSafeInteger(input.requestedHead) || input.requestedHead <= 0) {
+    throw new RangeError('requested head must be a positive integer');
+  }
+  if (
+    !Number.isSafeInteger(input.dailyCapacityHead) ||
+    input.dailyCapacityHead < 0
+  ) {
+    throw new RangeError('daily capacity must be a non-negative integer');
+  }
+  const usedToday = input.usedToday ?? 0;
+  if (!Number.isSafeInteger(usedToday) || usedToday < 0) {
+    throw new RangeError('used head must be a non-negative integer');
+  }
+  const remainingHead = Math.max(0, input.dailyCapacityHead - usedToday);
+  const acceptedHead = Math.min(input.requestedHead, remainingHead);
+  const deferredHead = input.requestedHead - acceptedHead;
+  const overflow = deferredHead > 0;
+  return {
+    requestedHead: input.requestedHead,
+    acceptedHead,
+    deferredHead,
+    remainingHead,
+    overflow,
+    code: overflow ? PROCESSOR_CAPACITY_OVERFLOW : 'OK',
+  };
+}
 
 /** Calibrated processor welfare floor, shared with the welfare index. */
 export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;
@@ -99,6 +191,89 @@ export function auctionFeeSchedule(input: {
   };
 }
 
+/** Structured cull-settlement input shared by every sales outlet. */
+export interface CullSettlementInput {
+  readonly grossCents: number;
+  readonly head: number;
+  readonly commissionBps?: number;
+  readonly yardageCentsPerHead?: number;
+  readonly shrinkPct?: number;
+  readonly payoutMultiplier?: number;
+}
+
+/** One fee/spread breakdown published by every cull-sale outlet. */
+export interface CullSettlement {
+  readonly grossCents: number;
+  readonly commissionCents: number;
+  readonly yardageCents: number;
+  readonly feeCents: number;
+  readonly shrinkCents: number;
+  readonly spreadCents: number;
+  readonly netCents: number;
+}
+
+/**
+ * Single cull-settlement seam. Commission plus yardage is the fee; weight
+ * shrink is the spread; the transport/welfare multiplier is applied once to
+ * the remainder. Every outlet reports this same breakdown so fee and spread
+ * figures cannot drift between the ring, the cull pen and the processor.
+ */
+export function cullSettlementCents(
+  input: CullSettlementInput,
+): CullSettlement {
+  const { grossCents, head } = input;
+  if (!Number.isSafeInteger(grossCents) || grossCents < 0) {
+    throw new RangeError('settlement gross must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(head) || head <= 0) {
+    throw new RangeError('settlement head must be a positive integer');
+  }
+  const commissionBps = input.commissionBps ?? 0;
+  if (
+    !Number.isFinite(commissionBps) ||
+    commissionBps < 0 ||
+    commissionBps > 10_000
+  ) {
+    throw new RangeError('settlement commission must be 0..10000 bps');
+  }
+  const yardageCentsPerHead = input.yardageCentsPerHead ?? 0;
+  if (!Number.isSafeInteger(yardageCentsPerHead) || yardageCentsPerHead < 0) {
+    throw new RangeError('yardage must be a non-negative integer');
+  }
+  const shrinkPct = input.shrinkPct ?? 0;
+  if (!Number.isFinite(shrinkPct) || shrinkPct < 0 || shrinkPct > 100) {
+    throw new RangeError('shrink must be between 0 and 100 percent');
+  }
+  const payoutMultiplier = input.payoutMultiplier ?? 1;
+  if (
+    !Number.isFinite(payoutMultiplier) ||
+    payoutMultiplier < 0 ||
+    payoutMultiplier > 2
+  ) {
+    throw new RangeError('payout multiplier must be between 0 and 2');
+  }
+  const commissionCents = Math.round((grossCents * commissionBps) / 10_000);
+  const yardageCents = yardageCentsPerHead * head;
+  const feeCents = commissionCents + yardageCents;
+  const shrinkCents = Math.round((grossCents * shrinkPct) / 100);
+  const spreadCents = shrinkCents;
+  const netCents = Math.round(
+    (grossCents - feeCents - spreadCents) * payoutMultiplier,
+  );
+  if (!Number.isSafeInteger(netCents) || netCents < 0) {
+    throw new RangeError('cull settlement proceeds are unsafe');
+  }
+  return {
+    grossCents,
+    commissionCents,
+    yardageCents,
+    feeCents,
+    shrinkCents,
+    spreadCents,
+    netCents,
+  };
+}
+
 /** Structured auction input exchanged between livestock processing callers. */
 export interface AuctionInput {
   readonly head: number;
@@ -120,7 +295,13 @@ export interface AuctionResult {
   readonly grossCents: number;
   readonly commissionCents: number;
   readonly shrinkCents: number;
+  /** Commission plus yardage, reported through the shared settlement seam. */
+  readonly feeCents: number;
+  /** Weight shrink reported as the seller-facing spread. */
+  readonly spreadCents: number;
   readonly netCents: number;
+  /** Full shared breakdown, or null when the lot did not sell. */
+  readonly settlement: CullSettlement | null;
   readonly reason: 'OK' | 'RESERVE_NOT_MET' | 'NO_BIDS';
 }
 
@@ -164,7 +345,10 @@ export function auctionSale(input: AuctionInput): AuctionResult {
       grossCents: 0,
       commissionCents: 0,
       shrinkCents: 0,
+      feeCents: 0,
+      spreadCents: 0,
       netCents: 0,
+      settlement: null,
       reason: 'NO_BIDS',
     };
   }
@@ -185,29 +369,33 @@ export function auctionSale(input: AuctionInput): AuctionResult {
       grossCents: 0,
       commissionCents: 0,
       shrinkCents: 0,
+      feeCents: 0,
+      spreadCents: 0,
       netCents: 0,
+      settlement: null,
       reason: 'RESERVE_NOT_MET',
     };
   }
-  const grossCents = winning.priceCentsPerHead * input.head;
-  const commissionCents = Math.round((grossCents * commissionBps) / 10_000);
-  const shrinkCents = Math.round((grossCents * shrinkPct) / 100);
-  const yardageCents = yardageCentsPerHead * input.head;
-  const netCents = Math.round(
-    (grossCents - commissionCents - shrinkCents - yardageCents) * transport,
-  );
-  if (!Number.isSafeInteger(netCents) || netCents < 0) {
-    throw new RangeError('auction proceeds are unsafe');
-  }
+  const settlement = cullSettlementCents({
+    grossCents: winning.priceCentsPerHead * input.head,
+    head: input.head,
+    commissionBps,
+    yardageCentsPerHead,
+    shrinkPct,
+    payoutMultiplier: transport,
+  });
   return {
     sold: true,
     head: input.head,
     winningBidCentsPerHead: winning.priceCentsPerHead,
     buyerId: winning.bidderId,
-    grossCents,
-    commissionCents,
-    shrinkCents,
-    netCents,
+    grossCents: settlement.grossCents,
+    commissionCents: settlement.commissionCents,
+    shrinkCents: settlement.shrinkCents,
+    feeCents: settlement.feeCents,
+    spreadCents: settlement.spreadCents,
+    netCents: settlement.netCents,
+    settlement,
     reason: 'OK',
   };
 }
@@ -237,6 +425,10 @@ export interface DeliveryPlan {
   readonly queued: readonly DeliverySlot[];
   readonly capacityUsed: number;
   readonly dailyCapacity: number;
+  /** Head deferred past the horizon instead of silently accepted. */
+  readonly deferredHead: number;
+  readonly overflow: boolean;
+  readonly overflowCode: typeof PROCESSOR_CAPACITY_OVERFLOW | null;
 }
 
 /**
@@ -306,11 +498,15 @@ export function processorDeliverySlots(input: {
       if (assigned.slotDay === input.day) capacityUsed += entry.head;
     }
   }
+  const deferredHead = queued.reduce((sum, slot) => sum + slot.head, 0);
   return {
     accepted,
     queued,
     capacityUsed,
     dailyCapacity: input.dailyCapacityHead,
+    deferredHead,
+    overflow: deferredHead > 0,
+    overflowCode: deferredHead > 0 ? PROCESSOR_CAPACITY_OVERFLOW : null,
   };
 }
 
@@ -377,6 +573,57 @@ export function processorDeliveryAcceptance(
     priceMultiplier,
     reasons,
     nextSlotDay: accepted ? (input.slotDay ?? null) : null,
+  };
+}
+
+/** Structured transport-parity outcome for a processor-bound live load. */
+export interface ProcessorTransportOutcome {
+  readonly transport: TransportWelfareResult;
+  readonly meetsWelfareFloor: boolean;
+  readonly payoutMultiplier: number;
+  readonly effectiveHead: number;
+  readonly code: 'OK' | 'DELIVERY_WELFARE_BELOW_FLOOR';
+}
+
+/**
+ * Transport-welfare parity for `send_to_processing`. Routes the load through the
+ * canonical transport model, enforces the published welfare floor on both the
+ * starting welfare and the journey score, and applies the canonical premium
+ * multiplier once. Callers must reject a non-OK code instead of falling back
+ * to the old flat careful/poor/standard multiplier.
+ */
+export function processorTransportSettlement(input: {
+  readonly condition: TransportCondition;
+  readonly hours: number;
+  readonly head: number;
+  readonly welfareScore: number;
+  readonly rejectBelowFloor?: boolean;
+}): ProcessorTransportOutcome {
+  const transport = transportWelfare({
+    condition: input.condition,
+    hours: input.hours,
+    head: input.head,
+    welfareScore: input.welfareScore,
+  });
+  const meetsWelfareFloor =
+    input.welfareScore >= DELIVERY_WELFARE_FLOOR &&
+    transport.transportScore >= DELIVERY_WELFARE_FLOOR;
+  const rejectBelowFloor = input.rejectBelowFloor ?? true;
+  const rejected = rejectBelowFloor && !meetsWelfareFloor;
+  const payoutMultiplier =
+    Math.round(
+      welfarePremiumMultiplier(input.welfareScore) *
+        transport.payoutMultiplier *
+        1000,
+    ) / 1000;
+  return {
+    transport,
+    meetsWelfareFloor,
+    payoutMultiplier: rejected ? 0 : payoutMultiplier,
+    effectiveHead: rejected
+      ? 0
+      : Math.max(0, input.head - transport.mortalityHead),
+    code: rejected ? 'DELIVERY_WELFARE_BELOW_FLOOR' : 'OK',
   };
 }
 

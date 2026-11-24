@@ -175,8 +175,21 @@ export interface FieldObservation {
   readonly predictedFloweringDay?: number;
   readonly waterStressKyStage?: string;
   readonly etDeficitFactor?: number;
+  readonly ph?: number;
+  readonly limeStale?: boolean;
+  readonly waterBudget?: {
+    readonly rightsMl: number;
+    readonly usedMl: number;
+    readonly wellCapacityLpm: number;
+    readonly lastIrrigationDay: number | null;
+    readonly irrigationWindowAdvice: object | null;
+  };
+  readonly establishment?: {
+    readonly populationFactor: number | null;
+    readonly seedQuality: number | null;
+    readonly yieldPotentialPerAcre: number | null;
+  };
 }
-
 /** Named herd observation variant used across observe. */
 export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
   Partial<
@@ -216,8 +229,37 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly predationRiskBand?: string;
     readonly droughtForageFactor?: number;
     readonly processorPickupRisk?: string;
+    readonly welfare?: {
+      readonly score: number;
+      readonly band: string;
+      readonly premiumMultiplier: number;
+      readonly eligible: boolean;
+    };
+    readonly genetics?: {
+      readonly activeRecords: number;
+      readonly sireRecords: number;
+      readonly damRecords: number;
+    };
+    readonly nutrition?: {
+      readonly conditionScore: number | null;
+      readonly feedDaysRemaining: number;
+      readonly waterDaysRemaining: number;
+      readonly frozenWaterFraction: number;
+      readonly readyForMarket: boolean | null;
+    };
+    readonly mineral?: {
+      readonly deficiencyFlags: readonly string[];
+      readonly copperBand: string;
+    };
+    readonly withdrawal?: {
+      readonly ticksRemaining: number;
+      readonly blocked: boolean;
+    };
+    readonly standstill?: {
+      readonly daysRemaining: number;
+      readonly quarantined: boolean;
+    };
   };
-
 /** Compact colony-condition view for apiary-only decision making. */
 export interface ApiaryObservation {
   readonly colonyId: string;
@@ -279,6 +321,9 @@ export interface CrewReadinessObservation {
     readonly score: number;
     readonly tier: PerformanceTier;
   } | null;
+  readonly payAccruedCents?: number;
+  readonly payrollOverdueDays?: number;
+  readonly rampDaysRemaining?: number;
 }
 
 /** Grain-storage capacity and assigned-lot view for the active storage domain. */
@@ -827,6 +872,7 @@ export interface Observation {
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
+  readonly perennialPayback?: readonly AlertObservation[];
   /** Colony-condition slices; present only when an apiary exists. */
   readonly apiary?: readonly ApiaryObservation[];
   /** Fish-pond grow-out slices; present only when a pond exists. */
@@ -1097,7 +1143,12 @@ export interface ObservationDelta {
 }
 
 import {
+  crewPayRampProjection,
+  domainObservationAlerts,
+  fieldDecisionProjection,
+  herdDecisionProjection,
   optionalChanges,
+  perennialPaybackAlerts,
   resolveDate,
   valueAddedObservation,
 } from './observe-alerts.ts';
@@ -1174,6 +1225,11 @@ export function buildObservation(
     postharvestView,
     transplantView,
   } = tail;
+  const fieldById = new Map(state.fields.map((field) => [field.id, field]));
+  const herdById = new Map(state.livestock.map((herd) => [herd.id, herd]));
+  const workerById = new Map(
+    (state.labour?.workers ?? []).map((w) => [w.id, w]),
+  );
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -1218,8 +1274,19 @@ export function buildObservation(
         options.navCents ??
         terminalNavCents(state, isBankrupt(state) ? 'bankrupt' : 'completed'),
     },
-    fields,
-    herds,
+    fields: fields.map((field) => {
+      const source = fieldById.get(field.id);
+      return source === undefined
+        ? field
+        : { ...field, ...fieldDecisionProjection(source, state) };
+    }),
+    herds: herds.map((herd) => {
+      const source = herdById.get(herd.id);
+      return source === undefined
+        ? herd
+        : { ...herd, ...herdDecisionProjection(source, state) };
+    }),
+    perennialPayback: perennialPaybackAlerts(state),
     ...(state.apiary.length > 0 ? { apiary } : {}),
     ...(ponds === undefined ? {} : { ponds }),
     ...(coop === undefined
@@ -1257,7 +1324,15 @@ export function buildObservation(
     infrastructure: infrastructureView,
     externalities,
     contractor,
-    readiness: { crew: crewReadiness, herdCare },
+    readiness: {
+      crew: crewReadiness.map((worker) => {
+        const source = workerById.get(worker.workerId);
+        return source === undefined
+          ? worker
+          : { ...worker, ...crewPayRampProjection(source, state) };
+      }),
+      herdCare,
+    },
     ...(criticalUnreviewed.length === 0
       ? {}
       : {
@@ -1311,7 +1386,11 @@ export function buildObservation(
     ...(postharvestView === undefined ? {} : { postharvest: postharvestView }),
     ...(transplantView === undefined ? {} : { transplants: transplantView }),
     workOrders,
-    alerts: [...allAlerts, ...cashFlowAlerts],
+    alerts: [
+      ...allAlerts,
+      ...cashFlowAlerts,
+      ...domainObservationAlerts(state),
+    ],
     deadlines,
     ...(yesterday === undefined ? {} : { yesterday }),
     activity: {

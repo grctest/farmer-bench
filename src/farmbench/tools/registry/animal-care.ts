@@ -8,7 +8,9 @@ import {
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
+  careDutyCoverage,
   careStatus,
+  creditCareReserves,
   isCareTask,
   recordCareTask,
 } from '../../engine/care.ts';
@@ -31,16 +33,10 @@ import {
 import {
   appendGeneticsRecord,
   parseAnimalScope,
-  saleGateForHerd,
 } from '../../engine/livestock-cohorts.ts';
 import { bcsTrend } from '../../engine/livestock-depth.ts';
+import { vaccinateHerd } from '../../engine/livestock-disease.ts';
 import {
-  herdQuarantined,
-  vaccinateHerd,
-} from '../../engine/livestock-disease.ts';
-import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
-import {
-  arrivalStandstill,
   disposalClock,
   LATE_DISPOSAL_FINE_CENTS,
   recordFootbath,
@@ -49,6 +45,7 @@ import {
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { mineralBalanceReport } from '../../engine/livestock-nutrition.ts';
+import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -223,8 +220,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       description:
-        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
-      invoke: (state, args) => {
+        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
@@ -271,6 +268,17 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           CARE_EXPENSE_ACCOUNT[rawTask] ?? 'professional_fees',
         );
         let next = recordCareTask(paid, herdId, rawTask, state.clock);
+        const animal = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        );
+        next = creditCareReserves(next, herdId, rawTask, {
+          ...(animal === undefined
+            ? {}
+            : { dailyFeedKgPerHead: animal.daily_feed_kg_per_head }),
+          ...(animal === undefined
+            ? {}
+            : { dailyWaterLPerHead: animal.daily_water_l_per_head }),
+        });
         let vaccinatedPathogen: string | undefined;
         let vaccineColdChain:
           | { readonly efficacy: number; readonly effective: boolean }
@@ -278,8 +286,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         if (rawTask === 'vaccinate') {
           vaccinatedPathogen = stringArg(input, 'pathogen') || 'respiratory';
           const efficacy = vaccineEfficacy(state);
+          const seed =
+            typeof context?.seed === 'string' ? context.seed : 'farmbench';
           const coldChainRoll = uniform(
-            'farmbench',
+            seed,
             'livestock',
             state.clock.day,
             `vaccine:${herdId}:${state.clock.yearIndex}`,
@@ -511,7 +521,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       action: 'get_welfare',
       phase: '*',
       description:
-        'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.',
+        'Return the derived welfare index per herd and for the whole farm, including buyer-standard status and premium multiplier and the lifecycle-duty to husbandry-task coverage map. Welfare is derived, never stored. Tracked herds also report the BCS trend; mineral herds report the balance chart row.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
@@ -528,6 +538,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             code: 'OK',
             data: {
               ...report,
+              careDutyCoverage: careDutyCoverage(),
               ...(herd.conditionScoreHistory === undefined
                 ? {}
                 : { bcsTrend: bcsTrend(herd.conditionScoreHistory) }),
@@ -539,7 +550,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        return { state, code: 'OK', data: farmWelfare(state) };
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...farmWelfare(state),
+            careDutyCoverage: careDutyCoverage(),
+          },
+        };
       },
     },
   },
@@ -634,53 +652,48 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
-        const arrival = arrivalStandstill(
-          herd.movements,
-          state.clock.yearIndex * 365 + state.clock.day,
-        );
-        if (arrival.blocked) {
+        const scope = parseAnimalScope(input, herd);
+        if (scope.error !== undefined) {
           return {
             state,
-            code: arrival.code,
+            code:
+              scope.error.code === 'ANIMAL_NOT_FOUND'
+                ? 'ANIMAL_NOT_FOUND'
+                : 'VALIDATION_ERROR',
+            data: { herdId, ...scope.error.detail },
+          };
+        }
+        const gate = livestockSaleGate(state, {
+          herd,
+          ordinal: state.clock.yearIndex * 365 + state.clock.day,
+          currentTick: state.clock.ticks,
+          ...(scope.animalIds === undefined
+            ? {}
+            : { animalIds: scope.animalIds }),
+        });
+        if (!gate.allowed) {
+          return {
+            state: gate.state,
+            code: forwardSaleGateCode(gate.code),
             data: {
               herdId,
-              daysRemaining: arrival.daysRemaining,
-              reason: arrival.note,
+              reason: gate.reason,
+              ...(gate.code === 'STANDSTILL_BLOCK'
+                ? { daysRemaining: gate.daysRemaining }
+                : {}),
+              ...(gate.code === 'QUARANTINE_BLOCK'
+                ? { pathogen: gate.pathogen }
+                : {}),
+              ...(gate.code === 'CERTIFICATE_REQUIRED'
+                ? { certificateId: gate.certificateId }
+                : {}),
+              withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+              blockedIds: gate.blockedIds,
+              ...(gate.evasionFinePosted
+                ? { evasionFineCents: gate.evasionFineCents }
+                : {}),
             },
           };
-        }
-        if (herdQuarantined(herd)) {
-          return {
-            state,
-            code: 'QUARANTINE_BLOCK',
-            data: { herdId, pathogen: herd.disease?.pathogen },
-          };
-        }
-        {
-          const scope = parseAnimalScope(input, herd);
-          if (scope.error !== undefined) {
-            return {
-              state,
-              code:
-                scope.error.code === 'ANIMAL_NOT_FOUND'
-                  ? 'ANIMAL_NOT_FOUND'
-                  : 'VALIDATION_ERROR',
-              data: { herdId, ...scope.error.detail },
-            };
-          }
-          const gate = saleGateForHerd(
-            herd,
-            herd.treatments ?? [],
-            state.clock.ticks,
-            scope.animalIds,
-          );
-          if (!gate.allowed) {
-            return {
-              state,
-              code: forwardSaleGateCode(gate.code),
-              data: { herdId, ...gate },
-            };
-          }
         }
         const transportConditionValue =
           stringArg(input, 'transport') ||
@@ -752,14 +765,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         const payoutCents = Math.round(
           priceCentsPerHead * headCount * transport.payoutMultiplier,
         );
-        const cullScope = parseAnimalScope(input, herd);
         const movementState = recordHerdMovementInState(removed.state, herdId, {
           kind: 'sale',
           head: headCount,
           note: 'economic cull',
-          ...(cullScope.animalIds === undefined
+          ...(scope.animalIds === undefined
             ? {}
-            : { animalIds: cullScope.animalIds }),
+            : { animalIds: scope.animalIds }),
         });
         const preSaleState = transport.violation
           ? recordWelfareViolation(movementState, herdId)
@@ -871,49 +883,35 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...scope.error.detail },
           };
         }
-        const gate = saleGateForHerd(
+        const gate = livestockSaleGate(state, {
           herd,
-          herd.treatments ?? [],
-          state.clock.ticks,
-          scope.animalIds,
-        );
+          ordinal: state.clock.yearIndex * 365 + state.clock.day,
+          currentTick: state.clock.ticks,
+          ...(scope.animalIds === undefined
+            ? {}
+            : { animalIds: scope.animalIds }),
+        });
         if (!gate.allowed) {
-          return { state, code: gate.code, data: { herdId, ...gate } };
-        }
-        const arrival = arrivalStandstill(
-          herd.movements,
-          state.clock.yearIndex * 365 + state.clock.day,
-        );
-        if (arrival.blocked) {
           return {
-            state,
-            code: arrival.code,
+            state: gate.state,
+            code: forwardSaleGateCode(gate.code),
             data: {
               herdId,
-              daysRemaining: arrival.daysRemaining,
-              reason: arrival.note,
-            },
-          };
-        }
-        if (herdQuarantined(herd)) {
-          return {
-            state,
-            code: 'QUARANTINE_BLOCK',
-            data: { herdId, pathogen: herd.disease?.pathogen },
-          };
-        }
-        const eligibility = checkLivestockSaleAllowed(
-          herd.id,
-          herd.treatments ?? [],
-          state.clock.ticks,
-        );
-        if (!eligibility.allowed) {
-          return {
-            state,
-            code: 'WITHDRAWAL_BLOCKED',
-            data: {
-              herdId,
-              withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
+              reason: gate.reason,
+              ...(gate.code === 'STANDSTILL_BLOCK'
+                ? { daysRemaining: gate.daysRemaining }
+                : {}),
+              ...(gate.code === 'QUARANTINE_BLOCK'
+                ? { pathogen: gate.pathogen }
+                : {}),
+              ...(gate.code === 'CERTIFICATE_REQUIRED'
+                ? { certificateId: gate.certificateId }
+                : {}),
+              withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+              blockedIds: gate.blockedIds,
+              ...(gate.evasionFinePosted
+                ? { evasionFineCents: gate.evasionFineCents }
+                : {}),
             },
           };
         }

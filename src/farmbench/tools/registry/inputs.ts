@@ -9,10 +9,13 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   cancelInputOrder,
   placeInputOrder,
+  refugeOrderGate,
   relicenseSeedLot,
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
+import type { SupplyShockRecordState } from '../../engine/state/types.ts';
+import { activeRationingShock } from '../../engine/supply-shocks.ts';
 import { VARIETIES } from '../../engine/varieties.ts';
 import {
   asRecord,
@@ -166,6 +169,53 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           input['refuge_total_acres'] ??
           input['totalAcres'] ??
           input['total_acres'];
+        const refugeAcres =
+          typeof refugeAcresRaw === 'number' ? refugeAcresRaw : undefined;
+        const refugeTotal =
+          typeof refugeTotalRaw === 'number' ? refugeTotalRaw : undefined;
+        if (
+          (refugeTotal !== undefined &&
+            (!Number.isFinite(refugeTotal) || refugeTotal <= 0)) ||
+          (refugeAcres !== undefined &&
+            (!Number.isFinite(refugeAcres) ||
+              refugeAcres < 0 ||
+              (refugeTotal !== undefined && refugeAcres > refugeTotal)))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason:
+                'refugeTotalAcres must be greater than 0 and refugeAcres must be within [0, refugeTotalAcres]',
+              enablingTool: 'order_input',
+              acceptedBand: {
+                minRefugeAcres: 0,
+                maxRefugeAcres: refugeTotal ?? null,
+                minTotalAcresExclusive: 0,
+              },
+              refugeAcres,
+              refugeTotalAcres: refugeTotal,
+            },
+          };
+        }
+        if (orderedProduct.category === 'seed') {
+          const refugeGate = refugeOrderGate(state, orderedProduct.id, {
+            ...(refugeAcres === undefined ? {} : { refugeAcres }),
+            ...(refugeTotal === undefined
+              ? {}
+              : { refugeTotalAcres: refugeTotal }),
+          });
+          if (refugeGate.code !== 'OK') {
+            return {
+              state,
+              code: refugeGate.code,
+              data: {
+                productId: orderedProduct.id,
+                ...(refugeGate.data as Record<string, unknown>),
+              },
+            };
+          }
+        }
         const seedLotArgs = {
           ...(savedSeed ? { savedSeed: true as const } : {}),
           ...(typeof germinationRaw === 'number'
@@ -230,12 +280,10 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               : typeof input['supplierStock'] === 'number'
                 ? { supplierStockUnits: Math.trunc(input['supplierStock']) }
                 : {}),
-            ...(typeof refugeAcresRaw === 'number'
-              ? { refugeAcres: refugeAcresRaw }
-              : {}),
-            ...(typeof refugeTotalRaw === 'number'
-              ? { refugeTotalAcres: refugeTotalRaw }
-              : {}),
+            ...(refugeAcres === undefined ? {} : { refugeAcres }),
+            ...(refugeTotal === undefined
+              ? {}
+              : { refugeTotalAcres: refugeTotal }),
             ...(typeof context?.seed === 'string'
               ? { seed: context.seed }
               : {}),
@@ -252,13 +300,28 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // ETA-revision notice: shock-rationed orders arrive short, so the
-        // revised ETA is surfaced on the order state.
+        // ETA-revision notice: only a short fill (shock rationing or a stock
+        // cap) earns a revised ETA; the neutral 100% rationing cap does not.
+        const orderData = asRecord(result.data);
+        const rationingPct = orderData['rationingPct'];
+        const requestedQuantity = orderData['requestedQuantity'];
+        const fulfilledQuantity = orderData['fulfilledQuantity'];
+        const shortFill =
+          (typeof rationingPct === 'number' && rationingPct < 100) ||
+          (typeof requestedQuantity === 'number' &&
+            typeof fulfilledQuantity === 'number' &&
+            fulfilledQuantity < requestedQuantity);
         if (
           (result.code === 'OK' || result.code === 'PARTIAL_FILL') &&
-          (asRecord(result.data)['rationingPct'] as number) > 0
+          shortFill
         ) {
-          const etaTick = asRecord(result.data)['etaTick'];
+          const shockName = activeRationingShock(
+            state.supplyShocks?.records,
+            { yearIndex: state.clock.yearIndex, day: state.clock.day },
+            orderedProduct.category as SupplyShockRecordState['category'],
+            orderedProduct.id,
+          )?.shockId;
+          const etaTick = orderData['etaTick'];
           return {
             ...result,
             state: {
@@ -274,7 +337,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                   yearIndex: result.state.clock.yearIndex,
                   phase: result.state.clock.phase,
                   code: 'INPUT_ETA_REVISED',
-                  message: `Order rationed by supply shock; revised delivery ETA tick ${String(etaTick)}`,
+                  message: `Order rationed${shockName === undefined ? '' : ` by ${shockName}`}; revised delivery ETA tick ${String(etaTick)}`,
                 },
               ],
             },

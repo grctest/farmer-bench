@@ -1135,3 +1135,104 @@ export function applyIrrigateCompletion(
     },
   });
 }
+
+/** Absolute crop-year ordinal shared by water and agronomy frost checks. */
+export function cropDayOrdinal(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
+/**
+ * Canonical frost-guard predicate: a guard stamped for the previous crop-year
+ * night still protects today. Agronomy and water passes should both call this
+ * instead of carrying their own `guard === now - 1` comparison.
+ */
+export function frostGuardActiveOn(
+  guardOrdinal: number | undefined,
+  yearIndex: number,
+  day: number,
+): boolean {
+  return (
+    guardOrdinal !== undefined &&
+    guardOrdinal === cropDayOrdinal(yearIndex, day) - 1
+  );
+}
+
+/** Field-facing water budget for status reads that do not open the water tool. */
+export interface FieldWaterBudgetView {
+  readonly fieldId: string;
+  readonly rightsMl: number;
+  readonly usedMl: number;
+  readonly remainingMl: number;
+  readonly wellCapacityLpm: number;
+  readonly lastIrrigationDay?: number;
+  readonly lastIrrigationYearIndex?: number;
+  readonly windowAdvice: IrrigationWindowAdvice;
+  readonly winterisation: WinterisationStatus;
+}
+
+/**
+ * Reads a field's rights, annual cap, use, well capacity, last irrigation and
+ * window advice from state. The readout owner can place this on a field row so
+ * an agent sees the water budget without opening a separate water-status tool.
+ */
+export function fieldWaterBudgetView(
+  state: FarmState,
+  field: FieldState,
+): FieldWaterBudgetView {
+  const rights = (state.water?.rights ?? []).filter(
+    (right) => right.id === permitId(field.id),
+  );
+  const wells = (state.water?.wells ?? []).filter(
+    (well) => well.id === wellId(field.id),
+  );
+  const rightsMl = rights.reduce(
+    (total, right) => total + right.annualLimitMl,
+    0,
+  );
+  const usedMl = rights.reduce((total, right) => total + right.usedMl, 0);
+  const last = (state.water?.irrigationEvents ?? [])
+    .filter((event) => event.fieldId === field.id)
+    .reduce<{ readonly yearIndex: number; readonly day: number } | undefined>(
+      (latest, event) => {
+        if (
+          latest === undefined ||
+          cropDayOrdinal(event.yearIndex, event.day) >
+            cropDayOrdinal(latest.yearIndex, latest.day)
+        ) {
+          return { yearIndex: event.yearIndex, day: event.day };
+        }
+        return latest;
+      },
+      undefined,
+    );
+  return {
+    fieldId: field.id,
+    rightsMl,
+    usedMl,
+    remainingMl: Math.max(0, rightsMl - usedMl),
+    wellCapacityLpm: wells.reduce(
+      (total, well) => total + Math.max(0, well.capacityLpm),
+      0,
+    ),
+    ...(last === undefined
+      ? {}
+      : {
+          lastIrrigationDay: last.day,
+          lastIrrigationYearIndex: last.yearIndex,
+        }),
+    windowAdvice: irrigationWindowAdvice(
+      field.cropStand?.cropId,
+      field.cropStand?.stage,
+    ),
+    winterisation: winterisationStatus({
+      ...(field.winterisedYearIndex === undefined
+        ? {}
+        : { winterisedYearIndex: field.winterisedYearIndex }),
+      ...(field.winterisedDay === undefined
+        ? {}
+        : { winterisedDay: field.winterisedDay }),
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    }),
+  };
+}

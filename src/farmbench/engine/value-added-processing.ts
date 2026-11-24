@@ -7,13 +7,20 @@
  */
 import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
-import { matchingWithdrawalActive } from './food-safety.ts';
+import {
+  type FinishedGoodSaleBlock,
+  matchingWithdrawalActive,
+  traceabilityComplete,
+} from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   VALUE_ADDED_CHAIN,
   VALUE_ADDED_PRODUCTION_DUTY_ID,
 } from './lifecycle-chains.ts';
-import type { StructureState } from './state/storage-state.ts';
+import type {
+  InventoryLotState,
+  StructureState,
+} from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
 
@@ -219,12 +226,56 @@ export interface ProcessingBatchState {
   readonly lineId: string;
   readonly outputLotId: string;
   readonly sourceLotId?: string;
+  readonly sourceProductId?: string;
+  /** Latest herd treatment withdrawal inherited from the consumed raw lot. */
+  readonly sourceWithdrawalUntilTick?: number;
+  readonly withdrawalCheckedTick?: number;
   readonly kind: ProcessingLineId;
   readonly producedYearIndex: number;
   readonly producedDay: number;
   readonly shelfLifeDays: number;
   readonly spoiled: boolean;
   readonly processedKg?: number;
+}
+
+/** Latest treatment-withdrawal tick across herds relevant to a raw product. */
+function sourceWithdrawalUntilTick(
+  state: FarmState,
+  productId: string,
+): number | undefined {
+  const anySpecies = productId.startsWith('processed_');
+  let until: number | undefined;
+  for (const herd of state.livestock) {
+    for (const treatment of herd.treatments ?? []) {
+      const end = treatment.startedTick + treatment.withdrawalTicks;
+      if (anySpecies || rawInputProductId(productId) !== undefined) {
+        until = Math.max(until ?? 0, end);
+      }
+    }
+  }
+  return until;
+}
+
+/** Sale gate for a finished good: lineage and inherited withdrawal must be clean. */
+export function finishedGoodSaleGate(
+  state: FarmState,
+  lot: InventoryLotState,
+  clock: SimClock,
+): FinishedGoodSaleBlock {
+  if (!lot.productId.startsWith('processed_')) return null;
+  const batch = state.extendedSystems?.valueAdded?.batches.find(
+    (entry) => entry.outputLotId === lot.id,
+  );
+  if (batch?.sourceLotId === undefined || !traceabilityComplete(lot)) {
+    return 'TRACEABILITY_INCOMPLETE';
+  }
+  if (
+    (batch.sourceWithdrawalUntilTick ?? 0) > clock.ticks ||
+    matchingWithdrawalActive(state.livestock, lot.productId, clock.ticks)
+  ) {
+    return 'WITHDRAWAL_ACTIVE';
+  }
+  return null;
 }
 
 /** Optional farm-level value-added state. */
@@ -372,6 +423,10 @@ export function processValueAddedBatch(
   ) {
     return { ok: false, code: 'WITHDRAWAL_BLOCKED' };
   }
+  const inheritedWithdrawalTick = sourceWithdrawalUntilTick(
+    state,
+    source.productId,
+  );
   const dayKey = `${clock.yearIndex}-${clock.day}`;
   const processedKg =
     valueAdded?.processedDayKey === dayKey
@@ -434,6 +489,11 @@ export function processValueAddedBatch(
     lineId,
     outputLotId,
     sourceLotId: source.id,
+    sourceProductId: source.productId,
+    ...(inheritedWithdrawalTick === undefined
+      ? {}
+      : { sourceWithdrawalUntilTick: inheritedWithdrawalTick }),
+    withdrawalCheckedTick: clock.ticks,
     kind: line.kind,
     producedYearIndex: clock.yearIndex,
     producedDay: clock.day,

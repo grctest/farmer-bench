@@ -6,6 +6,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   applyIrrigateCompletion,
   BURST_PIPE_REPAIR_COST_CENTS,
@@ -306,8 +307,16 @@ describe('frost planting gates', () => {
     const seedRate = pumpkin.planting.seed_rates[0];
     if (seedRate === undefined) throw new Error('missing pumpkin seed rate');
     const seedUnits = seedRate.quantity * field.acres;
+    const state: FarmState = {
+      ...run.state,
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, soil: { ...candidate.soil, temperatureC: 15 } }
+          : candidate,
+      ),
+    };
     const gated = createPlantingWorkOrder(
-      run.state,
+      state,
       {
         field_id: field.id,
         crop_id: 'pumpkin',
@@ -319,7 +328,7 @@ describe('frost planting gates', () => {
     // Gate, not warning: blocked until the override is explicit.
     expect(gated.code).toBe('FROST_RISK');
     const overridden = createPlantingWorkOrder(
-      run.state,
+      state,
       {
         field_id: field.id,
         crop_id: 'pumpkin',

@@ -10,6 +10,7 @@ import {
   revalidateSupplyShockExposure,
   supplyShockPriceMultiplier,
 } from '../../../src/farmbench/engine/supply-shocks.ts';
+import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -142,14 +143,18 @@ describe('v3 cross-file: finance tools are state-derived', () => {
     const { financeToolEntries } = await import(
       '../../../src/farmbench/tools/registry/finance.ts'
     );
-    const state = buildStartingState(catalog);
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      clock: { ...base.clock, day: TAX_FILING_WINDOW_START_DAY },
+    };
     const entry = financeToolEntries.find(
       (candidate) => candidate.tool.name === 'file_tax_return',
     );
     expect(entry).toBeDefined();
     const result = entry!.tool.invoke(state, {
       incomeCents: 20_000_000,
-      deductionsCents: 0,
+      deductionsCents: 20_000,
       expensingLimitCents: 122_000_000,
       assetCostCents: 20_000_000,
     });
@@ -159,6 +164,9 @@ describe('v3 cross-file: finance tools are state-derived', () => {
       stateDerivedTaxPosition(state).taxDueCents,
     );
     expect(data['violations']).toContain('BASIS_NOT_RECORDED');
+    expect(data['violations']).toContain('UNSUPPORTED_DEDUCTIONS');
+    expect(data['unsupportedDeductionsCents']).toBe(20_000);
+    expect(data['unsupportedPenaltyCents']).toBe(5_000);
   });
 });
 

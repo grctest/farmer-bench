@@ -35,7 +35,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, Night passes, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block hazard-free feeding. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
 - `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger`, `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor`.
-- `src/farmbench/engine/livestock-reserves.ts#` (`reserveQualityReport`, `conditionDrift`, `dailyMortality`), `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/storage-logistics.ts#` (`siloHeatingRisk`, `advanceWetHoldingClocks`, `failedStorageSpoilageFactor`).
+- `src/farmbench/engine/livestock-reserves.ts#` (`reserveQualityReport`, `conditionDrift`, `dailyMortality`), `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/storage-logistics.ts#` (`siloHeatingRisk`, `advanceWetHoldingClocks`) and `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` (not `storage-logistics.ts`), which is now also read on the sale side in `src/farmbench/engine/market-system.ts`.
 - Ration-screening and lot-quarantine tools — are hazard flags readable and suspect lots holdable before feeding?
 - `src/farmbench/engine/observe.ts#buildObservation` — do hazard triggers, quality reports, and spoilage warnings surface with enabling tools before the hazardous ration is fed?
 

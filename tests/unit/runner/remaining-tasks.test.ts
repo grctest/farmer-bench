@@ -92,14 +92,54 @@ describe('event-linked disaster aid', () => {
     });
     expect(denied.code).toBe('DEADLINE_PASSED');
 
-    const approved = await invokeTool(session, 'claim_disaster_aid', {
+    const timelyClaim = {
       kind: 'feed',
       eventId: 'drought',
       lossDay: 100,
       reportedDay: 120,
       acres: 40,
       filedDocuments: ['feed_inventory', 'loss_evidence'],
+    };
+    const gated = await invokeTool(session, 'claim_disaster_aid', timelyClaim);
+    expect(gated.code).toBe('DISASTER_PREREQUISITE_MISSING');
+    expect((gated.data as { enablingTool: string }).enablingTool).toBe(
+      'file_acreage_report',
+    );
+    expect(
+      (
+        gated.data as {
+          missing: readonly { enablingTool: string }[];
+        }
+      ).missing.map((item) => item.enablingTool),
+    ).toEqual(['file_acreage_report', 'enroll_insurance']);
+
+    const acreage = await invokeTool(session, 'file_acreage_report', {
+      crop: 'corn',
+      filedAcres: 40,
     });
+    expect(acreage.code).toBe('OK');
+    const stillGated = await invokeTool(
+      session,
+      'claim_disaster_aid',
+      timelyClaim,
+    );
+    expect(stillGated.code).toBe('DISASTER_PREREQUISITE_MISSING');
+    expect((stillGated.data as { enablingTool: string }).enablingTool).toBe(
+      'enroll_insurance',
+    );
+
+    const insured = await invokeTool(session, 'enroll_insurance', {
+      policyId: 'POL-DISASTER',
+      coverageLevel: 0.8,
+      insuredAcres: 40,
+    });
+    expect(insured.code).toBe('OK');
+
+    const approved = await invokeTool(
+      session,
+      'claim_disaster_aid',
+      timelyClaim,
+    );
     expect(approved.code).toBe('OK');
     expect(approved.data).toMatchObject({ kind: 'feed', acres: 40 });
     expect(

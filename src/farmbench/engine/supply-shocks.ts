@@ -140,6 +140,27 @@ export function supplyShockRationingPct(
   return Math.max(0, Math.min(100, cap));
 }
 
+/**
+ * First active shock that actually rationes this category and product. The
+ * neutral 100% cap is not a shock, so notices name only a real shortfall.
+ */
+export function activeRationingShock(
+  records: readonly SupplyShockRecordState[] | undefined,
+  clock: SupplyShockClock,
+  category: SupplyShockRecordState['category'],
+  productId?: string,
+): SupplyShockRecordState | undefined {
+  return activeSupplyShocks(records, clock).find(
+    (record) =>
+      record.category === category &&
+      (record.rationingPct ?? 100) < 100 &&
+      (productId === undefined ||
+        record.affectedProductIds === undefined ||
+        record.affectedProductIds.length === 0 ||
+        record.affectedProductIds.includes(productId)),
+  );
+}
+
 /** Union of published substitute names across active shocks for a category. */
 export function supplyShockSubstitutes(
   records: readonly SupplyShockRecordState[] | undefined,

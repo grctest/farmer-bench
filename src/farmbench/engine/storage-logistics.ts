@@ -609,6 +609,26 @@ export function binMixingSpoilageShare(spreadPct: number): number {
   return Math.min(0.25, (spreadPct - BIN_MOISTURE_SPREAD_LIMIT_PCT) * 0.04);
 }
 
+/** Extra bin loss from a co-located moisture spread, in the lot's own unit. */
+export function binMixingSpoilageLoss(
+  quantity: number,
+  mixingShare: number,
+  prepMultiplier: number = 1,
+): number {
+  if (!Number.isFinite(quantity) || quantity < 0) {
+    throw new RangeError('bin quantity must be finite and non-negative');
+  }
+  if (!Number.isFinite(mixingShare) || mixingShare < 0 || mixingShare > 0.25) {
+    throw new RangeError('mixing spoilage share must be between 0 and 0.25');
+  }
+  assertPrepMultiplier(prepMultiplier, 'prep multiplier');
+  const extra = Math.round(quantity * mixingShare * prepMultiplier);
+  if (!Number.isSafeInteger(extra)) {
+    throw new RangeError('mixing spoilage exceeds the safe integer range');
+  }
+  return extra;
+}
+
 export function binSpoilageLossBu(
   quantity: number,
   days: number,
@@ -616,18 +636,50 @@ export function binSpoilageLossBu(
   prepMultiplier: number = 1,
   mixingShare: number = 0,
 ): number {
-  if (!Number.isFinite(mixingShare) || mixingShare < 0 || mixingShare > 0.25) {
-    throw new RangeError('mixing spoilage share must be between 0 and 0.25');
-  }
   const baseline = grainQualityDecayBu(
     quantity,
     days,
     ratePerDay,
     prepMultiplier,
   );
-  const extra = Math.round(quantity * mixingShare * prepMultiplier);
-  if (!Number.isSafeInteger(extra)) {
-    throw new RangeError('mixing spoilage exceeds the safe integer range');
+  return Math.min(
+    quantity,
+    baseline + binMixingSpoilageLoss(quantity, mixingShare, prepMultiplier),
+  );
+}
+
+/** Moisture spread between a lot and the residents of its bin. */
+export function binMixingSpreadPct(
+  lot: { readonly moisturePct?: number | null },
+  residentMoisturesPct: readonly (number | null | undefined)[],
+): number {
+  return binMixingDecision(lot.moisturePct, residentMoisturesPct).spreadPct;
+}
+
+/**
+ * Bin spoilage loss expressed in the lot's own unit. Root weight units convert
+ * to hundredweight for the shared decay/mixing math and back, so cwt/t/short_ton
+ * lots shrink in their own unit instead of being skipped as non-bushel lots.
+ */
+export function binSpoilageLossByUnit(
+  quantity: number,
+  unit: string,
+  days: number,
+  ratePerDay: number,
+  prepMultiplier: number = 1,
+  mixingShare: number = 0,
+): number {
+  const cwtQuantity = rootQuantityCwt(quantity, unit);
+  const lossCwt = binSpoilageLossBu(
+    cwtQuantity,
+    days,
+    ratePerDay,
+    prepMultiplier,
+    mixingShare,
+  );
+  const loss = rootQuantityFromCwt(lossCwt, unit);
+  if (!Number.isFinite(loss) || loss < 0 || loss > quantity + 1e-9) {
+    throw new RangeError('bin spoilage loss exceeds the lot quantity');
   }
-  return Math.min(quantity, baseline + extra);
+  return Math.min(quantity, loss);
 }

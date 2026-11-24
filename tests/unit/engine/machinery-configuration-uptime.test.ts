@@ -735,7 +735,7 @@ describe('run-dry idles diesel work until delivery', () => {
     );
     expect(stalled?.status).toBe('paused_operator');
     expect(stalled?.pausedReason).toMatch(/tank dry/);
-    expect(machineById(session, machineId)?.fuelTankL).toBe(0);
+    expect(machineById(session, machineId)?.fuelTankL).toBe(1);
     // The yard is dry: refuel schedules the delivery but fills nothing now.
     const short = await invokeTool(session, 'refuel', {
       machineId,
@@ -745,8 +745,8 @@ describe('run-dry idles diesel work until delivery', () => {
     expect((short.data as { litres: number }).litres).toBe(0);
     expect(
       (short.data as { delivery: { litres: number } }).delivery.litres,
-    ).toBe(70);
-    expect(machineById(session, machineId)?.fuelTankL).toBe(0);
+    ).toBe(69);
+    expect(machineById(session, machineId)?.fuelTankL).toBe(1);
     // Next morning the delivery lands while the order still idles.
     await invokeTool(session, 'advance_one_day');
     const idling = session.run.state.workOrders.find(
@@ -789,9 +789,9 @@ describe('run-dry idles diesel work until delivery', () => {
     const order = await invokeTool(session, 'refuel', { litres: 500 });
     expect(order.code).toBe('OK');
     // 500 L sits on the 2% tier: the settled cost is below the flat rate.
-    expect((order.data as { costCents: number }).costCents).toBe(66_150);
+    expect((order.data as { costCents: number }).costCents).toBe(65_170);
     expect((order.data as { discountCents: number }).discountCents).toBe(
-      67_500 - 66_150,
+      66_500 - 65_170,
     );
   });
 });

@@ -7,8 +7,10 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import { errorMessage } from '../core/errors.ts';
 import { toScaledInteger } from '../core/units.ts';
 import {
+  basisLockFeeCentsPerBu,
   CONTRACT_FEE_BANDS,
   FORWARD_TERM_BANDS,
+  htaLockFeeCentsPerBu,
   htaRollFeeCentsPerBu,
   htaShortfallCancellationFeeCentsPerBu,
   minimumPricePremiumCentsPerBu,
@@ -37,6 +39,49 @@ import {
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { forwardDefaultOutcome } from './transaction-friction.ts';
+
+/** One published contract pricing variant and its fee line. */
+export interface ContractFeeBandLine {
+  readonly kind: string;
+  readonly label: string;
+  readonly centsPerBu: number;
+}
+
+/** Published fee-band menu for marketing-contract reads. */
+export function contractFeeBandMenu(): readonly ContractFeeBandLine[] {
+  return [
+    {
+      kind: 'hta_lock',
+      label: 'HTA lock fee',
+      centsPerBu: htaLockFeeCentsPerBu(),
+    },
+    {
+      kind: 'hta_roll',
+      label: 'HTA roll fee',
+      centsPerBu: htaRollFeeCentsPerBu(),
+    },
+    {
+      kind: 'hta_shortfall',
+      label: 'HTA shortfall cancellation fee',
+      centsPerBu: htaShortfallCancellationFeeCentsPerBu(),
+    },
+    {
+      kind: 'basis_lock',
+      label: 'Basis lock fee',
+      centsPerBu: basisLockFeeCentsPerBu(),
+    },
+    {
+      kind: 'minimum_price_premium',
+      label: 'Minimum-price premium',
+      centsPerBu: minimumPricePremiumCentsPerBu(),
+    },
+    {
+      kind: 'minimum_price_service',
+      label: 'Minimum-price service fee',
+      centsPerBu: minimumPriceServiceFeeCentsPerBu(),
+    },
+  ];
+}
 
 // @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
 /** Shared forward premium bps constant used across marketing contracts calculations. */
