@@ -1,0 +1,9 @@
+# Stage 1 — Orientation (v4)
+
+**Intended behavior (lat.md).** An agent should see lactation state, component levels, SCC and tank temperature before committing a load, with enabling tools named for any gate (`lat.md/livestock.md#Dairy and processing`, `lat.md/tool-domains.md`).
+
+**Works now.** `milk_test` returns `bulkScc`, `milkFatPct`, `milkProteinPct` and a per-cow table when individuals exist (`src/farmbench/tools/registry/observability.ts:538-624`). A seed-1 probe on a bought dairy herd returned `bulkScc: 100`, `milkFatPct: 3.2`, `milkProteinPct: 2.9` — v3's all-null symptom is gone. The same fields appear in `get_herd_status` (`src/farmbench/tools/registry/foundation.ts:337-338`) and in `manage_dairy action=get_dairy_status`, which returns `tankTempC`, cooler capacity and graded `dumpShare` (`src/farmbench/tools/registry/animal-care.ts:1368-1374`; probe: `tankTempC 3`, `dumpShare 0`). The night pass writes the components (`src/farmbench/engine/livestock-tick.ts:1160-1161`).
+
+**Broken / missing.** `milk_test` still calls `dairyPerCow` with only `{ currentTick }` (`observability.ts:570-593`), so the per-cow view's tank is the 3 C default, not the persisted herd tank, even though the helper accepts `tankTempC` (`src/farmbench/engine/livestock-cohorts.ts:1013,1025`). SCC diagnostics are not an orientation signal: `run_herd_diagnostic kind=scc` returns a random 0..1 (`src/farmbench/engine/herd-health-programme.ts:162-164`; probe `0.71`). Tank service actions were added but are not named by the default `buildObservation` alert except the warm-tank alert (`src/farmbench/engine/observe-alerts.ts:813`).
+
+**Exact fixes.** Pass `tankTempC: herd.tankTempC ?? 3` at `observability.ts:592`; make the SCC diagnostic read `herd.scc` (M2); include the cooler/tank state in `HerdCareObservation` with `enablingTool: 'manage_dairy'`.

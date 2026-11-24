@@ -1,0 +1,5 @@
+# Stage 7 — Profit (v4)
+
+**Works.** A managed grow-out reaches market weight and settles real cash through live and processing paths; processor capacity and withdrawal are enforced. The published reference flags are verified bidirectionally: `docs/reference/scripted-year-baseline.json` records seed 1 at −478,835¢ (`profitable:false`) and seeds 2–3 at +945,707¢ / +1,469,650¢ (`profitable:true`) — 2/3 profitable; `scripts/check-reference-year.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS:13` = 1 sets only the published-flag threshold, and `:40-49` fails closed when a published flag disagrees with recomputed profit. (SP-5 is PARTIAL).
+
+**Limit.** The v3 pig-only −5,729,399¢ figure was not re-probed; a pig-specific payback figure is not asserted. The cured-good sale price (SP-18, PARTIAL) remains uncalibrated, so expected processed-pork margins are not trustworthy, though booking no longer mints value (`value-added-processing.ts:417-424`). If persona-pure profit matters, publish a pig/cured reference band and check it alongside the bidirectional whole-farm flag verification.

@@ -1,0 +1,7 @@
+# Stage 7 — Profit (v4)
+
+**PARTIAL at benchmark level (WP-06 downgraded; source/artifact-verified, runtime not re-probed).** `docs/reference/scripted-year-baseline.json:16-44` records seed 1 at −478,835¢ (`profitable:false`, UNPROFITABLE) and seeds 2–3 at +945,707¢ / +1,469,650¢ (`profitable:true`) — 2/3 profitable. `scripts/check-reference-year.ts:13,40-55` keeps `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` only as the threshold for the published flag and fails closed **both ways** when a published flag disagrees with recomputed profit; an honestly flagged unprofitable seed 1 is allowed. `lat.md/validity-evidence.md` now records seed 1 unprofitable and seeds 2–3 profitable with bidirectional flag checks. What is fixed is honest publication, not universal profitability: seed 1 remains unprofitable and no welfare-specific band exists.
+
+**Caveat.** The baseline is the whole-farm scripted driver (custom-work income included), not a welfare-premium-specific band. The attainable premium ceiling (component maxima sum to 95, ~1.069 multiplier) is unchanged, so welfare discipline is rewarded at the margin but a premium-only strategy still has no published 365-day profit band — and the benchmark's fixed seed 1 is unprofitable.
+
+**Verdict.** Welfare mechanics are no longer cosmetic: housing bands and premium constants are wired; the remaining economic question is whether care-ledger feed/water and transport parity (WP-02/WP-03) are closed. Source/artifact-verified, runtime not re-probed.

@@ -1,0 +1,5 @@
+# Stage 6 — Sale and processing (v4)
+
+**Works.** `sell_product('pork')` settles at the catalog price; `send_to_processing` enforces `processorDeliverySlots`/`DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD` with a usage ledger and pays weight × dressing × catalog price × headcount with welfare/transport multipliers (`src/farmbench/tools/registry/markets.ts`, F7/F8 FIXED). Withdrawal/quarantine/sale gates apply on both paths. Curing is reachable: `process_livestock` mints a pork lot and `process_value_added_batch` converts it to `processed_curing` which `sell_product` accepts (SP-3/4 FIXED). `get_processor_queue` is registered (`markets.ts:1237`).
+
+**Still-open (PARTIAL).** Cured *sale* price is a provisional 3000¢/kg register (`src/farmbench/engine/value-added-processing.ts:126`, SP-18), but batch book value is now source value plus posted cost with `NO_PROVENANCE` gating (`:417-424`), so processing cannot mint value at booking. Auction book value is herd-value based, not market-priced (`src/farmbench/tools/livestock/registry-livestock-depth.ts:104,115,254`, SP-13). Source-verified, runtime not re-probed.

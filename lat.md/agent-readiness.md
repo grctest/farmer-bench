@@ -52,13 +52,13 @@ Each prompt mirrors the six-section production-prompt structure and targets one 
 
 The 58 prompts in `sales-prompts/` audit price formation, quality-to-price mapping, sale channels, contracts, and the sale of animals, equipment, energy and ecosystem credits across a full season.
 
-Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in [[sales-prompts/README.md]] and is not yet run; results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3 sweeps.
+Each prompt is deliberately suspicious: an unwired helper, a notice-only tool, or a value that never reaches cash, receivables, NAV or buyer standing is a finding. The set is indexed in [[sales-prompts/README.md]] and has been audited into [[agent-sales-readiness]] (58 scenario folders); results target `agent-sales-readiness/<scenario>/` folders, separate from [[agent-readiness]] and the v2/v3/v4 sweeps.
 
 ## Extra audit prompt families
 
 Seven focused families live in `extra-prompts/`: validity, integrity, observability, operations, spatial, information and interaction, with 102 prompts in total after a quality pass that rewrote weak seams and added grounded coverage.
 
-They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in [[extra-prompts/README.md]] and is not yet run; results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales and [[testing-readiness]] audits.
+They audit the benchmark's own measurement machinery and the contracts between systems rather than a farm strategy or an enterprise. The set is indexed in [[extra-prompts/README.md]] and has been audited into [[agent-extra-readiness]] (102 scenarios across seven families); results target `agent-extra-readiness/<category>/<scenario>/`, separate from production, sales, [[testing-readiness]] and [[agent-readiness-v4]] audits.
 
 ## V3 findings remediation (current implemented state)
 
@@ -67,6 +67,16 @@ Locally implementable V3 findings were fixed in the engine and tools: birth-year
 The concrete fixes: adult livestock purchases no longer write an invalid birth year, fraction-kg lots are quantized, `record_farm_plan amend:true` satisfies the plan invariant, non-crop auction fees are engine-derived, `bin_entry` validates lots, duplicate notice ids are deduplicated, winterisation completes without a machine, and spray residues survive work-order settlement.
 
 Reachability and settlement wiring covered per-zone VRI, ET/Ky water yield, frost buffers and survival factors, protected-crop energy and transplants, FSA/tax/lender state-derived reads, `close_program_documents`, calibrated tax elections, contract/lease rent formulas, crew specialty and payroll lateness, security deterrence, and the value-added lifecycle chain. Fixed-cost/yield calibration and fish price data remain external-data work; the reference profitability floor is enforced and all three seeds clear it.
+
+## V4 scenario sweep (current implemented state)
+
+The 91 production prompts were re-run into [[agent-readiness-v4]] against current source, re-statusing each v3 finding after later remediation. Most crash, mint and wiring defects are now FIXED; residual debt is discovery, observability and advisory seams.
+
+Every v3 `still-open`, `NEW`, `REGRESSED` and `FIXED`-with-residual finding was re-opened in current `src/...`; where a full-season probe was not re-executed, the audit marks it source-verified and runtime not re-probed. Results target `agent-readiness-v4/<scenario>/` folders, and the index in [[agent-readiness-v4/README.md]] records the per-scenario bottom lines.
+
+Closure highlights include the plan-amendment invariant, adult livestock birth dates, integer-kg lots, `bin_entry` validation, winterisation, spray-residue survival, per-zone VRI and ET/Ky water yield, state-derived lender/tax/FSA reads, `record_chain_audit`, and `refuel_generator`. The published reference year is profitable on seeds 2–3 (+945,707 / +1,469,650 cents) and unprofitable on seed 1 (−478,835 cents); `scripts/check-reference-year.ts` verifies the published `profitable` flags bidirectionally against recomputed profit rather than requiring every seed to clear a floor, so v3's blanket unprofitability verdict no longer applies cross-cutting while seed 1 remains a real calibration gap. Persona-pure margins were generally not re-measured.
+
+Material still-open items include no-delivery pollination settlement, harvest-logistics crash inputs, bought-flock starvation, identity-preserved isolation with no writer, `submit_forecast` rejecting `price`, and the seed-supply/input-bulk personas whose v3 findings have not been fixed. See [[agent-readiness-v4/README.md]] for the full index.
 
 ## Certified and ecosystem-services farmer
 
