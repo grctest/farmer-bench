@@ -165,7 +165,7 @@ import {
   powerExportQuoteCents,
 } from './power-system.ts';
 import { predationAlerts } from './predation.ts';
-import { visibleProfitOpportunities } from './profit-opportunities.ts';
+import { visibleValidatedProfitOpportunities } from './profit-opportunities.ts';
 import {
   zoneBriefingAlerts,
   zoneWorkOrderSlice,
@@ -2241,7 +2241,7 @@ export function buildObservationTail(
       isTruckMachine(machine, clock.yearIndex, clock.day),
     ).length,
   };
-  const visibleOpportunities = visibleProfitOpportunities(state);
+  const visibleOpportunities = visibleValidatedProfitOpportunities(state);
   const salesView = buildSalesObservationSlices(state);
   const storageView = grainStorageView(state);
   const ponds =

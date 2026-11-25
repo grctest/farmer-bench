@@ -152,3 +152,44 @@ export function uniqueNoticeId(
 ): string {
   return uniqueId(base, notices);
 }
+
+/** Allocates the lowest unused canonical `PREFIX-###` id against a record list. */
+export function uniquePrefixedId(
+  prefix: string,
+  taken: readonly { readonly id: string }[],
+): string {
+  const used = new Set(taken.map((entry) => entry.id));
+  let sequence = 1;
+  while (used.has(`${prefix}-${String(sequence).padStart(3, '0')}`)) {
+    sequence += 1;
+  }
+  return `${prefix}-${String(sequence).padStart(3, '0')}`;
+}
+
+/** Canonical unique id for a delegation record. */
+export function uniqueDelegationId(
+  taken: readonly { readonly id: string }[],
+): string {
+  return uniquePrefixedId('DELEG', taken);
+}
+
+/** Canonical unique id for a planned hive move. */
+export function uniqueHiveMoveId(
+  taken: readonly { readonly id: string }[],
+): string {
+  return uniquePrefixedId('HIVE', taken);
+}
+
+/** Canonical unique id for a beneficial-release record. */
+export function uniqueBeneficialReleaseId(
+  taken: readonly { readonly id: string }[],
+): string {
+  return uniquePrefixedId('BEN', taken);
+}
+
+/** Canonical unique id for an embryo-transfer record. */
+export function uniqueEmbryoTransferId(
+  taken: readonly { readonly id: string }[],
+): string {
+  return uniquePrefixedId('ET', taken);
+}

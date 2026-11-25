@@ -169,6 +169,9 @@ export function createStandardSystems(
       ...(options.grainHandling === undefined
         ? {}
         : { grainHandling: options.grainHandling }),
+      ...(options.equipment === undefined
+        ? {}
+        : { equipment: options.equipment }),
     }),
   );
   systems.push(

@@ -1,0 +1,94 @@
+# Prompt: The grain-dryer operator (FarmBench individual-entity audit)
+
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `grain_dryer` fixed asset ("Grain dryer")**. This is not a whole-farm season, a grain-marketing persona, a bin-management study, or a generic moisture policy. The question is whether this **one dryer** is simulated end to end: its `DryerState`, the provisional 500 bu/h capacity and 0.02 gal/bu/point fuel figure against the calibrated 0.018–0.022 band, the batch planning that converts wet bushels and points removed into hours, fuel and cents, the safe-storage and aeration-equilibrium moisture it must hit, the `grain_dryer_controller` automation asset, heat damage only above 60 °C, the commercial-drying alternative and its fee, how dryer fuel reaches the ledger, what happens when fuel runs out or a batch overheats, its resale and NAV, and whether a second drying season is repeatable and profitable. Everything about this dryer that a benchmark farmer would need to reason about is in scope; everything that is not the dryer is out of scope except where it directly depends on it.
+
+## 1. Read the design docs first, and only these
+
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+
+Focus especially on:
+
+- `lat.md/drying.md` — dryer state, capacity, fuel per point, batch hours/gallons/cost, safe moisture, aeration equilibrium, heat damage and Mycotoxin risk.
+- `lat.md/storage-logistics.md` — wet holding clocks, bin entry, mixing spread and spoilage before and after drying.
+- `lat.md/crop-quality.md` — grade after drying and grade after storage, and how moisture reaches the sale price.
+- `lat.md/finance.md`, `lat.md/events-markets.md` — dryer fuel and commercial drying fees, ledger posting, market moisture discounts and buyer gates.
+- `lat.md/machinery-labor.md`, `lat.md/scheduler.md` — dryer capacity as a work order, operator hours and automation assets.
+- `lat.md/weather.md` — ambient temperature and humidity that change drying difficulty and equilibrium moisture.
+- `lat.md/infrastructure.md` — the dryer as a fixed asset, condition, storm damage and resale.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed drying tools, schemas, fallbacks and work-order variants.
+
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete wet-harvest-to-safe-storage drying year with one dryer is supposed to be able to do.
+
+## 2. Adopt the persona
+
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of conditioning grain profitably with one dryer. Choose and record a fixed seed, ruleset, opening scenario and horizon; do not assume seed 1 profitability or generic reference profitability proves this entity works. The agent receives wet lots at harvest, starts a wet-holding clock, plans a batch against a provisional 500 bu/h capacity and 0.02 gal/bu/point fuel rate, checks the calibration band of 0.018–0.022, computes `dryingCostCents`, `dryerBatchHours` and `dryerBatchFuelGallons`, holds below 60 °C to avoid heat damage, dries to `safeStorageMoisture` and aeration equilibrium, posts the fuel to the ledger, compares against `commercialDryingFeeCents`, and sells at the grade earned. It does not run a dairy, a greenhouse or a processing line except where drying directly feeds a bin or a buyer.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, sales or environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a 500 bu/h batch or a fuel-band calibration falling outside the 365-day horizon, but it cannot prove that a dispatcher path succeeds.
+
+## 3. Trace the entire end-to-end operational loop for the grain dryer
+
+Classify a stage as **fully functional** only when all applicable gates pass:
+
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines and opportunities disclose state, prerequisites and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes dryer profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field or notice without a live caller is not an implemented loop.
+
+Walk every one of these dryer-specific stages and decide whether the described reality is actually present, reachable and consequential:
+
+1. **Identity, catalog and acquisition.** The dryer is a fixed asset whose `DryerState` carries `capacityBuPerHour` and `fuelLitresPerBu`; the provisional values are 500 bu/h and 0.02 gal/bu/point, with a calibrated band of 0.018–0.022. Verify the asset resolves to one stable ID, that the `grain_dryer_controller` automation asset is a distinct, reachable automation option rather than a shadow registration, and that acquisition or build debits cash and owner hours once. Check that the provisional versus calibrated distinction is visible to the agent and that a caller cannot set capacity or fuel to an arbitrary favourable value.
+
+2. **Capability and compatibility.** The dryer accepts wet grain lots, not roots or livestock products, and must hand dried grain back to a bin or a buyer. Verify the dryer gate only accepts lots with a moisture above `safeStorageMoisture`, that it refuses an already-dry lot or a different crop type with a specific code, and that `storageCapacityAvailable` and `binEntryAllowed` gate the destination. Check that the `grain_dryer_controller` can only automate a batch the state actually supports and that `tools/registry/storage.ts#storageToolEntries` exposes compatible storage handoff.
+
+3. **Best and worst conditions.** Best drying is a moderate ambient temperature and humidity, a clean lot within the mixing spread, and a slow heat application below 60 °C to the safe moisture band; worst is a wet, warm lot held too long before drying, an overheated batch, or damp humid weather that raises equilibrium moisture. Verify `estimateDrying`, `safeStorageMoisture`, `aerationEquilibriumMoisturePct` and `heatDamageShare` consume real weather and lot state, that `advanceWetHoldingClocks` punishes delay, and that `buildObservation` publishes incoming moisture, ambient conditions and the next enabling batch tool before the lot spoils.
+
+4. **Settings and calibration.** The provisional 0.02 gal/bu/point and 500 bu/h must be checked against the calibrated 0.018–0.022 band. Verify a calibration action or documented calibrated value is reachable and that `estimateDrying`/`dryerBatchFuelGallons` use the calibrated `fuelLitresPerBu` rather than a callers' label. Check that the temperature setting governs `heatDamageShare` so damage appears only above 60 °C, that the settings are observable, and that an out-of-band setting fails safely rather than silently improving economics.
+
+5. **Operation and capacity.** A batch must turn wet bushels and points removed into integer hours, gallons and cents without minting grain. Verify `planDryerBatch`, `dryerBatchHours`, `dryerBatchFuelGallons` and `dryingCostCents` agree arithmetically with capacity and fuel per point, that the 500 bu/h ceiling throttles throughput, and that `grain_dryer_controller` automation runs the same math. Check work-order binding for operator hours and fuel inventory, idempotency of a batch completion, and that an interrupted batch rolls back moisture and fuel honestly.
+
+6. **Wear, service and breakdown.** The dryer wears with running hours and can fail mid-batch. Verify a condition and hazard path applies to dryer operation, that a failed dryer removes drying capacity and leaves the wet lot on its holding clock, and that `buildObservation` alerts before a failure. Check that service and burner/parts replacement are reachable work orders with cost and time and that a broken dryer cannot continue to claim dried grain.
+
+7. **Repair and parts.** Restore a failed dryer through a real repair. Verify `tools/registry/machinery-repair.ts#repairStructureToolEntries` (or the machine-repair equivalent) exposes the dryer with a matching schema, that repair restores condition and clears the fault for a real price and delay, and that parts and labour post to the ledger once. Check the availability predicate and that a second repair claim in the same tick cannot mint condition or erase a fault twice.
+
+8. **Winter, cold and storm exposure.** Cold and storms change drying and damage the asset. Verify ambient temperature and humidity reach `aerationEquilibriumMoisturePct` and `estimateDrying`, that `applyStructureWeatherDamage` and `protectAssetsFromFlood` reach the dryer and its site through live callers, and that a freeze or storm is observable with a recoverable path. Check that a winter batch is not silently assumed to behave like a summer batch and that an exposed, unprotected dryer loses condition or functionality.
+
+9. **Interaction with crops, livestock and storage.** The dryer's output is the lot's final moisture and grade. Verify the dried lot's moisture is persisted from `estimateDrying`, that `advanceStoredCropQuality` and `grainGradeAfterStorageDays` then govern its stored grade, and that `mycotoxinRiskIndex` at or above 50 pushes a badly handled lot toward sample grade even after drying. Check that drying is dry-matter conserving apart from stated shrink, that heat damage above 60 °C persists onto the lot and its sale price, and that the same bushels cannot be both fed to livestock and sold as graded grain.
+
+10. **Resale, auction and NAV.** The dryer is a fixed asset whose resale must follow condition. Verify `resaleValueAtCondition` and `auctionRealisedGrossCents` are live callers of a sell/disposal action, that the price comes from source truth rather than a caller label, and that cash and NAV post once. Check that a worn or failed dryer is worth less than a maintained one, that disposal removes the asset and the `grain_dryer_controller` together, and that `scoreFarmRun` counts the dryer and any outstanding fuel liability correctly.
+
+11. **Failure modes and recovery.** The distinct failures are fuel running out mid-batch, an overheat above 60 °C, an out-of-band calibration, a full destination bin, a broken burner, and a double claim on one batch. Verify each has a specific non-destructive rejection code and a recovery path: refuel, cool, recalibrate, move grain, repair. Check `assertStateInvariants` conserves bushels and moisture, prevents a rejected batch from posting fuel or grade twice, and keeps the wet-holding clock consistent across the tick.
+
+12. **Profit, invariants and repeatability.** Reconcile a fixed-seed 365-day year through dryer acquisition or hire, fuel at the calibrated band, operator hours, service and repair, shrink and heat damage, wet-holding spoilage, and the alternative `commercialDryingFeeCents`, against the grade premium earned at sale. Repeat a second season to prove calibration, condition, weather and storage memory are durable, and prove guard paths fail safely (full bin, no fuel, overheat, broken dryer). Use `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants` to confirm the dryer, its batches and its fuel ledger entries survive the next tick and the year boundary. Do not infer dryer profitability from the scripted reference or from one seed; report technical support and economic viability separately.
+
+## 4. Verify reality against intent in the codebase
+
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick.
+
+Specifically verify:
+
+- `engine/drying.ts#estimateDrying`, `engine/drying.ts#safeStorageMoisture`, `engine/drying.ts#aerationEquilibriumMoisturePct` — that the 500 bu/h provisional capacity, the safe-moisture target and ambient equilibrium are consumed by live batch planning rather than documented only.
+- `engine/drying.ts#heatDamageShare`, `engine/drying.ts#mycotoxinRiskIndex`, `engine/drying.ts#binEntryAllowed` — that heat damage appears only above 60 °C, the sample-grade mycotoxin threshold is live, and bin entry refuses an unsafe lot.
+- `engine/storage-logistics.ts#advanceWetHoldingClocks`, `engine/storage-logistics.ts#storageCapacityAvailable`, `engine/storage-logistics.ts#binPrepSpoilageMultiplier` — that wet grain ages, capacity gates the dried destination, and prep state survives drying.
+- `engine/crop-quality.ts#advanceStoredCropQuality`, `engine/crop-quality.ts#grainGradeAfterStorageDays` — that the dried lot's persisted moisture and days set its grade and therefore its sale price.
+- `tools/registry/storage.ts#storageToolEntries`, `tools/registry/machinery-repair.ts#repairStructureToolEntries` — that drying, storage handoff and dryer repair are exposed with correct provider-visible schemas.
+- `engine/machinery.ts#resaleValueAtCondition`, `engine/machinery.ts#auctionRealisedGrossCents` — that dryer resale/auction pay condition-driven truth once and remove the asset from inventory.
+- `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/infrastructure-assets.ts#protectAssetsFromFlood` — that storm/flood damage and protection reach the dryer site through live callers.
+- `engine/scenario.ts#STRUCTURES`, `engine/state/storage-state.ts#StructureState` — that the dryer and its controller automation have distinct, persisted state rather than a catalog-only description.
+- `engine/observe.ts#buildObservation`, `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` — that the dryer, its batches, its fuel ledger entries and its receivable survive the next tick and the year boundary.
+
+## 5. Scope guardrails
+
+Keep scope focused on the grain dryer and the systems that make it work. Do not audit crop breeding, cattle nutrition, root-cellar cure, greenhouse climate or a processing line except where drying directly depends on them (a wet lot, a bin, a buyer). Hired labour and contractors are capacity inputs here, not management simulations. The provisional versus calibrated fuel figure, the 60 °C heat-damage threshold and the dry-matter-conserving assumption must be proved as live mechanics, not accepted as documentation. Do not treat the farmer's home life, family or succession as in scope. If a dryer or automation helper is documented but advisory-only or unwired, finding and documenting that gap is the point of the audit, not a failure of the prompt.
+
+## 6. Deliverables
+
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `entity-readiness/equipment/grain-dryer/` in the project root, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.

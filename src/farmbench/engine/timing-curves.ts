@@ -1,5 +1,6 @@
 /** Models planting-timing and weather-damage response curves for field crops. */
 import { RMA_CROP_PROFILES } from './calibrated-finance.ts';
+import { remainingSeasonGddForDay } from './varieties.ts';
 
 export type TimingCropId =
   | 'corn'
@@ -615,6 +616,25 @@ export function replantFeasible(input: {
   }
   const margin = Math.max(0, input.safetyMarginPct ?? 0.95);
   return input.remainingSeasonGdd >= input.cropGddToMaturity * margin;
+}
+
+/**
+ * Replant feasibility from the current crop-year day, using the one canonical
+ * remaining-GDD formula shared with variety advice. Callers must not supply a
+ * different per-day multiplier.
+ */
+export function replantFeasibleForDay(
+  day: number,
+  cropGddToMaturity: number,
+  safetyMarginPct?: number,
+): boolean {
+  return replantFeasible({
+    remainingSeasonGdd: remainingSeasonGddForDay(day),
+    cropGddToMaturity,
+    ...(safetyMarginPct === undefined
+      ? {}
+      : { safetyMarginPct }),
+  });
 }
 
 /** Structured replant economics exchanged between timing curves callers. */

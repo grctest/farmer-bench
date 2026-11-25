@@ -94,6 +94,10 @@ export interface SprayerHygieneState {
   readonly notices: readonly PollinatorNoticeRecord[];
   readonly storage: readonly PesticideStorageRecord[];
   readonly contaminationByField: Readonly<Record<string, number>>;
+  /** Per-machine debits: machineId -> fieldId -> efficacy debit. */
+  readonly contaminationByMachine?: Readonly<
+    Record<string, Readonly<Record<string, number>>>
+  >;
 }
 
 /** Augmentation: hygiene state is optional and canonically omitted. */
@@ -244,36 +248,92 @@ export function recordContamination(
   fieldId: string,
   clock: SimClock,
   seed: string,
+  machineId?: string,
 ): FarmState {
   const current = hygieneFor(state);
   if (current === undefined) return state;
+  const coordinate = `contamination:${machineId ?? 'unassigned'}:${fieldId}`;
   const hit = bernoulli(
     0.45,
     seed,
     'spray.hygiene',
     clock.day,
-    `contamination:${fieldId}`,
+    coordinate,
     0,
   );
   if (!hit) return state;
   const factor =
-    0.06 +
-    uniform(seed, 'spray.hygiene', clock.day, `contamination:${fieldId}`, 1) *
-      0.08;
-  const next = Math.min(
+    0.06 + uniform(seed, 'spray.hygiene', clock.day, coordinate, 1) * 0.08;
+  const byMachine = current.contaminationByMachine ?? {};
+  const machineFields = machineId === undefined ? {} : (byMachine[machineId] ?? {});
+  const machineDebit = Math.min(
+    CONTAMINATION_EFFICACY_CAP,
+    (machineFields[fieldId] ?? 0) + factor,
+  );
+  const nextMachineMap =
+    machineId === undefined
+      ? byMachine
+      : { ...byMachine, [machineId]: { ...machineFields, [fieldId]: machineDebit } };
+  const fieldDebit = Math.min(
     CONTAMINATION_EFFICACY_CAP,
     (current.contaminationByField[fieldId] ?? 0) + factor,
   );
   return withHygiene(state, {
     ...current,
-    contaminationByField: { ...current.contaminationByField, [fieldId]: next },
+    contaminationByField: {
+      ...current.contaminationByField,
+      [fieldId]: fieldDebit,
+    },
+    contaminationByMachine: nextMachineMap,
   });
 }
 
-/** Returns the bounded efficacy debit from a recorded contamination event. */
-export function contaminationFactor(state: FarmState, fieldId: string): number {
-  const value = hygieneFor(state)?.contaminationByField[fieldId] ?? 0;
+/**
+ * Returns the bounded efficacy debit from a recorded contamination event.
+ * When a machineId is supplied only that machine's debit applies, so cleaning
+ * one sprayer cannot erase another machine's field contamination.
+ */
+export function contaminationFactor(
+  state: FarmState,
+  fieldId: string,
+  machineId?: string,
+): number {
+  const hygiene = hygieneFor(state);
+  if (hygiene === undefined) return 0;
+  const value =
+    machineId === undefined
+      ? (hygiene.contaminationByField[fieldId] ?? 0)
+      : (hygiene.contaminationByMachine?.[machineId]?.[fieldId] ??
+        hygiene.contaminationByField[fieldId] ??
+        0);
   return Math.max(0, Math.min(CONTAMINATION_EFFICACY_CAP, value));
+}
+
+/**
+ * Deterministic, state-derived residue-test roll keyed only by lot id, seed
+ * and day. Every read of the same lot returns the same test, so a pre-sale
+ * preview and the settlement gate cannot disagree.
+ */
+export function residueTestFromLot(
+  lotId: string,
+  seed: string,
+  day: number,
+  detectionProbability = 0.25,
+): { readonly detected: boolean; readonly probability: number } {
+  if (!Number.isFinite(detectionProbability) || detectionProbability < 0 || detectionProbability > 1) {
+    throw new RangeError('detection probability must be between 0 and 1');
+  }
+  return {
+    detected: bernoulli(
+      detectionProbability,
+      seed,
+      'spray.hygiene',
+      day,
+      `residue-test:${lotId}`,
+      0,
+    ),
+    probability: detectionProbability,
+  };
 }
 
 /** Clears residue and charges the priced cleanout. */
@@ -306,10 +366,25 @@ export function cleanSprayer(
     lastCleanoutYearIndex: clock.yearIndex,
     lastCleanoutDay: clock.day,
   };
+  const previousByMachine = current.contaminationByMachine ?? {};
+  const cleanedFields = previousByMachine[machineId] ?? {};
+  const nextByMachine = { ...previousByMachine, [machineId]: {} };
+  const remainingByField: Record<string, number> = {
+    ...current.contaminationByField,
+  };
+  for (const fieldId of Object.keys(cleanedFields)) {
+    let strongest = 0;
+    for (const [otherMachine, fields] of Object.entries(nextByMachine)) {
+      if (otherMachine === machineId) continue;
+      strongest = Math.max(strongest, fields[fieldId] ?? 0);
+    }
+    remainingByField[fieldId] = strongest;
+  }
   const updated: SprayerHygieneState = {
     ...current,
     machines,
-    contaminationByField: {},
+    contaminationByField: remainingByField,
+    contaminationByMachine: nextByMachine,
   };
   const paid = pay(
     withHygiene(state, updated),
@@ -474,11 +549,12 @@ export function sprayEfficacyMultiplier(
   productId: string,
   fieldId: string,
   clock: SimClock,
+  machineId?: string,
 ): number {
   return (
     Math.round(
       storageEfficacyFactor(state, productId, clock) *
-        (1 - contaminationFactor(state, fieldId)) *
+        (1 - contaminationFactor(state, fieldId, machineId)) *
         1000,
     ) / 1000
   );

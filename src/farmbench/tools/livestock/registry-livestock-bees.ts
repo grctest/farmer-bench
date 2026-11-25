@@ -23,6 +23,26 @@ import {
   manageBeesTreat,
   manageBeesWater,
 } from './registry-livestock-bees-actions.ts';
+declare module '../../engine/state/types.ts' {
+  interface ExtendedSystemsState {
+    /** Monotonic high-water mark for apiary colony ids after losses. */
+    readonly apiaryColonyHighWater?: number;
+  }
+}
+
+function nextColonyId(state: FarmState): { readonly id: string; readonly highWater: number } {
+  const fromIds = state.apiary.reduce((highest, entry) => {
+    const match = /^B-(\d+)$/.exec(entry.colony.id);
+    const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
+    return Number.isSafeInteger(sequence)
+      ? Math.max(highest, sequence)
+      : highest;
+  }, 0);
+  const highWater =
+    Math.max(fromIds, state.extendedSystems?.apiaryColonyHighWater ?? 0) + 1;
+  return { id: `B-${String(highWater).padStart(3, '0')}`, highWater };
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Applies the requested changes to bees and reports the resulting state. */
 export function manageBees(
@@ -112,7 +132,7 @@ export function manageBees(
     };
   }
 
-  const colonyId = `B-${String(state.apiary.length + 1).padStart(3, '0')}`;
+  const { id: colonyId, highWater } = nextColonyId(state);
   const colony = {
     id: colonyId,
     healthPct: rules.starting_health_pct,
@@ -154,6 +174,10 @@ export function manageBees(
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        apiaryColonyHighWater: highWater,
       },
       ledger,
     },

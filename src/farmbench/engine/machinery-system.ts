@@ -11,6 +11,7 @@ import {
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
+import { hasCombineLossApplied } from './harvest.ts';
 import {
   applyMachineWear,
   breakdownHazard,
@@ -792,14 +793,19 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
     );
     if (lotIndex < 0) continue;
     const lot = next.inventory[lotIndex];
-    if (lot === undefined) continue;
+    if (lot === undefined || hasCombineLossApplied(lot)) continue;
     const keptQty = Math.max(0, Math.floor(lot.quantity * (1 - lossPct)));
     const keptValue = Math.max(
       0,
       Math.round(lot.valueCents * (1 - lossPct) * (1 - dockPct)),
     );
     const inventory = [...next.inventory];
-    inventory[lotIndex] = { ...lot, quantity: keptQty, valueCents: keptValue };
+    inventory[lotIndex] = {
+      ...lot,
+      quantity: keptQty,
+      valueCents: keptValue,
+      combineLossApplied: true,
+    };
     next = addNoticeOnce(
       { ...next, inventory },
       {

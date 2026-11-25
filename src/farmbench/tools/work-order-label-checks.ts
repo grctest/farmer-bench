@@ -11,6 +11,7 @@ import {
 } from '../engine/application-constraints.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { productMode } from '../engine/sprayer-hygiene.ts';
 import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
@@ -97,10 +98,19 @@ export function applySprayLabelChecks(input: {
     readonly tankMixIds?: readonly string[];
     readonly expiredStockOverride?: boolean;
   };
-}): { readonly state: FarmState; readonly warnings: string[] } {
+}): {
+  readonly state: FarmState;
+  readonly warnings: string[];
+  /** Persisted on the spray effect so the resistance gate reads one mode. */
+  readonly modeOfAction: string;
+} {
   const label = CROP_PROTECTION_LABELS[input.productId];
   if (label === undefined) {
-    return { state: input.state, warnings: [] };
+    return {
+      state: input.state,
+      warnings: [],
+      modeOfAction: productMode(input.productId) ?? input.productId,
+    };
   }
   const weather = dailyWeather(input.seed, input.state.clock.day);
   const windMph = weather.windMs * 2.2369362920544;
@@ -209,7 +219,11 @@ export function applySprayLabelChecks(input: {
       warnings.push('expired_stock_override:supervisor_consent_logged');
     }
   }
-  return { state: flagged, warnings };
+  return {
+    state: flagged,
+    warnings,
+    modeOfAction: productMode(input.productId) ?? input.productId,
+  };
 }
 
 /* ---------------- Zone-scoped gates (realism_v1, Phase 2 §E) ------------ */
@@ -226,9 +240,29 @@ export function applySprayLabelChecks(input: {
 export const BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
   new Set<LabelViolationReason>(['PHI', 'REI', 'PLANT_BACK', 'BUFFER']);
 
+/**
+ * Strict-policy additions: stage cut-offs, pollinator hazards, application
+ * rate, annual caps and restricted-use certification refuse rather than being
+ * priced. Standard runs keep the legacy priced set.
+ */
+export const STRICT_BLOCKING_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
+  new Set<LabelViolationReason>([
+    'STAGE_CUTOFF',
+    'POLLINATOR',
+    'MAX_RATE',
+    'ANNUAL_RATE',
+    'RUP_UNCERTIFIED',
+  ]);
+
 /** True when a label cut refuses a zoned order instead of booking. */
-export function isBlockingLabelReason(reason: LabelViolationReason): boolean {
-  return BLOCKING_LABEL_REASONS.has(reason);
+export function isBlockingLabelReason(
+  reason: LabelViolationReason,
+  strict = false,
+): boolean {
+  return (
+    BLOCKING_LABEL_REASONS.has(reason) ||
+    (strict && STRICT_BLOCKING_LABEL_REASONS.has(reason))
+  );
 }
 
 /** One zone refused on a legal-mirror cut. */
@@ -244,6 +278,10 @@ export interface ZoneSprayLegalContext {
   readonly hoursSinceApplication?: number;
   readonly plantBackElapsedDays?: number;
   readonly distanceToSensitiveM?: number;
+  /** Required zone/ticket setback; overrides the product label's buffer. */
+  readonly bufferM?: number;
+  /** Refuse stage/pollinator/rate/annual-cap cuts instead of pricing them. */
+  readonly strict?: boolean;
 }
 
 /**
@@ -326,8 +364,13 @@ export function checkZoneSprayBlocks(input: {
     Object.entries(input.field.zoneSpray ?? {}),
   );
   const blocks: ZoneSprayBlock[] = [];
-  const productLabel = protectionProductLabel(input.productId, label);
+  const baseLabel = protectionProductLabel(input.productId, label);
+  const productLabel =
+    input.legal?.bufferM === undefined
+      ? baseLabel
+      : { ...baseLabel, bufferM: input.legal.bufferM };
   const plantBackKnown = input.legal?.plantBackElapsedDays !== undefined;
+  const strict = input.legal?.strict === true;
   for (const zoneId of input.targetZoneIds) {
     const plot = zonePlots.get(zoneId);
     const conditions: ApplicationConditions = {
@@ -364,7 +407,7 @@ export function checkZoneSprayBlocks(input: {
       productLabel,
       conditions,
     )) {
-      if (!isBlockingLabelReason(reason)) continue;
+      if (!isBlockingLabelReason(reason, strict)) continue;
       if (reason === 'PLANT_BACK' && !plantBackKnown) continue;
       if (
         blocks.some(

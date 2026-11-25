@@ -320,6 +320,11 @@ export interface WorkOrderState {
   readonly effectData?: WorkOrderEffectData;
   /** Operator forced work on an untrafficable field; extra fuel/wear is posted. */
   readonly trafficOverride?: boolean;
+  /**
+   * Terminal bookkeeping for a completed order whose crop settlement failed.
+   * A completed order stays terminal; no illegal `complete -> failed` retry.
+   */
+  readonly settlementFailedReason?: string;
 }
 
 /** Structured create work order input exchanged between work orders callers. */

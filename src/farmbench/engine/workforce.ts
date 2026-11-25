@@ -372,6 +372,27 @@ export function setSpendLimit(
   };
 }
 
+/** Hours held back from schedulable crew time per on-call reserve head. */
+export const RESERVE_HOURS_PER_ON_CALL_HEAD = 2;
+
+/** Daily crew hours committed to the rostered night reserve. */
+export function reserveHoursForState(state: FarmState): number {
+  const heads = state.labourReserve?.onCallHead;
+  if (heads === undefined || !Number.isFinite(heads)) return 0;
+  return Math.max(0, Math.min(MAX_RESERVE_ON_CALL_HEAD_LOCAL, Math.floor(heads))) *
+    RESERVE_HOURS_PER_ON_CALL_HEAD;
+}
+const MAX_RESERVE_ON_CALL_HEAD_LOCAL = 10;
+
+/** Crew hours left after the reserve claim, without consuming a whole slot. */
+export function crewHoursAfterReserve(
+  state: FarmState,
+  crewHours: number,
+): number {
+  if (!Number.isFinite(crewHours)) return 0;
+  return Math.max(0, crewHours - reserveHoursForState(state));
+}
+
 /** True when a delegated job's provisional cost fits the manager's authority. */
 export function withinSpendAuthority(
   state: FarmState,

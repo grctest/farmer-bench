@@ -129,7 +129,7 @@ function upcomingNamedDeadlines(
   };
   add('fsa_election', FSA_ENROLMENT_DEADLINE_DAY, 'apply_grant');
   add('fsa_acreage_report', FSA_ACREAGE_REPORT_DEADLINE_DAY, 'apply_grant');
-  add('fsa_payment', FSA_PAYMENT_DAY, 'get_fsa_payment');
+  add('fsa_payment', FSA_PAYMENT_DAY, 'close_program_documents');
   for (const application of state.extendedSystems?.certifications
     ?.applications ?? []) {
     if (application.certifiedAt === undefined) continue;

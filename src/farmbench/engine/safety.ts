@@ -34,6 +34,13 @@ export type SafetyTask =
   | 'truck_transport'
   | 'equipment_operation';
 
+/** True when any published safety certification is held. */
+export function isSafetyCertified(
+  certifications: readonly string[],
+): boolean {
+  return SAFETY_CERTIFICATIONS.some((cert) => certifications.includes(cert));
+}
+
 /** Named safety gate code variant used across safety. */
 export type SafetyGateCode = 'OK' | 'LABEL_VIOLATION' | 'REGULATORY_BLOCK';
 
@@ -177,6 +184,9 @@ export function recordSafetyIncident(
   };
 }
 
+/** Published cash cost of one worker safety inspection. */
+export const SAFETY_INSPECTION_COST_CENTS = 5_000;
+
 /** Provisional safety-inspection interval in days (open for calibration). */
 export const SAFETY_INSPECTION_INTERVAL_DAYS = 90;
 
@@ -260,18 +270,26 @@ export function scheduleSafetyInspection(
 export function completeSafetyInspection(
   state: FarmState,
   itemId: string,
+  yearIndex?: number,
 ): FarmState {
   const item = state.scheduled.find((candidate) => candidate.id === itemId);
-  if (item === undefined) {
-    throw new RangeError(`safety inspection schedule item missing: ${itemId}`);
-  }
-  if (item.kind !== 'safety_inspection') {
+  if (item !== undefined && item.kind !== 'safety_inspection') {
     throw new RangeError(`schedule item ${itemId} is not a safety inspection`);
   }
   const marker = safetyInspectionMarker(
-    item.dueYearIndex ?? state.clock.yearIndex,
+    item?.dueYearIndex ?? yearIndex ?? state.clock.yearIndex,
   );
   const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) {
+    // Already registered this crop year: consume the item once, never
+    // duplicate the completion marker or its notice.
+    return item === undefined
+      ? state
+      : { ...state, scheduled: state.scheduled.filter((entry) => entry.id !== itemId) };
+  }
+  if (item === undefined) {
+    throw new RangeError(`safety inspection schedule item missing: ${itemId}`);
+  }
   return {
     ...state,
     scheduled: state.scheduled.filter((candidate) => candidate.id !== itemId),

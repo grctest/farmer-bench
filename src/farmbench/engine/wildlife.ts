@@ -384,6 +384,41 @@ export function observedWildlifePressure(
   return highest;
 }
 
+/**
+ * Observation status shared by the status read and the damage path: a stale or
+ * never-taken observation reports null pressure with its age so the tool can
+ * label it honestly instead of displaying stale values as current.
+ */
+export function observedWildlifePressureStatus(
+  field: FieldState,
+  clock: SimClock,
+): {
+  readonly pressure: number | null;
+  readonly observationAgeDays: number | null;
+  readonly stale: boolean;
+} {
+  const records = field.wildlife?.observations ?? [];
+  const latest = records.at(-1);
+  if (latest === undefined) {
+    return { pressure: null, observationAgeDays: null, stale: false };
+  }
+  const ageDays =
+    (clock.yearIndex - latest.yearIndex) * 365 + clock.day - latest.day;
+  const fresh = freshWildlifeObservation(field, clock);
+  let pressure: number | null = null;
+  if (fresh !== undefined) {
+    pressure = 0;
+    for (const value of Object.values(fresh.values)) {
+      pressure = Math.max(pressure, value);
+    }
+  }
+  return {
+    pressure,
+    observationAgeDays: Math.max(0, ageDays),
+    stale: fresh === undefined,
+  };
+}
+
 /** Crop-damage complaint descriptor for a high fresh observation. */
 export function wildlifeCropDamageComplaint(
   field: FieldState,

@@ -87,7 +87,16 @@ export function programStackingConflict(
   const left = normalizeProgramId(leftProgramId);
   const right = normalizeProgramId(rightProgramId);
   if (left === right) return true;
-  const conflicts = new Set(['eqip:crp', 'crp:eqip', 'arc:plc', 'plc:arc']);
+  const conflicts = new Set([
+    'eqip:crp',
+    'crp:eqip',
+    'arc:plc',
+    'plc:arc',
+    'crp:arc',
+    'arc:crp',
+    'crp:plc',
+    'plc:crp',
+  ]);
   return conflicts.has(`${left}:${right}`);
 }
 
@@ -560,6 +569,27 @@ export function programDocFiledKey(documentId: string): string {
   return `${PROGRAM_DOC_FILED_PREFIX}${documentId}`;
 }
 
+/**
+ * True when a recorded programme-document closure marker covers FSA payments.
+ * The marker is written only by `close_program_documents` after every required
+ * document resolves, so a bare election or acreage key can never satisfy it.
+ */
+export function fsaDocumentClosureReady(
+  applications: readonly string[],
+  crop?: string,
+): boolean {
+  return applications.some((entry) => {
+    if (!entry.startsWith(PROGRAM_DOCS_CLOSED_PREFIX)) return false;
+    const programId = entry.slice(PROGRAM_DOCS_CLOSED_PREFIX.length);
+    return (
+      programId === 'fsa' ||
+      programId === 'arc_plc' ||
+      programId.startsWith('arc_plc:') ||
+      (crop !== undefined && programId.endsWith(`:${crop}`))
+    );
+  });
+}
+
 /** Filed programme documents read from the typed applications seam. */
 export function filedProgramDocuments(
   applications: readonly string[],
@@ -957,6 +987,14 @@ function arcReferenceYieldFor(state: FarmState, crop: string): number {
   );
 }
 
+/** Public state-derived reference yield used for ARC benchmark cross-checks. */
+export function arcReferenceYieldForState(
+  state: FarmState,
+  crop: string,
+): number {
+  return arcReferenceYieldFor(state, crop);
+}
+
 /** True when a claimed yield sits within the published tolerance of its reference. */
 function arcYieldWithinTolerance(
   yieldBuPerAcre: number,
@@ -1142,24 +1180,41 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
       plantedAcres: evidence.acres,
       tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
     });
-    if (!spotCheck.passed) {
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: FSA_SPOT_CHECK_CODE,
-            message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
-          },
-        ],
-      };
-      continue;
-    }
-    const market = next.market ?? createMarketState();
+      if (!spotCheck.passed) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-FSA-SPOTCHECK-${crop}-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: FSA_SPOT_CHECK_CODE,
+              message: `FSA payment withheld for ${crop}: ${spotCheck.code} (evidence ${evidence.source})`,
+            },
+          ],
+        };
+        continue;
+      }
+      if (!fsaDocumentClosureReady(apps, crop)) {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-FSA-DOCS-${crop}-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'FSA_DOCUMENTS_INCOMPLETE',
+              message: `FSA payment withheld for ${crop}: required programme documents are not closed (use close_program_documents)`,
+            },
+          ],
+        };
+        continue;
+      }
+      const market = next.market ?? createMarketState();
     const spot = marketPrice(market, marketCrop(crop)) ?? 0;
     const aph = next.programs.aph[crop] ?? 0;
     let paymentCents = 0;

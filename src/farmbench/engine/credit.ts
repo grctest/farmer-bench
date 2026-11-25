@@ -118,6 +118,8 @@ export const STORAGE_FACILITY_DOWN_PAYMENT_PCT = 0.15;
 export interface CreditPrerequisites {
   /** A commercial credit denial (rating C/D or a lender decline) on record. */
   readonly commercialDenialOnRecord?: boolean;
+  /** State-derived screen; null means the farm clears commercial underwriting. */
+  readonly commercialDenialScreen?: string | null;
   /** Filed cash-flow projection, required for government direct lending. */
   readonly cashFlowProjectionFiled?: boolean;
   /** Filed farm plan, required for government direct lending. */
@@ -230,6 +232,15 @@ export function creditDecision(
         amountCents,
         lagDays: 14,
         reason: 'COMMERCIAL_DENIAL_REQUIRED',
+      };
+    }
+    if (prerequisites.commercialDenialScreen === null) {
+      return {
+        approved: false,
+        product: 'government_guaranteed',
+        amountCents,
+        lagDays: 14,
+        reason: 'NO_COMMERCIAL_DENIAL',
       };
     }
     if (
@@ -546,6 +557,12 @@ export function creditProductAvailable(
   ) {
     return { available: false, reason: 'COMMERCIAL_DENIAL_REQUIRED', lagDays };
   }
+  if (
+    requiresCommercialDenial(product) &&
+    prerequisites.commercialDenialScreen === null
+  ) {
+    return { available: false, reason: 'NO_COMMERCIAL_DENIAL', lagDays };
+  }
   if (requiresRatingB(product) && rating === 'C') {
     return { available: false, reason: 'RATING_TOO_LOW', lagDays };
   }
@@ -587,6 +604,9 @@ export const CREDIT_LOAN_PREFIX = 'CREDIT-';
 
 /** Marker recording a commercial credit denial for a product. */
 export const COMMERCIAL_DENIAL_PREFIX = 'commercial_denial:';
+
+/** Non-authoritative provenance for a caller-claimed off-sim denial. */
+export const UNVERIFIED_DENIAL_CLAIM_PREFIX = 'unverified_denial_claim:';
 
 /** Marker recording a supplier hold (returned payment), blocking new supplier credit. */
 export const SUPPLIER_HOLD_PREFIX = 'supplier_hold';

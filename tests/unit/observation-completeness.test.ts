@@ -36,7 +36,7 @@ describe('field observation completeness', () => {
 
   test('publishes daily nitrogen process flux from settled soil pools', () => {
     const observation = buildObservation(fieldState({}), { navCents: 0 });
-    const flux = observation.fields[0].nitrogenProcessFlux;
+    const flux = observation.fields[0]!.nitrogenProcessFlux;
     expect(flux).toBeDefined();
     expect(Number.isFinite(flux?.mineralizationKgHa)).toBe(true);
     expect(Number.isFinite(flux?.denitrificationKgHa)).toBe(true);
@@ -113,8 +113,8 @@ describe('field observation completeness', () => {
 
   test('keeps new optional field keys absent when state is absent', () => {
     const plain = buildObservation(base.state, { navCents: 0 });
-    expect(plain.fields[0].greenhouse).toBeUndefined();
-    expect(plain.fields[0].targetPlantsPerAcre).toBeUndefined();
-    expect(plain.fields[0].nutrientUptakeKgHa).toBeUndefined();
+    expect(plain.fields[0]!.greenhouse).toBeUndefined();
+    expect(plain.fields[0]!.targetPlantsPerAcre).toBeUndefined();
+    expect(plain.fields[0]!.nutrientUptakeKgHa).toBeUndefined();
   });
 });

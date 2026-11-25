@@ -5,15 +5,15 @@ import {
   pestPressureComponents,
 } from '../../engine/agronomy.ts';
 import {
-  BENEFICIAL_PROFILES,
   beneficialFieldFactor,
-  beneficialSuppression,
+  cropRelevantBeneficialSuppression,
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
   cropPlanBudget,
+  cropPlanLedgerVariance,
   latestCropPlan,
   recordCropPlan,
 } from '../../engine/crop-plan.ts';
@@ -1181,7 +1181,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const releasedField = result.ok
           ? result.state.fields.find((field) => field.id === fieldId)
           : undefined;
-        const targetPest = BENEFICIAL_PROFILES[beneficialId]?.targetPestIds[0];
+        const cropId = releasedField?.cropStand?.cropId;
         return result.ok
           ? {
               state: result.state,
@@ -1190,12 +1190,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId,
                 beneficialId,
                 costCents: result.costCents,
-                ...(releasedField === undefined || targetPest === undefined
+                ...(releasedField === undefined || cropId === undefined
                   ? {}
                   : {
-                      suppression: beneficialSuppression(
+                      suppression: cropRelevantBeneficialSuppression(
                         releasedField,
-                        targetPest,
+                        cropId,
                         state.clock,
                       ),
                     }),
@@ -1327,7 +1327,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             ...(plan === undefined
               ? { plan: null }
-              : { plan, budget: cropPlanBudget(plan) }),
+              : {
+                  plan,
+                  budget: cropPlanBudget(plan),
+                  ledgerVariance: cropPlanLedgerVariance(plan, state),
+                }),
           },
         };
       },

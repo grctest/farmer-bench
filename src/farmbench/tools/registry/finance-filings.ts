@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/errors.ts';
 import { CALIBRATED_TAX } from '../../engine/calibrated-finance.ts';
 import { recordConstructionReview } from '../../engine/compliance.ts';
 import {
+  arcReferenceYieldForState,
   parseArcBaseHistoryKey,
   recordArcBenchmark,
 } from '../../engine/programs.ts';
@@ -242,6 +243,11 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         const priceCentsPerBu = Math.round(
           numberArg(input, 'priceCentsPerBu', numberArg(input, 'price', 0)),
         );
+        const referenceYieldBuPerAcre = arcReferenceYieldForState(state, crop);
+        const ignoredArgs = [
+          'referenceYieldBuPerAcre',
+          'reference_yield',
+        ].filter((name) => Object.hasOwn(input, name));
         let record: ReturnType<typeof recordArcBenchmark>;
         try {
           record = recordArcBenchmark({
@@ -249,6 +255,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
             yieldsBuPerAcre,
             priceCentsPerBu,
             latestYearIndex: state.clock.yearIndex,
+            referenceYieldBuPerAcre,
           });
         } catch (error) {
           return {
@@ -280,6 +287,8 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
             historyYears: record.historyYears,
             averageYieldBuPerAcre: record.averageYieldBuPerAcre,
             priceCentsPerBu: record.priceCentsPerBu,
+            referenceYieldBuPerAcre,
+            ignoredArgs,
           },
         };
       },

@@ -167,6 +167,45 @@ export function cropPlanVarianceReadout(
   };
 }
 
+/**
+ * Settlement-time variance between an advisory plan and what the ledger and
+ * harvest lots actually realized. The plan can never change cash or yield;
+ * this only makes the divergence observable after the fact.
+ */
+export function cropPlanLedgerVariance(
+  plan: CropPlan,
+  state: FarmState,
+): {
+  readonly plannedCostCents: number;
+  readonly realizedCostCents: number;
+  readonly realizedLotValueCents: number;
+  readonly costVarianceCents: number;
+  readonly marginVarianceCents: number;
+  readonly basis: 'ledger and inventory';
+} {
+  const budget = cropPlanBudget(plan);
+  const postings = state.ledger.postings;
+  const realizedCostCents = postings
+    .filter(
+      (posting) =>
+        posting.memo.includes(plan.fieldId) &&
+        posting.direction === 'debit',
+    )
+    .reduce((sum, posting) => sum + posting.amountCents, 0);
+  const realizedLotValueCents = state.inventory
+    .filter((lot) => lot.productId === plan.cropId)
+    .reduce((sum, lot) => sum + lot.valueCents, 0);
+  return {
+    plannedCostCents: budget.totalCostCents,
+    realizedCostCents,
+    realizedLotValueCents,
+    costVarianceCents: realizedCostCents - budget.totalCostCents,
+    marginVarianceCents:
+      realizedLotValueCents - realizedCostCents - budget.expectedMarginCents,
+    basis: 'ledger and inventory',
+  };
+}
+
 /** Validates and records one crop plan against a real field. */
 export function recordCropPlan(
   state: FarmState,

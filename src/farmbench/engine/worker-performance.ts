@@ -9,7 +9,11 @@ import type {
   WorkerSeamState,
 } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
-import { TASK_KIND_SPECS, upsertWorkerSeam } from './task-assignments.ts';
+import {
+  reliabilityScoreFor,
+  TASK_KIND_SPECS,
+  upsertWorkerSeam,
+} from './task-assignments.ts';
 
 declare module './state/foundation-seams.ts' {
   interface TaskAssignmentState {
@@ -297,13 +301,18 @@ export function workerPerformanceReport(
   readonly tier: PerformanceTier;
   readonly moraleBand: ReturnType<typeof moraleBand>;
   readonly resignationRisk: number;
+  readonly tasksCompleted: number;
+  readonly coachingCount: number;
+  readonly warningCount: number;
+  readonly reworkCount: number;
+  readonly incidentCount: number;
+  readonly reliabilityScore: number;
 } | null {
   const workers = state.labour?.workers ?? [];
   const worker = workers.find((candidate) => candidate.id === workerId);
   if (worker === undefined) return null;
-  const score = performanceScore(
-    state.workerSeams?.find((seam) => seam.workerId === workerId),
-  );
+  const seam = state.workerSeams?.find((item) => item.workerId === workerId);
+  const score = performanceScore(seam);
   return {
     score,
     tier: workerPerformanceTier(score),
@@ -312,5 +321,11 @@ export function workerPerformanceReport(
       worker.fatigue,
       (state.labour?.payrollOverdueDays ?? 0) > 0,
     ),
+    tasksCompleted: seam?.tasksCompleted ?? 0,
+    coachingCount: seam?.coachingCount ?? 0,
+    warningCount: seam?.warningCount ?? 0,
+    reworkCount: seam?.reworkCount ?? 0,
+    incidentCount: seam?.incidentCount ?? 0,
+    reliabilityScore: reliabilityScoreFor(state, workerId),
   };
 }

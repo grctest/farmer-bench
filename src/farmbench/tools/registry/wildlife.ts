@@ -6,7 +6,7 @@ import {
   controlEfficacy,
   installWildlifeControl,
   isWildlifeControlId,
-  observedWildlifePressure,
+  observedWildlifePressureStatus,
   recordWildlifeObservation,
   WILDLIFE_CONTROLS,
   wildlifeObservation,
@@ -153,12 +153,15 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
         const wildlife = field.wildlife;
+        const pressureStatus = observedWildlifePressureStatus(field, state.clock);
         return {
           state,
           code: 'OK',
           data: {
             fieldId,
-            observedPressure: observedWildlifePressure(field),
+            observedPressure: pressureStatus.pressure,
+            observationAgeDays: pressureStatus.observationAgeDays,
+            staleObservation: pressureStatus.stale,
             lastObservation: wildlife?.observations.at(-1)?.values ?? null,
             controls: (wildlife?.controls ?? []).map((control) => {
               const profile = isWildlifeControlId(control.controlId)
@@ -169,7 +172,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                   ? null
                   : wildlifeTreatmentDecision(
                       profile,
-                      observedWildlifePressure(field),
+                      pressureStatus.pressure ?? 0,
                     );
               return {
                 id: control.id,

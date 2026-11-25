@@ -14,6 +14,11 @@ import type { SimClock } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { marketCrop } from './markets.ts';
+import {
+  filedAcreageFor,
+  PROGRAM_DOC_FILED_PREFIX,
+} from './programs.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 
 /** RMA calendar deadlines used by catalog-bound crop policies. */
@@ -545,6 +550,30 @@ export interface CropLossReport {
   readonly documentsComplete: boolean;
   readonly deadlineDay: number;
   readonly timelinessReason: string;
+}
+
+/**
+ * Derives crop-claim document completeness from filed state: a current-year
+ * acreage report plus a filed proof-of-loss/program document for the crop.
+ * Caller attestations are never accepted as evidence.
+ */
+export function claimDocumentsFiledForCrop(
+  state: FarmState,
+  yearIndex: number,
+  cropId: string,
+): boolean {
+  const applications = state.programsState?.applications ?? [];
+  const crop = marketCrop(cropId);
+  if (filedAcreageFor(applications, yearIndex, crop) === null) return false;
+  return applications.some((entry) => {
+    if (!entry.startsWith(PROGRAM_DOC_FILED_PREFIX)) return false;
+    const document = entry.slice(PROGRAM_DOC_FILED_PREFIX.length);
+    return (
+      document.includes('proof_of_loss') ||
+      document.includes(crop) ||
+      document.includes(cropId)
+    );
+  });
 }
 
 /** Records a crop-loss notice, adjuster hold and document status on a policy. */

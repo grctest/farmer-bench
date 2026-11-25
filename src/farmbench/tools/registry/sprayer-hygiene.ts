@@ -196,6 +196,21 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                     (fieldId) => [fieldId, contaminationFactor(state, fieldId)],
                   ),
                 ),
+                contaminationByMachine: Object.fromEntries(
+                  Object.keys(hygiene?.contaminationByMachine ?? {}).map(
+                    (registeredId) => [
+                      registeredId,
+                      Object.fromEntries(
+                        Object.keys(
+                          hygiene?.contaminationByMachine?.[registeredId] ?? {},
+                        ).map((fieldId) => [
+                          fieldId,
+                          contaminationFactor(state, fieldId, registeredId),
+                        ]),
+                      ),
+                    ],
+                  ),
+                ),
                 storage: (hygiene?.storage ?? []).map((item) => ({
                   productId: item.productId,
                   expiryDay: item.expiryDay,

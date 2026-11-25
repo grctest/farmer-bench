@@ -4,6 +4,10 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
 import { OVERDRAFT_DISTRESS_DAYS } from './credit.ts';
 import { resignationRisk } from './crew-morale.ts';
+import {
+  settleDueContractorBookings,
+  type ContractorBookingEffectInput,
+} from './coop-system.ts';
 import { advanceDelegationNight } from './delegation.ts';
 import { advanceIncidentsNight } from './emergency-response.ts';
 import { advanceForageNight } from './forage.ts';
@@ -46,6 +50,7 @@ import {
 import { advanceOwnerIllnessNight } from './owner-lifecycle.ts';
 import { advanceHatcheryNight, advanceLayerProgramNight } from './poultry.ts';
 import { advancePredationNight } from './predation.ts';
+import { advanceSpeciesChoresNight } from './species-husbandry.ts';
 import {
   ergonomicInjuryRate,
   heatInjuryFactor,
@@ -538,6 +543,33 @@ function applyHouseholdNight(
   };
 }
 
+/** State-derived effect inputs available to a due contractor booking. */
+function contractorBookingEffectInput(
+  state: FarmState,
+): ContractorBookingEffectInput {
+  const spray = state.workOrders.find(
+    (order) => order.effectData?.kind === 'spray_field',
+  );
+  const plant = state.workOrders.find(
+    (order) => order.effectData?.kind === 'plant_crop',
+  );
+  return {
+    ...(spray?.effectData?.kind === 'spray_field'
+      ? {
+          sprayProductId: spray.effectData.productId,
+          sprayRateLPerAcre: spray.effectData.rateLPerAcre,
+        }
+      : {}),
+    ...(plant?.effectData?.kind === 'plant_crop'
+      ? {
+          plantCropId: plant.effectData.cropId,
+          seedUnits: plant.effectData.seedUnits,
+          seedUnit: plant.effectData.seedUnit,
+        }
+      : {}),
+  };
+}
+
 /** Runs the full set of nightly domain passes in canonical order. */
 function runNightDomainPasses(
   state: FarmState,
@@ -560,6 +592,13 @@ function runNightDomainPasses(
   next = advanceGreenhouseNight(next, clock, seed);
   next = advanceWaterOpsNight(next, clock, seed);
   next = advanceHerdWorkNight(next, clock, seed);
+  next = advanceSpeciesChoresNight(next, clock);
+  next = settleDueContractorBookings(
+    next,
+    clock,
+    seed,
+    contractorBookingEffectInput(next),
+  );
   next = advanceLabourComplianceNight(next);
   return next;
 }
@@ -924,6 +963,23 @@ export function createLaborSystem(): TickSystem {
           payrollDueDay = undefined;
           payrollDueYearIndex = undefined;
           payrollOverdueDays = 0;
+        }
+      }
+      // Notice-only payroll wall: finance owns the late-fee ledger posting,
+      // so Night surfaces the unpaid bill without charging it twice.
+      if (isNight && wagesPayable > 0) {
+        const payrollNoticeId =
+          `NOTICE-PAYROLL-NOW-${clock.yearIndex}-${clock.day}`;
+        if (!notices.some((notice) => notice.id === payrollNoticeId)) {
+          notices.push({
+            id: uniqueNoticeId(payrollNoticeId, notices),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'PAYROLL_NOW',
+            message:
+              `Unpaid payroll ${wagesPayable}c is due; pay_payroll settles it`,
+          });
         }
       }
       const payrollPenaltyQuoteCents = payrollPenaltyCents(

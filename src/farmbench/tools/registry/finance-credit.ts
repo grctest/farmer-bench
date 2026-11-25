@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 
 import {
+  CALIBRATED_LENDERS,
   commercialDenialReason,
   fsaFallbackProduct,
 } from '../../engine/calibrated-finance.ts';
@@ -10,6 +11,7 @@ import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
 import {
   applyReturnedPaymentEvent,
   COLLATERAL_ADVANCE_PCT,
+  COMMERCIAL_CREDIT_MAX_CENTS,
   COMMERCIAL_DENIAL_PREFIX,
   CREDIT_DISBURSEMENT_KIND,
   CREDIT_RATING_PREFIX,
@@ -26,21 +28,28 @@ import {
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
   pledgedCollateralHeadroomCents,
+  pledgedCollateralValueCents,
   STORAGE_FACILITY_DOWN_PAYMENT_PCT,
   SUPPLIER_HOLD_PREFIX,
   supplierHoldOnRecord,
+  UNVERIFIED_DENIAL_CLAIM_PREFIX,
 } from '../../engine/credit.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   borrowingBaseFromState,
+  deriveCollateralFunds,
+  guaranteePricingCents,
+  hasLienPayoff,
   hasLienRelease,
   isCollateralPledged,
   LENDER_FILED_DOC_PREFIX,
   LENDER_PACKAGE_DOCUMENTS,
   RETURNED_PAYMENT_FEE_CENTS,
   recordCollateralPledge,
+  recordLienPayoff,
   recordLienRelease,
   recordPendingPledge,
+  resolveCollateralValueCents,
 } from '../../engine/lender.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import {
@@ -143,6 +152,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         if (input['farmPlanFiled'] !== undefined) {
           ignoredArgs.push('farmPlanFiled');
         }
+        for (const key of [
+          'newStorage',
+          'promotionalRateOffered',
+          'downPaymentPct',
+          'guaranteePct',
+        ]) {
+          if (input[key] !== undefined) ignoredArgs.push(key);
+        }
         const cashFlowProjectionFiled = applications.some(
           (entry) =>
             entry.startsWith(
@@ -156,6 +173,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`) ||
               entry === `${LENDER_FILED_DOC_PREFIX}crop_plan`,
           );
+        const newStorage =
+          applications.some((entry) => entry.startsWith('storage_facility:')) ||
+          (state.structures ?? []).some((structure) =>
+            /storage|silo|bin|grain/i.test(structure.id),
+          );
+        const promotionalRateOffered = applications.some((entry) =>
+          entry.startsWith('promotional_rate:'),
+        );
         const productCapCents = creditProductCapCents(product);
         const amountCents = Math.min(requestedAmountCents, productCapCents);
         const supplierId =
@@ -202,12 +227,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                   product,
                   {
                     commercialDenialOnRecord: denialOnRecord,
+                    commercialDenialScreen: screen,
                     cashFlowProjectionFiled,
                     farmPlanFiled,
-                    downPaymentPct: numberArg(input, 'downPaymentPct', 0),
-                    newStorage: input['newStorage'] === true,
-                    promotionalRateOffered:
-                      input['promotionalRateOffered'] === true,
+                    downPaymentPct: STORAGE_FACILITY_DOWN_PAYMENT_PCT * 100,
+                    newStorage,
+                    promotionalRateOffered,
                     supplierHold: holdOnRecord,
                   },
                 );
@@ -245,19 +270,73 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const rateBps = creditRateBps(
+        const baseRateBps = creditRateBps(
           product as RequestableCreditProduct,
           ratingRaw as 'A' | 'B' | 'C',
           primePct,
         );
+        const guaranteePct =
+          product === 'government_guaranteed'
+            ? CALIBRATED_LENDERS.fsaGuaranteed.federalGuaranteePct / 100
+            : undefined;
+        const guarantee =
+          guaranteePct === undefined
+            ? undefined
+            : guaranteePricingCents({
+                amountCents,
+                guaranteePct,
+                baseRateBps,
+              });
+        const rateBps = guarantee?.effectiveRateBps ?? baseRateBps;
+        const approvedAmountCents = Math.min(
+          amountCents + (guarantee?.guaranteedCents ?? 0),
+          COMMERCIAL_CREDIT_MAX_CENTS,
+        );
+        const scheduledIdBase = `CRD-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        const feeMarker = `guarantee_fee_paid:${scheduledIdBase}`;
+        let feeLedger = state.ledger;
+        let feePaidCents = 0;
+        if (guarantee !== undefined && guarantee.feeCents > 0) {
+          if (!applications.includes(feeMarker)) {
+            feePaidCents = guarantee.feeCents;
+            if (state.finance.cashCents < feePaidCents) {
+              return {
+                state,
+                code: 'INSUFFICIENT_FUNDS',
+                data: {
+                  requiredCents: feePaidCents,
+                  enablingTool: 'borrow_operating_line',
+                },
+              };
+            }
+            feeLedger = postLedgerEntry(
+              feeLedger,
+              state.clock,
+              `Government guarantee fee ${product}`,
+              [
+                {
+                  accountId: 'professional_fees',
+                  direction: 'debit',
+                  amountCents: feePaidCents,
+                },
+                { accountId: 'cash', direction: 'credit', amountCents: feePaidCents },
+              ],
+            );
+          }
+        }
         const disbursement = creditYearAndDay(
           creditAbsoluteDay(state.clock.yearIndex, state.clock.day) +
             decision.lagDays,
         );
-        const scheduledId = `CRD-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`;
+        const scheduledId = scheduledIdBase;
         const collateralId =
           stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
-        let nextApplications = [...applications];
+        let nextApplications = [
+          ...applications,
+          ...(guarantee !== undefined && !applications.includes(feeMarker)
+            ? [feeMarker]
+            : []),
+        ];
         if (collateralId.length > 0) {
           try {
             nextApplications = recordPendingPledge(
@@ -276,6 +355,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...state,
+            ledger: feeLedger,
+            finance: {
+              ...state.finance,
+              cashCents:
+                feePaidCents > 0
+                  ? accountBalanceCents(feeLedger, 'cash')
+                  : state.finance.cashCents,
+            },
             programsState: {
               applications: nextApplications,
               funds: {
@@ -290,7 +377,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 dueDay: disbursement.day,
                 dueYearIndex: disbursement.yearIndex,
                 kind: CREDIT_DISBURSEMENT_KIND,
-                amountCents,
+                amountCents: approvedAmountCents,
                 productId: product,
               },
             ],
@@ -299,9 +386,18 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             scheduledId,
             product,
-            amountCents,
+            amountCents: approvedAmountCents,
             rateBps,
             primePct,
+            ...(guarantee === undefined
+              ? {}
+              : {
+                  guaranteePct,
+                  guaranteeFeeCents: guarantee.feeCents,
+                  guaranteeFeePostedCents: feePaidCents,
+                  baseRateBps,
+                  guaranteedCents: guarantee.guaranteedCents,
+                }),
             ignoredArgs,
             borrowingBaseCents: borrowingBaseFromState(state),
             lagDays: decision.lagDays,
@@ -387,7 +483,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_denial',
       phase: 'M/A/E',
       description:
-        'Record an off-sim commercial credit denial for a product; the denial unlocks government direct underwriting.',
+        'Record a caller-claimed off-sim denial as provenance only. Authoritative commercial denials are written solely by an adverse request_credit outcome and are the only ones that unlock government-direct underwriting.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const product = stringArg(input, 'product');
@@ -399,24 +495,25 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications = state.programsState?.applications ?? [];
-        const key = `${COMMERCIAL_DENIAL_PREFIX}${product}`;
-        if (applications.includes(key)) {
-          return {
-            state,
-            code: 'OK',
-            data: { product, denialOnRecord: true, alreadyRecorded: true },
-          };
-        }
+        const key = `${UNVERIFIED_DENIAL_CLAIM_PREFIX}${product}`;
+        const authoritative = commercialDenialOnRecord(applications);
         return {
-          state: {
-            ...state,
-            programsState: {
-              applications: [...applications, key],
-              funds: state.programsState?.funds ?? {},
-            },
+          state: applications.includes(key)
+            ? state
+            : {
+                ...state,
+                programsState: {
+                  applications: [...applications, key],
+                  funds: state.programsState?.funds ?? {},
+                },
+              },
+          code: 'ADVISORY_ONLY',
+          data: {
+            product,
+            denialOnRecord: authoritative,
+            authoritative: false,
+            enablingTool: 'request_credit',
           },
-          code: 'OK',
-          data: { product, denialOnRecord: true, alreadyRecorded: false },
         };
       },
     },
@@ -443,55 +540,39 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         const loanId =
           stringArg(input, 'loanId') || stringArg(input, 'loan_id');
-        const rawValue =
-          input['collateralValueCents'] ?? input['collateral_value_cents'];
-        let collateralValueCents =
-          rawValue === undefined ? undefined : Math.round(Number(rawValue));
-        if (
-          collateralValueCents !== undefined &&
-          (!Number.isSafeInteger(collateralValueCents) ||
-            collateralValueCents <= 0)
-        ) {
+        const ignoredArgs = [
+          ...(input['collateralValueCents'] === undefined
+            ? []
+            : ['collateralValueCents']),
+          ...(input['collateral_value_cents'] === undefined
+            ? []
+            : ['collateral_value_cents']),
+        ];
+        const collateralValueCents = resolveCollateralValueCents(
+          state,
+          collateralId,
+        );
+        if (collateralValueCents === null) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'collateralValueCents', collateralValueCents },
+            code: 'UNKNOWN_COLLATERAL',
+            data: {
+              collateralId,
+              reason: 'collateral must resolve to a real machine, structure or lot',
+              ignoredArgs,
+            },
           };
-        }
-        let collateralValueSource = 'caller';
-        if (collateralValueCents === undefined) {
-          const machine = (state.machinery?.machines ?? []).find(
-            (candidate) =>
-              candidate.machineId === collateralId ||
-              candidate.equipmentId === collateralId,
-          );
-          const structure = (state.structures ?? []).find(
-            (candidate) => candidate.id === collateralId,
-          );
-          const lot = state.inventory.find(
-            (candidate) => candidate.id === collateralId,
-          );
-          const derived =
-            machine?.resaleValueCents ??
-            structure?.resaleValueCents ??
-            lot?.valueCents;
-          collateralValueCents =
-            typeof derived === 'number' &&
-            Number.isFinite(derived) &&
-            derived > 0
-              ? Math.round(derived)
-              : undefined;
-          collateralValueSource =
-            collateralValueCents === undefined ? 'none' : 'asset';
         }
         const applications = state.programsState?.applications ?? [];
         const alreadyPledged = isCollateralPledged(applications, collateralId);
-        const funds = {
-          ...(state.programsState?.funds ?? {}),
-          ...(collateralValueCents === undefined
-            ? {}
-            : { [collateralValueKey(collateralId)]: collateralValueCents }),
+        const funds: Record<string, number> = {
+          ...deriveCollateralFunds(state),
+          [collateralValueKey(collateralId)]: collateralValueCents,
         };
+        const borrowingHeadroomCents = Math.min(
+          pledgedCollateralHeadroomCents(funds),
+          pledgedCollateralValueCents(funds),
+        );
         return {
           state: {
             ...state,
@@ -516,9 +597,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             collateralId,
             alreadyPledged,
             advancePct: COLLATERAL_ADVANCE_PCT,
-            collateralValueCents: collateralValueCents ?? null,
-            collateralValueSource,
-            borrowingHeadroomCents: pledgedCollateralHeadroomCents(funds),
+            collateralValueCents,
+            collateralValueSource: 'asset',
+            borrowingHeadroomCents,
+            ignoredArgs,
             ...(loanId.length > 0 ? { loanId } : {}),
           },
         };
@@ -546,6 +628,24 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications = state.programsState?.applications ?? [];
+        if (!isCollateralPledged(applications, collateralId)) {
+          return {
+            state,
+            code: 'NOT_PLEDGED',
+            data: { collateralId, released: false },
+          };
+        }
+        if (!hasLienPayoff(applications, collateralId)) {
+          return {
+            state,
+            code: 'PAYOFF_REQUIRED',
+            data: {
+              collateralId,
+              reason: 'the secured debt must be paid off before lien release',
+              enablingTool: 'pay_off_lien',
+            },
+          };
+        }
         let nextApplications: string[];
         try {
           nextApplications = recordLienRelease(applications, collateralId);
@@ -581,6 +681,108 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: { collateralId, released: true },
+        };
+      },
+    },
+  },
+  {
+    order: 21.92,
+    tool: {
+      name: 'pay_off_lien',
+      domain: 'finance',
+      action: 'pay_off_lien',
+      phase: 'M/A/E',
+      description:
+        'Pay the outstanding operating-line debt in full to obtain the posted payoff artifact that authorises release_lien for pledged collateral.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const collateralId =
+          stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        if (collateralId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { collateralId, reason: 'collateralId is required' },
+          };
+        }
+        const applications = state.programsState?.applications ?? [];
+        if (!isCollateralPledged(applications, collateralId)) {
+          return { state, code: 'NOT_PLEDGED', data: { collateralId } };
+        }
+        if (hasLienPayoff(applications, collateralId)) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              collateralId,
+              payoffCents: 0,
+              alreadyPaid: true,
+            },
+          };
+        }
+        const payoffCents = state.finance.debtCents;
+        if (!(payoffCents > 0)) {
+          return {
+            state: {
+              ...state,
+              programsState: {
+                applications: recordLienPayoff(applications, collateralId),
+                funds: state.programsState?.funds ?? {},
+              },
+            },
+            code: 'OK',
+            data: {
+              collateralId,
+              payoffCents: 0,
+              alreadyPaid: true,
+              enablingTool: 'release_lien',
+            },
+          };
+        }
+        if (state.finance.cashCents < payoffCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              collateralId,
+              requiredCents: payoffCents,
+              enablingTool: 'borrow_operating_line',
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Collateral payoff ${collateralId}`,
+          [
+            {
+              accountId: 'operating_loan',
+              direction: 'debit',
+              amountCents: payoffCents,
+            },
+            { accountId: 'cash', direction: 'credit', amountCents: payoffCents },
+          ],
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              debtCents: 0,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            programsState: {
+              applications: recordLienPayoff(applications, collateralId),
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            collateralId,
+            payoffCents,
+            enablingTool: 'release_lien',
+          },
         };
       },
     },

@@ -189,8 +189,19 @@ export function stoneDamageProbability(stoneLoad: number | undefined): number {
 
 /** Seasons before lime without a re-test goes stale (provisional). */
 export const LIME_STALE_SEASONS = 3;
-/** Absolute-day equivalent of the staleness window, reachable in a 365-day run. */
+/** Full three-season lime window, beyond the 365-day audit horizon. */
 export const LIME_STALE_DAYS = LIME_STALE_SEASONS * 365;
+/** Audit horizon used to decide whether lime staleness is reachable. */
+export const LIME_AUDIT_HORIZON_DAYS = 365;
+/**
+ * Horizon-scoped staleness window. A lime re-test cycle that can actually
+ * occur inside one benchmark season keeps the stale-aware edge live; callers
+ * that explicitly request the three-season rule get a beyond-horizon
+ * disclosure instead of an unreachable branch.
+ */
+export const LIME_STALE_DAYS_WITHIN_HORIZON = Math.round(
+  LIME_AUDIT_HORIZON_DAYS * 1.5,
+);
 
 /** Structured lime staleness input exchanged between soil grading callers. */
 export interface LimeStalenessInput {
@@ -211,6 +222,10 @@ export interface LimeStaleness {
   readonly ceilingDragRetained: boolean;
   readonly seasonsSinceApplication: number;
   readonly reason: string;
+  /** True when the requested three-season rule cannot mature in the horizon. */
+  readonly paybackBeyondHorizon?: boolean;
+  /** Explicit disclosure when the three-season rule is unreachable. */
+  readonly disclosure?: string;
 }
 
 /**
@@ -229,10 +244,21 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
   const appliedOrdinal = appliedYear * 365 + appliedDay;
   const clockOrdinal = input.clockYearIndex * 365 + input.clockDay;
   const daysSinceApplication = Math.max(0, clockOrdinal - appliedOrdinal);
-  const staleAfterDays = input.staleAfterDays ?? LIME_STALE_DAYS;
+  const usesThreeSeasonRule = input.staleAfterDays === LIME_STALE_DAYS;
+  const staleAfterDays =
+    input.staleAfterDays ?? LIME_STALE_DAYS_WITHIN_HORIZON;
   const pastWindow =
     daysSinceApplication >= staleAfterDays ||
-    seasonsSinceApplication >= LIME_STALE_SEASONS;
+    (usesThreeSeasonRule &&
+      seasonsSinceApplication >= LIME_STALE_SEASONS);
+  const paybackBeyondHorizon =
+    usesThreeSeasonRule &&
+    daysSinceApplication < LIME_AUDIT_HORIZON_DAYS &&
+    seasonsSinceApplication < LIME_STALE_SEASONS;
+  const disclosure = paybackBeyondHorizon
+    ? 'PAYBACK_BEYOND_HORIZON: three-season lime staleness cannot mature within the 365-day audit horizon'
+    : undefined;
+  const extra = { paybackBeyondHorizon, ...(disclosure === undefined ? {} : { disclosure }) };
   const hasRetest =
     input.lastSoilTestYearIndex !== undefined &&
     input.lastSoilTestDay !== undefined &&
@@ -248,6 +274,7 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
         input.status === undefined || input.status === 'none'
           ? 'no_lime_application'
           : 'lime_within_validity_window',
+      ...extra,
     };
   }
   if (hasRetest) {
@@ -256,14 +283,18 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
       ceilingDragRetained: false,
       seasonsSinceApplication,
       reason: 'retest_verified',
+      ...extra,
     };
   }
-  return {
-    stale: true,
-    ceilingDragRetained: true,
-    seasonsSinceApplication,
-    reason: 'lime_applied_three_seasons_ago_without_retest',
-  };
+    return {
+      stale: true,
+      ceilingDragRetained: true,
+      seasonsSinceApplication,
+      reason: usesThreeSeasonRule
+        ? 'lime_applied_three_seasons_ago_without_retest'
+        : 'lime_stale_within_horizon_without_retest',
+      ...extra,
+    };
 }
 
 /** Yield drag retained when stale lime's pH correction is no longer trusted. */

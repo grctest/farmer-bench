@@ -1,13 +1,11 @@
 /** Activates and resumes work orders after binding machine and operator resources. */
 import {
-  headerCompatibilityForCrop,
   isRowCrop,
   reiEntryBlocked,
   reiOverrideConsequence,
   weedStageFromSeedbank,
 } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
-import { headerMismatchOutcome } from '../engine/harvest.ts';
 import {
   type ConfigureCheck,
   checkMachineConfigure,
@@ -32,6 +30,9 @@ import {
   reserveWorkOrder,
   resumeWorkOrder,
 } from '../engine/scheduler/work-orders.ts';
+import {
+  machineCapabilityVerdict,
+} from '../engine/scheduler/machine-capability.ts';
 import {
   plantingBlocked,
   postStewardshipFine,
@@ -558,133 +559,19 @@ export function activateOperationWorkOrder(
       };
     }
   }
-  // Equipment capability: fleet must cover the operation; bound machine should
-  // be capable or a tractor power unit when an implement in the fleet covers it.
+  // Shared capability/header gate: the same verdict drives scheduler dispatch.
   if (catalog?.equipment !== undefined) {
-    const fleetCaps = new Set<string>();
-    for (const m of catalog.equipment.machines) {
-      for (const cap of m.capabilities) fleetCaps.add(cap);
-    }
-    if (!fleetCaps.has(order.operation) && order.operation !== 'custom_hire') {
-      return {
-        state,
-        code: 'NO_CAPABLE_EQUIPMENT',
-        data: { operation: order.operation },
-      };
-    }
-    const boundEquip = machine.equipmentId
-      ? catalog.equipment.machines.find(
-          (candidateMachine) => candidateMachine.id === machine.equipmentId,
-        )
-      : undefined;
-    if (
-      boundEquip !== undefined &&
-      !boundEquip.capabilities.includes(order.operation) &&
-      (order.operation === 'spray' || order.operation === 'harvest')
-    ) {
-      // Spray/harvest need a capable bound machine; other ops allow tractor+implement chains.
-      const capableOwned = state.machinery.machines.some((owned) => {
-        const eq = owned.equipmentId
-          ? catalog.equipment?.machines.find(
-              (machine) => machine.id === owned.equipmentId,
-            )
-          : undefined;
-        return eq?.capabilities.includes(order.operation) === true;
-      });
-      if (!capableOwned) {
-        return {
-          state,
-          code: 'NO_CAPABLE_EQUIPMENT',
-          data: { operation: order.operation, machineId },
-        };
-      }
-    }
-    // Wrong-header gate: the bound implement must scope the harvest crop.
-    if (
-      order.operation === 'harvest' &&
-      order.effectData?.kind === 'harvest_crop'
-    ) {
-      const cropId = order.effectData.cropId;
-      const headerId =
-        order.effectData.headerId ??
-        order.configuredHeaderId ??
-        machine.headerId ??
-        machine.configure?.headerId;
-      type CatalogMachine = {
-        readonly id: string;
-        readonly capabilities: readonly string[];
-        readonly kind?: string;
-        readonly crop_scope?: readonly string[];
-        readonly power_hp?: number | null;
-      };
-      const machines = catalog.equipment.machines as readonly CatalogMachine[];
-      const headerRecord =
-        headerId === undefined
-          ? undefined
-          : machines.find((entry) => entry.id === headerId);
-      // A header explicitly named on the order must exist in the catalog.
-      if (headerId !== undefined && headerRecord === undefined) {
-        return {
-          state,
-          code: 'IMPLEMENT_INCOMPATIBLE',
-          data: { id, headerId, cropId, reason: 'unknown header' },
-        };
-      }
-      if (headerRecord !== undefined) {
-        const decision = headerCompatibilityForCrop(
-          headerRecord.crop_scope,
-          cropId,
-          headerRecord.id,
-        );
-        if (!decision.compatible) {
-          const referencePriceCentsPerBu = Math.max(
-            0,
-            Math.round(
-              catalog?.crops?.crops.find((entry) => entry.id === cropId)
-                ?.base_price?.amount_cents ?? 500,
-            ),
-          );
-          const priced = headerMismatchOutcome(
-            decision.compatible,
-            referencePriceCentsPerBu,
-          );
-          return {
-            state,
-            code: 'IMPLEMENT_INCOMPATIBLE',
-            data: {
-              id,
-              headerId: headerRecord.id,
-              cropId,
-              detail: decision.detail,
-              mismatchLossPct: priced.lossPct,
-              mismatchDockageCentsPerBu: priced.dockageCentsPerBu,
-            },
-          };
-        }
-      }
-      // No header named anywhere: the fleet must still publish a harvest
-      // implement scoped to this crop. Specialist potato/beet lifters are
-      // self-propelled `kind:'specialist'` machines rather than headers, so a
-      // kind === 'header' fallback would reject every root-crop harvest.
-      if (
-        headerId === undefined &&
-        (machine.headerId ?? machine.configure?.headerId) === undefined
-      ) {
-        const coveringImplement = machines.find((entry) =>
-          harvestImplementCoversCrop(entry, cropId),
-        );
-        if (coveringImplement === undefined) {
-          return {
-            state,
-            code: 'IMPLEMENT_INCOMPATIBLE',
-            data: {
-              id,
-              cropId,
-              reason: 'no capable harvest implement for this crop',
-            },
-          };
-        }
-      }
+    const verdict = machineCapabilityVerdict(
+      state,
+      order,
+      machine,
+      {
+        machines: catalog.equipment.machines,
+        ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
+      },
+    );
+    if (!verdict.ok) {
+      return { state, code: verdict.code, data: verdict.data };
     }
   }
   const otherOrders = gatedState.workOrders.filter(

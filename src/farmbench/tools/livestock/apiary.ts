@@ -5,6 +5,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
 } from '../registry-types.ts';
+import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
 import { manageApiaryContracts } from './registry-apiary-contracts.ts';
 import { manageBees } from './registry-livestock.ts';
 
@@ -14,13 +15,23 @@ function invokeApiaryTool(
   args: unknown,
   context?: Parameters<typeof manageBees>[2],
 ) {
-  const action = stringArg(asRecord(args), 'action');
+  const input = asRecord(args);
+  const action = stringArg(input, 'action');
   if (
     action === 'offers' ||
     action === 'accept_contract' ||
     action === 'inspect_contracts'
   ) {
     return manageApiaryContracts(state, args, context);
+  }
+  if (
+    action === 'sell_honey' ||
+    action === 'sell' ||
+    action === 'trade' ||
+    (action === 'harvest' && input['sell'] === true)
+  ) {
+    const blocked = honeyTradeBlocked(state, 'honey_extracted');
+    if (blocked !== null) return blocked;
   }
   return manageBees(state, args, context);
 }

@@ -5,6 +5,7 @@
  * stock reduces the hazard rate for dangerous work. All state is additive and
  * optional, so runs that never file or buy PPE remain byte-identical.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { compliancePenaltyCents } from './compliance-system.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -63,6 +64,14 @@ export const LABOUR_FILING_REQUIREMENTS: readonly LabourFilingRequirement[] = [
   },
 ];
 
+/** One priced obligation charged when a filing was never made. */
+export interface LabourObligationRecord {
+  readonly filingId: LabourFilingId;
+  readonly yearIndex: number;
+  readonly dueDay: number;
+  readonly chargedCents: number;
+}
+
 /** One filed employment record. */
 export interface LabourFilingRecord {
   readonly id: string;
@@ -84,6 +93,15 @@ export interface PPEStock {
 export interface LabourComplianceState {
   readonly filings: readonly LabourFilingRecord[];
   readonly ppe: readonly PPEStock[];
+  /** Once-per-year charges for obligations that were never filed. */
+  readonly obligations?: readonly LabourObligationRecord[];
+}
+
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    /** Tool that resolves the notice, when one exists. */
+    readonly enablingTool?: string;
+  }
 }
 
 /** Upper bounds for bounded collections. */
@@ -119,18 +137,66 @@ export const PPE_PROFILES: Readonly<
   hearing: { label: 'Hearing protection', costCents: 1500, hazardFactor: 0.9 },
 };
 
-/** Hazard multiplier from PPE stock; 1 when none issued. */
+/** Employed headcount that can be issued PPE. */
+export function ppeEligibleWorkers(state: FarmState): number {
+  return state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
+}
+
+/** Units of one PPE line that actually protect workers (one per employed hand). */
+export function usablePPEQuantity(state: FarmState, line: PPEStock): number {
+  const heads = Math.max(1, ppeEligibleWorkers(state));
+  return Math.min(Math.max(0, Math.floor(line.quantity)), heads);
+}
+
+/** Hazard multiplier from PPE stock; 1 when none is allocated. */
 export function ppeHazardFactor(state: FarmState): number {
   const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
   if (stock.length === 0) return 1;
   let factor = 1;
   for (const line of stock) {
     const profile = PPE_PROFILES[line.ppeId];
-    if (line.quantity > 0 && profile !== undefined) {
+    if (usablePPEQuantity(state, line) > 0 && profile !== undefined) {
       factor = Math.min(factor, profile.hazardFactor);
     }
   }
   return factor;
+}
+
+/** Agent-visible PPE allocation and hazard summary. */
+export function ppeStatus(state: FarmState): {
+  readonly eligibleWorkers: number;
+  readonly factor: number;
+  readonly lines: readonly {
+    readonly ppeId: string;
+    readonly quantity: number;
+    readonly allocated: number;
+  }[];
+} {
+  const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
+  return {
+    eligibleWorkers: ppeEligibleWorkers(state),
+    factor: ppeHazardFactor(state),
+    lines: stock.map((line) => ({
+      ppeId: line.ppeId,
+      quantity: line.quantity,
+      allocated: usablePPEQuantity(state, line),
+    })),
+  };
+}
+
+/** Total annual liability for a filing, disclosed at filing time. */
+export function labourFilingAnnualLiabilityCents(
+  requirement: LabourFilingRequirement,
+  lateDays: number,
+): number {
+  const initial = compliancePenaltyCents(
+    lateDays,
+    requirement.dailyPenaltyCents,
+    requirement.penaltyCapCents,
+  );
+  const followUp =
+    lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
+  return Math.min(requirement.penaltyCapCents, initial + followUp);
 }
 
 /** Files one employment record, pricing lateness at filing time. */
@@ -143,6 +209,9 @@ export function fileLabourFiling(
       readonly ok: true;
       readonly state: FarmState;
       readonly penaltyCents: number;
+      readonly priorChargedCents: number;
+      readonly followUpCents: number;
+      readonly annualLiabilityCents: number;
     }
   | {
       readonly ok: false;
@@ -166,10 +235,23 @@ export function fileLabourFiling(
     return { ok: false, code: 'ALREADY_FILED' };
   }
   const lateDays = Math.max(0, clock.day - requirement.dueDay);
-  const penaltyCents = compliancePenaltyCents(
+  const priorChargedCents =
+    compliance?.obligations?.find(
+      (obligation) =>
+        obligation.filingId === filingId &&
+        obligation.yearIndex === clock.yearIndex,
+    )?.chargedCents ?? 0;
+  const fullPenaltyCents = compliancePenaltyCents(
     lateDays,
     requirement.dailyPenaltyCents,
     requirement.penaltyCapCents,
+  );
+  const penaltyCents = Math.max(0, fullPenaltyCents - priorChargedCents);
+  const followUpCents =
+    lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
+  const annualLiabilityCents = Math.min(
+    requirement.penaltyCapCents,
+    priorChargedCents + penaltyCents + followUpCents,
   );
   const ledger =
     penaltyCents === 0
@@ -203,6 +285,9 @@ export function fileLabourFiling(
   return {
     ok: true,
     penaltyCents,
+    priorChargedCents,
+    followUpCents,
+    annualLiabilityCents,
     state: {
       ...state,
       ledger,
@@ -215,18 +300,25 @@ export function fileLabourFiling(
         labourCompliance: {
           filings: [...filings, record],
           ppe: compliance?.ppe ?? [],
+          obligations: compliance?.obligations ?? [],
         },
       },
     },
   };
 }
 
-/** Charges a bounded once-per-year follow-up penalty on a late filing. */
+/** Charges bounded follow-ups and never-filed obligations, once per year. */
 export function advanceLabourComplianceNight(state: FarmState): FarmState {
   const compliance = state.extendedSystems?.labourCompliance;
   if (compliance === undefined) return state;
   let ledger = state.ledger;
-  let financeCashCents = state.finance.cashCents;
+  const notices = [...state.notices];
+  const charge = (memo: string, amountCents: number): void => {
+    ledger = postLedgerEntry(ledger, state.clock, memo, [
+      { accountId: 'fines', direction: 'debit', amountCents },
+      { accountId: 'cash', direction: 'credit', amountCents },
+    ]);
+  };
   const filings = compliance.filings.map((record) => {
     const requirement = LABOUR_FILING_REQUIREMENTS.find(
       (entry) => entry.id === record.filingId,
@@ -238,34 +330,75 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
     ) {
       return record;
     }
-    const penaltyCents = labourFollowUpPenaltyCents(requirement);
-    if (penaltyCents === 0) return record;
-    ledger = postLedgerEntry(
-      ledger,
-      state.clock,
-      `Overdue labour filing: ${record.filingId}`,
-      [
-        { accountId: 'fines', direction: 'debit', amountCents: penaltyCents },
-        {
-          accountId: 'cash',
-          direction: 'credit',
-          amountCents: penaltyCents,
-        },
-      ],
+    // The filing already priced the lateness. The follow-up is only the
+    // uncovered remainder, so the two charges can never exceed the cap.
+    const penaltyCents = Math.max(
+      0,
+      labourFollowUpPenaltyCents(requirement) - record.penaltyCents,
     );
-    financeCashCents = accountBalanceCents(ledger, 'cash');
+    if (penaltyCents > 0) {
+      charge(`Overdue labour filing: ${record.filingId}`, penaltyCents);
+    }
     return {
       ...record,
       penalizedYears: [...record.penalizedYears, state.clock.yearIndex],
     };
   });
+  const obligations = [...(compliance.obligations ?? [])];
+  for (const requirement of LABOUR_FILING_REQUIREMENTS) {
+    if (state.clock.day <= requirement.dueDay) continue;
+    const filed = filings.some(
+      (record) =>
+        record.filingId === requirement.id &&
+        record.yearIndex === state.clock.yearIndex,
+    );
+    if (filed) continue;
+    if (
+      obligations.some(
+        (record) =>
+          record.filingId === requirement.id &&
+          record.yearIndex === state.clock.yearIndex,
+      )
+    ) {
+      continue;
+    }
+    const chargedCents = compliancePenaltyCents(
+      state.clock.day - requirement.dueDay,
+      requirement.dailyPenaltyCents,
+      requirement.penaltyCapCents,
+    );
+    if (chargedCents <= 0) continue;
+    charge(`Overdue unfiled labour obligation: ${requirement.id}`, chargedCents);
+    obligations.push({
+      filingId: requirement.id,
+      yearIndex: state.clock.yearIndex,
+      dueDay: requirement.dueDay,
+      chargedCents,
+    });
+    notices.push({
+      id: uniqueNoticeId(
+        `NOTICE-LABOUR-OBLIGATION-${state.clock.yearIndex}-${requirement.id}`,
+        notices,
+      ),
+      day: state.clock.day,
+      yearIndex: state.clock.yearIndex,
+      phase: state.clock.phase,
+      code: 'LABOUR_FILING_OVERDUE',
+      message: `${requirement.name} was never filed: ${chargedCents} cents charged. File now to stop further liability.`,
+      enablingTool: 'file_labour_compliance',
+    });
+  }
   return {
     ...state,
     ledger,
-    finance: { ...state.finance, cashCents: financeCashCents },
+    notices,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     extendedSystems: {
       ...state.extendedSystems,
-      labourCompliance: { ...compliance, filings },
+      labourCompliance: { ...compliance, filings, obligations },
     },
   };
 }
@@ -277,7 +410,12 @@ export function buyPPE(
   quantity: number,
   clock: SimClock,
 ):
-  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly costCents: number;
+      readonly usefulQuantity: number;
+    }
   | {
       readonly ok: false;
       readonly code: string;
@@ -320,6 +458,7 @@ export function buyPPE(
   return {
     ok: true,
     costCents,
+    usefulQuantity: Math.min(quantity, Math.max(1, ppeEligibleWorkers(state))),
     state: {
       ...state,
       ledger,
@@ -332,6 +471,7 @@ export function buyPPE(
         labourCompliance: {
           filings: compliance?.filings ?? [],
           ppe: nextStock,
+          obligations: compliance?.obligations ?? [],
         },
       },
     },

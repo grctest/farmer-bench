@@ -11,6 +11,7 @@ import {
 import { activePollinationContractColonyIds } from '../../engine/bees.ts';
 import { recordChainAudit } from '../../engine/chain-audit.ts';
 import {
+  apiarySaleBlocked,
   type HoneyLotHoldState,
   honeyLotHoldUntilTick,
 } from '../../engine/food-safety.ts';
@@ -27,6 +28,28 @@ import {
 type InventoryLotWithHold = FarmState['inventory'][number] & HoneyLotHoldState;
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
+/**
+ * Authoritative honey-sale hold. Every trade outlet (spot sale, neighbour
+ * trade or contract settlement) calls this before cash or inventory moves.
+ */
+export function honeyTradeBlocked(
+  state: FarmState,
+  productId: string,
+): ToolInvocationResult | null {
+  if (productId !== 'honey_extracted' || !apiarySaleBlocked(state, productId)) {
+    return null;
+  }
+  return {
+    state,
+    code: 'HONEY_WITHDRAWAL_ACTIVE',
+    data: {
+      productId,
+      reason: 'honey lot is inside an apiary treatment withdrawal hold',
+      enablingTool: 'manage_bees action:harvest honey after withdrawal',
+    },
+  };
+}
+
 /** Harvests available honey after checking phase, colony, and withdrawal constraints. */
 export function harvestApiaryHoney(
   state: FarmState,

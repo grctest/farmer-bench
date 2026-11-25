@@ -5,6 +5,11 @@ import {
   TRAINING_COST_CENTS,
   trainWorker,
 } from '../../engine/labour-management.ts';
+import {
+  attemptCertification,
+  CERT_EXAM_COST_CENTS,
+  CERT_EXAM_IDS,
+} from '../../engine/workforce.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   asRecord,
@@ -23,8 +28,8 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'train',
       phase: 'M/A/E',
       description:
-        'Train a hired worker: $125 cost, +0.1 skill (cap 2.0), and optionally earns a named certification. Competence is earned rather than assumed at hire.',
-      invoke: (state, args) => {
+        'Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
         const workers = state.labour?.workers ?? [];
@@ -54,6 +59,56 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const certification = stringArgAny(input, 'certification', 'cert');
+        if (certification.length > 0) {
+          if (!(CERT_EXAM_IDS as readonly string[]).includes(certification)) {
+            return {
+              state,
+              code: 'UNKNOWN_PRODUCT',
+              data: {
+                workerId,
+                certification,
+                validCertifications: [...CERT_EXAM_IDS],
+              },
+            };
+          }
+          const seed =
+            typeof context?.seed === 'string' && context.seed.length > 0
+              ? context.seed
+              : 'farmbench';
+          const exam = attemptCertification(
+            state,
+            workerId,
+            certification,
+            state.clock,
+            seed,
+          );
+          const trainedWorker = exam.state.labour?.workers.find(
+            (candidate) => candidate.id === workerId,
+          );
+          return exam.ok
+            ? {
+                state: exam.state,
+                code: 'OK',
+                data: {
+                  workerId,
+                  skill: trainedWorker?.skill ?? worker.skill,
+                  certifications: trainedWorker?.certifications ?? [],
+                  costCents: CERT_EXAM_COST_CENTS,
+                  examPassed: true,
+                },
+              }
+            : {
+                state: exam.state,
+                code: exam.code,
+                data: {
+                  workerId,
+                  certification,
+                  costCents: CERT_EXAM_COST_CENTS,
+                  examPassed: false,
+                  ...(exam.data ?? {}),
+                },
+              };
+        }
         const trained = trainWorker(worker, {
           ...(certification.length === 0 ? {} : { certification }),
           yearIndex: state.clock.yearIndex,

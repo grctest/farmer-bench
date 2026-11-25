@@ -19,7 +19,12 @@ import {
   rollupCohortHungerThirst,
 } from './livestock-cohorts.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
-import { processorPickupOutcome } from './livestock-health.ts';
+import {
+  herdValueAfterMortality,
+  processorPickupOutcome,
+} from './livestock-health.ts';
+import { removeHeadAndValue } from './livestock-value.ts';
+import type { HerdState } from './state/types.ts';
 import { postBedding } from './livestock-nutrition.ts';
 import { conditionDrift, dailyMortality } from './livestock-reserves.ts';
 import {
@@ -70,6 +75,8 @@ export interface LivestockGroup {
   readonly waterReserveL: number;
   readonly healthPct: number;
   readonly feedReserveValueCents?: number;
+  /** Optional herd book value; written down proportionally with mortality. */
+  readonly valueCents?: number;
   readonly productUnits?: number;
   readonly manureKg?: number;
   /** Optional 1..5 body-condition score; derived from health when absent. */
@@ -288,8 +295,14 @@ export function updateLivestock(
   if (!Number.isFinite(productUnits) || !Number.isFinite(manureKg)) {
     throw new RangeError('livestock outputs must be finite');
   }
+  const valueCents =
+    group.valueCents === undefined
+      ? undefined
+      : removeHeadAndValue(group as HerdState, group.head - head).herd
+          .valueCents;
   return {
     ...group,
+    ...(valueCents === undefined ? {} : { valueCents }),
     head,
     feedReserveKg,
     feedReserveValueCents: Math.max(
@@ -493,9 +506,13 @@ export function createLivestockSystem(
         pastureFeedKgByHerd: new Map(),
         updateLivestock,
       };
-      const livestock = state.livestock.map((herd) =>
-        advanceHerdForTick(herd, tickContext),
-      );
+      const livestock = state.livestock.map((herd) => {
+        const advanced = advanceHerdForTick(herd, tickContext);
+        const headLost = Math.max(0, herd.head - advanced.head);
+        if (headLost === 0) return advanced;
+        const written = herdValueAfterMortality(herd, headLost);
+        return { ...advanced, valueCents: written.valueCents };
+      });
       if (night && livestockDetail !== 'herd') {
         livestock.forEach((herd, index) => {
           const before = state.livestock[index];

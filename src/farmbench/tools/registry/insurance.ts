@@ -10,6 +10,7 @@ import {
 import {
   CROP_ADJUSTER_HOLD_DAYS,
   CROP_CLAIM_NOTICE_DAYS,
+  claimDocumentsFiledForCrop,
   createInsurancePolicy,
   cropClaimReadiness,
   findInsuranceClaimDenial,
@@ -175,7 +176,25 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const reportedDay = Math.round(
           numberArg(input, 'reportedDay', state.clock.day),
         );
-        const documentsComplete = input['documentsComplete'] === true;
+        const ignoredArgs =
+          input['documentsComplete'] === undefined ? [] : ['documentsComplete'];
+        const documentsComplete = claimDocumentsFiledForCrop(
+          state,
+          state.clock.yearIndex,
+          policy.cropId ?? 'corn',
+        );
+        if (!documentsComplete) {
+          return {
+            state,
+            code: 'MISSING_DOCUMENT',
+            data: {
+              policyId,
+              reason:
+                'a filed acreage report and proof-of-loss document are required',
+              ignoredArgs,
+            },
+          };
+        }
         let reported: ReturnType<typeof reportCropLossNotice>;
         try {
           reported = reportCropLossNotice(
@@ -238,6 +257,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             documentsComplete: reported.claimDocumentsComplete,
             ready: readiness.ready,
             readiness: readiness.reason,
+            ignoredArgs,
           },
         };
       },

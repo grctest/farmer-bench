@@ -149,7 +149,12 @@ export function statusNoticesNight(
       ],
     };
   }
-  if ((next.programsState?.applications.length ?? 0) > 0) {
+  const pendingApplications = (next.programsState?.applications ?? []).filter(
+    (entry) =>
+      /^(arc_plc|crp|eqip|disaster|cost_share):/.test(entry) &&
+      !entry.startsWith('program_docs_closed:'),
+  );
+  if (pendingApplications.length > 0) {
     next = {
       ...next,
       notices: [
@@ -160,7 +165,7 @@ export function statusNoticesNight(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'PROGRAM_APPLICATION_PENDING',
-          message: 'Program applications are pending review',
+          message: `Program applications are pending review: ${pendingApplications.join(', ')}`,
         },
       ],
     };

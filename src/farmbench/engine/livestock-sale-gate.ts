@@ -9,8 +9,18 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
 import { herdQuarantined } from './livestock-disease.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
-import { certificateForHerd } from './livestock-movements.ts';
+import {
+  certificateForHerd,
+  movementEvasionFromHerd,
+} from './livestock-movements.ts';
 import type { FarmState, HerdState } from './state/types.ts';
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    /** Movement ids whose standstill-evasion fine has already been posted. */
+    readonly livestockEvasionFines?: Readonly<Record<string, true>>;
+  }
+}
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 
@@ -36,6 +46,24 @@ export const UNREPORTED_MOVEMENT_EVASION_FINE_CENTS = 25_000;
 /** Evasion marker carried from a movement permit into the sale gate. */
 export interface LivestockMovementEvasion {
   readonly pathogen: string;
+  /** Ledger row that recorded the evasion; makes the fine once-only. */
+  readonly movementId?: string;
+}
+
+/** Resolvable tool that can clear each structural gate. */
+export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
+  switch (code) {
+    case 'STANDSTILL_BLOCK':
+      return 'manage_livestock action:standstill_status';
+    case 'QUARANTINE_BLOCK':
+      return 'manage_livestock action:standstill_status';
+    case 'CERTIFICATE_REQUIRED':
+      return 'manage_livestock action:movement';
+    case 'DEADSTOCK_NOT_SALEABLE':
+      return 'manage_livestock action:depopulate';
+    default:
+      return 'manage_livestock action:inspect';
+  }
 }
 
 /** Inputs consumed by the authoritative gate; callers never pass a code. */
@@ -59,6 +87,8 @@ export interface LivestockSaleGateResult {
   readonly allowed: boolean;
   readonly code: LivestockSaleGateCode;
   readonly reason: string;
+  /** Resolvable tool that can clear the gate before the next sale attempt. */
+  readonly enablingTool: string;
   /** Days left on the arrival standstill; non-zero only for STANDSTILL_BLOCK. */
   readonly daysRemaining: number;
   readonly withdrawalTicksRemaining: number;
@@ -81,6 +111,12 @@ export function postEvasionFine(
   readonly posted: boolean;
 } {
   if (evasion === null || evasion === undefined) {
+    return { state, fineCents: 0, posted: false };
+  }
+  if (
+    evasion.movementId !== undefined &&
+    state.extendedSystems?.livestockEvasionFines?.[evasion.movementId] === true
+  ) {
     return { state, fineCents: 0, posted: false };
   }
   const fineCents = Math.min(
@@ -107,6 +143,17 @@ export function postEvasionFine(
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
+      ...(evasion.movementId === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              livestockEvasionFines: {
+                ...(state.extendedSystems?.livestockEvasionFines ?? {}),
+                [evasion.movementId]: true as const,
+              },
+            },
+          }),
     },
     fineCents,
     posted: true,
@@ -123,26 +170,30 @@ export function livestockSaleGate(
   input: LivestockSaleGateInput,
 ): LivestockSaleGateResult {
   const { herd, ordinal, currentTick, animalIds } = input;
-  const fine = postEvasionFine(state, input.evasion);
-  const withFine = fine.state;
   const base = {
-    state: withFine,
-    evasionFineCents: fine.fineCents,
-    evasionFinePosted: fine.posted,
+    state,
+    evasionFineCents: 0,
+    evasionFinePosted: false,
     withdrawalTicksRemaining: 0,
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
     certificateId: null as string | null,
     pathogen: herd.disease?.pathogen,
+    enablingTool: '' as string,
   };
 
-  const arrival = arrivalStandstill(herd.movements, ordinal);
+  const arrival = arrivalStandstill(
+    herd.movements,
+    ordinal,
+    herd.purchaseOnFile,
+  );
   if (arrival.blocked) {
     return {
       ...base,
       allowed: false,
       code: 'STANDSTILL_BLOCK',
       reason: arrival.note,
+      enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
       daysRemaining: arrival.daysRemaining,
     };
   }
@@ -152,6 +203,7 @@ export function livestockSaleGate(
       allowed: false,
       code: 'QUARANTINE_BLOCK',
       reason: `herd ${herd.id} is under a disease quarantine`,
+      enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
       daysRemaining: 0,
     };
   }
@@ -168,6 +220,7 @@ export function livestockSaleGate(
       allowed: false,
       code: withdrawal.code,
       reason: `herd ${herd.id} sale blocked by withdrawal gate`,
+      enablingTool: livestockSaleEnablingTool(withdrawal.code),
       daysRemaining: 0,
       withdrawalTicksRemaining: withdrawal.withdrawalTicksRemaining,
       blockingTreatmentId: withdrawal.blockingTreatmentId,
@@ -182,15 +235,23 @@ export function livestockSaleGate(
       allowed: false,
       code: 'CERTIFICATE_REQUIRED',
       reason: `herd ${herd.id} has movements on file but no movement certificate`,
+      enablingTool: livestockSaleEnablingTool('CERTIFICATE_REQUIRED'),
       daysRemaining: 0,
     };
   }
 
+  const evasion =
+    input.evasion ?? movementEvasionFromHerd(herd) ?? undefined;
+  const fine = postEvasionFine(state, evasion);
   return {
     ...base,
+    state: fine.state,
+    evasionFineCents: fine.fineCents,
+    evasionFinePosted: fine.posted,
     allowed: true,
     code: 'OK',
     reason: 'livestock sale gate cleared',
+    enablingTool: livestockSaleEnablingTool('OK'),
     daysRemaining: 0,
     certificateId,
   };

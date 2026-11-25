@@ -1,10 +1,15 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Season, Weekday } from '../core/calendar.ts';
 import { activeDomains } from './active-domains.ts';
+import { BENEFICIAL_PROFILES } from './beneficials.ts';
 import type { WinterRiskBand } from './bees.ts';
 import type { Phase } from './clock.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
-import type { ProfitOpportunity } from './profit-opportunities.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
+import {
+  type ProfitOpportunity,
+  visibleValidatedProfitOpportunities,
+} from './profit-opportunities.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
 const MAX_OBSERVED_OPPORTUNITIES = 8;
@@ -27,6 +32,193 @@ const PERSONA_CRITICAL_OPPORTUNITY_IDS = new Set([
 
 /** Slots reserved so persona-critical sell-side levers stay discoverable. */
 const PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1;
+
+interface V6ForecastRow {
+  readonly subjectId?: string;
+  readonly topic?: string;
+  readonly forecastValue?: number;
+  readonly error?: number;
+  readonly resolved?: boolean;
+}
+
+interface V6UpkeepRow {
+  readonly dueYearIndex?: number;
+  readonly dueDay?: number;
+  readonly deferred?: boolean;
+  readonly dueCents?: number;
+  readonly costCents?: number;
+}
+
+interface V6AssetRow {
+  readonly kind?: string;
+  readonly assetKind?: string;
+  readonly conditionPct?: number;
+  readonly active?: boolean;
+}
+
+function sortedDistinct(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))].sort();
+}
+
+/**
+ * State-derived completeness views the v6 audits found missing. Every field
+ * is derived from an existing seam; absent seams yield neutral zero views so
+ * standard-run observations stay comparable. No caller-supplied quantity or
+ * identity is trusted here.
+ */
+function v6ObservationViews(state: FarmState) {
+  const clock = state.clock;
+  const forecasts = (state.forecasts ?? []) as unknown as readonly V6ForecastRow[];
+  const forecastSubjects = sortedDistinct(
+    forecasts.map((item) => item.subjectId ?? item.topic ?? ''),
+  );
+  const errors = forecasts
+    .map((item) => Math.abs(item.error ?? 0))
+    .filter((value) => Number.isFinite(value));
+  const upkeepRows = (state.upkeep?.items ?? []) as unknown as readonly V6UpkeepRow[];
+  const upkeep = {
+    itemCount: upkeepRows.length,
+    dueCount: upkeepRows.filter((item) => item.deferred !== true).length,
+    deferredCount: upkeepRows.filter((item) => item.deferred === true).length,
+    debtProxyCents: upkeepRows.reduce(
+      (sum, item) => sum + (item.dueCents ?? item.costCents ?? 0),
+      0,
+    ),
+    enablingTool: 'get_upkeep',
+  };
+  const assets =
+    (
+      state.extendedSystems as unknown as
+        | {
+            readonly automationAssets?: {
+              readonly assets?: readonly V6AssetRow[];
+            };
+          }
+        | undefined
+    )?.automationAssets?.assets ?? [];
+  const cameras = assets.filter(
+    (asset) =>
+      asset.kind === 'security_camera' || asset.assetKind === 'security_camera',
+  );
+  const wornCameras = cameras.filter(
+    (camera) => (camera.conditionPct ?? 100) <= 20,
+  );
+  const security = {
+    cameraCount: cameras.length,
+    wornCameraCount: wornCameras.length,
+    coverageLost: wornCameras.length > 0,
+    enablingTool: 'service_automation',
+  };
+  const fuelReserveByMachine = state.machinery.machines.map((machine) => {
+    const view = machine as unknown as {
+      readonly fuelL?: number;
+      readonly reserveL?: number;
+    };
+    return {
+      machineId: machine.id,
+      fuelL: view.fuelL ?? 0,
+      reserveL: view.reserveL ?? 0,
+    };
+  });
+  const fuel = {
+    yardDieselL:
+      (state as unknown as { readonly yardDieselL?: number }).yardDieselL ?? 0,
+    machines: fuelReserveByMachine,
+    lowReserveCount: fuelReserveByMachine.filter(
+      (row) => row.fuelL <= row.reserveL,
+    ).length,
+    enablingTool: 'refuel',
+  };
+  const rotation = {
+    crops: sortedDistinct(
+      state.fields.map(
+        (field) =>
+          (field as unknown as {
+            readonly cropStand?: { readonly cropId?: string };
+          }).cropStand?.cropId ?? '',
+      ),
+    ),
+    fieldCount: state.fields.length,
+    enablingTool: 'check_rotation',
+  };
+  const storageLots = state.inventory.map((lot) => {
+    const view = lot as unknown as {
+      readonly moisturePct?: number;
+      readonly condition?: string;
+    };
+    return {
+      lotId: lot.id,
+      moisturePct: view.moisturePct ?? null,
+      condition: view.condition ?? null,
+    };
+  });
+  const storageCondition = {
+    lots: storageLots,
+    unconditionedCount: storageLots.filter(
+      (lot) => lot.condition === null,
+    ).length,
+    enablingTool: 'manage_storage',
+  };
+  const logistics = {
+    queuedWorkOrders: state.workOrders.filter(
+      (order) => order.status === 'queued',
+    ).length,
+    pausedWorkOrders: state.workOrders.filter(
+      (order) => order.status === 'paused',
+    ).length,
+    pendingInputs: state.scheduled.filter(
+      (item) => item.kind === 'input_order' || item.kind === 'fuel_delivery',
+    ).length,
+    enablingTool: 'schedule_delivery',
+  };
+  const quality = {
+    dairyTanks: state.livestock
+      .filter(
+        (herd) =>
+          (herd as unknown as { readonly tankTempC?: number }).tankTempC !==
+          undefined,
+      )
+      .map((herd) => ({
+        herdId: herd.id,
+        tankTempC:
+          (herd as unknown as { readonly tankTempC?: number }).tankTempC ?? null,
+      })),
+    apiaryGrades: state.apiary.map((colony) => ({
+      id: colony.id,
+      grade:
+        (colony as unknown as { readonly grade?: string }).grade ?? null,
+    })),
+    enablingTool: 'get_food_safety_status',
+  };
+  const catalogues = {
+    beneficials: Object.values(BENEFICIAL_PROFILES).map((profile) => ({
+      id: profile.id,
+      targetPestIds: [...profile.targetPestIds],
+      efficacy: profile.efficacy,
+      costCentsPerAcre: profile.costCentsPerAcre,
+      persistenceDays: profile.persistenceDays,
+    })),
+    enablingTool: 'release_beneficials',
+  };
+  return {
+    forecast: {
+      subjects: forecastSubjects,
+      count: forecasts.length,
+      resolvedCount: forecasts.filter((item) => item.resolved === true).length,
+      spreadPct: errors.length === 0 ? 0 : Math.max(...errors) * 100,
+      enablingTool: 'get_forecast_calibration',
+    },
+    upkeep,
+    security,
+    fuel,
+    rotation,
+    storageCondition,
+    logistics,
+    quality,
+    catalogues,
+    day: clock.day,
+  };
+}
 
 /**
  * Chooses the bounded observation opportunity slice. Persona-critical levers
@@ -189,32 +381,26 @@ export interface FieldObservation {
     readonly seedQuality: number | null;
     readonly yieldPotentialPerAcre: number | null;
   };
-  /** Target stand population used with emergedPlantsPerAcre for replant decisions. */
   readonly targetPlantsPerAcre?: number;
-  /** Soil texture and calibrated texture-derived water properties. */
   readonly soilTexture?: string;
   readonly fieldCapacityMm?: number;
   readonly wiltingPointMm?: number;
   readonly hydraulicConductivityMmPerHour?: number;
   readonly infiltrationCapacityMmPerHour?: number;
-  /** Live daily N process flux derived from the same soil pools as settlement. */
   readonly nitrogenProcessFlux?: {
     readonly mineralizationKgHa: number;
     readonly denitrificationKgHa: number;
   };
-  /** Crop nutrient uptake already settled into the stand. */
   readonly nutrientUptakeKgHa?: {
     readonly nitrogenKgHa: number;
     readonly phosphorusKgHa: number;
     readonly potassiumKgHa: number;
   };
-  /** Greenhouse humidity/mode needed before the agent commits under cover. */
   readonly greenhouse?: {
     readonly humidityPct: number;
     readonly mode: string;
     readonly setpointC: number;
   };
-  /** Field-local spray stop verdict from the calibrated work-window seam. */
   readonly sprayStop?: {
     readonly workWindowStatus: string;
     readonly workWindowCode: string;
@@ -324,15 +510,12 @@ export interface ApiaryObservation {
   readonly deliveryBasis?: string;
   readonly splitReady?: boolean;
   readonly winterRisk?: WinterRiskBand;
-  /** Weather/bloom forage index used for pollination and honey settlement. */
   readonly forageIndex?: number;
-  /** Published bloom windows for this crop year, with the active flag. */
   readonly bloomCalendar?: readonly {
     readonly startDay: number;
     readonly endDay: number;
     readonly active: boolean;
   }[];
-  /** Mite population slope and projected threshold/treatment window. */
   readonly miteDynamics?: {
     readonly accumulatedMiteGrowth: number;
     readonly predictedThresholdDay: number | null;
@@ -638,10 +821,8 @@ export interface SaleableLotObservation {
   readonly wetHoldingLimitHours: number | null;
   readonly moistureDiscountCents: number | null;
   readonly projectedMoisturePct: number | null;
-  /** Authoritative pre-sale quote from spotQuoteForLot, not a recomputation. */
   readonly spotQuoteCentsPerUnit: number;
   readonly spotQuoteSource: 'lot-value' | 'market-grade';
-  /** Per-lot chain-of-custody provenance from the food-safety seam. */
   readonly traceable: boolean;
   readonly provenanceLotId: string;
   readonly enablingTool: string;
@@ -852,7 +1033,6 @@ export interface SalesObservation {
       readonly enablingTool: string;
     }[];
   };
-  /** Forward-contract fee bands, settlement receipts, defaults and appeals. */
   readonly contracts?: {
     readonly feeBands: readonly {
       readonly kind: string;
@@ -864,7 +1044,6 @@ export interface SalesObservation {
     readonly appealEvidenceReady: boolean;
     readonly enablingTool: string;
   };
-  /** Shared elevator slots, queue depth, freight and queue-cost signals. */
   readonly elevator?: {
     readonly slots: readonly {
       readonly slotId: string;
@@ -881,7 +1060,6 @@ export interface SalesObservation {
     readonly queueCostCentsPerHour: number;
     readonly enablingTool: string;
   };
-  /** Agent marketing plan, advice signal and forecast submissions. */
   readonly marketing?: {
     readonly planStatus: string | null;
     readonly targets: number;
@@ -903,7 +1081,6 @@ export interface SalesObservation {
     }[];
     readonly enablingTool: string;
   };
-  /** Single-accessor buyer terms: standing, blacklist and published bands. */
   readonly buyerTerms?: {
     readonly standingBand: string | null;
     readonly blacklisted: readonly string[];
@@ -1007,7 +1184,14 @@ export interface Observation {
   readonly marketReport?: {
     readonly enabled: boolean;
     readonly appliedReports: number;
+    /** Bounded forecast subject/spread readout derived from submitted forecasts. */
+    readonly forecastSubjects?: readonly string[];
+    readonly forecastCount?: number;
+    readonly forecastSpreadPct?: number;
+    readonly enablingTool?: string;
   };
+  /** v6 completeness views: all derived from live seams, never caller-supplied. */
+  readonly v6?: ReturnType<typeof v6ObservationViews>;
   /** Diversified-enterprise counts; present only when the seam exists. */
   readonly diversified?: {
     readonly events: number;
@@ -1296,6 +1480,7 @@ export function buildObservation(
   const { clock } = state;
   const context = buildObservationContext(state, options);
   const tail = buildObservationTail(state, options, context);
+  const v6 = v6ObservationViews(state);
   const {
     externalities,
     weatherView,
@@ -1350,14 +1535,20 @@ export function buildObservation(
     tick: clock.ticks,
     date: resolveDate(clock.yearIndex, clock.day, clock.phase),
     cashCents: state.finance.cashCents,
-    opportunities: selectObservedOpportunities(visibleOpportunities).map(
-      (item) => ({
-        id: item.id,
-        tool: item.tool,
-        label: item.label,
-        requires: item.requires,
-        enablingTool: item.tool,
-      }),
+    opportunities: selectObservedOpportunities(visibleOpportunities).flatMap(
+      (item) => {
+        const tool = validateRegisteredToolReference(item.tool);
+        if (!tool.ok) return [];
+        return [
+          {
+            id: item.id,
+            tool: tool.tool,
+            label: item.label,
+            requires: item.requires,
+            enablingTool: tool.tool,
+          },
+        ];
+      },
     ),
     ...(salesView === undefined ? {} : { sales: salesView }),
     domains: activeDomains(state),
@@ -1421,6 +1612,10 @@ export function buildObservation(
           marketReport: {
             enabled: true,
             appliedReports: marketRhythm.appliedReports.length,
+            forecastSubjects: v6.forecast.subjects,
+            forecastCount: v6.forecast.count,
+            forecastSpreadPct: v6.forecast.spreadPct,
+            enablingTool: v6.forecast.enablingTool,
           },
         }),
     ...(diversified === undefined
@@ -1432,6 +1627,7 @@ export function buildObservation(
             digesters: diversified.digesters.length,
           },
         }),
+    v6,
     weather: weatherView,
     climate: climateView,
     infrastructure: infrastructureView,

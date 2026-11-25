@@ -1,7 +1,10 @@
 /** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
 
 import { settleAgronomyCharges } from './agronomy-charges.ts';
-import { settleFieldWeatherAndSoil } from './agronomy-field-weather.ts';
+import {
+  canonicalPollinationFactor,
+  settleFieldWeatherAndSoil,
+} from './agronomy-field-weather.ts';
 import { sprayEfficacyForField } from './agronomy-spray-efficacy.ts';
 import {
   resistanceFactorAfterSpray,
@@ -10,9 +13,11 @@ import {
 import {
   activePollinationContractColonyIds,
   effectiveHives,
-  pollinationFactor,
 } from './bees.ts';
-import { BENEFICIAL_PROFILES, beneficialSuppression } from './beneficials.ts';
+import {
+  beneficialSuppression,
+  cropRelevantBeneficialSuppression,
+} from './beneficials.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
 import {
   amendmentNitrogenCreditPerTick,
@@ -52,7 +57,9 @@ import {
   advanceWeedSeedbank,
   applyNutrientFlux,
   decayHerbicideCarryover,
+  DENITRIFICATION_ONSET_WFPS,
   erosionLossKgHaPerYear,
+  fieldWaterFilledPoreSpace,
   isTrafficable,
   phQualityFactor,
   preDrainWaterFilledPoreSpace,
@@ -200,21 +207,40 @@ function daysSincePlanting(
   return (yearIndex - plantingYear) * 365 + (day - plantingDay);
 }
 
-/** True when a mechanical weed-control pass completed on this field. */
-function weededRecently(
+/** Days a completed mechanical weed pass suppresses seedbank escape. */
+export const WEED_CONTROL_FRESHNESS_DAYS = 21;
+/** Agronomy tick cadence used to convert absolute ticks to crop days. */
+export const AGRONOMY_TICKS_PER_DAY = 4;
+
+/**
+ * True when a mechanical weed-control pass completed on this field within the
+ * freshness window of the supplied completed-work clock. A stale pass never
+ * suppresses escape forever.
+ */
+export function weededRecently(
   workOrders: readonly {
     readonly fieldId: string;
     readonly operation: string;
     readonly status: string;
+    readonly lastProgressTick?: number | null;
   }[],
   fieldId: string,
+  clock: { readonly ticks: number },
 ): boolean {
-  return workOrders.some(
-    (order) =>
-      order.fieldId === fieldId &&
-      order.operation === 'weed' &&
-      order.status === 'complete',
-  );
+  const maxAgeTicks = WEED_CONTROL_FRESHNESS_DAYS * AGRONOMY_TICKS_PER_DAY;
+  return workOrders.some((order) => {
+    if (
+      order.fieldId !== fieldId ||
+      order.operation !== 'weed' ||
+      order.status !== 'complete'
+    ) {
+      return false;
+    }
+    const completedTick = order.lastProgressTick;
+    if (completedTick === undefined || completedTick === null) return false;
+    const ageTicks = clock.ticks - completedTick;
+    return ageTicks >= 0 && ageTicks <= maxAgeTicks;
+  });
 }
 
 /** Mode of action stored on a spray effect, falling back to the product label. */
@@ -303,18 +329,18 @@ export function weedCompletionCharges(
 
 export function fieldPestSuppression(
   field: FarmState['fields'][number],
-  clock: Parameters<typeof beneficialSuppression>[2],
+  cropIdOrClock:
+    | string
+    | Parameters<typeof beneficialSuppression>[2],
+  clock?: Parameters<typeof beneficialSuppression>[2],
 ): number {
-  const pestIds = new Set(
-    Object.values(BENEFICIAL_PROFILES).flatMap(
-      (profile) => profile.targetPestIds,
-    ),
-  );
-  let factor = 1;
-  for (const pestId of pestIds) {
-    factor = Math.min(factor, beneficialSuppression(field, pestId, clock));
-  }
-  return factor;
+  const cropId =
+    typeof cropIdOrClock === 'string'
+      ? cropIdOrClock
+      : (field.cropStand?.cropId ?? '');
+  const effectiveClock =
+    clock ?? (cropIdOrClock as Parameters<typeof beneficialSuppression>[2]);
+  return cropRelevantBeneficialSuppression(field, cropId, effectiveClock);
 }
 
 export function frostKillGate(input: {
@@ -673,16 +699,14 @@ export function createAgronomySystem(
               );
         const pollination =
           field.cropStand?.stage === 'flowering'
-            ? pollinationFactor({
+            ? canonicalPollinationFactor({
                 cropId: field.cropStand.cropId,
                 effectiveHives: effectiveHiveCount,
                 acres: field.acres,
-                forageWeather: pollinationForageWeather({
-                  tMinC: localWeather.tMinC,
-                  tMaxC: localWeather.tMaxC,
-                  windMs: localWeather.windMs,
-                  precipMm: drought ? 0 : localWeather.precipMm,
-                }),
+                tMinC: localWeather.tMinC,
+                tMaxC: localWeather.tMaxC,
+                windMs: localWeather.windMs,
+                precipMm: drought ? 0 : localWeather.precipMm,
               })
             : 1;
         const expiredPerennial =
@@ -729,18 +753,24 @@ export function createAgronomySystem(
           'hail',
           context.completedClock.ticks,
         );
+        const liveWfps = fieldWaterFilledPoreSpace(cropNutrients.soil);
+        const soilTrafficable =
+          isTrafficable(cropNutrients.soil) ||
+          (field.drainage !== undefined &&
+            tileReopensField(
+              cropNutrients.soil.waterMm,
+              cropNutrients.soil.wiltingPointMm,
+              cropNutrients.soil.fieldCapacityMm,
+              cropNutrients.soil.temperatureC,
+              field.drainage,
+            ));
         const trafficable =
-          !floodActive &&
-          (isTrafficable(cropNutrients.soil) ||
-            (field.drainage !== undefined &&
-              tileReopensField(
-                cropNutrients.soil.waterMm,
-                cropNutrients.soil.wiltingPointMm,
-                cropNutrients.soil.fieldCapacityMm,
-                cropNutrients.soil.temperatureC,
-                field.drainage,
-              )));
-        const weedControl = weededRecently(state.workOrders, field.id);
+          !floodActive && (soilTrafficable || field.trafficOverride === true);
+        const weedControl = weededRecently(
+          state.workOrders,
+          field.id,
+          context.completedClock,
+        );
         const weedSeedbank = managedField
           ? advanceWeedSeedbank({
               current: field.weedSeedbank ?? 0.15,
@@ -752,6 +782,7 @@ export function createAgronomySystem(
               coverCrop:
                 field.cropStand?.cropId === 'cover_mix' ||
                 field.cropStand?.cropId === 'alfalfa',
+              days: 1 / AGRONOMY_TICKS_PER_DAY,
             })
           : field.weedSeedbank;
         const herbicideCarryover = managedField
@@ -844,7 +875,8 @@ export function createAgronomySystem(
             : {
                 compaction:
                   context.completedClock.phase === 'night'
-                    ? settledTillage.compaction * 0.999
+                    ? settledTillage.compaction *
+                      (liveWfps >= DENITRIFICATION_ONSET_WFPS ? 1 : 0.999)
                     : settledTillage.compaction,
               }),
           ...(field.sprayDamage === undefined
@@ -911,7 +943,11 @@ export function createAgronomySystem(
                 field.cropStand.cropId,
                 plantedDays,
                 recentFungicide,
-                weededRecently(state.workOrders, field.id),
+                weededRecently(
+                  state.workOrders,
+                  field.id,
+                  context.completedClock,
+                ),
                 isEventActive(
                   state.events,
                   'pest_outbreak',
@@ -925,7 +961,11 @@ export function createAgronomySystem(
                 ),
                 Math.min(0.5, fieldMoaResistance(state.workOrders, field.id)),
                 field.weedSeedbank ?? 0,
-                fieldPestSuppression(field, context.completedClock),
+                fieldPestSuppression(
+                  field,
+                  field.cropStand.cropId,
+                  context.completedClock,
+                ),
                 wildlifeFieldFactor(field, context.completedClock, seed),
                 (field.greenhouseClimate === undefined
                   ? 1

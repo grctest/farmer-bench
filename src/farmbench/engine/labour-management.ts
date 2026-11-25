@@ -478,11 +478,10 @@ export function trainWorker(
     MAX_WORKER_SKILL,
     Math.round((worker.skill + TRAINING_SKILL_GAIN) * 100) / 100,
   );
-  const certifications =
-    options.certification === undefined ||
-    (worker.certifications ?? []).includes(options.certification)
-      ? worker.certifications
-      : [...(worker.certifications ?? []), options.certification];
+  // Certifications are earned only through a seeded exam in workforce.ts.
+  // A training session never grants a caller-named credential.
+  void options.certification;
+  const certifications = worker.certifications;
   const daysCompleted = (worker.training?.daysCompleted ?? 0) + 1;
   return {
     ...worker,

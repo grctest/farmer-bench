@@ -1,5 +1,6 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import { hasDomain } from '../engine/active-domains.ts';
+import { installRegisteredToolNames } from '../engine/enabling-tool-integrity.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
@@ -438,6 +439,9 @@ const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = (() => {
   }
   return index;
 })();
+
+// Publishes the live provider-visible name set for enabling-tool validation.
+installRegisteredToolNames(providerVisibleTools());
 
 /**
  * Immutable phase index (`'*'` tools belong to every phase). Reflection is a

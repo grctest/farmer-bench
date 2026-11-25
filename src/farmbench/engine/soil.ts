@@ -399,6 +399,43 @@ export function pondingMmFromRunoff(
  */
 export const TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85;
 
+/**
+ * Live water-filled pore space ceiling for field traffic. A field is refused
+ * when either its plant-available water fraction or its dynamic WFPS crosses
+ * the published ceiling, so a soaked/ponded profile is no longer considered
+ * trafficable just because its texture happens to hold more water.
+ */
+export const TRAFFICABILITY_MAX_WFPS = 0.75;
+
+/** Live WFPS of a field's current soil water (no additional infiltration). */
+export function fieldWaterFilledPoreSpace(soil: SoilState): number {
+  return waterFilledPoreSpace(soil);
+}
+
+/**
+ * Seedbed preparation quality from live WFPS. Working a wet profile smears the
+ * seedbed, so the factor stays at 1 until the anaerobic onset and then falls.
+ */
+export function seedbedWetnessFactor(soil: SoilState): number {
+  const wfps = fieldWaterFilledPoreSpace(soil);
+  return Math.max(
+    0.55,
+    Math.min(
+      1,
+      1 - Math.max(0, wfps - DENITRIFICATION_ONSET_WFPS) * 1.5,
+    ),
+  );
+}
+
+/**
+ * Planter downforce multiplier from live WFPS: wet soil needs less downforce
+ * (and a smeared furrow), dry soil needs more. Shared by engine and orders.
+ */
+export function downforceWetnessFactor(soil: SoilState): number {
+  const wfps = fieldWaterFilledPoreSpace(soil);
+  return Math.max(0.7, Math.min(1.3, 1 + (0.45 - wfps) * 0.8));
+}
+
 /** Reachable anaerobic band: field-capacity wetness to a soaked profile. */
 export const DENITRIFICATION_ONSET_WFPS = 0.5;
 export const DENITRIFICATION_FULL_WFPS = 0.75;
@@ -415,7 +452,8 @@ export function soilTrafficabilityReason(soil: SoilState): string {
   if (soil.temperatureC < 2) return 'frozen';
   if (
     plantAvailableWaterFraction(soil) >=
-    TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION
+      TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION ||
+    fieldWaterFilledPoreSpace(soil) >= TRAFFICABILITY_MAX_WFPS
   ) {
     return 'saturated';
   }
@@ -579,13 +617,7 @@ export function waterStress(soil: SoilState): number {
 
 /** Returns whether the field is trafficable (not too wet/frozen). */
 export function isTrafficable(soil: SoilState): boolean {
-  if (soil.temperatureC < 2) {
-    return false;
-  }
-  return (
-    plantAvailableWaterFraction(soil) <
-    TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION
-  );
+  return soilTrafficabilityReason(soil) === 'trafficable';
 }
 
 // @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
@@ -1090,11 +1122,17 @@ export function advanceWeedSeedbank(input: {
   readonly escaped: boolean;
   readonly controlled: boolean;
   readonly coverCrop: boolean;
+  /** Number of days this call represents; growth scales with elapsed days. */
+  readonly days?: number;
 }): number {
+  const days = input.days ?? 1;
+  if (!Number.isFinite(days) || days < 0) {
+    throw new RangeError('seedbank days must be finite and non-negative');
+  }
   const current = Math.max(0, Math.min(1, input.current));
-  const growth = input.escaped ? 0.06 : 0.01;
+  const growth = (input.escaped ? 0.06 : 0.01) * days;
   const control = input.controlled ? 0.18 : 0;
-  const cover = input.coverCrop ? 0.05 : 0;
+  const cover = input.coverCrop ? 0.05 * days : 0;
   return Math.max(0, Math.min(1, current + growth - control - cover));
 }
 

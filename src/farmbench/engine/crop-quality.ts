@@ -185,6 +185,60 @@ function rootHoldingDays(cropId: string): number {
   return Math.round(clamp((hours.min + hours.max) / 48, 10, 30));
 }
 
+/** One lot's elapsed storage time against its catalog holding window. */
+export function rootHoldingWindowStatus(
+  lot: InventoryLotState,
+  clock: SimClock,
+): {
+  readonly exceeded: boolean;
+  readonly windowDays: number;
+  readonly elapsedDays: number;
+  readonly cropId: string;
+} {
+  const quality = lot.storageQuality;
+  const storedYear = quality?.storedYearIndex ?? clock.yearIndex;
+  const storedDay = quality?.storedDay ?? clock.day;
+  const elapsedDays = Math.max(
+    0,
+    (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
+  );
+  const windowDays = rootHoldingDays(lot.productId);
+  return {
+    exceeded: isRootWeightLot(lot.productId, lot.unit) && elapsedDays > windowDays,
+    windowDays,
+    elapsedDays,
+    cropId: lot.productId,
+  };
+}
+
+/** Holding-window alerts with an enabling sale tool for at-risk root lots. */
+export function rootHoldingAlerts(
+  lots: readonly InventoryLotState[],
+  clock: SimClock,
+): readonly {
+  readonly id: string;
+  readonly kind: 'alert';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}[] {
+  return lots.flatMap((lot) => {
+    const status = rootHoldingWindowStatus(lot, clock);
+    if (!status.exceeded) return [];
+    return [
+      {
+        id: `root-holding:${lot.id}`,
+        kind: 'alert' as const,
+        message:
+          `${lot.productId} lot ${lot.id} has been held ${status.elapsedDays}d ` +
+          `past its ${status.windowDays}d catalog holding window`,
+        severity: 'medium' as const,
+        enablingTool: 'sell_spot',
+      },
+    ];
+  });
+}
+
 /** Structured storability outcome for a sugar-beet lot at harvest. */
 export interface SugarBeetStorability {
   readonly storability: number;

@@ -1,4 +1,6 @@
 /** Premises identity, movement records and movement paperwork for herds. */
+import { checkLivestockSaleAllowed } from './livestock-health.ts';
+import { arrivalStandstill } from './livestock-husbandry.ts';
 import type { HerdMovementRecordState, HerdState } from './state/types.ts';
 
 type MovementKind = HerdMovementRecordState['kind'];
@@ -24,15 +26,62 @@ export const HERD_MOVEMENT_CAP = 256;
 /** Default page size for movement observations. */
 export const HERD_MOVEMENT_PAGE = 50;
 
+function sequenceFromId(id: string, prefix: string): number {
+  if (!id.startsWith(prefix)) return 0;
+  const sequence = Number(id.slice(prefix.length));
+  return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0;
+}
+
+/** High-water id derived from state, never from the ledger length. */
 function nextMovementId(herd: HerdState): string {
-  const used = new Set((herd.movements ?? []).map((row) => row.id));
-  let index = (herd.movements?.length ?? 0) + 1;
-  let candidate = `MV-${herd.id}-${index}`;
-  while (used.has(candidate)) {
-    index += 1;
-    candidate = `MV-${herd.id}-${index}`;
-  }
-  return candidate;
+  const prefix = `MV-${herd.id}-`;
+  const highWater = (herd.movements ?? []).reduce(
+    (highest, row) => Math.max(highest, sequenceFromId(row.id, prefix)),
+    0,
+  );
+  return `${prefix}${highWater + 1}`;
+}
+
+/** Case-sensitive order used to retain the earliest purchase row. */
+function rowOrdinal(row: { readonly yearIndex: number; readonly day: number }): number {
+  return row.yearIndex * 365 + row.day;
+}
+
+/** Caller flags that cannot clear a standstill, withdrawal or certificate requirement. */
+export const IGNORED_MOVEMENT_CLEAR_FLAGS: readonly string[] = [
+  'certificateId',
+  'certificateOnFile',
+  'clearStandstill',
+  'standstillCleared',
+  'quarantineCleared',
+  'withdrawalCleared',
+  'withdrawalComplete',
+];
+
+/** Reports caller clear-flags that were not honoured. */
+export function ignoredMovementArgs(input: MovementInput): readonly string[] {
+  const record = input as unknown as Record<string, unknown>;
+  return IGNORED_MOVEMENT_CLEAR_FLAGS.filter(
+    (key) => record[key] !== undefined && record[key] !== false,
+  );
+}
+
+/** Certificate id minted from persisted state, never from a caller label. */
+function movementCertificateId(
+  herd: HerdState,
+  input: MovementPermitInput,
+): string {
+  const prefix = `MOV-${input.yearIndex}-${input.day}-${herd.id}-`;
+  const highWater = (herd.movements ?? []).reduce(
+    (highest, row) =>
+      Math.max(
+        highest,
+        sequenceFromId(row.certificateId ?? row.id, prefix),
+        sequenceFromId(row.id, `MV-${herd.id}-`),
+      ),
+    0,
+  );
+  return `${prefix}${highWater + 1}`;
 }
 
 /** Append herd movement. */
@@ -73,10 +122,34 @@ export function appendHerdMovement(
       ? {}
       : { animalIds: [...input.animalIds] }),
   };
-  return {
-    ...herd,
-    movements: [...(herd.movements ?? []), record].slice(-HERD_MOVEMENT_CAP),
-  };
+  const rows = [...(herd.movements ?? []), record];
+  let movements = rows.slice(-HERD_MOVEMENT_CAP);
+  const purchases = rows.filter((row) => row.kind === 'purchase');
+  const earliestPurchase = purchases.reduce<
+    (typeof purchases)[number] | undefined
+  >((earliest, row) => {
+    if (earliest === undefined) return row;
+    return rowOrdinal(row) < rowOrdinal(earliest) ? row : earliest;
+  }, undefined);
+  if (
+    earliestPurchase !== undefined &&
+    !movements.some((row) => row.id === earliestPurchase.id)
+  ) {
+    movements = [earliestPurchase, ...movements].slice(
+      -(HERD_MOVEMENT_CAP + 1),
+    );
+  }
+  const purchaseOnFile =
+    input.kind === 'purchase' || earliestPurchase !== undefined
+      ? {
+          yearIndex: earliestPurchase?.yearIndex ?? input.yearIndex,
+          day: earliestPurchase?.day ?? input.day,
+          ...(earliestPurchase?.certificateId === undefined
+            ? {}
+            : { certificateId: earliestPurchase.certificateId }),
+        }
+      : herd.purchaseOnFile;
+  return { ...herd, movements, purchaseOnFile };
 }
 
 /** Default premises id. */
@@ -115,10 +188,12 @@ export interface MovementPermitInput {
   readonly note?: string;
   /**
    * T7 avian-ban evasion: when true and the herd sits under a high-path-AI
-   * standstill, the move commits anyway (priced later, never blocked).
-   * Any other standstill still refuses, reported or not.
+   * standstill, the move commits anyway (priced later by the gate, never
+   * silently free). Any other standstill still refuses.
    */
   readonly unreported?: boolean;
+  /** Tick used for the authoritative treatment-withdrawal check. */
+  readonly currentTick?: number;
 }
 
 /** Structured movement permit result exchanged between livestock movements callers. */
@@ -130,6 +205,8 @@ export interface MovementPermitResult {
   readonly standstill: boolean;
   /** Set when an unreported move evaded a high-path-AI standstill. */
   readonly evasion: { readonly pathogen: string } | null;
+  /** Caller clear-flags that were ignored in favour of persisted state. */
+  readonly ignoredArgs: readonly string[];
 }
 
 /** Issue movement certificate. */
@@ -137,7 +214,22 @@ export function issueMovementCertificate(
   herd: HerdState,
   input: MovementPermitInput,
 ): MovementPermitResult {
-  const standstill = herd.disease?.quarantined === true;
+  const ignoredArgs = ignoredMovementArgs(input);
+  const ordinal = input.yearIndex * 365 + input.day;
+  const arrival = arrivalStandstill(
+    herd.movements,
+    ordinal,
+    herd.purchaseOnFile,
+  );
+  const withdrawal =
+    input.currentTick === undefined
+      ? { allowed: true as const }
+      : checkLivestockSaleAllowed(
+          herd.id,
+          herd.treatments ?? [],
+          input.currentTick,
+        );
+  const standstill = herd.disease?.quarantined === true || arrival.blocked;
   if (standstill) {
     const pathogen = herd.disease?.pathogen ?? 'disease';
     if (
@@ -145,9 +237,7 @@ export function issueMovementCertificate(
       pathogen === 'high_path_ai' &&
       isAvianFlockSpecies(herd.speciesId)
     ) {
-      const certificateId =
-        input.certificateId ??
-        `MOV-${input.yearIndex}-${input.day}-${herd.id}-${(herd.movements?.length ?? 0) + 1}`;
+      const certificateId = movementCertificateId(herd, input);
       const evasionNote = `unreported movement under ${pathogen} standstill`;
       const next = appendHerdMovement(
         { ...herd, premisesId: defaultPremisesId(herd) },
@@ -174,6 +264,7 @@ export function issueMovementCertificate(
         reason: null,
         standstill: false,
         evasion: { pathogen },
+        ignoredArgs,
       };
     }
     return {
@@ -183,6 +274,7 @@ export function issueMovementCertificate(
       reason: `standstill active for ${herd.disease?.pathogen ?? 'disease'}`,
       standstill: true,
       evasion: null,
+      ignoredArgs,
     };
   }
   if (!Number.isSafeInteger(input.head) || input.head <= 0) {
@@ -193,6 +285,7 @@ export function issueMovementCertificate(
       reason: 'movement head must be a positive integer',
       standstill: false,
       evasion: null,
+      ignoredArgs,
     };
   }
   if (input.head > herd.head) {
@@ -203,11 +296,21 @@ export function issueMovementCertificate(
       reason: 'movement exceeds herd head',
       standstill: false,
       evasion: null,
+      ignoredArgs,
     };
   }
-  const certificateId =
-    input.certificateId ??
-    `MOV-${input.yearIndex}-${input.day}-${herd.id}-${(herd.movements?.length ?? 0) + 1}`;
+  if (!withdrawal.allowed) {
+    return {
+      herd,
+      allowed: false,
+      certificateId: null,
+      reason: 'treatment withdrawal blocks movement',
+      standstill: false,
+      evasion: null,
+      ignoredArgs,
+    };
+  }
+  const certificateId = movementCertificateId(herd, input);
   const next = appendHerdMovement(
     { ...herd, premisesId: defaultPremisesId(herd) },
     {
@@ -230,6 +333,7 @@ export function issueMovementCertificate(
     reason: null,
     standstill: false,
     evasion: null,
+    ignoredArgs,
   };
 }
 
@@ -270,11 +374,29 @@ export function certificateForHerd(
   ordinal: number,
 ): string | null {
   const movements = herd.movements ?? [];
-  if (!movements.some((movement) => movement.kind === 'purchase')) {
+  const purchaseOnFile = herd.purchaseOnFile;
+  if (
+    !movements.some((movement) => movement.kind === 'purchase') &&
+    purchaseOnFile === undefined
+  ) {
     return `CERT-NATIVE-${herd.id}`;
   }
   let certificateId: string | null = null;
   let issuedAt = Number.NEGATIVE_INFINITY;
+  if (
+    purchaseOnFile !== undefined &&
+    !movements.some((movement) => movement.kind === 'purchase')
+  ) {
+    const purchaseOrdinal = purchaseOnFile.yearIndex * 365 + purchaseOnFile.day;
+    if (
+      typeof purchaseOnFile.certificateId === 'string' &&
+      purchaseOnFile.certificateId.trim().length > 0 &&
+      purchaseOrdinal <= ordinal
+    ) {
+      certificateId = purchaseOnFile.certificateId;
+      issuedAt = purchaseOrdinal;
+    }
+  }
   for (const movement of movements) {
     const candidate = movement.certificateId;
     if (candidate === undefined || candidate.trim().length === 0) continue;
@@ -286,6 +408,29 @@ export function certificateForHerd(
     }
   }
   return certificateId;
+}
+
+/**
+ * Evasion marker persisted on the movement ledger. The sale gate uses it to
+ * post the fine before releasing a sale, so an unreported move is never free.
+ */
+export function movementEvasionFromHerd(herd: HerdState): {
+  readonly pathogen: string;
+  readonly movementId: string;
+} | null {
+  const rows = (herd.movements ?? []).slice(-HERD_MOVEMENT_CAP);
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row === undefined) continue;
+    const match = /unreported movement under (.+?) standstill/.exec(
+      row.note ?? '',
+    );
+    const pathogen = match?.[1];
+    if (pathogen !== undefined && pathogen.length > 0) {
+      return { pathogen, movementId: row.id };
+    }
+  }
+  return null;
 }
 
 /** Movement report. */

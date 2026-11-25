@@ -17,6 +17,10 @@ import {
 } from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import {
+  consumeSeedInventoryForPlantOrder,
+  requireSeedInventoryForPlantOrder,
+} from '../engine/input-market.ts';
+import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
@@ -852,7 +856,34 @@ export function createPlantingWorkOrder(
   // Transactional: a rejected proposal must not leak the violation records
   // staged in `flagged`; only the success path below keeps them.
   if (proposed.code !== 'OK') return { ...proposed, state };
-  const result = maybeActivateCropWorkOrder(args, context, proposed, {
+  const proposedOrderId = proposed.state.workOrders.at(-1)?.id;
+  if (proposedOrderId === undefined) return { ...proposed, state };
+  const seedRequest = {
+    workOrderId: proposedOrderId,
+    cropId: crop.id,
+    seedUnits,
+    ...(seedLotId === undefined ? {} : { seedLotId }),
+    ...(requestedVarietyId === undefined
+      ? {}
+      : { varietyId: requestedVarietyId }),
+    seedUnit: seedRate.unit,
+  };
+  let gatedProposal = proposed;
+  let stateSeedConsumption: { readonly valueCents: number } | undefined;
+  if (context?.catalog !== undefined) {
+    const gate = requireSeedInventoryForPlantOrder(proposed.state, seedRequest);
+    if (!gate.ok) return { state, code: gate.code, data: gate.data };
+    const consumed = consumeSeedInventoryForPlantOrder(
+      proposed.state,
+      seedRequest,
+    );
+    if (consumed.code !== 'OK') {
+      return { state, code: consumed.code, data: consumed.data };
+    }
+    gatedProposal = { ...proposed, state: consumed.state };
+    stateSeedConsumption = consumed.data as { readonly valueCents: number };
+  }
+  const result = maybeActivateCropWorkOrder(args, context, gatedProposal, {
     requireRunnable: true,
   });
   if (
@@ -875,7 +906,7 @@ export function createPlantingWorkOrder(
       ),
     };
   }
-  if (seedInventoryConsumed !== null) {
+  if (seedInventoryConsumed !== null && stateSeedConsumption === undefined) {
     // Consume the same lots that qualified above: a named seedLotId pins
     // consumption to that lot, otherwise variety-matching seed is drawn down.
     let remaining = seedInventoryConsumed.quantity;
@@ -901,22 +932,27 @@ export function createPlantingWorkOrder(
       .filter((lot) => lot.quantity > 1e-9);
     plantedState = { ...plantedState, inventory };
   }
+  const effectiveSeedCostCents =
+    stateSeedConsumption === undefined
+      ? seedCostCents
+      : stateSeedConsumption.valueCents;
   const posted =
-    seedInventoryConsumed !== null
+    seedInventoryConsumed !== null || stateSeedConsumption !== undefined
       ? applyEffects(plantedState, [
           {
             type: 'post',
-            memo: `Crop seed use ${crop.id} (${seedInventoryConsumed.productId})`,
+            memo:
+              `Crop seed use ${crop.id} (${seedInventoryConsumed?.productId ?? 'inventory'})`,
             entries: [
               {
                 accountId: 'seed',
                 direction: 'debit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, effectiveSeedCostCents),
               },
               {
                 accountId: 'inventory',
                 direction: 'credit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, effectiveSeedCostCents),
               },
             ],
           },
@@ -929,12 +965,12 @@ export function createPlantingWorkOrder(
               {
                 accountId: 'seed',
                 direction: 'debit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, effectiveSeedCostCents),
               },
               {
                 accountId: 'cash',
                 direction: 'credit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, effectiveSeedCostCents),
               },
             ],
           },
@@ -944,8 +980,11 @@ export function createPlantingWorkOrder(
     state: posted,
     data: {
       ...asRecord(result.data),
-      seedCostCents,
-      seedSource: seedInventoryConsumed !== null ? 'inventory' : 'provisional',
+      seedCostCents: effectiveSeedCostCents,
+      seedSource:
+        seedInventoryConsumed !== null || stateSeedConsumption !== undefined
+          ? 'inventory'
+          : 'provisional',
       protectedBufferC: bufferC,
       effectiveForecastMinC,
       predictedSeedQuality,

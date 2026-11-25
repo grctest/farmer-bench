@@ -9,6 +9,7 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { eventMagnitude } from './events-breadth.ts';
+import { adjustReputation } from './reputation.ts';
 import type {
   FarmState,
   NeighbourKind,
@@ -263,6 +264,29 @@ export interface ComplaintDetail {
 }
 
 /** Records a complaint against the farm from one neighbour. */
+/**
+ * Posts both sides of a custom-work standing outcome through the canonical
+ * helpers. The caller supplies only the signed delta; both stores are written
+ * in one state transition so quotes and neighbour terms cannot disagree.
+ */
+export function postCustomWorkStanding(
+  state: FarmState,
+  clientId: string,
+  neighbourId: string,
+  delta: number,
+  reason: string,
+  clock: SimClock = state.clock,
+): FarmState {
+  const withReputation = adjustReputation(
+    state,
+    clientId,
+    delta,
+    reason,
+    clock,
+  );
+  return adjustNeighbourStanding(withReputation, neighbourId, delta, clock);
+}
+
 export function recordNeighbourComplaint<
   T extends { readonly neighbours?: readonly NeighbourState[] },
 >(state: T, neighbourId: string, clock: SimClock, detail?: ComplaintDetail): T {

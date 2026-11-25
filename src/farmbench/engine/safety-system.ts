@@ -1,5 +1,6 @@
 /** Runs recurring safety risk and incident processing in the simulation. */
-import { applyCertifiedDiscount } from './safety.ts';
+import { applyCertifiedDiscount, isSafetyCertified } from './safety.ts';
+import type { FarmState } from './state/types.ts';
 
 // @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /** Returns the incident rate used to model farm safety events. */
@@ -23,10 +24,46 @@ export const ERGONOMIC_HOURS_THRESHOLD = 6;
 export function ergonomicInjuryRate(
   hoursWorked: number,
   fatigue: number,
+  ppeFactor = 1,
+  certified = false,
 ): number {
   if (!Number.isFinite(hoursWorked) || !Number.isFinite(fatigue)) return 0;
   const extra = Math.max(0, hoursWorked - ERGONOMIC_HOURS_THRESHOLD);
-  return Math.min(0.002, extra * 0.00008 * (1 + Math.max(0, fatigue) / 100));
+  const mitigation =
+    Math.min(1, Math.max(0.2, Number.isFinite(ppeFactor) ? ppeFactor : 1)) *
+    (certified ? 0.75 : 1);
+  return Math.min(
+    0.002,
+    extra * 0.00008 * (1 + Math.max(0, fatigue) / 100) * mitigation,
+  );
+}
+
+/** State-derived heat, PPE and strain exposure for one worker. */
+export function workerStrainExposure(
+  state: FarmState,
+  workerId: string,
+  temperatureC: number,
+  ppeFactor: number,
+): {
+  readonly workerId: string;
+  readonly heatFactor: number;
+  readonly ppeFactor: number;
+  readonly strainRate: number;
+  readonly temperatureC: number;
+} {
+  const worker = state.labour?.workers.find((entry) => entry.id === workerId);
+  return {
+    workerId,
+    temperatureC,
+    heatFactor: heatInjuryFactor(temperatureC),
+    ppeFactor,
+    strainRate: ergonomicInjuryRate(
+      worker?.shiftHours ?? 8,
+      worker?.fatigue ?? 0,
+      ppeFactor,
+      isSafetyCertified(worker?.certifications ?? []),
+    ),
+  };
 }
 
 /** Temperature above which field work adds a heat injury hazard. */

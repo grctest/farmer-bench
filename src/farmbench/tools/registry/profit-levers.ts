@@ -2,7 +2,7 @@
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 
-import { visibleProfitOpportunities } from '../../engine/profit-opportunities.ts';
+import { visibleValidatedProfitOpportunities } from '../../engine/profit-opportunities.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -24,7 +24,7 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const focus = stringArg(input, 'focus');
-        const levers = visibleProfitOpportunities(state)
+        const levers = visibleValidatedProfitOpportunities(state)
           .filter((lever) => focus.length === 0 || lever.id === focus)
           .map((lever) => ({ ...lever }));
         return {

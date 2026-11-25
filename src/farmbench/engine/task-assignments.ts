@@ -12,7 +12,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { WorkerState } from './labor.ts';
-import { onboardingRampDays } from './labour-ramp.ts';
+import { onboardingRampDaysRemaining } from './labour-ramp.ts';
 import { evaluateWorkSafety } from './safety.ts';
 import {
   FOUNDATION_BOUNDS,
@@ -665,6 +665,8 @@ export interface PlannedChore {
   readonly moraleDelta: number;
   readonly workQuality: TaskWorkQuality;
   readonly onboarding: boolean;
+  /** Ramp days still owed at planning time; zero for a fully ramped hand. */
+  readonly rampDaysRemaining?: number;
 }
 
 /** Plans one chore binding: validates skill, scores wording, rolls attendance. */
@@ -779,12 +781,14 @@ export function planChore(input: {
         moraleDelta: -NOSHOW_MORALE_COST,
         workQuality: 'poor',
         onboarding: false,
+        rampDaysRemaining: 0,
       },
     };
   }
-  const rampDays = onboardingRampDays(
+  const rampDays = onboardingRampDaysRemaining(
     input.worker,
     onboardingPhaseForDay(input.state.clock.day),
+    input.state.clock,
   );
   const onboarding = rampDays > 0;
   let effectiveHours = requestedHours;
@@ -837,6 +841,7 @@ export function planChore(input: {
           : { performance: seam.performanceScore }),
       }),
       onboarding,
+      rampDaysRemaining: rampDays,
     },
   };
 }

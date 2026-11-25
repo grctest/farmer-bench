@@ -7,7 +7,11 @@ import type { CropCatalog } from '../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
-import { activePollinationContractColonyIds } from './bees.ts';
+import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
+import {
+  activePollinationContractColonyIds,
+  effectiveHives,
+} from './bees.ts';
 import { soybeanShatterBushelsPerAcre } from './calibrated-weather.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
@@ -1119,6 +1123,21 @@ function applyHarvestCompletion(
       ? Math.max(0, Math.min(0.5, effectData.frostQualityRisk ?? 0))
       : 0;
   const frostFactor = 1 - frostQualityRisk;
+  const harvestWeather = dailyWeather(seed ?? 'farmbench', completedClock.day);
+  const harvestForagingIds = activePollinationContractColonyIds(
+    state.apiaryContracts,
+    completedClock.yearIndex,
+    completedClock.day,
+  );
+  const harvestPollination = canonicalPollinationFactor({
+    cropId: crop.id,
+    effectiveHives: effectiveHives(state.apiary, harvestForagingIds),
+    acres: field.acres,
+    tMinC: harvestWeather.tMinC,
+    tMaxC: harvestWeather.tMaxC,
+    windMs: harvestWeather.windMs,
+    precipMm: harvestWeather.precipMm,
+  });
   const settledValueFactor =
     quality.valueFactor *
     gradingFactor *
@@ -1127,6 +1146,7 @@ function applyHarvestCompletion(
     diseaseFactor *
     forageFactor *
     frostFactor *
+    harvestPollination *
     workerSkillFactor(state, order.operatorId);
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
   // One realized test-weight measurement drives both the grade bands and the
@@ -1142,6 +1162,7 @@ function applyHarvestCompletion(
       (1 - stoneDockage) *
       combineQuantityFactor,
     headerMismatch: effectHeaderMismatch(effectData),
+    combineLossApplied: true,
     unit: stand.yieldUnit,
     moisturePct: harvestMoisturePct,
     // The realized per-crop test weight is stored on the lot and used for the
@@ -1373,6 +1394,34 @@ function applyHarvestCompletion(
       },
     ],
   };
+}
+
+/**
+ * Shared refuge verification for the scheduler's planting gate. A declared
+ * refuge is only compliant when the corresponding acres were actually planted,
+ * so an order-time attestation alone never earns the trait premium.
+ */
+export function refugePlantedAcresCheck(input: {
+  readonly declaredRefugeAcres: number;
+  readonly plantedRefugeAcres: number;
+  readonly totalPlantedAcres: number;
+  readonly requiredPct?: number;
+}): { readonly ok: boolean; readonly code: string; readonly enablingTool: string } {
+  const requiredPct = input.requiredPct ?? 20;
+  if (
+    !Number.isFinite(input.declaredRefugeAcres) ||
+    !Number.isFinite(input.plantedRefugeAcres) ||
+    !Number.isFinite(input.totalPlantedAcres) ||
+    input.totalPlantedAcres <= 0
+  ) {
+    return { ok: false, code: 'REFUGE_INVALID', enablingTool: 'order_input' };
+  }
+  const plantedPct = (Math.max(0, input.plantedRefugeAcres) / input.totalPlantedAcres) * 100;
+  const meetsDeclared =
+    input.plantedRefugeAcres + 1e-9 >= input.declaredRefugeAcres;
+  return meetsDeclared && plantedPct + 1e-9 >= requiredPct
+    ? { ok: true, code: 'OK', enablingTool: 'plant_field' }
+    : { ok: false, code: 'REFUGE_SHORTFALL', enablingTool: 'order_input' };
 }
 
 // @lat: [[crops#Crops and soil#Crop development]]

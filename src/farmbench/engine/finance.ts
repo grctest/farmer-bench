@@ -21,6 +21,7 @@ import { applyEffects } from './effects.ts';
 import { accountBalanceCents } from './ledger.ts';
 import {
   COLLATERAL_PLEDGE_PENDING_PREFIX,
+  deriveCollateralFunds,
   isCollateralPledged,
   pendingPledgeFor,
   recordCollateralPledge,
@@ -235,7 +236,7 @@ export function borrowOperatingLine(
     throw new RangeError('borrow amount must be positive');
   }
   const headroomCents = pledgedCollateralHeadroomCents(
-    state.programsState?.funds,
+    deriveCollateralFunds(state),
   );
   if (
     state.finance.debtCents + amountCents >
@@ -279,7 +280,12 @@ export function repayOperatingLine(
   if (amountCents <= 0) {
     throw new RangeError('repayment amount must be positive');
   }
-  const payment = Math.min(amountCents, state.finance.debtCents);
+  const payment = Math.min(
+    amountCents,
+    state.finance.debtCents,
+    Math.max(0, state.finance.cashCents),
+  );
+  if (payment <= 0) return state;
   const posted = applyEffects(
     {
       ...state,

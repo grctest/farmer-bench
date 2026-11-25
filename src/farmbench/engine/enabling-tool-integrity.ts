@@ -89,3 +89,48 @@ export function registeredToolNames(
 ): ReadonlySet<string> {
   return new Set(Array.from(tools, (tool) => tool.name));
 }
+
+let installedToolNames: ReadonlySet<string> | undefined;
+
+/**
+ * Installs the provider-visible tool-name set at registry construction time.
+ * The engine owns validation but must not import the tool registry (that would
+ * invert the dependency graph), so the registry pushes its names here once.
+ */
+export function installRegisteredToolNames(
+  tools: Iterable<{ readonly name: string }>,
+): void {
+  installedToolNames = registeredToolNames(tools);
+}
+
+/** Names installed by the live registry, or undefined before it is built. */
+export function installedRegisteredToolNames(): ReadonlySet<string> | undefined {
+  return installedToolNames;
+}
+
+/**
+ * Validates a published tool reference against the live registry. Until the
+ * registry is installed (bare state builders and unit fixtures) references are
+ * passed through unchanged so observation output stays comparable.
+ */
+export function validateRegisteredToolReference(
+  reference: string | ToolReference,
+): ToolReferenceValidation {
+  if (installedToolNames === undefined) {
+    const parsed = normalizeToolReference(reference);
+    return {
+      ok: true,
+      tool: parsed.tool,
+      ...(parsed.action === undefined ? {} : { action: parsed.action }),
+      embeddedAction: parsed.embeddedAction,
+    };
+  }
+  return validateToolReference(reference, installedToolNames);
+}
+
+/** True when a published reference resolves to a registered, non-empty tool. */
+export function isRegisteredToolReference(
+  reference: string | ToolReference,
+): boolean {
+  return validateRegisteredToolReference(reference).ok;
+}

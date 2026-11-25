@@ -948,10 +948,18 @@ export function arrivalStandstill(
       }[]
     | undefined,
   clockOrdinal: number,
+  purchaseOnFile?: {
+    readonly yearIndex: number;
+    readonly day: number;
+  },
 ): ArrivalStandstill {
-  const purchases = (movements ?? []).filter(
+  const recorded = (movements ?? []).filter(
     (movement) => movement.kind === 'purchase',
   );
+  const purchases =
+    recorded.length > 0 || purchaseOnFile === undefined
+      ? recorded
+      : [purchaseOnFile];
   if (purchases.length === 0) {
     return {
       blocked: false,

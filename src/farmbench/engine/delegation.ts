@@ -7,6 +7,7 @@
  * existing task-assignment tickets so one-day legacy tickets stay byte-stable.
  */
 
+import { uniqueNoticeId } from '../core/ids.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { TaskAssignmentState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
@@ -459,6 +460,9 @@ export function delegateWorkOrder(
     (candidate) => candidate.id === workerId && candidate.employed,
   );
   if (worker === undefined) return { ok: false, code: 'UNKNOWN_WORKER' };
+  if (order.operatorId === workerId) {
+    return { ok: true, state };
+  }
   if (worker.fatigue >= 90 || worker.injury !== undefined) {
     return { ok: false, code: 'OPERATOR_EXHAUSTED' };
   }
@@ -488,7 +492,10 @@ export function delegateWorkOrder(
       notices: [
         ...state.notices,
         {
-          id: `NOTICE-DELEGATED-WO-${order.id}`,
+          id: uniqueNoticeId(
+            `NOTICE-DELEGATED-WO-${order.id}`,
+            state.notices,
+          ),
           day: state.clock.day,
           yearIndex: state.clock.yearIndex,
           phase: state.clock.phase,

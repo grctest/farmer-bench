@@ -1,6 +1,17 @@
 /** Defines agent tools for estimated tax prepayments and year-end filing. */
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import type { SimClock } from '../../engine/clock.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  buildBalanceSheetReport,
+  buildCashFlowReport,
+  buildFinancialReport,
+} from '../../engine/financial-report.ts';
+import {
+  accountBalanceCents,
+  closePeriod,
+  postLedgerEntry,
+  trialBalanceCents,
+} from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   LAND_SALE_MEMO_PREFIX,
@@ -286,6 +297,113 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             election: validation.election,
             violations: validation.violations,
             ignoredArgs: validation.ignoredArgs,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 25,
+    tool: {
+      name: 'close_period',
+      domain: 'finance',
+      action: 'close_period',
+      phase: 'M/A/E',
+      description:
+        'Close the current crop-year ledger once via the canonical closePeriod helper; closes income/expense into retained earnings and publishes a trial balance.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const yearIndex = state.clock.yearIndex;
+        const marker = `period_closed:${yearIndex}`;
+        const applications = state.programsState?.applications ?? [];
+        if (state.ledger.closed === true || applications.includes(marker)) {
+          return {
+            state,
+            code: 'ALREADY_CLOSED',
+            data: { yearIndex, ignoredArgs: Object.keys(input) },
+          };
+        }
+        const ledger = closePeriod(
+          state.ledger,
+          state.clock,
+          `Period close ${yearIndex}`,
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            programsState: {
+              applications: [...applications, marker],
+              funds: state.programsState?.funds ?? {},
+            },
+            notices: [
+              ...state.notices,
+              {
+                id: `NOTICE-PERIOD-CLOSED-${yearIndex}`,
+                day: state.clock.day,
+                yearIndex,
+                phase: state.clock.phase,
+                code: 'PERIOD_CLOSED',
+                message: `Ledger period ${yearIndex} closed; income and expense moved to retained earnings`,
+              },
+            ],
+          },
+          code: 'OK',
+          data: {
+            yearIndex,
+            closedAtTick: ledger.closedAtTick ?? null,
+            trialBalance: trialBalanceCents(ledger),
+            balanceSheet: buildBalanceSheetReport(ledger),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 26,
+    tool: {
+      name: 'get_balance_sheet',
+      domain: 'finance',
+      action: 'get_balance_sheet',
+      phase: '*',
+      description:
+        'Return the canonical balance-sheet reconciliation and per-account trial balance from the ledger.',
+      invoke: (state) => ({
+        state,
+        code: 'OK',
+        data: {
+          ...buildBalanceSheetReport(state.ledger),
+          trialBalance: trialBalanceCents(state.ledger),
+        },
+      }),
+    },
+  },
+  {
+    order: 27,
+    tool: {
+      name: 'get_cash_flow_statement',
+      domain: 'finance',
+      action: 'get_cash_flow_statement',
+      phase: '*',
+      description:
+        'Return cash in/out and the current crop-year income/expense report from the same ledger postings the financial reports use.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const yearStart = state.clock.yearIndex * DAYS_PER_CROP_YEAR;
+        const report = buildFinancialReport(state, {
+          fromAbsoluteDay: yearStart,
+          toAbsoluteDay: yearStart + state.clock.day - 1,
+          ...(input['monthly'] === true ? { monthly: true } : {}),
+          ...(typeof input['category'] === 'string'
+            ? { category: input['category'] }
+            : {}),
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...buildCashFlowReport(state.ledger),
+            report,
           },
         };
       },

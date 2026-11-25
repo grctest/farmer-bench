@@ -1,4 +1,8 @@
 /** Models seed varieties, relative maturity, and trait tradeoffs. */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { rankCatalogVarieties } from '../catalog/varieties.ts';
+import type { VarietyCatalog } from '../catalog/schemas.ts';
+import { forecastWeather } from './weather.ts';
 
 export interface Variety {
   readonly id: string;
@@ -140,6 +144,123 @@ export function rankVarieties(
       (firstVariety, secondVariety) =>
         secondVariety.expectedYieldFactor - firstVariety.expectedYieldFactor,
     );
+}
+
+/**
+ * One season-GDD multiplier for every variety/replant read. The replant advice
+ * path and the ranking path must not publish different remaining-GDD figures.
+ */
+export const SEASON_GDD_PER_DAY = 12;
+
+/** Remaining season GDD from the current crop-year day (one canonical path). */
+export function remainingSeasonGddForDay(
+  day: number,
+  daysPerYear = DAYS_PER_CROP_YEAR,
+): number {
+  if (!Number.isFinite(day) || day < 1 || day > daysPerYear) {
+    throw new RangeError('day must be within the crop year');
+  }
+  return Math.max(0, Math.round((daysPerYear - day) * SEASON_GDD_PER_DAY));
+}
+
+/** Frost risk derived from the seeded same-day forecast when not supplied. */
+export function seededFrostRiskForDay(seed: string, day: number): number {
+  const forecast = forecastWeather(seed, day, 0);
+  return Math.max(0, Math.min(1, Math.max(0, 2 - forecast.tMinC) / 10));
+}
+
+/** One ranked variety entry from the canonical engine+catalog ranker. */
+export interface RankedVarietyChoice {
+  readonly id: string;
+  readonly cropId: string;
+  readonly expectedYieldFactor: number;
+  readonly coldRiskFactor: number;
+  readonly reason: string;
+  readonly source: 'engine' | 'catalog';
+}
+
+/**
+ * Canonical variety/crop ranking path. Engine maturities and purchasable
+ * catalog SKUs are ranked together, with remaining GDD and frost risk derived
+ * from the calendar and seeded forecast unless an explicit assumption is
+ * supplied. Returns an empty list only when neither source knows the crop.
+ */
+export function rankVarietiesCanonical(input: {
+  readonly cropId: string;
+  readonly catalog?: VarietyCatalog;
+  readonly seed?: string;
+  readonly day?: number;
+  readonly remainingSeasonGdd?: number;
+  readonly frostRisk?: number;
+  readonly latePlantingDays?: number;
+}): readonly RankedVarietyChoice[] {
+  const day = input.day ?? DAYS_PER_CROP_YEAR;
+  const remainingSeasonGdd =
+    input.remainingSeasonGdd ?? remainingSeasonGddForDay(day);
+  const frostRisk =
+    input.frostRisk ??
+    seededFrostRiskForDay(input.seed ?? 'farmbench', day);
+  const engine = rankVarieties(
+    input.cropId,
+    remainingSeasonGdd,
+    frostRisk,
+  ).map((choice) => ({
+    id: choice.variety.id,
+    cropId: choice.variety.cropId,
+    expectedYieldFactor: Math.round(choice.expectedYieldFactor * 1000) / 1000,
+    coldRiskFactor: Math.round(choice.coldRiskFactor * 1000) / 1000,
+    reason: choice.reason,
+    source: 'engine' as const,
+  }));
+  const catalog =
+    input.catalog === undefined
+      ? []
+      : rankCatalogVarieties({
+          catalog: input.catalog,
+          cropId: input.cropId,
+          remainingGdd: remainingSeasonGdd,
+          frostRisk,
+          latePlantingDays: input.latePlantingDays,
+        }).map((choice) => ({
+          id: choice.variety.id,
+          cropId: choice.variety.crop_id,
+          expectedYieldFactor: choice.expectedYieldFactor,
+          coldRiskFactor: Math.round(frostRisk * 1000) / 1000,
+          reason: choice.reason,
+          source: 'catalog' as const,
+        }));
+  return [...engine, ...catalog].sort(
+    (left, right) =>
+      right.expectedYieldFactor - left.expectedYieldFactor ||
+      left.id.localeCompare(right.id),
+  );
+}
+
+/**
+ * Shared seed-lot planting check for scheduler/activation. Trait seed that is
+ * unlicensed, or a lot whose seed chain cannot be established, is refused
+ * before a planting work order books land.
+ */
+export function seedLotPlantingEligibility(input: {
+  readonly traitSeed: boolean;
+  readonly traitLicensed: boolean | undefined;
+  readonly seedChainEstablished: boolean;
+}): { readonly ok: boolean; readonly code: string; readonly enablingTool: string } {
+  if (input.traitSeed && input.traitLicensed !== true) {
+    return {
+      ok: false,
+      code: 'SEED_LICENSE_REQUIRED',
+      enablingTool: 'relicense_seed',
+    };
+  }
+  if (!input.seedChainEstablished) {
+    return {
+      ok: false,
+      code: 'SEED_CHAIN_REQUIRED',
+      enablingTool: 'order_input',
+    };
+  }
+  return { ok: true, code: 'OK', enablingTool: 'plant_field' };
 }
 
 /** Germination factor from soil temperature and seed vigor. */

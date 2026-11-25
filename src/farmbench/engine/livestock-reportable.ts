@@ -9,6 +9,7 @@ export {
 } from './calibrated-livestock.ts';
 
 import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
+import { removeHeadAndValue } from './livestock-value.ts';
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
@@ -172,6 +173,7 @@ export interface DepopulationPlan {
   readonly headCount: number;
   readonly remainingHead: number;
   readonly valueRemovedCents: number;
+  readonly remainingValueCents: number;
   readonly indemnityCents: number;
   readonly reason: string;
 }
@@ -192,6 +194,7 @@ export function depopulationPlan(
       headCount: 0,
       remainingHead: herd.head,
       valueRemovedCents: 0,
+      remainingValueCents: herd.valueCents,
       indemnityCents: 0,
       reason: 'depopulation requires an active reportable-disease standstill',
     };
@@ -202,6 +205,7 @@ export function depopulationPlan(
       headCount: 0,
       remainingHead: herd.head,
       valueRemovedCents: 0,
+      remainingValueCents: herd.valueCents,
       indemnityCents: 0,
       reason: 'depopulation requires a recorded reason',
     };
@@ -212,14 +216,14 @@ export function depopulationPlan(
       ? input.headCount
       : herd.head,
   );
-  const valueRemovedCents = Math.round(
-    (herd.valueCents * headCount) / Math.max(1, herd.head),
-  );
+  const removal = removeHeadAndValue(herd, headCount);
+  const valueRemovedCents = removal.valueRemovedCents;
   return {
     allowed: headCount > 0,
     headCount,
-    remainingHead: Math.max(0, herd.head - headCount),
+    remainingHead: removal.herd.head,
     valueRemovedCents,
+    remainingValueCents: removal.herd.valueCents,
     indemnityCents: Math.round(valueRemovedCents * DEPOPULATION_INDEMNITY_RATE),
     reason:
       headCount > 0 ? 'depopulation order accepted' : 'herd has no head left',

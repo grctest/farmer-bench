@@ -1,9 +1,18 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
+import { accountBalanceCents } from './ledger.ts';
 import { landlordStandingDelta, leaseInstallments } from './lease-shared.ts';
-import type { MarketState } from './markets.ts';
+import {
+  createMarketState,
+  marketCrop,
+  marketPrice,
+  sellSpotLot,
+  type MarketState,
+} from './markets.ts';
+import { settledLotPriceCents } from './market-sale-paths.ts';
 import {
   cropShareFiftyFiftyCents,
   flexLeaseRentWithTriggerCents,
@@ -56,6 +65,77 @@ export interface LeaseAgreement {
 
 /** Grazing acres carried by one animal-unit-month at sustainable stocking. */
 export const GRAZING_ACRES_PER_AUM = 1;
+
+/** Published Story County cash-rent band that bounds negotiated lease rates. */
+export const LEASE_RENT_PER_ACRE_BAND_CENTS = {
+  min: STORY_COUNTY_LAND.cashRentCentsPerAcre.low,
+  max: STORY_COUNTY_LAND.cashRentCentsPerAcre.highCsr2Over85,
+} as const;
+
+/** Published sustainable per-AUM rate band at one acre per animal-unit-month. */
+export const GRAZING_RATE_PER_AUM_BAND_CENTS = {
+  min: Math.round(
+    LEASE_RENT_PER_ACRE_BAND_CENTS.min * GRAZING_ACRES_PER_AUM,
+  ),
+  max: Math.round(
+    LEASE_RENT_PER_ACRE_BAND_CENTS.max * GRAZING_ACRES_PER_AUM,
+  ),
+} as const;
+
+/** Bounds a negotiated per-acre rent to the published Story County band. */
+export function clampLeaseRentPerAcreCents(centsPerAcre: number): number {
+  if (!Number.isFinite(centsPerAcre) || centsPerAcre <= 0) {
+    throw new RangeError('lease rent per acre must be positive');
+  }
+  return Math.max(
+    LEASE_RENT_PER_ACRE_BAND_CENTS.min,
+    Math.min(LEASE_RENT_PER_ACRE_BAND_CENTS.max, Math.round(centsPerAcre)),
+  );
+}
+
+/** Bounds a per-AUM grazing rate to the published sustainable band. */
+export function clampGrazingRatePerAumCents(rateCentsPerAum: number): number {
+  if (!Number.isFinite(rateCentsPerAum) || rateCentsPerAum <= 0) {
+    throw new RangeError('grazing rate per AUM must be positive');
+  }
+  return Math.max(
+    GRAZING_RATE_PER_AUM_BAND_CENTS.min,
+    Math.min(GRAZING_RATE_PER_AUM_BAND_CENTS.max, Math.round(rateCentsPerAum)),
+  );
+}
+
+/** Bounds animal-unit-months to the acres available at sustainable stocking. */
+export function clampAnimalUnitMonths(animalUnitMonths: number, acres: number): number {
+  if (!Number.isFinite(animalUnitMonths) || animalUnitMonths <= 0) {
+    throw new RangeError('animal-unit-months must be positive');
+  }
+  if (!Number.isFinite(acres) || acres <= 0) {
+    throw new RangeError('grazing acres must be positive');
+  }
+  const capacity = Math.max(1, Math.floor(acres / GRAZING_ACRES_PER_AUM));
+  return Math.min(capacity, Math.round(animalUnitMonths * 100) / 100);
+}
+
+/**
+ * Prices a delivered graded lot from market and lot state. Neither a settlement
+ * caller nor a scheduled item can supply this price; the graded market quote is
+ * authoritative and the lot's booked value may only reduce it.
+ */
+export function cropShareLotPriceCents(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): { readonly priceCentsPerUnit: number; readonly crop: string } {
+  const crop = marketCrop(lot.productId);
+  const market = state.market ?? createMarketState();
+  const quoteCents = marketPrice(market, crop);
+  const pricing = settledLotPriceCents({
+    quantity: lot.quantity,
+    ...(typeof lot.valueCents === 'number' ? { valueCents: lot.valueCents } : {}),
+    ...(typeof lot.grade === 'string' ? { grade: lot.grade } : {}),
+    marketPriceCentsPerUnit: quoteCents,
+  });
+  return { priceCentsPerUnit: pricing.priceCentsPerUnit, crop };
+}
 
 // @lat: [[land-water#Land, leases, and water#Leases]]
 /** Creates a land-lease record from the negotiated lease terms. */
@@ -922,22 +1002,35 @@ export function settleDueCropShare(
     if (agreement === undefined || leaseId === undefined) continue;
     const funds = next.programsState?.funds ?? {};
     if (item.unit === 'flex') {
-      const revenueCents = funds[`cropshare_${item.id}_revenueCents`];
-      const triggerCents = funds[`cropshare_${item.id}_triggerCents`];
-      const settlement = leaseStructureSettlement({
-        structure: 'flex',
-        annualRentCents: item.amountCents ?? 0,
-        commodityCycleIndex: funds[`cropshare_${item.id}_cycle`] ?? 1,
-        flexSharePct: funds[`cropshare_${item.id}_flexPct`] ?? 50,
-        ...(revenueCents !== undefined && triggerCents !== undefined
-          ? {
-              revenueCents,
-              triggerCents,
-              bonusSharePct: funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
-            }
-          : {}),
-      });
-      if (settlement.landlordCents <= 0) continue;
+      const cycle =
+        funds[`cropshare_${item.id}_cycle`] ??
+        commodityCycleIndex(next.market);
+      const flexPct = funds[`cropshare_${item.id}_flexPct`] ?? 50;
+      const revenueCents =
+        funds[`cropshare_${item.id}_revenueCents`] ??
+        Math.max(0, accountBalanceCents(next.ledger, 'crop_sales'));
+      const triggerCents =
+        funds[`cropshare_${item.id}_triggerCents`] ?? agreement.annualRentCents;
+      let settlement: { readonly landlordCents: number };
+      try {
+        settlement = leaseStructureSettlement({
+          structure: 'flex',
+          annualRentCents: agreement.annualRentCents,
+          commodityCycleIndex: cycle,
+          flexSharePct: flexPct,
+          revenueCents,
+          triggerCents,
+          bonusSharePct: funds[`cropshare_${item.id}_bonusSharePct`] ?? 50,
+        });
+      } catch {
+        continue;
+      }
+      // Verifiable state revenue cannot suppress rent below the agreed basis.
+      const landlordCents = Math.max(
+        settlement.landlordCents,
+        agreement.annualRentCents,
+      );
+      if (landlordCents <= 0) continue;
       next = applyEffects(
         next,
         [
@@ -948,12 +1041,12 @@ export function settleDueCropShare(
               {
                 accountId: 'rent',
                 direction: 'debit',
-                amountCents: settlement.landlordCents,
+                amountCents: landlordCents,
               },
               {
                 accountId: 'cash',
                 direction: 'credit',
-                amountCents: settlement.landlordCents,
+                amountCents: landlordCents,
               },
             ],
           },
@@ -961,65 +1054,75 @@ export function settleDueCropShare(
         clock,
       );
     } else {
-      const revenueCents = item.amountCents ?? 0;
-      const sharePct = funds[`cropshare_${item.id}_sharePct`];
-      const inputCents = funds[`cropshare_${item.id}_inputCents`] ?? 0;
+      const lotId = item.inventoryLotId;
+      const lot =
+        lotId === undefined
+          ? undefined
+          : next.inventory.find(
+              (candidate) => candidate.id === lotId && candidate.unit === 'bu',
+            );
+      const delivered = Math.round(item.quantity ?? 0);
+      const sharePct = funds[`cropshare_${item.id}_sharePct`] ?? 0.5;
       if (
-        sharePct === undefined ||
-        !(sharePct > 0 && sharePct < 1) ||
-        revenueCents <= 0
+        lot === undefined ||
+        !Number.isSafeInteger(delivered) ||
+        delivered <= 0 ||
+        delivered > lot.quantity ||
+        !(sharePct > 0 && sharePct < 1)
       ) {
         continue;
       }
+      const priced = cropShareLotPriceCents(next, lot);
+      if (!(priced.priceCentsPerUnit > 0)) continue;
+      let sold: ReturnType<typeof sellSpotLot>;
+      try {
+        // The canonical sale path consumes the delivered lot once and credits
+        // crop_sales only for the bushels actually delivered.
+        sold = sellSpotLot(
+          next,
+          lot.id,
+          priced.crop,
+          delivered,
+          priced.priceCentsPerUnit,
+          clock,
+          0,
+          delivered,
+          `Crop-share delivery ${leaseId}: ${delivered}bu`,
+          'cash',
+        );
+      } catch {
+        continue;
+      }
+      next = sold.state;
       const { landlordCents } = cropShareSettlement(
-        revenueCents,
+        sold.grossRevenueCents,
         sharePct,
-        inputCents,
+        0,
       );
-      // Bushels delivered x share settle as a crop_sales split: the tenant
-      // keeps the sale, the landlord's share leaves as rent.
-      next = applyEffects(
-        next,
-        [
-          {
-            type: 'post',
-            memo: `Crop-share delivery ${leaseId}: ${item.quantity ?? 0}bu x share`,
-            entries: [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents: revenueCents,
-              },
-              {
-                accountId: 'crop_sales',
-                direction: 'credit',
-                amountCents: revenueCents,
-              },
-            ],
-          },
-          ...(landlordCents > 0
-            ? [
+      if (landlordCents > 0) {
+        next = applyEffects(
+          next,
+          [
+            {
+              type: 'post',
+              memo: `Crop-share landlord ${leaseId}`,
+              entries: [
                 {
-                  type: 'post' as const,
-                  memo: `Crop-share landlord ${leaseId}`,
-                  entries: [
-                    {
-                      accountId: 'rent',
-                      direction: 'debit' as const,
-                      amountCents: landlordCents,
-                    },
-                    {
-                      accountId: 'cash',
-                      direction: 'credit' as const,
-                      amountCents: landlordCents,
-                    },
-                  ],
+                  accountId: 'rent',
+                  direction: 'debit',
+                  amountCents: landlordCents,
                 },
-              ]
-            : []),
-        ],
-        clock,
-      );
+                {
+                  accountId: 'cash',
+                  direction: 'credit',
+                  amountCents: landlordCents,
+                },
+              ],
+            },
+          ],
+          clock,
+        );
+      }
     }
     const cleanedFunds = { ...(next.programsState?.funds ?? {}) };
     for (const key of Object.keys(cleanedFunds)) {

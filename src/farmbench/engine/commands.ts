@@ -1,4 +1,8 @@
-// @intentional-unwired: command helpers are a public CLI surface, not engine tick systems.
+// @intentional-unwired: `executeCommand` is a public planning/CLI surface that
+// applies an arbitrary caller-supplied effect plan; no engine tick or
+// work-order completion path may invoke it safely. Machine-filed records
+// come from `operations-log.ts#recordCompletedWorkOrder` (scheduler
+// completion) and the explicit `file_log_entry` tool. Kept unwired on purpose.
 /** Defines and executes validated commands through planning, effects, and audit logging. */
 import { canonicalHash } from '../core/canonical.ts';
 import { requestConsultation } from './consultation.ts';

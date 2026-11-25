@@ -24,7 +24,12 @@ import {
   isPerennialCropId,
   PERENNIAL_PROFILES,
 } from '../../engine/perennial-blocks.ts';
-import { computeDetailedNav } from '../../engine/scoring.ts';
+import {
+  computeDetailedNav,
+  forcedLiquidationBreakdown,
+  reconcileNavBreakdown,
+  type NavBreakdown,
+} from '../../engine/scoring.ts';
 import {
   dailyDenitrificationLossKgHa,
   phosphorusPotassiumRunoffKgHa,
@@ -506,6 +511,50 @@ const getZoneDetail: OrderedToolDefinition = {
 /** Optional live-grid summary; null for standard/direct calls without a world. */
 import { variableRateApply } from './observability-variable-rate.ts';
 
+/**
+ * Every scored NAV bucket, named explicitly. Neutral (zero) buckets are kept
+ * so a run without automation/sensors/water rights still reconciles to the
+ * same total as computeNav; no bucket is invented without a live mechanic in
+ * NavBreakdown.
+ */
+function navComponents(nav: NavBreakdown): Record<string, number> {
+  return {
+    cash: nav.cash,
+    inventory: nav.inventory,
+    machinery: nav.machinery,
+    structures: nav.structures,
+    livestock: nav.livestock,
+    apiary: nav.apiary,
+    growingCrops: nav.growingCrops,
+    perennialStands: nav.perennialStands,
+    land: nav.land,
+    receivables: nav.receivables,
+    prepaidExpenses: nav.prepaidExpenses,
+    coopEquity: nav.coopEquity,
+    automationAssets: nav.automationAssets ?? 0,
+    sensors: nav.sensors ?? 0,
+    waterRights: nav.waterRights ?? 0,
+    margin: nav.margin ?? 0,
+    ecosystemCredits: nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0,
+    environmentalQuality: nav.environmentalQuality ?? 0,
+    landEnterpriseReceivable: nav.landEnterpriseReceivable ?? 0,
+    leaseRentLiability: nav.leaseRentLiability ?? 0,
+    termLoanDebt: nav.termLoanDebt,
+    debt: nav.debt,
+    obligations: nav.obligations,
+  };
+}
+
+/** One labelled NAV basis with a reconciled, named-component breakdown. */
+function navBasisSection(nav: NavBreakdown, basis: 'holding' | 'forced') {
+  return {
+    basis,
+    totalCents: nav.total,
+    components: navComponents(nav),
+    reconciliation: reconcileNavBreakdown(nav),
+  };
+}
+
 const getNavBreakdown: OrderedToolDefinition = {
   order: 6.6,
   tool: {
@@ -514,7 +563,7 @@ const getNavBreakdown: OrderedToolDefinition = {
     action: 'get_nav_breakdown',
     phase: '*',
     description:
-      'NAV with per-zone growing-crop, per-lot and per-head/cohort lines. Sections page at 25; totals reconcile to computeNav.',
+      'NAV with holding and forced-liquidation bases, named reconciled buckets, and per-zone/per-lot/per-head lines. Basis sections are always present; list sections page at 25 and reconcile to computeNav.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const err = pagingError(
@@ -532,6 +581,7 @@ const getNavBreakdown: OrderedToolDefinition = {
       const section =
         typeof input['section'] === 'string' ? input['section'] : 'all';
       const nav = computeDetailedNav(state);
+      const forcedNav = forcedLiquidationBreakdown(state);
       const zones =
         section === 'all' || section === 'zones'
           ? paginate(zoneGrowingLines(state).lines, cursor, limit)
@@ -544,22 +594,12 @@ const getNavBreakdown: OrderedToolDefinition = {
         state,
         code: 'OK',
         data: {
+          basis: 'holding',
           totalCents: nav.total,
-          components: {
-            cash: nav.cash,
-            inventory: nav.inventory,
-            machinery: nav.machinery,
-            structures: nav.structures,
-            livestock: nav.livestock,
-            apiary: nav.apiary,
-            growingCrops: nav.growingCrops,
-            perennialStands: nav.perennialStands,
-            land: nav.land,
-            receivables: nav.receivables,
-            prepaidExpenses: nav.prepaidExpenses,
-            debt: nav.debt,
-            obligations: nav.obligations,
-          },
+          components: navComponents(nav),
+          reconciliation: reconcileNavBreakdown(nav),
+          holding: navBasisSection(nav, 'holding'),
+          forced: navBasisSection(forcedNav, 'forced'),
           ...(zones === null
             ? {}
             : {

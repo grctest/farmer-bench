@@ -26,7 +26,6 @@ import {
   FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   futuresQuoteCents,
-  marketCrop,
   marketPrice,
   spotQuoteForLot,
 } from '../../engine/markets.ts';
@@ -43,6 +42,7 @@ import {
 import {
   auctionRealisedGrossCents,
   auctionSettlement,
+  fullConditionValueCents,
 } from '../../engine/machinery.ts';
 import {
   optionCatalogPremiumCentsPerUnit,
@@ -50,6 +50,7 @@ import {
 } from '../../engine/options.ts';
 import { estimateCalibratedHarvestMoisturePct } from '../../engine/harvest-moisture.ts';
 import {
+  herdWithdrawalActive,
   lotBinTemperatureC,
   residueTestAcrossLots,
   residueTestRequired,
@@ -197,7 +198,7 @@ const getOptionContracts: Entry = {
         const strikeCentsPerUnit = numberArg(
           input,
           'strikeCentsPerUnit',
-          contract.strike_cents_per_unit ?? 0,
+          contract.min_strike_cents,
         );
         const catalogFloor = optionCatalogPremiumCentsPerUnit(
           contract,
@@ -214,14 +215,16 @@ const getOptionContracts: Entry = {
         return {
           id: contract.id,
           kind: contract.kind,
-          underlying: contract.underlying,
+          underlying: contract.underlying_crop_id,
           strikeCentsPerUnit,
+          minStrikeCents: contract.min_strike_cents,
+          maxStrikeCents: contract.max_strike_cents,
           catalogFloorCentsPerUnit: catalogFloor,
           quotedPremiumCentsPerUnit: premiumCents,
           premiumPct: contract.premium_pct,
           marginPct: contract.margin_pct,
-          expiresDay: contract.expires_day,
-          expiresYearIndex: contract.expires_year_index ?? 0,
+          expiryMonth: contract.expiry_month,
+          expiresDay: contract.expiry_day,
         };
       });
       return {
@@ -264,8 +267,10 @@ const getMarketChannels: Entry = {
               : channel.requires_certification;
           const certified =
             requiredCertification === undefined ||
-            (state.certifications ?? []).some(
-              (record) => record.certificationId === requiredCertification,
+            (state.extendedSystems?.certifications?.applications ?? []).some(
+              (record) =>
+                record.certificationId === requiredCertification &&
+                record.status === 'certified',
             );
           return {
             ...channel,
@@ -345,8 +350,9 @@ const getCullQuote: Entry = {
         avgWeightKg,
         priceCentsPerKg,
       });
+      const cullClass = stringArgAny(input, 'cullClass');
       const curve = cullPriceCurve({
-        cullClass: stringArgAny(input, 'cullClass') || undefined,
+        ...(cullClass.length === 0 ? {} : { cullClass }),
         basePriceCentsPerHead,
         monthsLate: numberArg(input, 'monthsLate', 0),
       });
@@ -381,7 +387,7 @@ const getAuctionQuote: Entry = {
       }
       const seed = seedFor(context);
       if (machine !== undefined) {
-        const bookCents = numberArg(input, 'bookCents', machine.bookValueCents ?? 0);
+        const bookCents = numberArg(input, 'bookCents', fullConditionValueCents(machine));
         const realised = auctionRealisedGrossCents({
           bookCents,
           condition: numberArg(input, 'condition', machine.condition),
@@ -421,7 +427,7 @@ const getAuctionQuote: Entry = {
           referenceCentsPerHead: referenceCents,
           bids,
           fees: auctionFeeSchedule({ head: Math.max(1, Math.floor(head)) }),
-          enablingTool: 'sell_livestock',
+          enablingTool: 'cull_livestock',
         },
       };
     },
@@ -449,7 +455,7 @@ const getLotProvenance: Entry = {
         traceable: traceabilityComplete(lot),
         provenanceLotId: traceabilityLotId(lot),
         binTemperatureC: lotBinTemperatureC(lot),
-        sourceLotId: lot.sourceLotId ?? null,
+        sourceLotId: lot.seedLotId ?? null,
       }));
       return {
         state,
@@ -612,8 +618,8 @@ const getResidueStatus: Entry = {
         seed: seedFor(context),
         productId,
         clock: state.clock,
-        withdrawalActive: state.livestock.some(
-          (herd) => (herd.withdrawalUntilTick ?? 0) > state.clock.ticks,
+        withdrawalActive: state.livestock.some((herd) =>
+          herdWithdrawalActive(herd, state.clock.ticks),
         ),
         lots,
       });
@@ -788,46 +794,38 @@ const setFieldMicroclimate: Entry = {
         return { state, code: 'VALIDATION_ERROR', data: { field: 'fieldId' } };
       }
       const current = fieldWeatherProfileForField(field);
-      const bounded = (
-        key: string,
-        value: number,
-        min: number,
-        max: number,
-      ): number => Math.min(max, Math.max(min, value));
+      const bounded = (value: number, min: number, max: number): number =>
+        Math.min(max, Math.max(min, value));
       const locationValue = input['locationM'];
       const locationM =
         typeof locationValue === 'object' && locationValue !== null
           ? {
-              xM: bounded('xM', numberArg(locationValue as Record<string, unknown>, 'xM'), -5000, 5000),
-              yM: bounded('yM', numberArg(locationValue as Record<string, unknown>, 'yM'), -5000, 5000),
+              xM: bounded(numberArg(locationValue as Record<string, unknown>, 'xM'), -5000, 5000),
+              yM: bounded(numberArg(locationValue as Record<string, unknown>, 'yM'), -5000, 5000),
             }
           : current.locationM;
       const profile = {
         relativeElevationM: bounded(
-          'relativeElevationM',
           numberArg(input, 'relativeElevationM', current.relativeElevationM ?? 0),
           -50,
           50,
         ),
         frostPocketOffsetC: bounded(
-          'frostPocketOffsetC',
           numberArg(input, 'frostPocketOffsetC', current.frostPocketOffsetC ?? 0),
           -5,
           5,
         ),
         drydownRatePctPerDay: bounded(
-          'drydownRatePctPerDay',
           numberArg(input, 'drydownRatePctPerDay', current.drydownRatePctPerDay ?? 0),
           0,
           10,
         ),
         hailRiskMultiplier: bounded(
-          'hailRiskMultiplier',
           numberArg(input, 'hailRiskMultiplier', current.hailRiskMultiplier ?? 1),
           0,
           3,
         ),
-        locationM,
+        locationM: locationM ?? fieldLocationFromId(field.id),
       };
       const updated: FarmState = {
         ...state,
@@ -883,7 +881,9 @@ const getFieldHarvestOutlook: Entry = {
         const moisturePct = estimateCalibratedHarvestMoisturePct({
           cropId: stand?.cropId ?? 'corn',
           baseDrydownRatePctPerDay: profile.drydownRatePctPerDay ?? 0.6,
-          drydownRateOverridePctPerDay: profile.drydownRatePctPerDay,
+          ...(profile.drydownRatePctPerDay === undefined
+            ? {}
+            : { drydownRateOverridePctPerDay: profile.drydownRatePctPerDay }),
           maturityMoisturePct: numberArg(input, 'maturityMoisturePct', 30),
           rewetPctPerMm: 0.4,
           baseTemperatureC: 10,
@@ -927,13 +927,13 @@ const assessHiveSitingTool: Entry = {
       );
       const assessment = assessHiveSiting(siteKind, { neighbourDistanceKm });
       const neighbours = [...state.fields]
-        .map((field) => ({
-          id: field.id,
-          distanceKm: Math.hypot(
-            (field.location?.xM ?? 0),
-            (field.location?.yM ?? 0),
-          ) / 1000,
-        }))
+        .map((field) => {
+          const location = fieldLocationFromId(field.id);
+          return {
+            id: field.id,
+            distanceKm: Math.hypot(location.xM, location.yM) / 1000,
+          };
+        })
         .sort((left, right) => left.distanceKm - right.distanceKm);
       return {
         state,

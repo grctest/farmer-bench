@@ -1,5 +1,9 @@
 import { runDayFromJanDayOfYear } from '../core/calendar.ts';
 import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  communityStandingMultiplier,
+  nearestSensitiveNeighbour,
+} from '../engine/community.ts';
 import { fallNitrogenAssessment } from '../engine/nutrient-recommendations.ts';
 import type { NitrogenForm, SplitNStage } from '../engine/nutrient-timing.ts';
 import type { DeadlineObservation } from '../engine/observe.ts';
@@ -308,6 +312,9 @@ export function sprayLegalContextWithBuffer(
     input['hoursSinceApplication'] ?? input['hours_since_application'];
   const plantBackElapsedDays =
     input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
+  const bufferRaw =
+    input['bufferMRequired'] ?? input['zoneBufferM'] ?? input['requiredBufferM'];
+  const strictRaw = input['strict'] ?? input['strictLabelMode'];
   const distanceRaw =
     input['distanceToSensitiveM'] ??
     input['distance_to_sensitive_m'] ??
@@ -325,5 +332,17 @@ export function sprayLegalContextWithBuffer(
     ...(typeof distanceRaw === 'number'
       ? { distanceToSensitiveM: distanceRaw }
       : {}),
+    ...(typeof bufferRaw === 'number' ? { bufferM: bufferRaw } : {}),
+    ...(typeof strictRaw === 'boolean' ? { strict: strictRaw } : {}),
   };
+}
+
+/**
+ * Standing multiplier applied to a priced spray after a community complaint.
+ * One accessor keeps the gate and the price on the same neighbour standing.
+ */
+export function pricedSprayStandingMultiplier(state: FarmState): number {
+  const neighbour = nearestSensitiveNeighbour(state);
+  if (neighbour === undefined) return 1;
+  return communityStandingMultiplier(neighbour.standing ?? 50);
 }

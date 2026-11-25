@@ -17,6 +17,13 @@ import {
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
+import type { FarmState } from './state/types.ts';
+
+/** Catalog/state-derived processor weight bounds shared by every live outlet. */
+export interface ProcessorWeightBounds {
+  readonly minWeightKg: number;
+  readonly maxWeightKg: number;
+}
 
 export { WELFARE_MINIMUM_STANDARD };
 
@@ -120,6 +127,73 @@ export function processorCapacityGate(input: {
   };
 }
 
+/**
+ * Daily processor slots derived from current herd scale and persisted usage.
+ * Caller-supplied capacity is never consulted by a live outlet.
+ */
+export function processorCapacityForState(state: FarmState): ProcessorCapacity & {
+  readonly usedToday: number;
+  readonly remainingToday: number;
+} {
+  const capacity = processorDailyCapacity({
+    herdHeads: state.livestock.map((herd) => herd.head),
+  });
+  const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
+  const usage = (
+    state.extendedSystems as
+      | { readonly processorDeliveryUsage?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorDeliveryUsage;
+  const usedToday = Math.max(0, usage?.[usageKey] ?? 0);
+  return {
+    ...capacity,
+    usedToday,
+    remainingToday: Math.max(0, capacity.dailyCapacityHead - usedToday),
+  };
+}
+
+/** Weight bounds from the catalog animal spec, with a state-derived fallback. */
+export function processorWeightBounds(
+  animalSpec:
+    | {
+        readonly weight_kg?: number;
+        readonly min_weight_kg?: number;
+        readonly max_weight_kg?: number;
+      }
+    | undefined,
+  fallbackWeightKg: number,
+): ProcessorWeightBounds {
+  const catalogWeight = animalSpec?.weight_kg;
+  const fallback =
+    Number.isFinite(fallbackWeightKg) && fallbackWeightKg > 0
+      ? fallbackWeightKg
+      : catalogWeight ?? 0;
+  const minWeightKg =
+    animalSpec?.min_weight_kg ??
+    (catalogWeight === undefined ? fallback : catalogWeight * 0.6);
+  const maxWeightKg =
+    animalSpec?.max_weight_kg ??
+    (catalogWeight === undefined ? fallback : catalogWeight * 1.4);
+  return {
+    minWeightKg: Math.max(0, minWeightKg),
+    maxWeightKg: Math.max(minWeightKg, maxWeightKg),
+  };
+}
+
+/** Auction spread derived from persisted buyer standing (no caller lever). */
+export function auctionSpreadFractionForState(state: FarmState): number {
+  const standing =
+    state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
+      'livestock_buyer'
+    ] ?? 70;
+  const bounded = Number.isFinite(standing)
+    ? Math.max(0, Math.min(100, standing))
+    : 70;
+  return (
+    Math.round(AUCTION_BID_SPREAD_FRACTION * (0.5 + bounded / 200) * 1000) / 1000
+  );
+}
+
 /** Calibrated processor welfare floor, shared with the welfare index. */
 export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;
 
@@ -137,8 +211,18 @@ export function processorPickupFromSale(input: {
   readonly day: number;
   readonly scheduledCount: number;
   readonly pickupDay?: number;
+  /** Herd whose head was already written off when the pickup was booked. */
+  readonly sourceHerdId?: string;
+  readonly headAlreadyRemoved?: number;
 }): ScheduledItemState {
   const requested = Math.max(1, Math.floor(input.pickupDay ?? input.day + 14));
+  const provenance =
+    input.sourceHerdId === undefined
+      ? {}
+      : {
+          sourceHerdId: input.sourceHerdId,
+          headAlreadyRemoved: Math.max(0, input.headAlreadyRemoved ?? 0),
+        };
   return {
     id: `PROC-${input.yearIndex}-${input.day}-${input.scheduledCount + 1}`,
     dueDay: ((requested - 1) % 365) + 1,
@@ -148,6 +232,7 @@ export function processorPickupFromSale(input: {
     productId: input.species,
     quantity: input.head,
     unit: 'head',
+    ...provenance,
   };
 }
 

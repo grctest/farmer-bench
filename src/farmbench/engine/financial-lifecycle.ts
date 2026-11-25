@@ -26,6 +26,11 @@ import {
 } from './options.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
+import {
+  applyPendingAssetSaleGains,
+  applyPendingLandSaleGains,
+  postTaxDepreciationNight,
+} from './tax.ts';
 
 /** Structured financial lifecycle options exchanged between financial lifecycle callers. */
 export interface FinancialLifecycleOptions {
@@ -385,6 +390,9 @@ export function advanceFinancialLifecycles(
       },
     };
   }
+  next = postTaxDepreciationNight(next, clock);
+  next = applyPendingAssetSaleGains(next, clock);
+  next = applyPendingLandSaleGains(next, clock);
   if (notices.length !== next.notices.length) {
     next = { ...next, notices };
   }

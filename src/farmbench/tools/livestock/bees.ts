@@ -1,5 +1,10 @@
 /** Defines agent tools for bee-colony care, pollination, and honey-related actions. */
 import {
+  apiarySaleBlocked,
+  honeyLotHoldUntilTick,
+  lotHoldActive,
+} from '../../engine/food-safety.ts';
+import {
   forcedTreatmentCondemnsLot,
   forcedTreatmentStandingHit,
 } from '../../engine/operational-rule-helpers.ts';
@@ -51,6 +56,7 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
         const withdrawalUntil = entry.honeyWithdrawalUntilTick;
         const inWithdrawal =
           withdrawalUntil !== undefined && withdrawalUntil > state.clock.ticks;
+        const honeySaleBlocked = apiarySaleBlocked(state, 'honey_extracted');
         const withdrawalDaysRemaining = inWithdrawal
           ? Math.ceil(((withdrawalUntil as number) - state.clock.ticks) / 4)
           : 0;
@@ -66,6 +72,13 @@ export const beesToolEntries: readonly OrderedToolDefinition[] = [
             condemns,
             inWithdrawal,
             withdrawalDaysRemaining,
+            honeySaleBlocked,
+            lotHoldActive: lotHoldActive(
+              honeyLotHoldUntilTick(withdrawalUntil) === undefined
+                ? {}
+                : { lotHoldUntilTick: honeyLotHoldUntilTick(withdrawalUntil) },
+              state.clock.ticks,
+            ),
             standingHit: condemns ? forcedTreatmentStandingHit() : 0,
             enablingTool: condemns
               ? 'manage_bees action:harvest honey before a forced treatment'

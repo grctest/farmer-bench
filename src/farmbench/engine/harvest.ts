@@ -1,6 +1,24 @@
 /** Resolves crop harvest quantity, quality, nutrient settlement, and field outcomes. */
 import { readyTickAfterDays } from './machinery.ts';
 import type { DailyQualityRecord } from './phenology.ts';
+import type { InventoryLotState } from './state/types.ts';
+
+/**
+ * One idempotency marker shared by completion-time and Night combine loss:
+ * once a harvested lot has been charged, no later pass may charge it again.
+ */
+declare module './state/types.ts' {
+  interface InventoryLotState {
+    readonly combineLossApplied?: boolean;
+  }
+}
+
+/** True once the single authoritative combine-loss writer has settled a lot. */
+export function hasCombineLossApplied(lot: {
+  readonly combineLossApplied?: boolean;
+}): boolean {
+  return lot.combineLossApplied === true;
+}
 
 /** Structured harvest lot input exchanged between harvest callers. */
 export interface HarvestLotInput {
@@ -13,6 +31,8 @@ export interface HarvestLotInput {
   readonly grade?: string | null;
   readonly valueCentsPerUnit: number;
   readonly headerMismatch?: boolean;
+  /** Set by the single completion-time combine-loss writer. */
+  readonly combineLossApplied?: boolean;
   readonly harvestReport?: CropHarvestReport;
 }
 
@@ -53,6 +73,7 @@ export interface InventoryLot {
   readonly grade: string | null;
   readonly valueCents: number;
   readonly harvestReport?: CropHarvestReport;
+  readonly combineLossApplied?: boolean;
 }
 
 // @lat: [[crops#Crops and soil#Yield and harvest]]
@@ -270,6 +291,28 @@ export function effectHeaderMismatch(effectData: object): boolean {
   );
 }
 
+/**
+ * One header-compatibility verdict for order creation. An incompatible header
+ * must be refused before booking so the priced mismatch branch in
+ * `harvestToInventory` cannot be reached by an order that was never legal.
+ */
+export function headerMismatchAtOrder(input: {
+  readonly requestedHeaderId: string | undefined;
+  readonly machineHeaderId: string | undefined;
+  readonly compatibleHeaderIds?: readonly string[];
+}): { readonly code: string; readonly enablingTool: string } | undefined {
+  const requested = input.requestedHeaderId?.trim();
+  if (requested === undefined || requested.length === 0) return undefined;
+  const compatible =
+    input.compatibleHeaderIds !== undefined &&
+    input.compatibleHeaderIds.includes(requested);
+  const machineMatch =
+    input.machineHeaderId === undefined || input.machineHeaderId === requested;
+  return compatible && machineMatch
+    ? undefined
+    : { code: 'IMPLEMENT_INCOMPATIBLE', enablingTool: 'configure_machine' };
+}
+
 /** Rock-ingestion repair bill without a trap (provisional). */
 export const ROCK_INGESTION_DAMAGE_CENTS = 25_000;
 
@@ -413,6 +456,9 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     testWeight,
     grade,
     valueCents,
+    ...(input.combineLossApplied === true
+      ? { combineLossApplied: true as const }
+      : {}),
     ...(input.harvestReport === undefined
       ? {}
       : { harvestReport: input.harvestReport }),

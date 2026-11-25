@@ -41,6 +41,28 @@ export function taxBasisKey(assetId: string): string {
   return `${TAX_BASIS_PREFIX}${assetId}`;
 }
 
+/**
+ * Records one asset's acquisition basis on the funds seam. Caller-supplied
+ * asset costs never reach this helper; it is idempotent for an unchanged basis.
+ */
+export function recordPurchaseBasis(
+  state: FarmState,
+  assetId: string,
+  costCents: number,
+): FarmState {
+  if (!Number.isSafeInteger(costCents) || costCents <= 0) return state;
+  const key = taxBasisKey(assetId);
+  const funds = state.programsState?.funds ?? {};
+  if (funds[key] === costCents) return state;
+  return {
+    ...state,
+    programsState: {
+      applications: [...(state.programsState?.applications ?? [])],
+      funds: { ...funds, [key]: costCents },
+    },
+  };
+}
+
 /** Total recorded acquisition basis for all purchases on the farm. */
 export function recordedPurchaseBasisCents(state: FarmState): number {
   const funds = state.programsState?.funds ?? {};
@@ -305,6 +327,104 @@ export function depreciationScheduleCents(
   const schedule = Array.from({ length: usefulLifeYears }, () => yearly);
   schedule[usefulLifeYears - 1] = costCents - yearly * (usefulLifeYears - 1);
   return schedule;
+}
+
+/** Funds key carrying accumulated tax depreciation for the farm's assets. */
+export function taxDepreciationKey(assetId: string): string {
+  if (assetId.trim().length === 0) {
+    throw new RangeError('tax depreciation asset id must not be blank');
+  }
+  return `tax_depreciation:${assetId}`;
+}
+
+/** Marker prefix for the once-per-year depreciation pass. */
+export const TAX_DEPRECIATION_PREFIX = 'tax_depreciation_posted:';
+
+/** Ledger memo prefix written by an equipment/structure sale posting. */
+export const ASSET_SALE_MEMO_PREFIXES = [
+  'Equipment sale ',
+  'Structure sale ',
+] as const;
+
+/** Records acquisition bases from posted equipment purchases, once per asset. */
+export function recordPurchaseBasesFromLedger(state: FarmState): FarmState {
+  let next = state;
+  for (const posting of state.ledger.postings) {
+    if (!posting.memo.startsWith('Equipment purchase ')) continue;
+    const assetId =
+      posting.memo.slice('Equipment purchase '.length).split(' ')[0] ?? '';
+    if (assetId.length === 0) continue;
+    const costCents = posting.entries.find(
+      (entry) => entry.accountId === 'equipment' && entry.direction === 'debit',
+    )?.amountCents;
+    if (costCents === undefined || costCents <= 0) continue;
+    const keys = [assetId];
+    for (const machine of next.machinery?.machines ?? []) {
+      if (machine.equipmentId === assetId) keys.push(machine.machineId);
+    }
+    for (const key of keys) next = recordPurchaseBasis(next, key, costCents);
+  }
+  return next;
+}
+
+/**
+ * Night depreciation pass: posts the state-derived annual deduction once and
+ * accumulates it on the funds seam. The ledger entry is non-cash and balanced;
+ * the asset credit is capped at the recorded equipment book value.
+ */
+export function postTaxDepreciationNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const withBases = recordPurchaseBasesFromLedger(state);
+  const applications = withBases.programsState?.applications ?? [];
+  const marker = `${TAX_DEPRECIATION_PREFIX}${clock.yearIndex}`;
+  if (applications.includes(marker)) return withBases;
+  const deductionCents = taxElectionState(withBases).depreciationCents;
+  const bookValueCents = Math.max(
+    0,
+    accountBalanceCents(withBases.ledger, 'equipment'),
+  );
+  const amountCents = Math.min(deductionCents, bookValueCents);
+  if (!(amountCents > 0)) return withBases;
+  const ledger = postLedgerEntry(
+    withBases.ledger,
+    clock,
+    `Tax depreciation ${clock.yearIndex}`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents },
+      { accountId: 'equipment', direction: 'credit', amountCents },
+    ],
+  );
+  const key = taxDepreciationKey('farm');
+  const accumulated =
+    withBases.programsState?.funds?.[key] ?? 0;
+  return {
+    ...withBases,
+    ledger,
+    finance: {
+      ...withBases.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: [...applications, marker],
+      funds: {
+        ...(withBases.programsState?.funds ?? {}),
+        [key]: accumulated + amountCents,
+      },
+    },
+    notices: [
+      ...withBases.notices,
+      {
+        id: `NOTICE-TAX-DEPRECIATION-${clock.yearIndex}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'TAX_DEPRECIATION_POSTED',
+        message: `State-derived depreciation ${amountCents}c posted for ${clock.yearIndex}`,
+      },
+    ],
+  };
 }
 
 /** Structured income-tax form readout exchanged between tax callers. */
@@ -707,6 +827,120 @@ export function postLandSaleGain(
       },
     ],
   };
+}
+
+/** Marker prefix for tax-processed machine/structure disposals. */
+export const ASSET_SALE_TAX_PREFIX = 'asset_sale_tax:';
+
+/** Posts an equipment/structure disposal gain to the capital-gains account. */
+export function postAssetDisposalGain(
+  state: FarmState,
+  clock: SimClock,
+  input: {
+    readonly assetId: string;
+    readonly costBasisCents: number;
+    readonly capitalGainCents: number;
+    readonly postingId?: string;
+  },
+): FarmState {
+  if (
+    !Number.isSafeInteger(input.costBasisCents) ||
+    input.costBasisCents < 0 ||
+    !Number.isSafeInteger(input.capitalGainCents) ||
+    input.capitalGainCents < 0
+  ) {
+    throw new RangeError('asset basis and gain must be non-negative whole cents');
+  }
+  const marker = `${ASSET_SALE_TAX_PREFIX}${input.postingId ?? input.assetId}`;
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) return state;
+  let ledger = state.ledger;
+  if (input.capitalGainCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Asset sale capital gain ${input.assetId}`,
+      [
+        {
+          accountId: 'other_income',
+          direction: 'debit',
+          amountCents: input.capitalGainCents,
+        },
+        {
+          accountId: CAPITAL_GAINS_ACCOUNT_ID,
+          direction: 'credit',
+          amountCents: input.capitalGainCents,
+        },
+      ],
+    );
+  }
+  const gains = capitalGainsAccountCents(state) + input.capitalGainCents;
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: [...applications, marker],
+      funds: {
+        ...(state.programsState?.funds ?? {}),
+        [taxBasisKey(input.assetId)]: input.costBasisCents,
+        [CAPITAL_GAINS_ACCOUNT_ID]: gains,
+      },
+    },
+    notices:
+      input.capitalGainCents <= 0
+        ? state.notices
+        : [
+            ...state.notices,
+            {
+              id: `NOTICE-ASSET-CAPITAL-GAIN-${marker}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CAPITAL_GAIN_RECORDED',
+              message: `Asset ${input.assetId}: basis ${input.costBasisCents}c, gain ${input.capitalGainCents}c posted to ${CAPITAL_GAINS_ACCOUNT_ID}`,
+            },
+          ],
+  };
+}
+
+/** Applies tax treatment to unprocessed machine/structure sale postings. */
+export function applyPendingAssetSaleGains(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const posting of state.ledger.postings) {
+    const prefix = ASSET_SALE_MEMO_PREFIXES.find((candidate) =>
+      posting.memo.startsWith(candidate),
+    );
+    if (prefix === undefined) continue;
+    const marker = `${ASSET_SALE_TAX_PREFIX}${posting.id}`;
+    if ((next.programsState?.applications ?? []).includes(marker)) continue;
+    const assetId = posting.memo.slice(prefix.length).split(' ')[0] ?? '';
+    if (assetId.length === 0) continue;
+    const basisCents =
+      next.programsState?.funds?.[taxBasisKey(assetId)] ?? 0;
+    if (!(basisCents > 0)) continue;
+    const gainCents =
+      posting.entries.find(
+        (entry) =>
+          entry.accountId === 'other_income' && entry.direction === 'credit',
+      )?.amountCents ?? 0;
+    next = postAssetDisposalGain(next, clock, {
+      assetId,
+      costBasisCents: basisCents,
+      capitalGainCents: landSaleGainCents(
+        basisCents + gainCents,
+        basisCents,
+      ),
+      postingId: posting.id,
+    });
+  }
+  return next;
 }
 
 /** Applies tax treatment to land-sale postings that have not been processed. */

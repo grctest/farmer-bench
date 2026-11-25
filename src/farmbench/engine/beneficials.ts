@@ -9,6 +9,7 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { BeneficialRelease, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
+import { PEST_PROFILES } from './pests.ts';
 
 /** Published beneficial-organism profiles (provisional efficacy bands). */
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
@@ -153,6 +154,36 @@ export function beneficialFieldFactor(
   return strongest === 0
     ? 1
     : Math.max(MIN_SUPPRESSION, Math.round((1 - strongest) * 1000) / 1000);
+}
+
+/**
+ * Pest ids with published profiles for a crop. These are the only guilds a
+ * release can suppress on that crop; catalog-wide minima would make every
+ * single-release purchase inert.
+ */
+export function cropRelevantPestIds(cropId: string): readonly string[] {
+  return Object.values(PEST_PROFILES)
+    .filter((profile) => profile.cropIds?.includes(cropId) === true)
+    .map((profile) => profile.id);
+}
+
+/**
+ * One crop-aware suppression path shared by settlement and tool reads: takes
+ * the strongest release efficacy among guilds relevant to the crop and
+ * returns exactly 1 when the crop has no relevant guild or no active release.
+ */
+export function cropRelevantBeneficialSuppression(
+  field: FieldState,
+  cropId: string,
+  clock: SimClock,
+): number {
+  const pestIds = cropRelevantPestIds(cropId);
+  if (pestIds.length === 0) return 1;
+  let factor = 1;
+  for (const pestId of pestIds) {
+    factor = Math.min(factor, beneficialSuppression(field, pestId, clock));
+  }
+  return factor;
 }
 
 /** Pest-pressure multiplier from active beneficial releases (1 when none). */

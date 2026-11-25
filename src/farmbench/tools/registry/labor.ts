@@ -26,7 +26,17 @@ import {
   resolveNightEmergency,
   setLabourReserve,
 } from '../../engine/labour-management.ts';
+import { ppeStatus } from '../../engine/labour-compliance.ts';
+import { onboardingRampDays } from '../../engine/labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  completeSafetyInspection,
+  SAFETY_INSPECTION_COST_CENTS,
+  safetyInspectionMarker,
+  scheduleSafetyInspection,
+} from '../../engine/safety.ts';
+import { workerStrainExposure } from '../../engine/safety-system.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   appendInstructionAudit,
@@ -373,7 +383,14 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                   marketSkill: marketCandidate?.skill,
                   marketReliabilityScore: marketCandidate?.reliabilityScore,
                 }),
-            onboardingDays: skill >= 0.8 ? 0 : 14,
+            onboardingDays: onboardingRampDays(
+              worker,
+              onboardingPhaseForDay(state.clock.day),
+            ),
+            rampDaysRemaining: onboardingRampDays(
+              worker,
+              onboardingPhaseForDay(state.clock.day),
+            ),
             reliabilityScore,
             noShowProb,
             workersCompCovered,
@@ -1486,6 +1503,166 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             costCents: bonusCents,
           },
         };
+      },
+    },
+  },
+  {
+    order: 49.85,
+    tool: {
+      name: 'get_worker_exposure',
+      domain: 'labor',
+      action: 'get_worker_exposure',
+      phase: '*',
+      readOnly: true,
+      description:
+        'Read PPE allocation, heat factor, fatigue/strain rate and safety incidents for a worker before a hot or repetitive shift. State-derived; no caller-supplied hazard flags.',
+      invoke: (state, args, context) => {
+        const workerId = stringArgAny(asRecord(args), 'workerId', 'worker_id');
+        const seed =
+          context?.seed === undefined || context.seed.length === 0
+            ? 'farmbench'
+            : context.seed;
+        const ppe = ppeStatus(state);
+        const temperatureC = dailyWeather(seed, state.clock.day).tMaxC;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            workerId,
+            ppe,
+            incidents: state.safety?.incidents ?? 0,
+            exposure: workerStrainExposure(
+              state,
+              workerId,
+              temperatureC,
+              ppe.factor,
+            ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.86,
+    tool: {
+      name: 'schedule_safety_inspection',
+      domain: 'labor',
+      action: 'schedule_safety_inspection',
+      phase: 'M/A/E',
+      description:
+        'Book a worker safety inspection with a published cash fee. Idempotent per year/day and returns the scheduled item id needed to complete it.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const dueDay = numberArg(input, 'dueDay', state.clock.day);
+        if (!Number.isSafeInteger(dueDay) || dueDay < 1 || dueDay > 365) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { dueDay },
+          };
+        }
+        if (state.finance.cashCents < SAFETY_INSPECTION_COST_CENTS) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: { requiredCents: SAFETY_INSPECTION_COST_CENTS },
+          };
+        }
+        const next = scheduleSafetyInspection(
+          state,
+          dueDay,
+          state.clock.yearIndex,
+        );
+        if (next === state) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              itemId: `SAFETY-INSPECT-${state.clock.yearIndex}-${dueDay}`,
+              booked: false,
+              costCents: 0,
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          next.ledger,
+          state.clock,
+          `Worker safety inspection booked (day ${dueDay})`,
+          [
+            {
+              accountId: 'insurance',
+              direction: 'debit',
+              amountCents: SAFETY_INSPECTION_COST_CENTS,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: SAFETY_INSPECTION_COST_CENTS,
+            },
+          ],
+        );
+        return {
+          state: {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            itemId: `SAFETY-INSPECT-${state.clock.yearIndex}-${dueDay}`,
+            booked: true,
+            costCents: SAFETY_INSPECTION_COST_CENTS,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 49.87,
+    tool: {
+      name: 'complete_safety_inspection',
+      domain: 'labor',
+      action: 'complete_safety_inspection',
+      phase: 'M/A/E',
+      description:
+        'Complete a booked worker safety inspection by its schedule item id. Repeating a completion for the same crop year is a no-op, never a second notice or charge.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const itemId = stringArgAny(input, 'itemId', 'item_id');
+        if (itemId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'itemId', reason: 'required' },
+          };
+        }
+        const yearIndex = state.clock.yearIndex;
+        const marker = safetyInspectionMarker(yearIndex);
+        const already = (state.programsState?.applications ?? []).includes(
+          marker,
+        );
+        try {
+          const next = completeSafetyInspection(state, itemId, yearIndex);
+          return {
+            state: next,
+            code: 'OK',
+            data: {
+              itemId,
+              completed: !already,
+              alreadyRegistered: already,
+              marker,
+            },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'NOT_FOUND',
+            data: { itemId, message: errorMessage(error) },
+          };
+        }
       },
     },
   },

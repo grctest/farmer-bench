@@ -1,5 +1,7 @@
 /** Lifecycle-chain duty completion and missing-record audit rows. */
+import { uniqueId } from '../core/ids.ts';
 import { LIFECYCLE_CHAINS } from './lifecycle-chains.ts';
+import { loggedActionsFor } from './operations-log.ts';
 import type { ChainAuditRecordState, FarmState } from './state/types.ts';
 
 /** Structured chain audit row exchanged between chain audit callers. */
@@ -91,7 +93,26 @@ export function chainAuditTraceable(
   return summary.total > 0 && summary.complete === summary.total;
 }
 
-/** Record chain audit. */
+/** Duty evidence derived from completed work and filed operations-log rows. */
+export function dutyEvidenceFor(
+  state: FarmState,
+  chainId: string,
+  dutyId: string,
+): boolean {
+  const chain = LIFECYCLE_CHAINS.find((candidate) => candidate.id === chainId);
+  const duty = chain?.duties.find((candidate) => candidate.id === dutyId);
+  if (duty === undefined) return false;
+  const actions = loggedActionsFor(state);
+  if (duty.toolNames.some((tool) => actions.includes(tool))) return true;
+  return state.workOrders.some(
+    (order) =>
+      order.status === 'complete' &&
+      (order.operation === dutyId ||
+        duty.toolNames.includes(order.operation)),
+  );
+}
+
+/** Record chain audit; status and evidence come from state, never the caller. */
 export function recordChainAudit(
   state: FarmState,
   input: {
@@ -102,11 +123,51 @@ export function recordChainAudit(
     readonly note?: string;
   },
 ): FarmState {
+  const chain = LIFECYCLE_CHAINS.find(
+    (candidate) => candidate.id === input.chainId,
+  );
+  const duty = chain?.duties.find(
+    (candidate) => candidate.id === input.dutyId,
+  );
+  if (duty === undefined) return state;
+  if (
+    input.evidenceTool !== undefined &&
+    !duty.toolNames.includes(input.evidenceTool)
+  ) {
+    return state;
+  }
+  const hasEvidence = dutyEvidenceFor(state, input.chainId, input.dutyId);
+  const status =
+    input.status === 'waived'
+      ? (input.note ?? '').trim().length > 0
+        ? 'waived'
+        : 'missing'
+      : hasEvidence && input.status === 'complete'
+        ? 'complete'
+        : 'missing';
+  const records = state.chainAudit?.records ?? [];
+  const duplicateIndex = records.findIndex(
+    (record) =>
+      record.chainId === input.chainId &&
+      record.dutyId === input.dutyId &&
+      record.yearIndex === state.clock.yearIndex &&
+      record.day === state.clock.day,
+  );
   const record: ChainAuditRecordState = {
-    id: `AUD-${state.clock.yearIndex}-${state.clock.day}-${(state.chainAudit?.records?.length ?? 0) + 1}`,
+    id:
+      duplicateIndex >= 0
+        ? (records[duplicateIndex]?.id ??
+          uniqueId(
+            `AUD-${state.clock.yearIndex}-${state.clock.day}-${input.dutyId}`,
+            records,
+          ))
+        : uniqueId(
+            `AUD-${state.clock.yearIndex}-${state.clock.day}-${input.dutyId}`,
+            records,
+          ),
     chainId: input.chainId,
     dutyId: input.dutyId,
-    status: input.status,
+    status,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
     ...(input.evidenceTool === undefined
@@ -114,10 +175,16 @@ export function recordChainAudit(
       : { evidenceTool: input.evidenceTool }),
     ...(input.note === undefined ? {} : { note: input.note }),
   };
+  const nextRecords =
+    duplicateIndex >= 0
+      ? records.map((existing, index) =>
+          index === duplicateIndex ? record : existing,
+        )
+      : [...records, record];
   return {
     ...state,
     chainAudit: {
-      records: [...(state.chainAudit?.records ?? []), record].slice(-64),
+      records: nextRecords.slice(-64),
       lastAuditYearIndex: state.clock.yearIndex,
       lastAuditDay: state.clock.day,
     },

@@ -376,6 +376,28 @@ export function phosphorusPotassiumLimeGuidance(input: {
   };
 }
 
+/**
+ * One engine-authoritative credited N rate. The MRTN band read and the
+ * fertilizer order builder must both use this value and its credit breakdown;
+ * neither may publish a raw band as the rate the engine enforces.
+ */
+export function authoritativeCreditedNRecommendation(
+  input: Parameters<typeof cornNitrogenRecommendation>[0],
+): {
+  readonly rateLbNPerAcre: number;
+  readonly creditLbNPerAcre: number;
+  readonly appliedCreditLbNPerAcre: number;
+  readonly creditKinds: readonly NitrogenCreditKind[];
+} {
+  const recommendation = cornNitrogenRecommendation(input);
+  return {
+    rateLbNPerAcre: recommendation.recommendedLbNPerAcre,
+    creditLbNPerAcre: recommendation.creditLbNPerAcre,
+    appliedCreditLbNPerAcre: recommendation.appliedCreditLbNPerAcre,
+    creditKinds: recommendation.creditKinds,
+  };
+}
+
 /** Rotation N credits from last-crop residue and preceding cover. */
 export function rotationNitrogenCredits(input: {
   readonly lastCropId?: string;

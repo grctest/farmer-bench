@@ -6,6 +6,7 @@ import {
   dailyGainCeilingKg,
   speciesStageReport,
 } from './livestock-growth.ts';
+import { applyMortalityWriteDown } from './livestock-value.ts';
 import type { HerdState } from './state/types.ts';
 
 /** Structured treatment record exchanged between livestock health callers. */
@@ -217,6 +218,14 @@ export function cohortGrowthPotentialKg(
     remaining,
     dailyGainCeilingKg(speciesId, Math.max(0, avgWeightKg)),
   );
+}
+
+/** Applies the canonical proportional value write-down for dead head. */
+export function herdValueAfterMortality(
+  herd: HerdState,
+  headLost: number,
+): HerdState {
+  return applyMortalityWriteDown(herd, headLost);
 }
 
 /** Daily background mortality for a cohort; batches are not immortal. */

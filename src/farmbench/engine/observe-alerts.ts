@@ -12,7 +12,7 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
-import { parseToolReference } from './enabling-tool-integrity.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
@@ -355,6 +355,10 @@ export function namedDeadlines(
     amountCents: number | null,
     enablingTool?: string,
   ) => {
+    const enabling =
+      enablingTool === undefined
+        ? undefined
+        : validateRegisteredToolReference(enablingTool);
     deadlines.push({
       id,
       kind,
@@ -362,7 +366,7 @@ export function namedDeadlines(
       dueDay,
       daysUntil: daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day),
       amountCents,
-      ...(enablingTool === undefined ? {} : { enablingTool }),
+      ...(enabling?.ok === true ? { enablingTool: enabling.tool } : {}),
     });
   };
   for (const contract of state.market?.contracts ?? []) {
@@ -492,6 +496,23 @@ export function namedDeadlines(
       requirement.dueDay,
       null,
       'file_report',
+    );
+  }
+  for (const item of state.scheduled) {
+    if (
+      !item.kind.includes('chain') &&
+      !item.kind.includes('duty') &&
+      !item.kind.includes('verification')
+    ) {
+      continue;
+    }
+    push(
+      `chain_window:${item.id}`,
+      'chain_window',
+      item.dueYearIndex ?? yearIndex,
+      item.dueDay,
+      item.amountCents ?? null,
+      'record_chain_audit',
     );
   }
   const labourFilings = state.extendedSystems?.labourCompliance?.filings ?? [];
@@ -663,7 +684,7 @@ export function namedDeadlines(
     'lender:review',
     'lender_review_window',
     reviewDay,
-    'file_lender_package',
+    'file_report',
   );
   dayDeadline(
     'lender:line',
@@ -1207,7 +1228,16 @@ const domainAlert = (
   message: string,
   enablingTool: string,
   severity: AlertObservation['severity'] = 'medium',
-): AlertObservation => ({ id, kind: 'event', severity, message, enablingTool });
+): AlertObservation => {
+  const enabling = validateRegisteredToolReference(enablingTool);
+  return {
+    id,
+    kind: 'event',
+    severity,
+    message,
+    ...(enabling.ok ? { enablingTool: enabling.tool } : {}),
+  };
+};
 
 function herdWithdrawalTicks(
   herd: FarmState['livestock'][number],
@@ -1465,7 +1495,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   CROP_SETTLEMENT_FAILED: 'get_work_order_resume',
   MACHINE_BREAKDOWN: 'repair_machine',
   ELEVATOR_REJECTED: 'manage_storage',
-  CLIMATE_REGIME_CHANGED: 'get_climate',
+  CLIMATE_REGIME_CHANGED: 'get_weather_forecast',
   SUPPLY_SHOCK_STARTED: 'get_input_market',
   SUPPLY_SHOCK_EXPIRED: 'get_input_market',
   MARKET_REPORT: 'get_input_market',
@@ -1478,7 +1508,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   COVENANT_DEFAULT: 'get_lender_status',
   OPERATING_LINE_FROZEN: 'get_lender_status',
   OVERDRAFT_DISTRESS: 'get_lender_status',
-  LIEN_RELEASED: 'file_lender_package',
+  LIEN_RELEASED: 'get_lender_status',
   'shop:service-due': 'schedule_maintenance',
   'shop:due': 'schedule_maintenance',
   DUE_SERVICE: 'schedule_maintenance',
@@ -1516,9 +1546,9 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
 /** Read tool that explains a notice code, when one is published. */
 export function noticeEnablingTool(code: string): string | undefined {
   const reference = NOTICE_TOOL_BY_CODE[code];
-  return reference === undefined
-    ? undefined
-    : parseToolReference(reference).tool;
+  if (reference === undefined) return undefined;
+  const validation = validateRegisteredToolReference(reference);
+  return validation.ok ? validation.tool : undefined;
 }
 
 /**

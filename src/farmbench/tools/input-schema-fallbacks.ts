@@ -358,11 +358,46 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   ...V4_HANDLER_ARG_KEYS,
 ];
 
+/**
+ * Handler keys cited by the v6 readiness audits that were still missing from
+ * the generated fallback surface. Kept in the TS source (not only the JSON) so
+ * the exported closed schemas and the handler reads agree.
+ */
+export const V6_HANDLER_ARG_KEYS: readonly string[] = [
+  'destination',
+  'deliverySlot',
+  'delivery_slot',
+  'slot',
+  'priceBasis',
+  'price_basis',
+  'quantityBu',
+  'quantity_bu',
+  'rates',
+  'item',
+  'varietyId',
+  'variety_id',
+  'seed_lot_id',
+  'ppe',
+  'PPE',
+  'dairyStatus',
+  'dairy_status',
+  'vri',
+  'VRI',
+  'waterRight',
+  'water_right',
+  'waterRights',
+  'water_rights',
+  'ppeStock',
+  'heatFactor',
+  'strainFactor',
+];
+
 /** Broad closed key set used for generated-schema validation. */
 export const ALL_TOOL_ARG_KEYS: readonly string[] = [
   ...new Set([
     ...raw.all,
     ...V3_HANDLER_ARG_KEYS,
+    ...V6_HANDLER_ARG_KEYS,
     'doc',
     'documentId',
     'evidenceType',
@@ -378,6 +413,7 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
  */
 export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   ...V3_HANDLER_ARG_KEYS,
+  ...V6_HANDLER_ARG_KEYS,
   'id',
   'field_id',
   'fieldId',
@@ -711,6 +747,41 @@ const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
 
 /** Structured argument shapes the audits require to be typed, not opaque. */
 const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
+  /** Variable-rate irrigation factors: at most six bounded per-zone entries. */
+  rates: {
+    type: 'array',
+    maxItems: 6,
+    items: {
+      type: 'object',
+      properties: {
+        zoneId: { type: 'string' },
+        zone_id: { type: 'string' },
+        factor: { type: 'number', minimum: 0, maximum: 3 },
+      },
+      additionalProperties: true,
+    },
+  },
+  deliverySlot: { type: 'string' },
+  delivery_slot: { type: 'string' },
+  slot: { type: 'string' },
+  destination: { type: 'string' },
+  priceBasis: { type: 'string' },
+  price_basis: { type: 'string' },
+  quantityBu: { type: 'number', minimum: 0 },
+  quantity_bu: { type: 'number', minimum: 0 },
+  ppe: { type: 'string' },
+  PPE: { type: 'string' },
+  ppeStock: { type: 'number', minimum: 0 },
+  heatFactor: { type: 'number', minimum: 0 },
+  strainFactor: { type: 'number', minimum: 0 },
+  dairyStatus: { type: 'string' },
+  dairy_status: { type: 'string' },
+  vri: { type: 'string' },
+  VRI: { type: 'string' },
+  waterRight: { type: 'string' },
+  water_right: { type: 'string' },
+  waterRights: { type: 'array', items: { type: 'string' } },
+  water_rights: { type: 'array', items: { type: 'string' } },
   deliveryDays: {
     type: 'array',
     items: { type: 'integer', minimum: 1, maximum: 365 },

@@ -122,7 +122,7 @@ describe('sales observation completeness', () => {
       ],
     };
     const observation = buildObservation(isolated({ competitors }), { navCents: 0 });
-    expect(observation.sales?.elevator?.slots[0].slotId).toBe('SLOT-1');
+    expect(observation.sales?.elevator?.slots[0]?.slotId).toBe('SLOT-1');
     expect(observation.sales?.elevator?.capacityUnits).toBe(100);
     expect(observation.sales?.elevator?.bookedUnits).toBe(120);
     expect(observation.sales?.elevator?.freightCentsPerKm).toBeGreaterThan(0);
@@ -162,7 +162,7 @@ describe('sales observation completeness', () => {
     expect(observation.sales?.marketing?.planStatus).toBe('active');
     expect(observation.sales?.marketing?.targets).toBe(1);
     expect(observation.sales?.marketing?.adviceSignal?.sourceId).toBeDefined();
-    expect(observation.sales?.marketing?.forecasts[0].subjectId).toBe('corn');
+    expect(observation.sales?.marketing?.forecasts[0]?.subjectId).toBe('corn');
     expect(
       observation.alerts.some((item) => item.id === 'marketing:forecast:FC-1'),
     ).toBe(true);
@@ -206,7 +206,7 @@ describe('herd and apiary observation completeness', () => {
       navCents: 0,
       seed: 'observation-completeness-sales',
     });
-    const herd = observation.herds[0];
+    const herd = observation.herds[0]!;
     expect(herd.tankTempC).toBe(6);
     expect(herd.flyRiskBand).toBeDefined();
     expect(Number.isFinite(herd.coverDaysRemaining)).toBe(true);
@@ -239,7 +239,7 @@ describe('herd and apiary observation completeness', () => {
     expect(colony).toBeDefined();
     expect(colony?.forageIndex).toBeGreaterThanOrEqual(0);
     expect(colony?.bloomCalendar?.length).toBeGreaterThan(0);
-    expect(colony?.bloomCalendar?.[0].active).toBeTypeOf('boolean');
+    expect(colony?.bloomCalendar?.[0]?.active).toBeTypeOf('boolean');
     expect(colony?.miteDynamics?.accumulatedMiteGrowth).toBe(0.2);
     expect(colony?.miteDynamics?.treatmentWindowOpen).toBe(true);
   });

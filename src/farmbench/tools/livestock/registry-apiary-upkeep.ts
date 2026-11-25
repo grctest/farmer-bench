@@ -1,5 +1,6 @@
 /** Hive-move briefing, stand-plan enforcement and stand upkeep (split from registry-livestock-bees for file-size limits). */
 
+import { uniqueNoticeId } from '../../core/ids.ts';
 import { DEFAULT_BUYER_CHANNEL_LB } from '../../engine/apiary-quality.ts';
 import {
   isColonyReservedForPollination,
@@ -219,8 +220,14 @@ export function planHiveMove(
       data: { maxHiveMovePlans: 32 },
     };
   }
+  const planPrefix = `HMP-${state.clock.yearIndex}-${state.clock.day}-`;
+  const planHighWater = existing.reduce((highest, candidate) => {
+    if (!candidate.id.startsWith(planPrefix)) return highest;
+    const sequence = Number(candidate.id.slice(planPrefix.length));
+    return Number.isSafeInteger(sequence) ? Math.max(highest, sequence) : highest;
+  }, 0);
   const plan = {
-    id: `HMP-${state.clock.yearIndex}-${state.clock.day}-${existing.length + 1}`,
+    id: `${planPrefix}${planHighWater + 1}`,
     colonyId,
     distanceKm: Math.round(distanceKm * 100) / 100,
     nightMove,
@@ -259,7 +266,10 @@ export function withHiveMoveStressNotice(
   return [
     ...notices,
     {
-      id: `NOTICE-HIVE-MOVE-${colonyId}-${clock.yearIndex}-${clock.day}`,
+      id: uniqueNoticeId(
+        `NOTICE-HIVE-MOVE-${colonyId}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,

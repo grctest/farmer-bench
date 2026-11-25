@@ -92,7 +92,13 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
                 workerId,
                 reason: result.code,
                 ...(result.code === 'FOREMAN_NOT_AUTHORISED'
-                  ? { enablingTool: 'hire_worker' }
+                  ? {
+                      enablingTool: (state.labour?.workers ?? []).some(
+                        (candidate) => candidate.id === workerId,
+                      )
+                        ? 'promote_worker'
+                        : 'hire_worker',
+                    }
                   : {}),
               },
             };

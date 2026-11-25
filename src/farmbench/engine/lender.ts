@@ -9,7 +9,7 @@
  */
 
 import type { SimClock } from './clock.ts';
-import { COLLATERAL_ADVANCE_PCT } from './credit.ts';
+import { COLLATERAL_ADVANCE_PCT, collateralValueKey } from './credit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -367,6 +367,9 @@ export const COLLATERAL_PLEDGE_PENDING_PREFIX = 'collateral_pledge_pending:';
 /** Prefix marking a recorded lien release (lender consent) in applications. */
 export const LIEN_RELEASE_PREFIX = 'lien_release:';
 
+/** Prefix marking a posted payoff artifact that authorises a lien release. */
+export const LIEN_PAYOFF_PREFIX = 'lender_payoff:';
+
 /** Prefix marking an open covenant breach in programsState.applications. */
 export const COVENANT_BREACH_PREFIX = 'covenant_breach_open:';
 
@@ -441,7 +444,75 @@ export function pendingPledgeFor(
   return null;
 }
 
-/** Records lender consent to sell a pledged collateral id; requires a pledge. */
+/** Funds key recording a posted payoff for a collateral id. */
+export function lienPayoffKey(collateralId: string): string {
+  if (collateralId.trim().length === 0) {
+    throw new RangeError('collateral id must not be blank');
+  }
+  return `${LIEN_PAYOFF_PREFIX}${collateralId}`;
+}
+
+/** True when a posted payoff artifact authorises releasing this collateral. */
+export function hasLienPayoff(
+  applications: readonly string[],
+  collateralId: string,
+): boolean {
+  return applications.includes(lienPayoffKey(collateralId));
+}
+
+/** Records a payoff artifact for a collateral id; idempotent once posted. */
+export function recordLienPayoff(
+  applications: readonly string[],
+  collateralId: string,
+): string[] {
+  if (hasLienPayoff(applications, collateralId)) return [...applications];
+  return [...applications, lienPayoffKey(collateralId)];
+}
+
+/** Resolves a collateral value only against a real machine, structure or lot. */
+export function resolveCollateralValueCents(
+  state: FarmState,
+  collateralId: string,
+): number | null {
+  if (collateralId.trim().length === 0) return null;
+  const machine = (state.machinery?.machines ?? []).find(
+    (candidate) =>
+      candidate.machineId === collateralId ||
+      candidate.equipmentId === collateralId,
+  );
+  const structure = (state.structures ?? []).find(
+    (candidate) => candidate.id === collateralId,
+  );
+  const lot = state.inventory.find((candidate) => candidate.id === collateralId);
+  const derived =
+    machine?.resaleValueCents ??
+    structure?.resaleValueCents ??
+    lot?.valueCents;
+  return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
+    ? Math.round(derived)
+    : null;
+}
+
+/** Rebuilds collateral value keys from pledged assets that still exist. */
+export function deriveCollateralFunds(
+  state: FarmState,
+): Readonly<Record<string, number>> {
+  const funds: Record<string, number> = {
+    ...(state.programsState?.funds ?? {}),
+  };
+  for (const key of Object.keys(funds)) {
+    if (key.startsWith('collateral_value:')) delete funds[key];
+  }
+  for (const entry of state.programsState?.applications ?? []) {
+    if (!entry.startsWith(COLLATERAL_PLEDGE_PREFIX)) continue;
+    const collateralId = entry.slice(COLLATERAL_PLEDGE_PREFIX.length);
+    const value = resolveCollateralValueCents(state, collateralId);
+    if (value !== null) funds[collateralValueKey(collateralId)] = value;
+  }
+  return funds;
+}
+
+/** Records lender consent to sell a pledged collateral id; requires a payoff. */
 export function recordLienRelease(
   applications: readonly string[],
   collateralId: string,
@@ -451,6 +522,9 @@ export function recordLienRelease(
   }
   if (!isCollateralPledged(applications, collateralId)) {
     throw new RangeError(`collateral ${collateralId} carries no pledge`);
+  }
+  if (!hasLienPayoff(applications, collateralId)) {
+    throw new RangeError(`payoff artifact required for ${collateralId}`);
   }
   if (hasLienRelease(applications, collateralId)) {
     return [...applications];

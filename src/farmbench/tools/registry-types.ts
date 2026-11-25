@@ -247,6 +247,8 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   sire_id: 'sireId',
   donor_id: 'donorId',
   recipient_id: 'recipientId',
+  donorId: 'donorHerdId',
+  recipientId: 'recipientHerdId',
   semen_sku: 'semenSku',
   deficiency_flags: 'deficiencyFlags',
   clear_deficiencies: 'clearDeficiencies',

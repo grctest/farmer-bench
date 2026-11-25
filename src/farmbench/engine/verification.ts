@@ -10,7 +10,10 @@
 
 import type { CalibrationKind } from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
-import { operationsLogCoverage } from './operations-log.ts';
+import {
+  loggedActionsFor,
+  operationsLogCoverage,
+} from './operations-log.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderOperation,
@@ -106,6 +109,32 @@ export const BIN_PROBE_MOISTURE_LIMIT_PCT = 15;
 /** Ration shortfall that counts as an incomplete feeding (components). */
 export const FEED_AUDIT_SHORTFALL_COMPONENTS = 1;
 
+/** State-derived evidence for one check: no caller-supplied action labels. */
+export function verificationEvidenceForState(
+  state: FarmState,
+  checkKind: VerifyCheckKind,
+): {
+  readonly loggedActions: readonly string[];
+  readonly effectData: WorkOrderEffectData | undefined;
+  readonly workerSkill: number | undefined;
+} {
+  const operation = VERIFY_CHECK_OPERATIONS[checkKind];
+  const matching = [...state.workOrders]
+    .reverse()
+    .find(
+      (order) =>
+        order.status === 'complete' &&
+        (operation === undefined || order.operation === operation),
+    );
+  return {
+    loggedActions: loggedActionsFor(state),
+    effectData: matching?.effectData,
+    workerSkill: state.labour?.workers.find(
+      (worker) => worker.id === matching?.operatorId,
+    )?.skill,
+  };
+}
+
 /**
  * Evaluates one behind-the-machine check against the referenced order's
  * settings, the machine's condition and the operator's skill. An overdue
@@ -124,8 +153,17 @@ export function evaluateVerificationCheck(input: {
   readonly auditReadings?: VerifyAuditReadings | undefined;
   /** Filed operations-log actions; when supplied, a missing check record is a finding. */
   readonly loggedActions?: readonly string[] | undefined;
+  /** When supplied, missing evidence is derived from state instead of caller claims. */
+  readonly state?: FarmState | undefined;
 }): VerificationOutcome {
   const reasons: string[] = [];
+  const derived =
+    input.state === undefined
+      ? undefined
+      : verificationEvidenceForState(input.state, input.checkKind);
+  const loggedActions = input.loggedActions ?? derived?.loggedActions ?? [];
+  const effectData = input.effectData ?? derived?.effectData;
+  const workerSkill = input.workerSkill ?? derived?.workerSkill;
   const condition = input.machineCondition;
   if (!Number.isFinite(condition) || condition < 0 || condition > 100) {
     throw new RangeError('machine condition must be within [0, 100]');
@@ -140,11 +178,11 @@ export function evaluateVerificationCheck(input: {
   const requiredRecord = recordActionForCheck(input.checkKind);
   if (
     requiredRecord !== null &&
-    !(input.loggedActions ?? []).includes(requiredRecord)
+    !loggedActions.includes(requiredRecord)
   ) {
     reasons.push(`missing_record:${requiredRecord}`);
   }
-  const effect = input.effectData;
+  const effect = effectData;
   switch (input.checkKind) {
     case 'stand_count': {
       if (effect?.kind !== 'plant_crop') {
@@ -177,7 +215,7 @@ export function evaluateVerificationCheck(input: {
       if (effect.tenderCleanoutVerified === false) {
         reasons.push('tender_not_verified');
       }
-      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+      if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_setup');
       }
       if (input.calibrationOverdue === true) {
@@ -249,7 +287,7 @@ export function evaluateVerificationCheck(input: {
       } else {
         reasons.push('no_ration_count');
       }
-      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+      if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_feeding');
       }
       break;
@@ -346,7 +384,7 @@ export function evaluateVerificationCheck(input: {
       if (effect.tenderCleanoutVerified === false) {
         reasons.push('tender_not_verified');
       }
-      if ((input.workerSkill ?? 1) < DIG_MIN_SKILL) {
+      if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_setup');
       }
       break;

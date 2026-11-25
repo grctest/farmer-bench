@@ -1,10 +1,12 @@
 /** Coordinates work-order planning, capacity checks, and scheduled execution. */
+import type { EquipmentCatalog } from '../../catalog/equipment.ts';
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { compareCodeUnits } from '../../core/canonical.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { runNightAutomations } from '../automation.ts';
+import { recordCompletedWorkOrder } from '../operations-log.ts';
 import type { SimClock } from '../clock.ts';
 import { applyCropWorkOrderCompletion } from '../crop-completion.ts';
 import { applyFieldOperationCompletion } from '../crop-operations.ts';
@@ -43,6 +45,10 @@ import {
   sortWorkOrders,
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
+import {
+  machineCapabilityVerdict,
+  type MachineCapabilityCatalog,
+} from './machine-capability.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { FarmState } from '../state/types.ts';
@@ -95,30 +101,42 @@ import {
 } from './carry-over.ts';
 import { applyZoneCompletion, isZoneCommittableOp } from './zone-commit.ts';
 
-/** Converts a crop-settlement fault into a failed order and an agent-visible notice. */
+/**
+ * Converts a crop-settlement fault into terminal-safe bookkeeping.
+ *
+ * A completed order is terminal: `complete -> failed` is not a legal state
+ * transition, so the reason is persisted on the order instead. One notice per
+ * order id is emitted, so a repeated sweep cannot duplicate it or throw.
+ */
 function failCropSettlement(
   state: FarmState,
   order: WorkOrderState,
   clock: SimClock,
   reason: string,
 ): FarmState {
-  return {
-    ...state,
-    workOrders: state.workOrders.map((candidate) =>
-      candidate.id === order.id ? failWorkOrder(candidate, reason) : candidate,
-    ),
-    notices: [
-      ...state.notices,
-      {
-        id: `NOTICE-CROP-SETTLEMENT-${clock.yearIndex}-${clock.day}-${order.id}`,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'CROP_SETTLEMENT_FAILED',
-        message: `Work order ${order.id} could not settle: ${reason}`,
-      },
-    ],
-  };
+  const noticeId = `NOTICE-CROP-SETTLEMENT-${order.id}`;
+  const workOrders = state.workOrders.map((candidate) => {
+    if (candidate.id !== order.id) return candidate;
+    if (candidate.status === 'complete') {
+      if (candidate.settlementFailedReason === reason) return candidate;
+      return { ...candidate, settlementFailedReason: reason };
+    }
+    return failWorkOrder(candidate, reason);
+  });
+  const notices = state.notices.some((notice) => notice.id === noticeId)
+    ? state.notices
+    : [
+        ...state.notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'CROP_SETTLEMENT_FAILED',
+          message: `Work order ${order.id} could not settle: ${reason}`,
+        },
+      ];
+  return { ...state, workOrders, notices };
 }
 
 /** Structured scheduler result exchanged between index callers. */
@@ -347,6 +365,7 @@ export function runScheduler(
   resources: CapacityResources = DEFAULT_CAPACITY_RESOURCES,
   crops?: CropCatalog,
   seed = 'farmbench',
+  equipment?: EquipmentCatalog,
 ): SchedulerResult {
   if (!Number.isFinite(fieldHours) || fieldHours < 0) {
     throw new RangeError('field hours must be non-negative');
@@ -388,6 +407,8 @@ export function runScheduler(
     completedClock,
     effectiveResources,
     seed,
+    crops,
+    equipment,
   );
   // Resume telemetry: every paused order that came back to active through
   // the resume above is recorded; a tick with no resumes writes nothing.
@@ -661,6 +682,26 @@ export function runScheduler(
       )
       .map((machine) => machine.machineId)
       .sort(compareCodeUnits);
+    const capabilityCatalog: MachineCapabilityCatalog | undefined =
+      equipment === undefined
+        ? undefined
+        : {
+            machines: equipment.machines,
+            ...(crops === undefined ? {} : { crops }),
+          };
+    const capableMachineIds = (candidateOrder: WorkOrderState): string[] =>
+      machineIds.filter((id) => {
+        const machine = machineById.get(id);
+        return (
+          machine !== undefined &&
+          machineCapabilityVerdict(
+            state,
+            candidateOrder,
+            machine,
+            capabilityCatalog,
+          ).ok
+        );
+      });
     const operatorIds = availableOperatorIds(state, fieldHours);
     let pendingQueued = workingOrders.filter(
       (order) => order.status === 'queued',
@@ -698,7 +739,7 @@ export function runScheduler(
         usedOperatorIds.size,
         bookingCrewSlots,
       );
-      let machineId = machineIds.find(
+      let machineId = capableMachineIds(order).find(
         (candidate) => !usedMachineIds.has(candidate),
       );
       // Skills dispatch: the booking NOT_CERTIFIED/INSUFFICIENT_SKILL gates
@@ -757,7 +798,7 @@ export function runScheduler(
             usedOperatorIds.size,
             bookingCrewSlots,
           );
-          machineId = machineIds.find(
+          machineId = capableMachineIds(order).find(
             (candidate) => !usedMachineIds.has(candidate),
           );
           operatorId =
@@ -900,8 +941,17 @@ function resumeWeatherPausedOrders(
   completedClock: SimClock,
   resources: CapacityResources,
   seed: string,
+  crops?: CropCatalog,
+  equipment?: EquipmentCatalog,
 ): WorkOrderState[] {
   const orders = [...state.workOrders];
+  const capabilityCatalog: MachineCapabilityCatalog | undefined =
+    equipment === undefined
+      ? undefined
+      : {
+          machines: equipment.machines,
+          ...(crops === undefined ? {} : { crops }),
+        };
   if (fieldHours === 0 || state.pausedOrderCarryover?.enabled === false) {
     return orders;
   }
@@ -934,7 +984,13 @@ function resumeWeatherPausedOrders(
         (machine) =>
           machine.condition > 0 &&
           machine.outOfService !== true &&
-          !usedMachineIds.has(machine.machineId),
+          !usedMachineIds.has(machine.machineId) &&
+          machineCapabilityVerdict(
+            state,
+            order,
+            machine,
+            capabilityCatalog,
+          ).ok,
       )
       .map((machine) => machine.machineId)
       .sort(compareCodeUnits)[0];
@@ -1253,6 +1309,7 @@ export interface SchedulerSystemOptions {
   readonly resources: CapacityResources;
   readonly crops?: CropCatalog;
   readonly grainHandling?: GrainHandlingCatalog;
+  readonly equipment?: EquipmentCatalog;
 }
 
 /** Builds a tick system that advances work orders and posts completion fuel costs. */
@@ -1484,8 +1541,14 @@ export function createSchedulerSystem(
         resources,
         options.crops,
         typeof context.seed === 'string' ? context.seed : 'farmbench',
+        options.equipment,
       );
       let next = result.state;
+      for (const progressed of result.progressed) {
+        if (progressed.order.status === 'complete') {
+          next = recordCompletedWorkOrder(next, progressed.order);
+        }
+      }
       for (const progressed of result.progressed) {
         const order = progressed.order;
         const tillField =

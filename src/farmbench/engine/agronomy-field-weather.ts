@@ -1,6 +1,36 @@
 /** Per-field weather, tile-hazard, and soil-water settlement for the agronomy tick. */
 
+/**
+ * One pollination timing path. Both the flowering-stage tick and harvest
+ * completion call this with the same effective hive count and field-foraging
+ * weather, so a placed hive has the same realized service at either gate.
+ */
+export function canonicalPollinationFactor(input: {
+  readonly cropId: string;
+  readonly effectiveHives: number;
+  readonly acres: number;
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly windMs: number;
+  readonly precipMm: number;
+}): number {
+  const finite = (value: number): number => (Number.isFinite(value) ? value : 0);
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
+  const meanC = (finite(input.tMinC) + finite(input.tMaxC)) / 2;
+  const forageWeather =
+    (0.25 + 0.75 * clamp01((meanC - 5) / 20)) *
+    (1 - 0.75 * clamp01(finite(input.precipMm) / 20)) *
+    (1 - 0.6 * clamp01((finite(input.windMs) - 3) / 9));
+  return pollinationFactor({
+    cropId: input.cropId,
+    effectiveHives: input.effectiveHives,
+    acres: input.acres,
+    forageWeather: Math.round(forageWeather * 1000) / 1000,
+  });
+}
+
 import { uniform } from '../core/rng.ts';
+import { pollinationFactor } from './bees.ts';
 import { planOperation } from './physics.ts';
 import {
   createWorkOrder,

@@ -1,4 +1,5 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { isForageCropId } from './forage.ts';
 import { coverTerminationReady, RUMINANT_SPECIES } from './intercropping.ts';
 import type { FarmState } from './state/types.ts';
@@ -691,5 +692,19 @@ export function visibleProfitOpportunities(
       (left, right) =>
         right.relevance - left.relevance || left.index - right.index,
     )
-    .map((entry) => entry.item);
+    .flatMap((entry) => {
+      const tool = validateRegisteredToolReference(entry.item.tool);
+      return tool.ok ? [{ ...entry.item, tool: tool.tool }] : [];
+    });
+}
+
+/**
+ * Visible levers whose advertised tool resolves to a registered, actionable
+ * tool. `requires` stays a human-readable prerequisite; a phantom tool makes
+ * the lever undiscoverable rather than sending the agent to UNKNOWN_TOOL.
+ */
+export function visibleValidatedProfitOpportunities(
+  state: FarmState,
+): readonly ProfitOpportunity[] {
+  return visibleProfitOpportunities(state);
 }
