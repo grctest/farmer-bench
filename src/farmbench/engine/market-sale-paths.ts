@@ -99,12 +99,11 @@ function isPositive(value: unknown): value is number {
 }
 
 /**
- * Resolves the price a lot must settle at. A lot's own settled value (book
- * value per unit, or an explicit factor/index) is authoritative because it
- * already embeds harvest quality, grade and IP/malting premiums; the current
- * market quote adjusted for grade is a floor and the fallback for lots with
- * no settled value. Neither input can be set by a sale caller, so no caller
- * mark can mint money through this path.
+ * Resolves the price a lot must settle at. The engine's graded market quote is
+ * the authoritative payable price; a lot's own settled value is retained as its
+ * accounting cost basis and can only reduce payable cash, never exceed the
+ * quote. Neither input can be set by a sale caller, so no caller mark can mint
+ * money through this path.
  */
 export function settledLotPriceCents(
   input: SettledLotPricingInput,
@@ -156,26 +155,15 @@ export function settledLotPriceCents(
     Number.isSafeInteger(settledValueCentsPerUnit) &&
     settledValueCentsPerUnit > 0
   ) {
-    // An ungraded lot's book value is not a price claim: it can sit above the
-    // quote simply because it was booked earlier. Only an explicit quality or
-    // IP signal (premium grade, factor, index or per-unit value) may realize a
-    // settled value above the graded market quote. This keeps caller marks and
-    // stale book values from minting money at settlement.
-    const explicitGrade =
-      typeof input.grade === 'string' && input.grade.length > 0;
-    const discountGrade = gradeDiscountRate(grade) > 0;
-    const premiumSignalled =
-      (explicitPerUnit !== null && explicitPerUnit > marketPrice) ||
-      (isPositive(input.settledValueFactor) && input.settledValueFactor > 1) ||
-      (isPositive(input.qualityIndex) && input.qualityIndex > 1) ||
-      (explicitGrade && !discountGrade);
+    // Book value is a cost basis, never a price claim above the engine quote.
+    // The payable price is the lower of the lot's booked value and the graded
+    // market quote, so a grade downgrade always reduces cash while the booked
+    // value stays available for gain/loss accounting.
     return {
       priceCentsPerUnit: applyCounterpartyTerms(
         Math.max(
-          premiumSignalled
-            ? settledValueCentsPerUnit
-            : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents),
-          gradeAdjustedMarketPriceCents,
+          1,
+          Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents),
         ),
       ),
       settledValueCentsPerUnit,

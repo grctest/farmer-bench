@@ -32,12 +32,20 @@ export interface RunConfigSelection {
   readonly profileIds?: readonly string[];
   /** Calibrated extreme ids to arm; defaults to every calibrated extreme. */
   readonly enabledExtremePack?: readonly string[];
+  readonly disasterCampaign?: {
+    readonly campaignId: string;
+    readonly startDay: number;
+  };
 }
 
-/** Calibrated extreme pack persisted on run config for every ruleset. */
 declare module './state/advanced-systems-state.ts' {
   interface RunConfigState {
     readonly enabledExtremePack?: readonly string[];
+    readonly weatherSeed?: string;
+    readonly activeDisasterCampaign?: {
+      readonly campaignId: string;
+      readonly startDay: number;
+    };
   }
 }
 
@@ -286,6 +294,9 @@ export function resolveRunConfig(
     profileIds,
     enabledExtremePack:
       selection.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
+    ...(selection.disasterCampaign === undefined
+      ? {}
+      : { activeDisasterCampaign: selection.disasterCampaign }),
     // The run-config invariant bounds the stored multiplier to [0, 1]. Higher
     // tier multipliers are derived from `difficulty` by the event system.
     ...(shockMultiplier <= 1
@@ -349,6 +360,14 @@ export function startingCapitalCentsFor(
       (candidate) => candidate.id === difficulty,
     )?.starting_capital_cents ?? FALLBACK_STARTING_CAPITAL[difficulty]
   );
+}
+
+export function publishWeatherSeed(state: FarmState, seed: string): FarmState {
+  if (state.runConfig?.weatherSeed === seed) return state;
+  return {
+    ...state,
+    runConfig: { ...state.runConfig, weatherSeed: seed },
+  };
 }
 
 /**

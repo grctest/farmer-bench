@@ -791,9 +791,14 @@ export function specialtyIdentityGates(
   const offType =
     !has('off_type_sample') ||
     (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
+  const refugeRequired =
+    has('refuge_record') ||
+    record.refugeAcres !== undefined ||
+    record.refugeTotalAcres !== undefined;
   const refuge =
-    record.refugeTotalAcres === undefined ||
+    !refugeRequired ||
     (record.refugeAcres !== undefined &&
+      record.refugeTotalAcres !== undefined &&
       refugeComplianceMet(record.refugeAcres, record.refugeTotalAcres));
   const audit =
     terms.approvedSkuIds.length === 0 || record.stewardshipAuditPassed === true;

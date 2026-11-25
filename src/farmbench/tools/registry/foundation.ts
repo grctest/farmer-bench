@@ -43,8 +43,9 @@ import {
   bcsTrend,
   COLD_DANGER_WINDCHILL_C,
   coldStressIndex,
-  HEAT_DANGER_THI,
+  heatStressDanger,
   heatStressIndex,
+  heatStressThresholdForHumidity,
   stressIsDangerous,
 } from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
@@ -384,9 +385,14 @@ function herdStatus(
           return {
             thi,
             windChillC,
-            heatDanger: stressIsDangerous(thi, 'heat'),
+            heatDanger: heatStressDanger(
+              herdWeather.tMaxC,
+              herdWeather.relativeHumidityPct,
+            ),
             coldDanger: stressIsDangerous(windChillC, 'cold'),
-            heatThreshold: HEAT_DANGER_THI,
+            heatThreshold: heatStressThresholdForHumidity(
+              herdWeather.relativeHumidityPct,
+            ),
             coldThreshold: COLD_DANGER_WINDCHILL_C,
             shelterKind: herd.shelterKind ?? 'open',
           };

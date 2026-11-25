@@ -275,6 +275,11 @@ export function getHousingGuide(): {
   };
 }
 
+/** Single published egg-price premium for a housing kind. */
+export function eggPremiumMultiplierFor(kind: HousingKind): number {
+  return HOUSING_GUIDE_MATRIX[kind].eggPremiumMultiplier;
+}
+
 /** True when the value names a known housing kind. */
 export function isHousingKind(value: unknown): value is HousingKind {
   return (

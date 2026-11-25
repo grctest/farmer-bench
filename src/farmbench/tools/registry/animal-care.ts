@@ -695,39 +695,15 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const transportConditionValue =
-          stringArg(input, 'transport') ||
-          stringArg(input, 'transportCondition') ||
-          'standard';
-        if (
-          transportConditionValue !== 'standard' &&
-          transportConditionValue !== 'careful' &&
-          transportConditionValue !== 'poor'
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              transportCondition: transportConditionValue,
-              allowed: ['careful', 'standard', 'poor'],
-            },
-          };
-        }
-        const transportHours = numberArg(
-          input,
+        const ignoredTransportArgs = [
+          'transport',
+          'transportCondition',
           'transportHours',
-          numberArg(input, 'hours', 4),
-        );
-        if (!Number.isFinite(transportHours) || transportHours < 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { transportHours },
-          };
-        }
+          'hours',
+        ].filter((key) => input[key] !== undefined);
         const transport = transportWelfare({
-          condition: transportConditionValue,
-          hours: transportHours,
+          condition: 'standard',
+          hours: 4,
           head: headCount,
           welfareScore: herdWelfare(state, herd).score,
         });
@@ -799,7 +775,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             headCount,
             priceCentsPerHead,
             ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
-            ignoredArgs: ignoredCullPriceArgs,
+            ignoredArgs: [...ignoredCullPriceArgs, ...ignoredTransportArgs],
             payoutCents,
             remainingHead: Math.max(0, herd.head - headCount),
             reason: stringArg(input, 'reason') || 'economic cull',

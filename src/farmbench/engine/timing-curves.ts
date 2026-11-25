@@ -218,7 +218,7 @@ export function frostKillFactor(
   // Tender tissue is killed by a hard frost near −3 °C; hardened winter tissue
   // tolerates a much deeper freeze. The graded ramp reaches zero at slope °C
   // below the threshold.
-  const slope = hardened ? 12 : 3;
+  const slope = hardened ? 12 : 2.2;
   return Math.max(0, 1 - gap / slope);
 }
 
@@ -405,6 +405,20 @@ export const REPLANT_TRIGGERS = {
     deadlineDay: 161,
   },
 } as const;
+
+/** Published target emerged population for a replant crop, when one exists. */
+export function replantTargetForCrop(cropId: string): number | undefined {
+  return (
+    REPLANT_TRIGGERS as Readonly<
+      Record<string, { targetPlantsPerAcre: number }>
+    >
+  )[cropId]?.targetPlantsPerAcre;
+}
+
+/** True when the crop has a published population replant trigger. */
+export function hasReplantTriggerForCrop(cropId: string): boolean {
+  return Object.hasOwn(REPLANT_TRIGGERS, cropId);
+}
 
 /** True when a stand is thin enough, and early enough, to justify replanting. */
 export function replantTriggered(

@@ -19,6 +19,7 @@ import {
   elevatorScaleShrink,
   queueIdleCostCents,
 } from '../../engine/elevator.ts';
+import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
@@ -381,11 +382,14 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   shrinkPct: 0,
                 };
           // Grade-linked payout plus mycotoxin dockage: wet or long-stored
-          // grain is discounted; dry No. 1 lots are unaffected. Grain
-          // temperature is provisional (20 C ambient) pending bin sensing.
+          // grain is discounted; dry No. 1 lots are unaffected. Storage
+          // temperature comes from the lot's bin/grain seam and only falls
+          // back to the neutral provisional value when none was recorded.
           const mycotoxinRisk = mycotoxinRiskIndex(
             typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
-            20,
+            lot === undefined
+              ? 20
+              : lotBinTemperatureC(lot as Parameters<typeof lotBinTemperatureC>[0]),
             lot?.wetHoldingHours ?? 0,
           );
           const mycotoxinSuspect = mycotoxinRisk >= 50;

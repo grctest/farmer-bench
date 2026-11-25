@@ -2,7 +2,7 @@
 
 Each file in this folder is a standalone prompt for auditing whether **one narrow farmer strategy** works end-to-end through FarmBench's public tool surface over a full 365-day season. Together they test whether narrow scopes are fully implemented/integrated, instead of only testing the whole farming life at once.
 
-The six requested scenarios come first, followed by scenario ideas drawn from the `lat.md` docs.
+The original enterprise scenarios come first, followed by narrower strategy lenses drawn from the `lat.md` docs. The v6 prompts require a fresh current-source trace: documentation and earlier readiness reports are leads, not proof that a handler, schema, Night pass, settlement path, or observation is still wired after later refactors.
 
 | Prompt | Strategy | Primary systems under test |
 |---|---|---|
@@ -98,6 +98,42 @@ The six requested scenarios come first, followed by scenario ideas drawn from th
 | [90-conception-to-weaning-farmer.md](90-conception-to-weaning-farmer.md) | Calf-crop maximiser | Conception, dystocia, neonatal, weaning |
 | [91-acreage-report-spot-check-farmer.md](91-acreage-report-spot-check-farmer.md) | Program-paperwork filer | Acreage reports, spot checks, closure, stacking |
 
+## Current-source audit contract (v6)
+
+Every scenario prompt carries this contract so a passing result means the same thing across personas. Keep each prompt standalone; do not replace its scenario-specific stages or source checks with a reference to this index.
+
+### Evidence order and execution limits
+
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+### Stage gate rubric
+
+Classify a stage as **fully functional** only when all applicable gates pass:
+
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+### Implementation trace
+
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
+
+### Verdict and deliverables
+
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/<scenario>/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
 This folder holds **production-enterprise scenarios** only. Failure-path, guard, and time-horizon tests live in [`../testing_prompts/`](../testing_prompts/).
 
-Run one prompt at a time. Each asks for its own `agent-readiness/<scenario>/` output folder so results do not overwrite the existing generic `agent-readiness/` audit or one another.
+Run one prompt at a time. Each writes to its own `agent-readiness-v6/<scenario>/` folder so results do not overwrite earlier generic, v1–v5, environmental, sales, or extra-readiness audits.

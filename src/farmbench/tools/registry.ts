@@ -71,6 +71,7 @@ import { perennialBlockToolEntries } from './registry/perennial-blocks.ts';
 import { poultryToolEntries } from './registry/poultry.ts';
 import { predationToolEntries } from './registry/predation.ts';
 import { profitLeversToolEntries } from './registry/profit-levers.ts';
+import { quotesToolEntries } from './registry/quotes.ts';
 import { programsToolEntries } from './registry/programs.ts';
 import { recordsToolEntries } from './registry/records.ts';
 import { schedulerToolEntries } from './registry/scheduler.ts';
@@ -145,6 +146,7 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...logisticsToolEntries,
   ...financeToolEntries,
   ...marketsToolEntries,
+  ...quotesToolEntries,
   ...specialtyMarketToolEntries,
   ...marketChannelsToolEntries,
   ...certificationToolEntries,
@@ -295,6 +297,18 @@ const REQUIRED_TOOL_ARGS: Readonly<
   request_rent_renegotiation: [['leaseId', 'lease_id']],
   give_lease_notice: [['leaseId', 'lease_id']],
   terminate_lease: [['leaseId', 'lease_id']],
+  record_isolation: [
+    ['fieldId', 'field_id', 'lotId', 'lot_id'],
+    ['distanceM', 'distance'],
+  ],
+  file_specialty_document: [
+    ['contractId', 'contract_id'],
+    ['document', 'doc', 'documentId'],
+  ],
+  appeal_contract_default: [
+    ['buyer', 'buyerId'],
+    ['evidence', 'evidenceType', 'notes', 'reason'],
+  ],
 };
 
 /** Broad closed validation keys, including aliases the static sets omit. */

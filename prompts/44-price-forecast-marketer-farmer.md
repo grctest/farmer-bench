@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/marketing-channels.md` — Marketing plans, Elevator and freight, Forward contracts and collections.
-- `lat.md/events-markets.md` — Markets and prices, Market report rhythm, Supply shocks and competitors.
-- `lat.md/information-programs.md` — Advice and rumours, Sensors and subscriptions (noise on market signals).
-- `lat.md/finance.md` — Lifecycles and reports (receivables valuation).
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — markets tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a forecast-driven seller is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/marketing-channels.md` — Marketing plans, Elevator and freight, Forward contracts and collections, Direct channels.
+- `lat.md/events-markets.md` — Markets and prices, Supply shocks and competitors, Market report rhythm.
+- `lat.md/information-programs.md` — Advice and rumours, Sensors and subscriptions, Information dating.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Lifecycles and reports, Night settlement.
+- `lat.md/weather.md` — Forecasts, Daily weather.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — market, information, logistics, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this well-timed farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent buys market information, submits forecasts, scores its own accuracy, follows a marketing plan, and times spot and forward sales around report days and cash bids. It holds no derivatives positions, runs no livestock, and buys no land — forecast accuracy is the whole edge, and unlike the contract marketer it tests the information-to-timing path rather than the contract mechanics.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this well-timed farm and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent buys market information, submits forecasts, scores its own accuracy, follows a marketing plan, and times spot and forward sales around report days and cash bids. It holds no derivatives positions, runs no livestock, and buys no land — forecast accuracy is the whole edge, and unlike the contract marketer it tests the information-to-timing path rather than the contract mechanics.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — price paths, report-day calendars, cash bids; does the agent see volatility bands and weight-class advice?
-2. **Information** — advice sources with bias, rumour reliability, sensor/subscription noise reduction on market signals.
-3. **Forecasts** — forecast submissions, accuracy scoring, and whether accuracy feeds anything beyond a score.
-4. **Marketing plans** — plan records, evaluation against outcomes, and replanning after variance.
-5. **Timing** — report-day price steps, seasonal factors, delivery-window discipline, competitor and shock context.
-6. **Execution** — spot sales against graded lots, forward offers, and collection of what was sold.
-7. **Profit** — does a fixed-seed 365-day year reward accurate forecasts and good timing through realised price, or is timing luck?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_market_prices`, `manage_markets action=calendar|bid|weight`, and `get_observation`; verify current prices, seasonal/report context, noisy bids, weight-class advice, inventory, and delivery windows.
+2. **Information** — `get_advice topic=price`, `buy_sensor`, `subscribe`, `get_subscriptions`, and `get_value_of_information`; verify source bias/accuracy, lag, freshness, conflict discounts, sensor/subscription noise reduction, owner hours, and cash cost.
+3. **Forecasts** — `submit_forecast variable=price` and `get_forecast_calibration`; verify subject/date/value validation, bounded retention, deterministic close replay, MAE/RMSE/bias, and whether accuracy changes anything beyond a descriptive score.
+4. **Marketing plans** — `record_marketing_plan`, its `set_marketing_plan` alias, and `get_marketing_plan`; verify revisions, crop/acre/share validation, duplicate aliases, and the actual evaluation basis. Do not assume the current coherence grade measures realized price or outcome variance.
+5. **Timing** — `manage_markets action=enable`, Night `advanceMarketRhythmNight`, `stepMarketPrices`, and `seasonalMarketFactor`; verify opt-in, once-per-year report steps, report/crop mapping, shocks, competitor effects, and alerts before sale.
+6. **Execution** — `sell_spot`, `sign_marketing_contract`, `schedule_delivery`, `haul_load`, `settle_elevator`, and direct channels; verify graded-lot quotes, caller-price rejection, delivery bookings/windows, receivables, collections, missed-window standing/penalties, and once-only settlement.
+7. **Profit** — reconcile information spend, forecast/plan records, actual sale price, freight/queue/dockage, receivables, cash, and NAV across accurate, inaccurate, and no-information controls; separate timing support from persona economics.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a well-timed year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/marketing-plan.ts#` (`createMarketingPlanRecord`, `evaluateMarketingPlan`, `createForecastSubmission`).
-- `src/farmbench/engine/market-rhythm.ts#` (`MARKET_REPORTS`, `reportStepBps`, `advanceMarketRhythmNight`, `cashBidCents`, `weightClassAdvice`), `src/farmbench/engine/markets.ts#` (`createMarketState`, `stepMarketPrices`, `seasonalMarketFactor`, `sellSpot`, `sellSpotLot`), `src/farmbench/engine/market-system.ts#` (`applyDeliveryWindowMisses`).
-- `src/farmbench/engine/info-network.ts#` (`PUBLISHED_ADVICE_SOURCES`, `adviceBiasScore`, `rumourReliability`, `adviceConflictDiscount`, `knowledgeFlagReduction`), `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`, `src/farmbench/engine/info-subscriptions.ts#` (`subscriptionNoiseMultiplier`, `SUBSCRIPTION_CATALOG`), `src/farmbench/engine/competitor-arena.ts#` (`createCompetitorSystem`, `competitorJitter`), `src/farmbench/engine/supply-shocks.ts#` (`supplyShockPriceMultiplier`, `rationedSupplyQuantity`).
-- `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` (`manage_markets`), `src/farmbench/tools/registry/info-advice.ts#`, `src/farmbench/tools/registry/info-value.ts#` — are forecasts, plans, and signal purchases registered with usable schemas?
-- `src/farmbench/engine/observe.ts#buildObservation` — do report days, bid moves, forecast errors, and plan variance surface with enabling tools before the sale is mistimed?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, dry-run behavior, idempotency, and rollback.
+- `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`, `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/engine/market-rhythm.ts#cashBidCents`, and `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` — action schemas, crop/species aliases, read-only truth, and noise boundaries.
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`, `src/farmbench/engine/info-network.ts#adviceObservation`, `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`, and `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier` — source fidelity, lag/freshness, hidden-truth leakage, cost, live callers, and whether the price topic is corn-only despite crop-specific forecast subjects.
+- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`, `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`, and `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` — forecast IDs, date/horizon validation, retention, deterministic replay against the same catalog/seasonal price path used by live markets, cross-year weather targets, and whether scores feed decisions or settlement.
+- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`, `src/farmbench/engine/marketing-plan.ts#createMarketingPlanRecord`, and `src/farmbench/engine/marketing-plan.ts#evaluateMarketingPlan` — `record_marketing_plan`/`set_marketing_plan` parity, revision identity, evaluation inputs, and caller-authored economics.
+- `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`, `src/farmbench/engine/markets.ts#stepMarketPrices`, and `src/farmbench/engine/markets.ts#seasonalMarketFactor` — live Night caller, opt-in state, once-only report application, and market-state persistence.
+- `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`, `src/farmbench/engine/markets.ts#spotQuoteForLot`, and `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` — quote/settlement parity, grade and buyer standing, caller-price rejection, units, and inventory consumption.
+- `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`, and `src/farmbench/engine/market-system.ts#settleDueProcessing` — delivery penalties, receivable creation/collection, schedule IDs, and duplicate settlement.
+- `src/farmbench/engine/competitor-arena.ts#createCompetitorSystem`, `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, and `src/farmbench/engine/scoring.ts#scoreFarmRun` — live market context, actionable observations, balanced cash/receivables, and NAV durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/price-forecast-marketer-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/price-forecast-marketer-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

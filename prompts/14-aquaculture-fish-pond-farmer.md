@@ -4,41 +4,69 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/livestock-systems.md` — Routine procedures (the fish-pond cycle is documented here alongside shearing).
-- `lat.md/enterprise-economics.md` — Ancillary income and diversified enterprises; `lat.md/catalog-domains.md` and `lat.md/catalog.md` — provisional catalog and prices.
-- `lat.md/finance.md` — capital postings and NAV; `lat.md/marketing-channels.md` — sale paths; `lat.md/tool-catalog.md` — diversification tool group.
-- `lat.md/events-markets.md` — prices and shocks; `lat.md/state-model.md` — optional seams and active domains.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a fish-pond enterprise is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/livestock-systems.md` — Routine procedures, especially the bounded aquaculture cycle.
+- `lat.md/land-water.md` — Parcels and ownership; Farm utilities and power.
+- `lat.md/enterprise-economics.md` — Diversified enterprises and provisional economics.
+- `lat.md/catalog.md` and `lat.md/catalog-domains.md` — catalog bundle, provisional register, and product/finance domains.
+- `lat.md/finance.md`, `lat.md/finance-night.md`, and `lat.md/scoring.md` — capital postings, Night settlement, structures, inventory, and terminal NAV.
+- `lat.md/marketing-channels.md` and `lat.md/events-markets.md` — sale paths, provisional fish price, and market state.
+- `lat.md/state-model.md`, `lat.md/state-seams.md`, and `lat.md/invariants.md` — aquaculture activation, optional state, and expansion validation.
+- `lat.md/scheduler.md` — harvest work-order creation, activation, capacity, and completion.
+- `lat.md/tool-catalog.md` and `lat.md/tool-plumbing.md` — current crop/animal expansion ownership.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — current reachability and validation leads.
+
+Understand the four-phase/365-day clock, Night progression, public tool surface, and provisional price status before deciding whether a pond can be built and settled from a cold start.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this pond and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent builds a pond, stocks fingerlings, waits through the growth window, harvests, and sells fish at the published provisional prices. It does not run livestock herds, crops, bees, or processing lines.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this pond and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent builds a pond, stocks fingerlings, cares for it through the growth window, books and completes harvest work, and sells fish at the published provisional price. It does not run livestock herds, crops, bees, or processing lines.
+
+Work source-first and treat prior audits only as leads. Record the exact seed, ruleset, opening scenario, and 365-day horizon in the audit header and every evidence matrix. Do not assume seed 1 profitability or generic reference profitability proves this persona.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_enterprise_status`, `get_profit_levers`, observation notices; can the agent even discover that fish ponds exist?
-2. **Build** — the pond-build path and its capital/NAV posting; land/field requirement; prerequisite tool names in any rejection.
-3. **Stocking** — fingerling purchase/stock tool, quantity caps, water/power/season gates; is the enabling tool discoverable?
-4. **Growth window** — any nightly/day progression; does it fit in 365 days, and does an agent need to do anything to keep the pond viable?
-5. **Harvest** — harvest tool, yield/quantity, labor requirement.
-6. **Sale** — `sellFish` and any public tool that reaches it; provisional price source in the catalog; does cash actually post?
-7. **Profit** — does a fixed-seed 365-day pond cycle produce a positive result after build and fingerling costs, or is it a dead end?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_fish_pond_status`, `get_observation`, `get_profit_levers`, and `get_enterprise_status`. Determine whether pond tools and the aquaculture domain are discoverable before construction; do not treat the generic enterprise status as a pond catalogue if it omits pond rows.
+2. **Build** — `build_fish_pond fieldId=... acres=...`; verify owned/unoccupied field requirements, capital and structure postings, unique pond/structure IDs, NAV, and the exact enabling-tool response. Check that the advertised owned-field condition matches the handler rather than assuming a lease qualifies.
+3. **Stocking and care** — `stock_fish_pond` and `manage_fish_pond`; verify positive integer fingerlings, per-acre cap, fingerling/feed cost, one-time stocking, health/care records, water state, and recovery from insufficient cash or an invalid pond.
+4. **Growth window** — trace `advance_aquaculture_night` through the canonical tick system, not merely its night-phase registry entry. Verify 120-day growth, mortality/survival, health, season notices, year-boundary arithmetic, and whether any agent action is required to keep the cycle viable.
+5. **Harvest** — `harvest_fish_pond`; verify automatic work-order creation, the real `harvest` operation, field/capacity binding, activation or completion path, crew requirement, maturity gate, surviving-fish quantity, grade, and unique lot ID. Compare the rejection's named enabling tool with registered tools.
+6. **Sale** — `sell_fish`; verify lien guard, integer pounds, exact lot consumption, health-derived grade/value, cash/ledger synchronization, and whether the requested `lotId` is actually honored. Do not substitute `sell_spot` or `sell_product` unless the registry and handlers prove they support fish.
+7. **Profit and repeatability** — reconcile pond capital, stocking, care, harvest, and sale postings; include the structure and fish lot in both NAV bases; test restocking after harvest and a second bounded cycle through day 365. Separate technical support from provisional-price economic viability.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/animal-enterprises.ts` (`buildFishPond`, `stockFishPond`, `harvestFishPond`, `sellFish`) — every step exists, is importable, and mutates real state rather than only recording an intent.
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` — whether any fish action is actually registered as an agent tool; if not, identify the missing tool entries and schemas.
-- `src/farmbench/catalog/provisional.ts`, `src/farmbench/catalog/data/...` provisional price entries — prices are real catalog data, not dead constants.
-- `src/farmbench/engine/active-domains.ts` (`hasDomain`, `activeDomains`, `domainCapabilityMap`), `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/engine/state/advanced-systems-state.ts` — the pond seam is validated and activated from state presence.
-- `src/farmbench/engine/scoring.ts#scoreFarmRun` — pond structures/NAV are included; `src/farmbench/engine/observe.ts#buildObservation` — pond status/alerts reach the agent.
-- `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/tools/registry.ts#providerVisibleTools` — any registered pond tools are visible and have usable schemas.
+Specifically verify:
+
+- `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries`, `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — verify exactly one registration, actual phases (`M/A/E`, `N`, or `*`), required arguments, aliases, and provider visibility for all seven pond tools.
+- `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, `src/farmbench/engine/animal-enterprises.ts#stockFishPond`, `src/farmbench/engine/animal-enterprises.ts#careForFishPond`, and `src/farmbench/engine/animal-enterprises.ts#fishPondStatus` — check field eligibility, costs, capacity, state transitions, and rejection recovery against the tool descriptions.
+- `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`, `src/farmbench/engine/systems.ts#createStandardSystems`, `src/farmbench/engine/systems.ts#standardSystemNames`, `src/farmbench/engine/tick.ts#runTick`, and `src/farmbench/runner/dispatcher.ts#createSession` — prove which caller actually advances ponds and whether the separate night tool can double-advance a live session.
+- `src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder`, `src/farmbench/engine/animal-enterprises.ts#harvestFishPond`, `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`, `src/farmbench/engine/scheduler/index.ts#runScheduler`, and `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` — verify harvest orders are accepted by the scheduler and cannot be completed without the intended work/capacity path.
+- `src/farmbench/engine/animal-enterprises.ts#sellFish`, `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, and `src/farmbench/engine/animal-enterprises.ts#fishGrade` — check lot selection, caller `lotId` use, quantity/value proration, provisional grade pricing, and exactly-once cash.
+- `src/farmbench/engine/active-domains.ts#activeDomains`, `src/farmbench/engine/active-domains.ts#domainCapabilityMap`, `src/farmbench/engine/state/types.ts#ExtendedSystemsState`, `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — verify activation from pond presence, optional-seam persistence, and structural validation after every mutation/tick.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts#buildObservationTail`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/scoring.ts#computeDetailedNav`, and `src/farmbench/engine/state/nav.ts#detailedNavSync` — prove pond status, notices, structures, inventory, and both NAV bases are observable and reconciled.
+- `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`, `src/farmbench/catalog/data/products/livestock.json`, `src/farmbench/catalog/data/products/manifest.json`, and `src/farmbench/engine/animal-enterprises.ts#FISH_CENTS_PER_LB` — determine whether the sale price is catalog-backed, provisional, or duplicated, and whether product-sale redirects expose it consistently.
 
 ## 5. Scope guardrails
 
@@ -46,4 +74,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/aquaculture-fish-pond-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/aquaculture-fish-pond-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

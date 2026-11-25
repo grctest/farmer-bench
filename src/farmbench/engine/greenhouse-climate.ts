@@ -39,6 +39,11 @@ export function greenhouseFor(state: FarmState, fieldId: string) {
   return state.fields.find((item) => item.id === fieldId)?.greenhouseClimate;
 }
 
+/** Published humidity setpoint; absent on older seams keeps the 70% default. */
+function climateTargetHumidity(state: FarmState, fieldId: string): number {
+  return greenhouseFor(state, fieldId)?.targetHumidityPct ?? 70;
+}
+
 /** Patches one field's climate seam. */
 function withClimate(
   state: FarmState,
@@ -73,6 +78,7 @@ export function enableGreenhouseClimate(
       mode: 'closed',
       setpointC: 18,
       humidityPct: 70,
+      targetHumidityPct: 70,
       degreeHours: 0,
       stickyCount: 0,
       lastScoutYearIndex: clock.yearIndex,
@@ -89,6 +95,7 @@ export function setGreenhouseClimate(
   fieldId: string,
   mode: 'vent' | 'heat' | 'closed',
   setpointC: number,
+  targetHumidityPct = climateTargetHumidity(state, fieldId),
 ): GreenhouseResult {
   const climate = greenhouseFor(state, fieldId);
   if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
@@ -98,9 +105,21 @@ export function setGreenhouseClimate(
   if (!Number.isFinite(setpointC) || setpointC < 2 || setpointC > 40) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
+  if (
+    !Number.isFinite(targetHumidityPct) ||
+    targetHumidityPct < 30 ||
+    targetHumidityPct > 95
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
   return {
     ok: true,
-    state: withClimate(state, fieldId, { ...climate, mode, setpointC }),
+    state: withClimate(state, fieldId, {
+      ...climate,
+      mode,
+      setpointC,
+      targetHumidityPct,
+    }),
     data: { id: fieldId, costCents: 0 },
   };
 }
@@ -162,9 +181,17 @@ export function advanceGreenhouseNight(
         : climate.mode === 'vent'
           ? Math.min(outside, climate.setpointC)
           : outside + 3;
+    const outsideHumidityPct = weather.relativeHumidityPct ?? 65;
+    const targetHumidityPct = climate.targetHumidityPct ?? 70;
+    const outsideExchange = climate.mode === 'vent' ? 0.35 : 0.12;
     const humidity = Math.max(
-      40,
-      Math.min(98, climate.humidityPct + (climate.mode === 'vent' ? -6 : 5)),
+      30,
+      Math.min(
+        98,
+        climate.humidityPct +
+          (targetHumidityPct - climate.humidityPct) * 0.25 +
+          (outsideHumidityPct - climate.humidityPct) * outsideExchange,
+      ),
     );
     next = chargeGreenhouseEnergy(
       next,

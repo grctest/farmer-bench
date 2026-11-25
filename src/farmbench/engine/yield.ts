@@ -127,8 +127,19 @@ export function frostStressFactor(
   return Math.max(0, 1 - (thresholdC - temperatureC) / 5);
 }
 
-/** Returns a bounded waterlogging-stress factor for crop yield. */
-export function waterloggingStressFactor(waterFilledPoreSpace: number): number {
+/** Reachable waterlogging band: field-capacity wetness to a soaked profile. */
+export const WATERLOGGING_ONSET_WFPS = 0.55;
+export const WATERLOGGING_FULL_WFPS = 0.8;
+
+/**
+ * Returns a bounded waterlogging-stress factor for crop yield on the reachable
+ * 0.55..0.8 dynamic-WFPS band; callers may override the band explicitly.
+ */
+export function waterloggingStressFactor(
+  waterFilledPoreSpace: number,
+  onsetWfps = WATERLOGGING_ONSET_WFPS,
+  fullWfps = WATERLOGGING_FULL_WFPS,
+): number {
   if (
     !Number.isFinite(waterFilledPoreSpace) ||
     waterFilledPoreSpace < 0 ||
@@ -136,8 +147,20 @@ export function waterloggingStressFactor(waterFilledPoreSpace: number): number {
   ) {
     throw new RangeError('water-filled pore space must be between 0 and 1');
   }
-  if (waterFilledPoreSpace <= 0.85) return 1;
-  return Math.max(0, 1 - (waterFilledPoreSpace - 0.85) / 0.15);
+  if (
+    !Number.isFinite(onsetWfps) ||
+    !Number.isFinite(fullWfps) ||
+    onsetWfps < 0 ||
+    fullWfps > 1 ||
+    fullWfps <= onsetWfps
+  ) {
+    throw new RangeError('waterlogging WFPS band is invalid');
+  }
+  if (waterFilledPoreSpace <= onsetWfps) return 1;
+  return Math.max(
+    0,
+    1 - (waterFilledPoreSpace - onsetWfps) / (fullWfps - onsetWfps),
+  );
 }
 
 /** Returns a bounded lodging-stress factor for crop yield. */

@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/environmental-systems.md` — Worker safety (certifications, hazard rates, incidents, bin entry, heat/ergonomics).
-- `lat.md/compliance-trade.md` — Employment compliance and PPE (filings, protective equipment pricing).
-- `lat.md/machinery-labor.md` — Hiring/morale/comp (workers-comp premiums and claims), Labor (injuries, pay).
-- `lat.md/community-welfare.md` — Owner wellbeing and work capacity (exposure, injury cause, blocked capabilities).
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — labor/safety/compliance tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, Night injury rolls, work orders, and the public tool surface are supposed to work, and what a safe crewed operation is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/environmental-systems.md` — Worker safety, Waste handling.
+- `lat.md/compliance-trade.md` — Employment compliance and PPE, Compliance filings, Documents and label constraints.
+- `lat.md/machinery-labor.md` — Labor, Hiring, morale, and comp, Worker skill, authority, and standing rosters.
+- `lat.md/community-welfare.md` — Owner wellbeing, Owner work capacity, Animal care.
+- `lat.md/finance-night.md` — Insurance and payroll, Tax and obligations.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — labor, compliance, operations, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this zero-harm farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent certifies operators for dangerous work, stocks PPE, rotates crews out of heat and repetitive strain, gates confined-space bin entries, and files employment paperwork on time. It does not manage agronomy, trade, or expand — crew health is the whole edge, and unlike crew-development farmers it tests protection rather than skill building.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this zero-harm farm and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent certifies operators for dangerous work, stocks PPE, rotates crews out of heat and repetitive strain, gates confined-space bin entries, and files employment paperwork on time. It does not manage agronomy, trade, or expand — crew health is the whole edge, and unlike crew-development farmers it tests protection rather than skill building.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_safety_status`; does the agent see required certifications, worker coverage, incidents, and notices?
-2. **Certification** — safety certificates gating dangerous assignment, certified-rate hazard multipliers, exam paths.
-3. **PPE** — buying and stocking protective equipment and its measurable effect on Night injury rolls for workers and owner.
-4. **Heat and ergonomics** — live-temperature heat injury factors, repetitive-work strain hazards, rest and rotation.
-5. **Bin entry** — confined-space gates, denied entries, dust/fire risk readouts, permits and incident records.
-6. **Employment** — minimum-wage and guest-worker filings, lateness penalties, workers-comp premiums and claims.
-7. **Profit** — does a fixed-seed 365-day year reward safety spend and punish exposure through injuries, claims, and lost labour, or is safety cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_safety_status`, `get_labour_compliance_status`, `get_wellbeing_status`, and `get_bin_safety_status`; verify required certifications, worker coverage, incidents, PPE stock, fatigue/injury capability blocks, filing deadlines, and entry hazards.
+2. **Certification** — `hire_worker certifications=...`, `train_worker certification=...`, and `manage_workforce action=certify`; verify allowed cert IDs, seeded exams, cost/skill gates, duplicate credentials, and enforcement at spray, haul, equipment, and task activation.
+3. **PPE** — `buy_ppe ppeId=... quantity=...`; verify item authority, integer stock, cost, line caps, strongest-stock hazard factor, and measurable effects on worker and owner Night injury rolls.
+4. **Heat and ergonomics** — `set_worker_schedule`, task assignment, and `rest_until_fit`; verify live-temperature heat factors, repetitive-hour/fatigue strain, shift bounds, rest/recovery, blocked capabilities, and whether rotation actually reduces exposure.
+5. **Bin entry** — compare `bin_entry` with `manage_storage action=enter_bin`; verify lot validation, oxygen/crust/harness/observer gates, denied-entry incident records, dust/fire loss, owner exposure, invariant safety, and parity between both public handlers.
+6. **Employment** — `file_labour_compliance`, `pay_payroll`, and `get_labour_compliance_status`; verify filing IDs/deadlines, lateness and follow-up penalties, payroll deadlines, workers-comp premiums/claims, coverage, and once-only postings.
+7. **Profit** — reconcile certification/PPE/compliance spend, injuries, lost labour, claims, sick pay, cash, and NAV across protected and unprotected crews; separate injury prevention from persona economics.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a safe year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/safety.ts#` (`SAFETY_CERTIFICATIONS`, `evaluateWorkSafety`, `safetyHazardRate`, `recordSafetyIncident`, `SAFETY_INSPECTION_INTERVAL_DAYS`, `safetyInspectionDue`, `certifiedRateMultiplier`), `src/farmbench/engine/safety-system.ts#` (`heatInjuryFactor`, `ergonomicInjuryRate`).
-- `src/farmbench/engine/bin-entry.ts#` (`binEntryAllowed`, `binDustFireRisk`, `recordBinEntry`), `src/farmbench/engine/drying.ts#binEntryAllowed`.
-- `src/farmbench/engine/labour-compliance.ts#` (`LABOUR_FILING_REQUIREMENTS`, `fileLabourFiling`, `advanceLabourComplianceNight`, `buyPPE`, `ppeHazardFactor`), `src/farmbench/engine/labour-management.ts#` (`workersCompPremiumCents`, `workersCompClaimCents`).
-- `src/farmbench/engine/owner-exposure.ts#` (`appendOwnerExposure`, `ownerExposureHazard`, `consumeOwnerExposure`), `src/farmbench/engine/wellbeing-system.ts#` (`ownerInjuryProbability`, `SUSTAINABLE_DAILY_HOURS`, `REST_DAY_AFTER_DAYS`, `heroScheduleDetected`, `slipRate`).
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do certification gaps, PPE stock, heat/strain exposure, and filing deadlines surface with enabling tools before an injury or fine lands?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, labor availability, idempotency, and rollback.
+- `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`, and `src/farmbench/engine/observe.ts#buildObservation` — safety/PPE/filing truth, incident notices, enabling tools, and observation truncation.
+- `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries`, `src/farmbench/tools/registry/workforce.ts#workforceToolEntries`, `src/farmbench/engine/workforce.ts#attemptCertification`, and `src/farmbench/engine/safety.ts#evaluateWorkSafety` — caller certification authority, seeded exam outcomes, cert allowlists, and task-gate parity.
+- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`, `src/farmbench/engine/task-assignments.ts#cdlGateForHaul`, and `src/farmbench/engine/labor-system.ts#rollInjury` — operator-state derivation, spray/WPS/CDL gates, injured-worker refusal, and Night injury inputs.
+- `src/farmbench/engine/labour-compliance.ts#buyPPE`, `src/farmbench/engine/labour-compliance.ts#ppeHazardFactor`, `src/farmbench/engine/safety-system.ts#safetyIncidentRate`, and `src/farmbench/engine/safety-system.ts#heatInjuryFactor` — stock/cost integrity, hazard factor, live weather, and worker/owner roll callers.
+- `src/farmbench/engine/safety-system.ts#ergonomicInjuryRate`, `src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability`, `src/farmbench/engine/owner-exposure.ts#ownerExposureHazard`, and `src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` — hours/fatigue units, exposure attribution, owner-only execution, recovery, and consumed exposure state.
+- `src/farmbench/tools/registry/operations.ts#operationsToolEntries`, `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `src/farmbench/engine/bin-entry.ts#performBinEntry`, and `src/farmbench/engine/bin-entry.ts#recordBinEntry` — dual entry-path parity, oxygen defaults, lot validation, incident/loss effects, unique IDs, and state invariants.
+- `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight`, `src/farmbench/engine/labour-management.ts#workersCompPremiumCents`, and `src/farmbench/engine/labour-management.ts#workersCompClaimCents` — filing/penalty authority, payroll base, claim coverage, and Night callers.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, and `src/farmbench/engine/bin-entry.ts#assertBinEntryState` — balanced costs, unique filing/entry IDs, capability state, and next-tick durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/worker-safety-ppe-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/worker-safety-ppe-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

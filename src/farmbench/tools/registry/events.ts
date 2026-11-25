@@ -6,6 +6,7 @@ import {
   extremeSeverityMidpoint,
 } from '../../engine/calibrated-weather.ts';
 import {
+  armDisasterCampaign,
   compoundEventFactor,
   HEAT_DOME_MIN_DURATION_TICKS,
   HEAT_DOME_REQUIRED_HOT_DAYS,
@@ -191,6 +192,56 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             activeHazardCount,
             compoundFactor: compoundEventFactor(activeHazardCount),
             enablingTool: 'respond_to_incident',
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 5.07,
+    tool: {
+      name: 'arm_disaster_campaign',
+      domain: 'events',
+      action: 'arm_disaster_campaign',
+      phase: 'M/A/E',
+      description:
+        'Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Only one campaign may be active.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const campaignId = stringArg(input, 'campaignId');
+        const startDay = input['startDay'];
+        if (
+          typeof startDay !== 'number' ||
+          !Number.isSafeInteger(startDay) ||
+          startDay < 1 ||
+          startDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { campaignId, startDay, field: 'startDay' },
+          };
+        }
+        const result = armDisasterCampaign(state, campaignId, startDay);
+        if (!result.ok) {
+          const code =
+            result.code === 'UNKNOWN_DISASTER_CAMPAIGN'
+              ? 'UNKNOWN_ID'
+              : result.code === 'INVALID_CAMPAIGN_START_DAY'
+                ? 'VALIDATION_ERROR'
+                : result.code === 'CAMPAIGN_ALREADY_ARMED'
+                  ? 'ALREADY_ACTIVE'
+                  : 'INSUFFICIENT_FUNDS';
+          return { state, code, data: { campaignId, startDay, reason: result.code } };
+        }
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            campaignId,
+            startDay,
+            costCents: result.costCents,
+            enablingTool: 'get_disaster_campaign',
           },
         };
       },

@@ -34,6 +34,7 @@ import {
   elevatorSettlementWithReputation,
   freightCostCents,
   inspectionDefectReveal,
+  INSPECTION_DEFECT_DOCKAGE_SHARE,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
   type SettlementTicketInput,
@@ -816,8 +817,13 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             numberArg(input, 'dryingCents', 0);
           return {
             state,
-            code: 'OK',
-            data: { settlementCents: amount, calculator: true },
+            code: 'PREVIEW_ONLY',
+            data: {
+              settlementCents: amount,
+              calculator: true,
+              previewOnly: true,
+              reason: 'no lot: no cash, ledger or inventory mutation',
+            },
           };
         }
         const lotIndex = state.inventory.findIndex(
@@ -1030,19 +1036,16 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // defect can downgrade the lot the elevator actually sees.
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const reveal =
-          input['inspect'] === true
-            ? inspectionDefectReveal({
-                lotId: lot.id,
-                quantityBu: settlement.paidQuantityBu,
-                priceCentsPerBu: marketPriceCents,
-                ...(moisturePct === null ? {} : { moisturePct }),
-                wetHoldingHours: lot.wetHoldingHours ?? 0,
-                crackedGrainPct: crackedPct,
-                seed,
-                day: state.clock.day,
-              })
-            : null;
+        const reveal = inspectionDefectReveal({
+          lotId: lot.id,
+          quantityBu: settlement.paidQuantityBu,
+          priceCentsPerBu: marketPriceCents,
+          ...(moisturePct === null ? {} : { moisturePct }),
+          wetHoldingHours: lot.wetHoldingHours ?? 0,
+          crackedGrainPct: crackedPct,
+          seed,
+          day: state.clock.day,
+        });
         let effectiveGrade: string = suspect
           ? 'sample'
           : (lot.grade ?? 'US No. 1');
@@ -1308,6 +1311,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               ...(callerPrice > 0 ? ['priceCentsPerBu'] : []),
               ...(callerBasis !== 0 ? ['basisCentsPerBu'] : []),
               ...(callerPremium !== 0 ? ['premiumCentsPerBu'] : []),
+              ...(Object.hasOwn(input, 'inspect') ? ['inspect'] : []),
             ],
             dryingFeeCents,
             ...(dryingFeeAlreadyPaidCents > 0
@@ -1339,15 +1343,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
                   projectedMoisturePctAfterDrydown:
                     moisturePreview.projectedMoisturePct,
                 }),
-            ...(reveal === null
-              ? {}
-              : {
+            ...(reveal.revealed || input['inspect'] === true
+              ? {
                   inspectionDefect: {
                     revealed: reveal.revealed,
                     defectRate: reveal.defectRate,
                     dockageCents: reveal.dockageCents,
                   },
-                }),
+                }
+              : {}),
             queuedBu,
             farmBookedBu: receiving.farmBookedBu,
             npcBookedBu: receiving.npcBookedBu,
@@ -1424,8 +1428,74 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           }),
           code: 'OK',
           data: { eventId, lossDay, acres, documents },
-        };
-      },
-    },
-  },
-];
+         };
+       },
+     },
+   },
+   {
+     order: 54.6,
+     tool: {
+       name: 'quote_elevator_inspection',
+       domain: 'logistics',
+       action: 'quote_elevator_inspection',
+       phase: '*',
+       readOnly: true,
+       description:
+         'Read-only receiving-inspection quote for a lot: publishes the seeded defect probability and expected hidden-defect dockage without settling, posting cash or mutating inventory. Incoming inspection always runs at settlement; this tool only prices it in advance.',
+       invoke: (state, args, context) => {
+         const input = asRecord(args);
+         const lotId = stringArgAny(input, 'lotId', 'lot_id');
+         const lot = state.inventory.find((candidate) => candidate.id === lotId);
+         if (lot === undefined) {
+           return { state, code: 'NOT_FOUND', data: { lotId } };
+         }
+         const quantity = Math.min(
+           lot.quantity,
+           numberArg(input, 'quantityBu', lot.quantity),
+         );
+         if (!Number.isFinite(quantity) || quantity <= 0) {
+           return { state, code: 'VALIDATION_ERROR', data: { lotId, quantity } };
+         }
+         const marketCropId = lot.productId === 'corn_early' ? 'corn' : lot.productId;
+         const priceCentsPerBu =
+           marketPrice(state.market ?? createMarketState(), marketCropId) ?? 0;
+         if (!(priceCentsPerBu > 0)) {
+           return { state, code: 'VALIDATION_ERROR', data: { lotId } };
+         }
+         const moisturePct =
+           typeof lot.moisturePct === 'number' ? lot.moisturePct : null;
+         const quote = inspectionDefectReveal({
+           lotId,
+           quantityBu: quantity,
+           priceCentsPerBu,
+           ...(moisturePct === null ? {} : { moisturePct }),
+           wetHoldingHours: lot.wetHoldingHours ?? 0,
+           crackedGrainPct:
+             typeof lot.harvestReport?.crackedGrainPct === 'number'
+               ? lot.harvestReport.crackedGrainPct
+               : 0,
+           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+           day: state.clock.day,
+         });
+         return {
+           state,
+           code: 'OK',
+           data: {
+             lotId,
+             quantityBu: quantity,
+             priceCentsPerBu,
+             defectRate: quote.defectRate,
+             dockageShare: INSPECTION_DEFECT_DOCKAGE_SHARE,
+             expectedDockageCents: Math.round(
+               quantity * priceCentsPerBu * INSPECTION_DEFECT_DOCKAGE_SHARE *
+                 quote.defectRate,
+             ),
+             moisturePct,
+             inspectionRequired: true,
+             previewOnly: true,
+           },
+         };
+       },
+     },
+   },
+ ];

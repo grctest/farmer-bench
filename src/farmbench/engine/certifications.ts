@@ -103,6 +103,22 @@ export function certificationDaysRemaining(
   return Math.max(0, transitionEnd - certificationOrdinal(clock));
 }
 
+/** Published days remaining before a suspended application can be reinstated. */
+export function certificationDaysUntilReinstatement(
+  application: CertificationApplicationState,
+  clock: SimClock,
+): number {
+  if (
+    application.suspendedUntilDay === undefined ||
+    application.suspendedUntilYearIndex === undefined
+  ) {
+    return 0;
+  }
+  const until =
+    application.suspendedUntilYearIndex * 365 + application.suspendedUntilDay;
+  return Math.max(0, until - certificationOrdinal(clock));
+}
+
 /** Appends the reachable one-season organic profile unless the catalog provides it. */
 export function certificationsWithTransitional(
   definitions: readonly CertificationDefinition[],
@@ -413,6 +429,69 @@ export function suspendCertification(
           }
         : application,
     ),
+  };
+}
+
+/** Fee charged to lift a failed-audit suspension in the same season. */
+export function certificationReinstatementFeeCents(
+  definition: CertificationDefinition,
+  acres: number,
+): number {
+  if (!Number.isFinite(acres) || acres <= 0) {
+    throw new RangeError('reinstatement acres must be finite and positive');
+  }
+  const fee = Math.round(definition.fee_cents_per_acre * acres);
+  if (!Number.isSafeInteger(fee) || fee < 0) {
+    throw new RangeError('reinstatement fee exceeds safe cents');
+  }
+  return fee;
+}
+
+/**
+ * Lifts a suspension in-season. The stored status is refreshed so reads and
+ * the derived status agree immediately; the application keeps its original
+ * start date and record count.
+ */
+export function reinstateCertification(
+  state: CertificationState | undefined,
+  applicationId: string,
+  clock: SimClock,
+  definition: CertificationDefinition,
+): CertificationState {
+  const applications = state?.applications ?? [];
+  const index = applications.findIndex(
+    (application) => application.id === applicationId,
+  );
+  if (index < 0) {
+    throw new RangeError(`unknown certification application ${applicationId}`);
+  }
+  return {
+    applications: applications.map((application, candidate) => {
+      if (candidate !== index) return application;
+      const restored: CertificationApplicationState = {
+        id: application.id,
+        certificationId: application.certificationId,
+        status: application.status,
+        startedAt: application.startedAt,
+        ...(application.certifiedAt === undefined
+          ? {}
+          : { certifiedAt: application.certifiedAt }),
+        ...(application.expiresAt === undefined
+          ? {}
+          : { expiresAt: application.expiresAt }),
+        acres: application.acres,
+        feeCents: application.feeCents,
+        recordCount: application.recordCount,
+        ...(application.lastAuditYearIndex === undefined
+          ? {}
+          : { lastAuditYearIndex: application.lastAuditYearIndex }),
+        lastAuditPassed: true,
+      };
+      return {
+        ...restored,
+        status: certificationStatus(restored, definition, clock),
+      };
+    }),
   };
 }
 

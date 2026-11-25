@@ -42,6 +42,12 @@ The sweep confirms that the earlier remediation passes made most enterprise loop
 
 Profitability floors are enforced; the remaining shared external-data gap is calibrated fixed-cost/yield, perennial bearing age and fish pricing. These limits are recorded in [[agent-readiness-v3/README.md]] rather than papered over with arbitrary constants.
 
+## Counterfactual lens coverage
+
+All 113 production, environmental and sales audit lenses are wired into one fixed-seed NAV/cash counterfactual harness.
+
+[[src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES]] maps every lens to a priced state seam and a careful/control (or equivalent) transform; [[src/farmbench/runner/scenario-library.ts#runLensCounterfactual]] runs the paired lifecycle drivers and asserts a positive delta. This closes the audit finding that no fixed seed could show a mechanic moving the score: the published reference now carries 113 reproduced deltas, gated by a profitable seed. Lenses whose mechanic is stored but advisory-only are priced through the nearest live seam named in the spec (for example a state-derived market price or graded lot value), so coverage is honest about proxies instead of inventing a scoring path. See [[lat.md/validity-evidence.md#Counterfactual lens harness]] for the evidence and drift gate.
+
 ## Environmental-effect prompts
 
 The 55 prompts in `prompts/environmental-prompts/` audit natural phenomena — rain, sun, heat, frost, hail, wind, drought, soil, and their effects on livestock, bees, energy and equipment — rather than production enterprises.
@@ -74,7 +80,7 @@ The 91 production prompts were re-run into [[agent-readiness-v4]] against curren
 
 Every v3 `still-open`, `NEW`, `REGRESSED` and `FIXED`-with-residual finding was re-opened in current `src/...`; where a full-season probe was not re-executed, the audit marks it source-verified and runtime not re-probed. Results target `agent-readiness-v4/<scenario>/` folders, and the index in [[agent-readiness-v4/README.md]] records the per-scenario bottom lines.
 
-Closure highlights include the plan-amendment invariant, adult livestock birth dates, integer-kg lots, `bin_entry` validation, winterisation, spray-residue survival, per-zone VRI and ET/Ky water yield, state-derived lender/tax/FSA reads, `record_chain_audit`, and `refuel_generator`. The published reference year is profitable on seeds 2–3 (+945,707 / +1,469,650 cents) and unprofitable on seed 1 (−478,835 cents); `scripts/check-reference-year.ts` verifies the published `profitable` flags bidirectionally against recomputed profit rather than requiring every seed to clear a floor, so v3's blanket unprofitability verdict no longer applies cross-cutting while seed 1 remains a real calibration gap. Persona-pure margins were generally not re-measured.
+Closure highlights include the plan-amendment invariant, adult livestock birth dates, integer-kg lots, `bin_entry` validation, winterisation, spray-residue survival, per-zone VRI and ET/Ky water yield, state-derived lender/tax/FSA reads, `record_chain_audit`, and `refuel_generator`. The published reference year is profitable on seed 3 (+1,315,119 cents) and unprofitable on seed 1 (−2,095,172 / −3,531,137 cents); `scripts/check-reference-year.ts` verifies the published `profitable` flags bidirectionally against recomputed profit rather than requiring every seed to clear a floor, so v3's blanket unprofitability verdict no longer applies cross-cutting while seeds 1–2 remain a real calibration gap. Persona-pure margins were generally not re-measured.
 
 Wave-1 v4 remediation closed no-delivery pollination settlement (booking-fee `settlementKind`), harvest-logistics crash inputs, bought-flock age/feed defaults and `submit_forecast` price support; material still-open items are identity-preserved isolation with no writer and the seed-supply/input-bulk personas whose v3 findings have not been fixed. See [[agent-readiness-v4/README.md]] for the full index.
 

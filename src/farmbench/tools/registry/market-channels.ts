@@ -22,6 +22,7 @@ import {
 } from '../../engine/direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { settledLotPriceCents } from '../../engine/market-sale-paths.ts';
 import { deliveryMissPenaltyCents } from '../../engine/market-system.ts';
 import {
@@ -47,6 +48,24 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
+
+/** Clears the residual violation count left by a reversed buyer default. */
+function clearReputationViolations(
+  state: FarmState,
+  buyer: string,
+): FarmState {
+  const record = state.reputation?.counterparties?.[buyer];
+  if (record === undefined || record.violations === 0) return state;
+  return {
+    ...state,
+    reputation: {
+      counterparties: {
+        ...(state.reputation?.counterparties ?? {}),
+        [buyer]: { ...record, violations: 0 },
+      },
+    },
+  };
+}
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** Shared market channels tool entries constant used across market channels calculations. */
@@ -198,7 +217,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         };
         return {
           state: granted
-            ? restoreDefaultReputation(appealed, buyer, state.clock)
+            ? clearReputationViolations(
+                restoreDefaultReputation(appealed, buyer, state.clock),
+                buyer,
+              )
             : appealed,
           code: 'OK',
           data: {
@@ -208,6 +230,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             standing,
             nextStanding,
             blacklistedBuyers,
+            priorReputationViolations:
+              state.reputation?.counterparties?.[buyer]?.violations ?? 0,
             evidence,
             reviewDraw: draw,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),

@@ -41,7 +41,7 @@
       "id": "hail",
       "name": "Hailstorm",
       "trigger": "weather",
-      "annual_probability": 0.08,
+      "annual_probability": 0.2,
       "duration_ticks": 2,
       "severity": "medium",
       "affected_systems": ["agronomy"]
@@ -50,7 +50,7 @@
       "id": "flood",
       "name": "Flash flood",
       "trigger": "weather",
-      "annual_probability": 0.05,
+      "annual_probability": 0.08,
       "duration_ticks": 12,
       "severity": "high",
       "affected_systems": ["agronomy", "scheduler"]
@@ -257,7 +257,7 @@
       "id": "storm",
       "name": "Wind and rain storm",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.35,
       "duration_ticks": 6,
       "severity": "high",
       "affected_systems": ["weather", "structures", "scheduler"]
@@ -266,7 +266,7 @@
       "id": "derecho",
       "name": "Derecho squall line",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.057,
       "duration_ticks": 4,
       "severity": "high",
       "affected_systems": ["weather", "agronomy", "structures", "scheduler"]
@@ -275,7 +275,7 @@
       "id": "blizzard",
       "name": "Blizzard",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.25,
       "duration_ticks": 8,
       "severity": "high",
       "affected_systems": ["weather", "structures", "livestock", "scheduler"]
@@ -284,7 +284,7 @@
       "id": "wind",
       "name": "Damaging wind",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.18,
       "duration_ticks": 2,
       "severity": "medium",
       "affected_systems": ["weather", "agronomy", "structures"]
@@ -293,7 +293,7 @@
       "id": "replant_squeeze",
       "name": "Replant window squeeze",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.12,
       "duration_ticks": 12,
       "severity": "medium",
       "affected_systems": ["agronomy", "scheduler"]
@@ -302,10 +302,28 @@
       "id": "power_outage",
       "name": "Grid outage",
       "trigger": "weather",
-      "annual_probability": 0,
+      "annual_probability": 0.2,
       "duration_ticks": 12,
       "severity": "medium",
       "affected_systems": ["machinery", "scheduler", "structures"]
+    },
+    {
+      "id": "severe_drought",
+      "name": "Severe drought",
+      "trigger": "weather",
+      "annual_probability": 0.1,
+      "duration_ticks": 40,
+      "severity": "high",
+      "affected_systems": ["weather", "agronomy", "livestock"]
+    },
+    {
+      "id": "wildfire_smoke",
+      "name": "Wildfire smoke intrusion",
+      "trigger": "weather",
+      "annual_probability": 0.12,
+      "duration_ticks": 6,
+      "severity": "medium",
+      "affected_systems": ["weather", "agronomy", "apiary", "livestock"]
     }
   ],
   "provenance": {

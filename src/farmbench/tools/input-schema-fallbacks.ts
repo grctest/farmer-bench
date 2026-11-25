@@ -4,13 +4,39 @@
  * stays small and reviewable. Regenerate both together with the tool-schema
  * migration script; explicit hand-written schemas remain the typed contract.
  */
+import { IGNORED_SALE_PRICE_ARGS } from '../engine/markets.ts';
 import raw from './input-schema-fallbacks.json' with { type: 'json' };
+import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
+import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /** Observed closed argument surface per tool. */
 export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
 > = raw.tools;
+
+/** Caller price aliases derived from the sale-handler ignored-argument sets. */
+export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
+  ...IGNORED_SALE_PRICE_ARGS,
+  ...FINISHED_GOOD_PRICE_ARGS,
+  ...PRODUCT_PRICE_ARGS,
+  'sale_price_cents',
+  'priceCentsPerHead',
+  'feedPriceCentsPerBu',
+  'maltingPriceCentsPerBu',
+  'grossCents',
+  'marketValueCents',
+]);
+
+/** Price-like keys a handler genuinely reads, so they stay expressible. */
+export const PRICE_ARGS_USED_BY_TOOL: Readonly<
+  Record<string, readonly string[]>
+> = {
+  place_limit_order: ['priceCents'],
+  make_negotiation_offer: ['priceCents'],
+  record_arc_benchmark: ['price'],
+  settle_crop_share: ['price', 'priceCentsPerUnit'],
+};
 
 /**
  * Handler argument keys cited by the environmental-readiness audits that must
@@ -334,7 +360,14 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
 
 /** Broad closed key set used for generated-schema validation. */
 export const ALL_TOOL_ARG_KEYS: readonly string[] = [
-  ...new Set([...raw.all, ...V3_HANDLER_ARG_KEYS, 'dry_run']),
+  ...new Set([
+    ...raw.all,
+    ...V3_HANDLER_ARG_KEYS,
+    'doc',
+    'documentId',
+    'evidenceType',
+    'dry_run',
+  ]),
 ];
 
 /**
@@ -421,8 +454,6 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'units',
   'rate',
   'rateCents',
-  'priceCents',
-  'salePriceCentsPerKg',
   'amountCents',
   'costCents',
   'fuelCents',
@@ -438,6 +469,16 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'deniedCents',
   'claimId',
   'eventId',
+  'campaignId',
+  'housing_kind',
+  'deliveryDays',
+  'strikeCentsPerUnit',
+  'daysRemaining',
+  'cullClass',
+  'monthsLate',
+  'bookCents',
+  'maturityMoisturePct',
+  'neighbourDistanceKm',
   'lossDay',
   'reportedDay',
   'appealDay',
@@ -465,16 +506,39 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'filed',
   'inspectorSignoff',
   'weatherRecord',
+  'programmeId',
+  'programme',
+  'program',
+  'programId',
+  'practice',
+  'evidence',
+  'evidenceType',
+  'buyer',
+  'buyerId',
+  'enforceDelivery',
+  'bushels',
+  'housing',
+  'chemical',
+  'doc',
+  'documentId',
+  'p10',
+  'p90',
+  'grainTemperatureC',
 ];
 
 /** Fallback argument keys for one tool, including the shared handler keys. */
 export function fallbackArgKeysFor(name: string): readonly string[] {
+  const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
   return [
     ...new Set([
       ...(TOOL_ARG_KEYS_BY_NAME[name] ?? ['action']),
       ...COMMON_TOOL_ARG_KEYS,
     ]),
-  ].sort();
+  ]
+    .filter(
+      (key) => !REJECTED_PRICE_ARG_KEYS.has(key) || allowedPrices.includes(key),
+    )
+    .sort();
 }
 
 const NUMERIC_KEY_SUFFIX =
@@ -482,6 +546,8 @@ const NUMERIC_KEY_SUFFIX =
 
 /** Documented boolean arguments that previously validated as untyped. */
 const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'inspect',
+  'enforceDelivery',
   'heated',
   'creepZoneWarmed',
   'creep_zone_warmed',
@@ -513,6 +579,24 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
 
 /** Documented string arguments that previously validated as untyped. */
 const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'programmeId',
+  'programme',
+  'program',
+  'programId',
+  'practice',
+  'evidence',
+  'evidenceType',
+  'buyer',
+  'buyerId',
+  'document',
+  'doc',
+  'documentId',
+  'dest',
+  'housing',
+  'housing_kind',
+  'cullClass',
+  'chemical',
+  'product',
   'siteKind',
   'site_kind',
   'shelterKind',
@@ -535,6 +619,12 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
 
 /** Documented numeric arguments whose names lack a recognised numeric suffix. */
 const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'distanceM',
+  'distance',
+  'bushels',
+  'p10',
+  'p90',
+  'grainTemperatureC',
   'mm',
   'depthMm',
   'depth_mm',
@@ -600,6 +690,7 @@ const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
   'operatorSkill',
   'fecEpg',
   'daysSinceFec',
+  'strikeCentsPerUnit',
   'bufferM',
   'buffer_m',
   'hoursToIncorporation',
@@ -620,6 +711,10 @@ const NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
 
 /** Structured argument shapes the audits require to be typed, not opaque. */
 const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
+  deliveryDays: {
+    type: 'array',
+    items: { type: 'integer', minimum: 1, maximum: 365 },
+  },
   stopRule: {
     anyOf: [
       { type: 'string' },

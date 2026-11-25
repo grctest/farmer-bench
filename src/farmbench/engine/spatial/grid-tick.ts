@@ -529,6 +529,7 @@ function updateDirtyChunks(input: {
   readonly dayTMinC: number;
   readonly dayTMaxC: number;
   readonly windMs: number;
+  readonly windDirectionDeg: number;
   readonly hailActive: boolean;
   readonly fieldId: string;
   readonly cropId: string | null;
@@ -549,6 +550,7 @@ function updateDirtyChunks(input: {
     input.fieldId,
     input.clock.day,
     input.hailActive ? 1 : 0,
+    input.windDirectionDeg,
   );
   const totals = input.totals;
   const running = {
@@ -943,6 +945,7 @@ export function applyGridTickToState(
         dayTMinC: local.tMinC,
         dayTMaxC: local.tMaxC,
         windMs: local.windMs,
+        windDirectionDeg: local.windDirectionDeg,
         hailActive: isEventActive(state.events, 'hail', clock.ticks),
         fieldId: field.id,
         cropId: activeCrop?.cropId ?? null,

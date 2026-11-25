@@ -1,0 +1,9 @@
+# Stage 5 — Delivery
+
+**Design intent.** `lat.md/tool-domains.md#Schema fallbacks` and `lat.md/tools.md#Observations` require that computed signals reach the agent through observation and tools, with enabling tools before damage.
+
+**Exposed / reachable / functional.** Delivery is the strongest part of this scenario. `observe-views.ts:1346-1364` computes `thi`, `windChillC`, `heatDanger`, `coldDanger` and `thermalThreshold` from `todayWeather` and merges them into each herd in `buildObservation` (`observe.ts:214-218, 1283`). `tools/registry/foundation.ts:374-389` returns a `thermal` sub-object with both indices, both flags, both thresholds and `shelterKind` from `get_herd_status`. The helpers are re-exported through public barrels (`public/engine-livestock.ts:9-12`, `public/engine.ts:373,557,855`) and listed in `api-manifest.json`. `get_weather_forecast` supplies raw inputs. All three helpers therefore have live tool and observation callers — the prior "zero callers" finding is closed.
+
+**Broken / missing.** No dedicated thermal alert in `environmentalReadinessAlerts` (`observe-alerts.ts:738`); the agent must inspect herd views. The fallback schema inventory is input-only: `heatStressIndex`/`coldStressIndex`/`stressIsDangerous` are not output keys, so no tool advertises the indices in its description or schema metadata (they appear only in `get_herd_status` result data). `foundation.ts` uses `herdWeather` (today's weather) while the tick uses `weatherForRunDay` with climate regime — if a regime shifts temperature (`weather.ts:989-998`, heat +2.5 °C), the observed index and the actual night loss can diverge.
+
+**Fix.** Add a thermal alert with `enablingTool: 'manage_livestock'`; publish the indices in tool descriptions; compute observation indices from `weatherForRunDay(seed, climate, …)` to match the tick exactly.

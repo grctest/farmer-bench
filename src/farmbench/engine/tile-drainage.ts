@@ -41,6 +41,8 @@ export interface FieldDrainage {
   readonly outletSetDay?: number;
   /** Grassed waterway condition 0..1; omitted means fully functional. */
   readonly waterwayCondition?: number;
+  /** Last night's remaining surface pond depth (mm) after drainage. */
+  readonly pondDepthMm?: number;
   /** Crop-year day of the last tile inspection or repair. */
   readonly lastTileInspectionDay?: number;
   readonly lastTileInspectionYear?: number;
@@ -193,6 +195,8 @@ export function pondDepthMmForField(
 export function drainedWaterloggingFactor(
   waterFilledPoreSpace: number,
   field: FieldDrainage,
+  onsetWfps = 0.55,
+  fullWfps = 0.8,
 ): number {
   assertFieldDrainage(field);
   if (
@@ -213,9 +217,18 @@ export function drainedWaterloggingFactor(
           ),
         )
       : 0;
+  if (
+    !Number.isFinite(onsetWfps) ||
+    !Number.isFinite(fullWfps) ||
+    onsetWfps < 0 ||
+    fullWfps > 1 ||
+    fullWfps <= onsetWfps
+  ) {
+    throw new RangeError('waterlogging WFPS band is invalid');
+  }
   const relieved = Math.max(0, waterFilledPoreSpace - 0.05 * reliefShare);
-  if (relieved <= 0.85) return 1;
-  return Math.max(0, 1 - (relieved - 0.85) / 0.15);
+  if (relieved <= onsetWfps) return 1;
+  return Math.max(0, 1 - (relieved - onsetWfps) / (fullWfps - onsetWfps));
 }
 
 /** Ponded days on the undrained wet-spot fraction after a rain event. */

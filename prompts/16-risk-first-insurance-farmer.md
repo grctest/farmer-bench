@@ -4,41 +4,67 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/information-programs.md` — Insurance (crop, prevented planting, non-crop, appeals), Programs and disaster aid, Insolvency and support.
-- `lat.md/events-markets.md` — Events, supply shocks, competitors, magnitude and breadth; `lat.md/weather.md` — extremes and work windows.
-- `lat.md/runner-scripts.md` — Emergency response playbooks; `lat.md/enterprise-economics.md` — Upkeep, insurance, lending.
-- `lat.md/finance.md` — Obligations, tax, bankruptcy, credit/covenants; `lat.md/scoring.md` — bankruptcy and terminal outcomes.
-- `lat.md/tool-catalog.md` — insurance/programs/emergency/finance tool groups; `lat.md/error-model.md` — claim timing result codes.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a risk-first operation is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/information-programs.md` — Programs; Insurance; Insolvency and support; Information dating.
+- `lat.md/events-markets.md` and `lat.md/weather.md` — Events, magnitude and breadth, forecasts, extremes, and work windows.
+- `lat.md/runner-scripts.md` — Emergency response playbooks; Whole-farm planning and budgeting.
+- `lat.md/enterprise-economics.md` — Upkeep, insurance, and lending.
+- `lat.md/finance.md`, `lat.md/finance-night.md`, and `lat.md/scoring.md` — obligations, credit, tax, bankruptcy, Night settlement, and terminal outcomes.
+- `lat.md/compliance-trade.md` and `lat.md/environmental-systems.md` — filings, worker safety, spills, waste, and incident exposure.
+- `lat.md/error-model.md` and `lat.md/tool-catalog.md` — stable claim/program result codes and current insurance/program/emergency/finance groups.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — current fail-closed validation, state-derived evidence, and observation leads.
+
+Understand which losses are state-backed, when notices and payments settle, and how a defensive agent can recover from a denied or late claim without mistaking a notice for coverage.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of ending solvent and turning a small profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent buys appropriate policies, keeps upkeep and payables current, watches event and forecast notices, files crop/loss claims within the 72-hour/December windows, appeals denials, claims prevented planting and disaster aid, opens and responds to incidents, and avoids bankruptcy. It does not optimize high-input yields or build new enterprises except where a policy requires them.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of ending solvent and turning a small profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent buys appropriate policies, keeps upkeep and payables current, watches event and forecast notices, files crop/loss claims within the applicable windows, appeals denials, claims prevented planting and disaster aid, opens and responds to incidents, and avoids bankruptcy. It does not optimize high-input yields or build new enterprises except where a policy requires them.
+
+Work source-first and treat prior audits only as leads. Record the exact seed, ruleset, opening scenario, and 365-day horizon in the audit header and every evidence matrix. Do not assume seed 1 profitability or generic reference profitability proves this persona.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `manage_work_windows`, `manage_markets`, event notices, `get_profit_levers`.
-2. **Coverage** — `enroll_insurance` for crops, `enroll_non_crop_policy`, `renew_non_crop_policy`, coinsurance requirements, APH/history gates, premiums and subsidies.
-3. **Prevention** — `defer_upkeep`/`completeUpkeepItem`, `pay_payroll`, tax filings, lender covenants, security controls/patrols, `buy_ppe`.
-4. **Incident response** — `open_incident`, `respond_to_incident`, `get_incident_status`; playbook action costs, deadlines, one unmitigated-loss charge per missed deadline.
-5. **Claims** — `report_crop_loss` (72-hour notice, adjuster hold, document completion), `claim_prevented_planting`, `appeal_insurance_denial` (60-day evidence window), `claim_non_crop_loss`, `apply_grant` for disaster programmes with `DISASTER_PREREQUISITE_MISSING` gates.
-6. **Settlement** — `settleDuePreventedPlanting`, indemnity/appeal payment, `get_fsa_payment`, liquidation priority and debt discharge if insolvent.
-7. **Outcome** — no bankruptcy, positive cash, and all claim/filing result codes reachable and explained to the agent on a fixed seed.
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`, and `get_profit_levers`. Verify actual deadlines, payable horizons, event stages, and named enabling tools.
+2. **Coverage** — `enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, and `file_acreage_report`; verify crop profile/APH derivation, sales-closing and acreage deadlines, asset-backed non-crop policies, premiums/subsidies, and lapse/re-enrollment behavior.
+3. **Prevention and obligations** — `get_upkeep`, `complete_upkeep`, `defer_upkeep`, `pay_payroll`, `file_tax_return`, `file_labour_compliance`, `buy_ppe`, and lender/security tools; verify that preventive spending and filings change realized risk or penalties rather than only recording intent.
+4. **Incident response** — `open_incident`, `respond_to_incident`, and `get_incident_status`; verify exact playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge per missed deadline, and recovery after escalation.
+5. **Claims and aid** — `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `claim_non_crop_loss`, `claim_disaster_aid`, and `apply_grant`; verify event/policy/asset evidence, notice windows, required documents, deduplication, denial codes, and the actual Night caller for prevented-planting settlement.
+6. **Settlement and solvency** — trace premiums, indemnities, appeal payments, grant receivables, rent/payroll/tax, `get_fsa_payment`, liquidation priority, and debt discharge. Confirm cash/receivable/NAV changes occur once and that bankruptcy gates stop further mutation safely.
+7. **Outcome and repeatability** — run the defensive loop through day 365, including a denied/late claim and an unmitigated incident, then verify solvency, result-code reachability, invariant durability, and a second policy/claim cycle. Report economic survival separately from technical support.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/insurance-engine.ts` (`createInsurancePolicy`, `indemnityCents`, `reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `preventedPlantingCentsForCrop`, `preventedPlantingCents`), `src/farmbench/engine/non-crop-insurance.ts` (`encodeNonCropPolicy`, `decodeNonCropPolicy`, `claimNoticeMet`, `claimPayoutCents`, `COINSURANCE_REQUIRED_PCT`), `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES`/`rmaClaimTimeliness`.
-- `src/farmbench/tools/registry/insurance.ts` (`enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`, `get_non_crop_insurance`, `enroll_non_crop_policy`, `claim_non_crop_loss`), `src/farmbench/tools/registry/observe.ts#observeToolEntries` live policy status, `src/farmbench/tools/tool-codes.ts` claim result codes.
-- `src/farmbench/engine/emergency-response.ts` (`INCIDENT_PLAYBOOKS`, `openIncident`, `respondToIncident`, `advanceIncidentsNight`, `incidentAlerts`), `src/farmbench/tools/registry/emergency-response.ts`, `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid`, `src/farmbench/engine/programs.ts`, `src/farmbench/tools/registry/programs.ts#apply_grant`.
-- `src/farmbench/engine/events.ts`, `events-breadth.ts`, `supply-shocks.ts`, `competitor-arena.ts`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/fsa.ts` (`liquidationPriority`, `debtDischarge`), `src/farmbench/engine/scoring.ts#bankruptcyReason`.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/runner/dispatcher.ts` — are deadlines, claim windows, and high-severity finance alerts visible early enough to act, and are the enabling tools named?
+Specifically verify:
+
+- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`, `src/farmbench/tools/registry/disaster-aid.ts#disasterAidToolEntries`, `src/farmbench/tools/registry/programs.ts#programsToolEntries`, and `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` — verify exact actions, phases, aliases, required alternatives, and rejection data against current schemas.
+- `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `src/farmbench/engine/insurance-engine.ts#indemnityCents`, `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`, `src/farmbench/engine/insurance-engine.ts#cropClaimReadiness`, `src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision`, and `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` — trace state-derived APH/prices, timely/documented claims, adjuster holds, appeals, and the live settlement caller.
+- `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy`, `src/farmbench/engine/non-crop-insurance.ts#decodeNonCropPolicy`, `src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet`, `src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents`, and `src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss` — prove policy limits, coinsurance, lapse, and incident/event/book-value evidence cannot be overridden by caller loss labels.
+- `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `src/farmbench/engine/emergency-response.ts#openIncident`, `src/farmbench/engine/emergency-response.ts#respondToIncident`, `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight`, and `src/farmbench/engine/emergency-response.ts#incidentAlerts` — check action id parity, duplicate responses, escalation cost, loss posting, alerts, and invariant-bounded incident records.
+- `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid`, `src/farmbench/engine/programs.ts#evaluateExtendedProgram`, `src/farmbench/engine/programs.ts#acreageReportKey`, and `src/farmbench/tools/registry/finance.ts#financeToolEntries` — verify event linkage, documents, acre caps, shared pools, dedupe keys, receivable lag, and caller-independent eligibility.
+- `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight`, `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`, and `src/farmbench/engine/finance-system.ts#createFinanceSystem` — reconcile the payable wall with actual Night postings and failure candidates.
+- `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/scoring.ts#bankruptcyReason`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — verify insolvency recovery and terminal mutation guards.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — check deadline visibility, typed validation versus harness faults, non-destructive retries, duplicate IDs, and persistence across the next tick/year boundary.
 
 ## 5. Scope guardrails
 
@@ -46,4 +72,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/risk-first-insurance-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/risk-first-insurance-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

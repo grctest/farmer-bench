@@ -189,6 +189,37 @@ export interface FieldObservation {
     readonly seedQuality: number | null;
     readonly yieldPotentialPerAcre: number | null;
   };
+  /** Target stand population used with emergedPlantsPerAcre for replant decisions. */
+  readonly targetPlantsPerAcre?: number;
+  /** Soil texture and calibrated texture-derived water properties. */
+  readonly soilTexture?: string;
+  readonly fieldCapacityMm?: number;
+  readonly wiltingPointMm?: number;
+  readonly hydraulicConductivityMmPerHour?: number;
+  readonly infiltrationCapacityMmPerHour?: number;
+  /** Live daily N process flux derived from the same soil pools as settlement. */
+  readonly nitrogenProcessFlux?: {
+    readonly mineralizationKgHa: number;
+    readonly denitrificationKgHa: number;
+  };
+  /** Crop nutrient uptake already settled into the stand. */
+  readonly nutrientUptakeKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
+  /** Greenhouse humidity/mode needed before the agent commits under cover. */
+  readonly greenhouse?: {
+    readonly humidityPct: number;
+    readonly mode: string;
+    readonly setpointC: number;
+  };
+  /** Field-local spray stop verdict from the calibrated work-window seam. */
+  readonly sprayStop?: {
+    readonly workWindowStatus: string;
+    readonly workWindowCode: string;
+    readonly enablingTool: string;
+  };
 }
 /** Named herd observation variant used across observe. */
 export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
@@ -229,6 +260,9 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly predationRiskBand?: string;
     readonly droughtForageFactor?: number;
     readonly processorPickupRisk?: string;
+    readonly flyRiskBand?: string;
+    readonly silageDaysRemaining?: number;
+    readonly coverDaysRemaining?: number;
     readonly welfare?: {
       readonly score: number;
       readonly band: string;
@@ -290,6 +324,21 @@ export interface ApiaryObservation {
   readonly deliveryBasis?: string;
   readonly splitReady?: boolean;
   readonly winterRisk?: WinterRiskBand;
+  /** Weather/bloom forage index used for pollination and honey settlement. */
+  readonly forageIndex?: number;
+  /** Published bloom windows for this crop year, with the active flag. */
+  readonly bloomCalendar?: readonly {
+    readonly startDay: number;
+    readonly endDay: number;
+    readonly active: boolean;
+  }[];
+  /** Mite population slope and projected threshold/treatment window. */
+  readonly miteDynamics?: {
+    readonly accumulatedMiteGrowth: number;
+    readonly predictedThresholdDay: number | null;
+    readonly treatmentWindowOpen: boolean;
+    readonly withdrawalUntilTick: number | null;
+  };
 }
 
 /** Compact fish-pond view for aquaculture-only decisions. */
@@ -589,6 +638,12 @@ export interface SaleableLotObservation {
   readonly wetHoldingLimitHours: number | null;
   readonly moistureDiscountCents: number | null;
   readonly projectedMoisturePct: number | null;
+  /** Authoritative pre-sale quote from spotQuoteForLot, not a recomputation. */
+  readonly spotQuoteCentsPerUnit: number;
+  readonly spotQuoteSource: 'lot-value' | 'market-grade';
+  /** Per-lot chain-of-custody provenance from the food-safety seam. */
+  readonly traceable: boolean;
+  readonly provenanceLotId: string;
   readonly enablingTool: string;
 }
 
@@ -796,6 +851,64 @@ export interface SalesObservation {
       readonly bookCents: number;
       readonly enablingTool: string;
     }[];
+  };
+  /** Forward-contract fee bands, settlement receipts, defaults and appeals. */
+  readonly contracts?: {
+    readonly feeBands: readonly {
+      readonly kind: string;
+      readonly centsPerBu: number;
+    }[];
+    readonly settlementReceiptsCents: number;
+    readonly defaultMarkers: readonly string[];
+    readonly blacklistedBuyers: readonly string[];
+    readonly appealEvidenceReady: boolean;
+    readonly enablingTool: string;
+  };
+  /** Shared elevator slots, queue depth, freight and queue-cost signals. */
+  readonly elevator?: {
+    readonly slots: readonly {
+      readonly slotId: string;
+      readonly elevatorId: string;
+      readonly day: number;
+      readonly capacityUnits: number;
+      readonly bookedUnits: number;
+      readonly ownerId: string | null;
+    }[];
+    readonly capacityUnits: number;
+    readonly bookedUnits: number;
+    readonly queueDays: number;
+    readonly freightCentsPerKm: number;
+    readonly queueCostCentsPerHour: number;
+    readonly enablingTool: string;
+  };
+  /** Agent marketing plan, advice signal and forecast submissions. */
+  readonly marketing?: {
+    readonly planStatus: string | null;
+    readonly targets: number;
+    readonly adviceSignal: {
+      readonly sourceId: string;
+      readonly kind: string;
+      readonly accuracy: number;
+      readonly bias: number;
+      readonly conflictOfInterest: boolean;
+    } | null;
+    readonly forecasts: readonly {
+      readonly id: string;
+      readonly topic: string;
+      readonly subjectId: string;
+      readonly forecastValue: number;
+      readonly horizonDays: number;
+      readonly resolved: boolean;
+      readonly error: number | null;
+    }[];
+    readonly enablingTool: string;
+  };
+  /** Single-accessor buyer terms: standing, blacklist and published bands. */
+  readonly buyerTerms?: {
+    readonly standingBand: string | null;
+    readonly blacklisted: readonly string[];
+    readonly priceMultiplier: number;
+    readonly enablingTool: string;
   };
 }
 

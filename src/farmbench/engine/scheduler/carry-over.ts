@@ -67,6 +67,8 @@ export interface ResumeConditions {
   readonly max_soil_moisture?: number;
   readonly wind_below?: number;
   readonly no_rain_next_ticks?: number;
+  readonly smoke_index_max?: number;
+  readonly lightning_clear?: boolean;
 }
 
 /** Observed field conditions checked against an order's resume gates. */
@@ -75,6 +77,8 @@ export interface ObservedConditions {
   readonly soilMoistureMm: number;
   readonly windMps: number;
   readonly rainNextTicks: number;
+  readonly smokeIndex?: number;
+  readonly lightningWindow?: boolean;
 }
 
 const RESUME_CONDITION_KEYS = [
@@ -82,6 +86,8 @@ const RESUME_CONDITION_KEYS = [
   'max_soil_moisture',
   'wind_below',
   'no_rain_next_ticks',
+  'smoke_index_max',
+  'lightning_clear',
 ] as const;
 
 /** Validates and normalises a resume-conditions object from tool input. */
@@ -95,11 +101,15 @@ export function parseResumeConditions(input: unknown): ResumeConditions {
       throw new RangeError(`unsupported resume condition: ${key}`);
     }
   }
-  const parsed: Record<string, number> = {};
+  const parsed: Record<string, number | boolean> = {};
   for (const key of RESUME_CONDITION_KEYS) {
     const value = record[key];
     if (value === undefined) continue;
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    if (key === 'lightning_clear') {
+      if (typeof value !== 'boolean') {
+        throw new RangeError('resume condition lightning_clear must be a boolean');
+      }
+    } else if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new RangeError(`resume condition ${key} must be a finite number`);
     }
     parsed[key] = value;
@@ -157,6 +167,18 @@ export function resumeConditionsMet(
   if (
     conditions.no_rain_next_ticks !== undefined &&
     observed.rainNextTicks > conditions.no_rain_next_ticks
+  ) {
+    return false;
+  }
+  if (
+    conditions.smoke_index_max !== undefined &&
+    (observed.smokeIndex ?? 0) > conditions.smoke_index_max
+  ) {
+    return false;
+  }
+  if (
+    conditions.lightning_clear === true &&
+    (observed.lightningWindow ?? false)
   ) {
     return false;
   }
@@ -429,10 +451,14 @@ export type ResumeDecision =
   | {
       readonly action: 'hold';
       readonly code:
-        | 'WORK_ORDER_PAUSED'
-        | 'NO_OPERATOR'
-        | 'FIELD_NOT_TRAFFICABLE';
+      | 'WORK_ORDER_PAUSED'
+      | 'NO_OPERATOR'
+      | 'FIELD_NOT_TRAFFICABLE'
+      | 'SMOKE_RESTRICTED'
+      | 'LIGHTNING_WINDOW';
       readonly reason: string;
+      readonly enablingTool?: string;
+      readonly restartDelayHours?: number;
     }
   | {
       readonly action: 'cancel';
@@ -456,6 +482,12 @@ export interface ResumeDecisionContext {
   readonly allowOperatorResume?: boolean;
   /** Unit cost of the work already committed, used for the sunk-cost booking. */
   readonly sunkCostPerAcre?: number;
+  /** Cached-seam work-window verdict for outdoor crew work. */
+  readonly workWindow?: {
+    readonly code: string;
+    readonly enablingTool: string;
+    readonly restartDelayHours: number;
+  };
 }
 
 /**
@@ -496,6 +528,26 @@ export function autoResumeDecision(
       code: 'WEATHER_WINDOW_CLOSED',
       reason: 'agronomic window closed while the order was paused',
       sunkCostCents,
+    };
+  }
+  if (
+    context.workWindow !== undefined &&
+    context.workWindow.code !== 'OK' &&
+    (context.workWindow.code === 'SMOKE_RESTRICTED' ||
+      context.workWindow.code === 'LIGHTNING_WINDOW' ||
+      context.workWindow.code === 'TRAFFICABILITY')
+  ) {
+    return {
+      action: 'hold',
+      code:
+        context.workWindow.code === 'LIGHTNING_WINDOW'
+          ? 'LIGHTNING_WINDOW'
+          : context.workWindow.code === 'TRAFFICABILITY'
+            ? 'FIELD_NOT_TRAFFICABLE'
+            : 'SMOKE_RESTRICTED',
+      reason: `work window closed: ${context.workWindow.code}`,
+      enablingTool: context.workWindow.enablingTool,
+      restartDelayHours: context.workWindow.restartDelayHours,
     };
   }
   if (
@@ -664,5 +716,11 @@ function requireObserved(observed: ObservedConditions): void {
   ];
   if (values.some((value) => !Number.isFinite(value))) {
     throw new RangeError('observed conditions must be finite');
+  }
+  if (
+    observed.smokeIndex !== undefined &&
+    !Number.isFinite(observed.smokeIndex)
+  ) {
+    throw new RangeError('observed smoke index must be finite');
   }
 }

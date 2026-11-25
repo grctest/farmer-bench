@@ -2,6 +2,7 @@
 
 import { milkSccDiscountFactor } from './dairy-operations.ts';
 import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
+import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import type { NoticeState } from './state/types.ts';
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Body condition and hazards]]
@@ -257,6 +258,16 @@ export function heatStressIndex(tempC: number, rhPct: number): number {
   const tempF = (9 / 5) * tempC + 32;
   const thi = tempF - 0.55 * (1 - humidity / 100) * (tempF - 58.34);
   return Math.round(thi);
+}
+
+/** THI value representing the live heat-stress temperature at this humidity. */
+export function heatStressThresholdForHumidity(rhPct: number): number {
+  return heatStressIndex(HEAT_STRESS_TEMP_C, rhPct);
+}
+
+/** Heat warning on the same temperature band that drives the tick penalty. */
+export function heatStressDanger(tMaxC: number, rhPct: number): boolean {
+  return heatStressIndex(tMaxC, rhPct) >= heatStressThresholdForHumidity(rhPct);
 }
 
 /**

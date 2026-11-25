@@ -314,7 +314,7 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   {
     id: 'sell_structure',
     label: 'Sell owned land or a fixed asset at the engine basis quote',
-    tool: 'sell_land',
+    tool: 'sell_structure',
     requires: 'an owned parcel or structure with a recorded cost basis',
   },
   {

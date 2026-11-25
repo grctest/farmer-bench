@@ -4,41 +4,69 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/land-water.md` — Reconsidered land enterprises (hunting leases, easements, restrictions, clawbacks).
-- `lat.md/crops.md` — Crop development (`field.enterpriseUse` stopping crop development on enrolled acres).
-- `lat.md/finance.md` — Ledger postings for enterprise payments, NAV treatment.
-- `lat.md/scoring.md` — NAV and outcomes (enterprise acres in valuation).
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — land-enterprise tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a conservation-leased operation is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/land-water.md` — **Reconsidered land enterprises**, **Parcels and ownership**, **Leases**, and **Farm utilities**.
+- `lat.md/crops.md` — **Crop development** and **Soil**.
+- `lat.md/enterprise-economics.md` — **Ancillary income** and **Diversified enterprises**.
+- `lat.md/finance.md` — **Ledger**, **Night settlement**, and **Obligations, tax, and bankruptcy**; `lat.md/finance-night.md` — **Lifecycle and household** and **Transfers and compliance**.
+- `lat.md/scoring.md` — **NAV and outcomes**, **Single-authority valuation adjustments**, and **Optional NAV buckets and settlement posting**.
+- `lat.md/community-welfare.md` — **Community standing** and **Counterparty reputation**.
+- `lat.md/tool-catalog.md` — **Money and risk** and **Info, compliance, and systems**; `lat.md/tool-plumbing.md` — **System tool groups**.
+- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+
+From these documents first, understand how the world, the four-phase/365-day phase clock, event/Night passes, and the public tool surface are supposed to work, and what a conservation-leased operation is supposed to be able to do.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this payment-collecting farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent enrols the acres where annual payments beat cropping, honours every restriction and notice, and terminates cleanly — or pays the clawback — when plans change. It does not crop the enrolled acres, run energy projects, or trade — land-enterprise income is the whole edge, and unlike the land-expansion farmer it shrinks the cropped footprint on purpose rather than growing it.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this payment-collecting farm and turning a profit. Use a documented fixed seed and the public tool surface. The agent enrols the acres where annual payments beat cropping, honours every restriction and notice, and terminates cleanly — or pays the clawback — when plans change. It does not crop the enrolled acres, run energy projects, or trade — land-enterprise income is the whole edge, and unlike the land-expansion farmer it shrinks the cropped footprint on purpose rather than growing it.
+
+Record the seed, ruleset, opening scenario, and horizon for every artifact or authorized probe. Do not assume seed 1 profitability or generic reference profitability proves this persona. Work source-first and form current findings before consulting prior audits; prior reports are leads only. Do not run `bun test`, the full check chain, or a live model provider. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**; a source-only audit may establish a defect or impossibility, not runtime success.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_land_enterprise_status`; does the agent see payment bands, restrictions, and active obligations?
-2. **Enrollment** — booking annual payments by enterprise with published bands and restrictions.
-3. **Cropping stop** — enrolled acres leaving crop development with the seam the agronomy tick respects.
-4. **Notices** — stewardship and safety notices issued and honoured through the year.
-5. **Termination** — freeing fields with published clawbacks on early exit.
-6. **Opportunity cost** — foregone crop value versus enterprise payments on the same acres.
-7. **Profit** — does a fixed-seed 365-day year reward well-chosen enrollments and punish broken obligations through clawbacks, or are enterprises cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — use `get_land_enterprise_status`, `get_observation`, and `get_profit_levers`; verify valid kinds, payment bands, restrictions, duty dates, active enrollments, and clawback previews are discoverable. Check whether status returns full alerts and terms or only counts.
+2. **Enrollment** — trace `enroll_land_enterprise` with `fieldId`/`field_id`, `kind`, and positive `acres`; verify `conservation_easement` versus `hunting_lease`, field ownership/eligibility, record caps, duplicate enrollment guards, immediate annual cash posting, and bounded enrollment IDs.
+3. **Cropping stop** — verify only conservation easements set `field.enterpriseUse` and stop agronomy/planting; test partial-acre enrollment and prove whether the whole field or only enrolled acres leave production. Hunting leases must not silently impose the conservation restriction.
+4. **Notices and duties** — trace `honour_land_enterprise_duty` with `enrollmentId` and `dutyCode`; verify due-day timing, one-time acknowledgement, observable alerts, Night breach detection, and clawback posting when a duty is missed.
+5. **Termination and expiry** — trace `terminate_land_enterprise` with `enrollmentId`; verify early-exit clawback, insufficient-funds rejection, field release, scheduled-item cleanup if any, and annual expiry/re-enrollment behavior across the year boundary.
+6. **Opportunity cost** — compare the posted annual payment with foregone crop contribution on the same acres; verify caller assumptions cannot replace state-derived payment or restriction truth.
+7. **Profit and repeatability** — complete enrollment, duty compliance, and a clean termination or expiry within 365 days; verify cash and NAV recognize the payment once, and distinguish technical support from economic viability.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block enrolled acres. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/land-enterprises.ts#` (`LAND_ENTERPRISES`, `enrollLandEnterprise`, `terminateLandEnterprise`, `landEnterpriseAlerts`).
-- `src/farmbench/engine/state/field-state.ts#field.enterpriseUse` and `src/farmbench/engine/agronomy.ts#createAgronomySystem` skipping enrolled fields.
-- `src/farmbench/engine/scoring.ts#scoreFarmRun` — enrolled acres and structures in NAV with forced-liquidation treatment.
-- `enroll_land_enterprise`, `terminate_land_enterprise`, `get_land_enterprise_status` tools — are enterprise, field, and term arguments expressible and settled with ledger postings?
-- `src/farmbench/engine/observe.ts#buildObservation` — do payment bands, restrictions, and active obligations surface with enabling tools before acres are double-committed?
+Keep scope focused on annual land enterprises. Specifically verify:
+
+- `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES`, `src/farmbench/engine/land-enterprises.ts#publishedLandEnterpriseBands`, `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`, `src/farmbench/engine/land-enterprises.ts#honourLandEnterpriseDuty`, `src/farmbench/engine/land-enterprises.ts#terminateLandEnterprise`, and `src/farmbench/engine/land-enterprises.ts#advanceLandEnterpriseNight`.
+- `src/farmbench/engine/land-enterprises.ts#sweepExpiredLandEnterprises`, `src/farmbench/engine/land-enterprises.ts#landEnterpriseAlerts`, `src/farmbench/engine/land-enterprises.ts#landEnterpriseStatusView`, and `src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket`; search for live callers and compare advertised status with returned data.
+- `src/farmbench/engine/state/field-state.ts#FieldState` and `src/farmbench/engine/agronomy.ts#createAgronomySystem`; verify the `enterpriseUse` gate at every planting/development path.
+- `src/farmbench/engine/events.ts#createEventSystem`; verify `advanceLandEnterpriseNight` is called on the intended Night phase for owner-only and crew farms.
+- `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`; verify all four public tools, exact schemas, M/A/E versus `*` phases, operations domain, aliases, and result codes.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/scoring.ts#computeDetailedNav`; prove the annual payment is not counted again as a receivable or NAV asset.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`, and `src/farmbench/engine/observe-alerts.ts`; verify obligations and enabling tools survive truncation.
+- `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState` and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+
+Across the loop, explicitly check caller-controlled acreage/payment economics, fractional-acre integrity, duplicate enrollment/notice IDs, duplicate registrations, rejection rollback, partial-field restriction behavior, and recovery across the next tick and year boundary.
 
 ## 5. Scope guardrails
 
@@ -46,4 +74,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/conservation-lease-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/conservation-lease-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

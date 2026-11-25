@@ -1173,32 +1173,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_coop',
       phase: '*',
       description:
-        'Return co-op equity value; defaults to the farm state unless equityCents is supplied.',
+        'Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const haircutPct = numberArg(
-          input,
-          'haircutPct',
-          COOP_EQUITY_HAIRCUT_PCT,
+        const ignoredArgs = ['equityCents', 'haircutPct'].filter(
+          (key) => input[key] !== undefined,
         );
-        const equityCents = numberArg(
-          input,
-          'equityCents',
-          state.extendedSystems?.coop?.equityCents ?? 0,
-        );
-        const value = coopEquityValueCents(equityCents, haircutPct);
+        const equityCents = state.extendedSystems?.coop?.equityCents ?? 0;
+        const value = coopEquityValueCents(equityCents);
         return {
           state,
           code: 'OK',
           data: {
             valueCents: value,
-            haircutPct,
-            ...(input['equityCents'] === undefined
-              ? {
-                  equityCents,
-                  shares: state.extendedSystems?.coop?.membershipShares ?? 0,
-                }
-              : {}),
+            equityCents,
+            haircutPct: COOP_EQUITY_HAIRCUT_PCT,
+            shares: state.extendedSystems?.coop?.membershipShares ?? 0,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -1672,6 +1663,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               code: 'NO_OFFER',
               data: {
                 reason: 'no listed custom-work offer matches this call',
+                ...(['rateCents', 'units'].some(
+                  (key) => input[key] !== undefined,
+                )
+                  ? {
+                      ignoredArgs: ['rateCents', 'units'].filter(
+                        (key) => input[key] !== undefined,
+                      ),
+                    }
+                  : {}),
               },
             };
           }
@@ -1699,6 +1699,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 reason: 'no listed custom-work offer matches this call',
                 offerId,
+                ...(['rateCents', 'units'].some(
+                  (key) => input[key] !== undefined,
+                )
+                  ? {
+                      ignoredArgs: ['rateCents', 'units'].filter(
+                        (key) => input[key] !== undefined,
+                      ),
+                    }
+                  : {}),
               },
             };
           }
@@ -1716,18 +1725,28 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        const rateCents = wageOnly
-          ? 0
-          : (listedOffer?.rateCents ?? numberArg(input, 'rateCents', 0));
-        const units = wageOnly
-          ? 0
-          : (listedOffer?.units ?? numberArg(input, 'units', 0));
+        const ignoredArgs = ['rateCents', 'units'].filter(
+          (key) => !wageOnly && input[key] !== undefined,
+        );
+        if (!wageOnly && listedOffer === null) {
+          return {
+            state,
+            code: 'NO_OFFER',
+            data: {
+              reason: 'no listed custom-work offer matches this call',
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
+        const rateCents = wageOnly ? 0 : (listedOffer?.rateCents ?? 0);
+        const units = wageOnly ? 0 : (listedOffer?.units ?? 0);
         if (!wageOnly && (rateCents <= 0 || units <= 0)) {
           return {
             state,
             code: 'NO_OFFER',
             data: {
               reason: 'no ancillary income offers are currently modeled',
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         }
@@ -1865,6 +1884,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
               remainingSeasonCapCents:
                 seasonAncillaryRemainingCents(seasonAfter),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
         }
@@ -2011,6 +2031,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             remainingSeasonCapCents: seasonAncillaryRemainingCents(seasonAfter),
             liabilityCents,
             ...(standingHit > 0 ? { standingHit, clientId } : {}),
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },

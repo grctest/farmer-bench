@@ -163,6 +163,45 @@ export interface ScriptedRunResult {
   readonly finalState?: FarmState;
 }
 
+type ScriptedInvoke = (
+  name: string,
+  args?: unknown,
+) =>
+  | Promise<{ readonly ok: boolean; readonly code: string }>
+  | { readonly ok: boolean; readonly code: string };
+
+async function waterScriptedHerd(
+  invoke: ScriptedInvoke,
+  herdId: string,
+  quantityL: number,
+): Promise<void> {
+  const water = await invoke('manage_livestock', {
+    action: 'water',
+    herdId,
+    quantityL,
+  });
+  if (water.ok) return;
+  if (water.code !== 'PREREQUISITE') {
+    throw new Error(`scripted livestock watering failed: ${water.code}`);
+  }
+  const repair = await invoke('manage_livestock', {
+    action: 'water',
+    herdId,
+    waterAction: 'repair',
+  });
+  if (!repair.ok) {
+    throw new Error(`scripted water-system repair failed: ${repair.code}`);
+  }
+  const retry = await invoke('manage_livestock', {
+    action: 'water',
+    herdId,
+    quantityL,
+  });
+  if (!retry.ok) {
+    throw new Error(`scripted livestock watering failed: ${retry.code}`);
+  }
+}
+
 /** Runs a scripted whole-farm lifecycle through consecutive crop years. */
 export async function runScriptedFarmYears(
   seed: string,
@@ -495,17 +534,14 @@ export async function runScriptedFarmYears(
       }
       const dailyWaterL = afterFeed.head * layerAnimal.daily_water_l_per_head;
       if ((afterFeed.waterReserveL ?? 0) < dailyWaterL * 2) {
-        const water = await invoke('manage_livestock', {
-          action: 'water',
-          herdId: layerHerd.id,
-          quantityL: Math.ceil(
+        await waterScriptedHerd(
+          invoke,
+          layerHerd.id,
+          Math.ceil(
             afterFeed.head * layerAnimal.daily_water_l_per_head * 7 -
               (afterFeed.waterReserveL ?? 0),
           ),
-        });
-        if (!water.ok) {
-          throw new Error(`scripted livestock watering failed: ${water.code}`);
-        }
+        );
       }
 
       const beforeCollection = session.run.state.livestock.find(
@@ -655,9 +691,8 @@ export async function runScriptedFarmYears(
       }
 
       const offFarmIncome = await invoke('record_ancillary_income', {
-        rateCents: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
-        units: 1,
-        ownerHours: 1,
+        offFarmHours: 1,
+        wageCentsPerHour: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
       });
       if (!offFarmIncome.ok && offFarmIncome.code !== 'CAPACITY_EXCEEDED') {
         throw new Error(
@@ -707,6 +742,22 @@ export async function runScriptedFarmYears(
         }
       }
 
+      const eggLots = session.run.state.inventory.filter(
+        (lot) =>
+          lot.productId === 'eggs' && lot.unit === 'egg' && lot.quantity > 0,
+      );
+      for (const lot of eggLots) {
+        const sale = await invoke('sell_product', {
+          product: 'eggs',
+          qty: lot.quantity,
+        });
+        if (!sale.ok) {
+          throw new Error(
+            `scripted egg sale failed: ${sale.code} at ${session.run.state.clock.phase}`,
+          );
+        }
+      }
+
       const afternoonEnd = await invoke('end_phase');
       if (!afternoonEnd.ok) {
         throw new Error(
@@ -732,20 +783,6 @@ export async function runScriptedFarmYears(
           soldCropLotIds.add(saleLot.id);
         }
       }
-      const eggLots = session.run.state.inventory.filter(
-        (lot) =>
-          lot.productId === 'eggs' && lot.unit === 'egg' && lot.quantity > 0,
-      );
-      for (const lot of eggLots) {
-        const sale = await invoke('sell_product', {
-          product: 'eggs',
-          qty: lot.quantity,
-        });
-        if (!sale.ok) {
-          throw new Error(`scripted egg sale failed: ${sale.code}`);
-        }
-      }
-
       // Evening: order next-year-window seed one day ahead (Evening budget
       // has room; Morning is capped at 5 rounds). Normalized units so the
       // delivery is recognized the next morning.
@@ -796,9 +833,11 @@ export async function runScriptedFarmYears(
           );
         }
       }
-      const eveningEnd = await invoke('end_phase');
-      if (!eveningEnd.ok) {
-        throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
+      if (!session.reflectionPhase) {
+        const eveningEnd = await invoke('end_phase');
+        if (!eveningEnd.ok) {
+          throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
+        }
       }
       if (session.reflectionPhase) {
         const nightEnd = await invoke('end_day');
@@ -826,20 +865,25 @@ export async function runScriptedFarmYears(
     const yearCropLots = harvestedLotRecords.filter(
       (lot) => lot.productId === crop.id && !existingCropLotIds.has(lot.id),
     );
+    const closingField = session.run.state.fields.find(
+      (item) => item.id === field.id,
+    );
+    const weatherKilled =
+      closingField?.cropStand?.stage === 'failed' &&
+      closingField.cropStand.deathCause !== undefined;
     if (
-      !planted ||
-      !harvestStarted ||
-      yearCropLots.length === 0 ||
-      yearCropLots.some(
-        (lot) =>
-          lot.quantity > 0 &&
-          !soldCropLotIds.has(lot.id) &&
-          !rejectedCropLotIds.has(lot.id),
-      )
+      !weatherKilled &&
+      (!planted ||
+        !harvestStarted ||
+        yearCropLots.length === 0 ||
+        yearCropLots.some(
+          (lot) =>
+            lot.quantity > 0 &&
+            !soldCropLotIds.has(lot.id) &&
+            !rejectedCropLotIds.has(lot.id),
+        ))
     ) {
-      const finalField = session.run.state.fields.find(
-        (item) => item.id === field.id,
-      );
+      const finalField = closingField;
       const cropOrders = session.run.state.workOrders
         .filter((order) => order.effectData !== undefined)
         .map((order) => ({
@@ -854,6 +898,7 @@ export async function runScriptedFarmYears(
           {
             seed,
             yearIndex,
+            day: session.run.state.clock.day,
             planted,
             harvestStarted,
             yearCropLots,
@@ -1200,7 +1245,7 @@ const SALES_MECHANIC_SPECS: Readonly<
     steps: [
       {
         tool: 'record_ancillary_income',
-        args: () => ({ rateCents: 10_000, units: 1, ownerHours: 1 }),
+        args: () => ({ offFarmHours: 1, wageCentsPerHour: 10_000 }),
       },
     ],
   },

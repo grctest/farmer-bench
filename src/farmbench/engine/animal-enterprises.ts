@@ -14,6 +14,7 @@ import {
   POND_SEASON_END_DAY,
   POND_SEASON_START_DAY,
 } from './lifecycle-chains.ts';
+import { settledLotPriceCents } from './market-sale-paths.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -704,7 +705,14 @@ export function sellFish(
     remaining -= take;
     const perLb =
       lot.quantity > 0 ? lot.valueCents / lot.quantity : FISH_CENTS_PER_LB;
-    revenueCents += Math.max(0, Math.round(perLb * take));
+    const settledPerLb = settledLotPriceCents({
+      quantity: take,
+      valueCents: lot.valueCents,
+      valueCentsPerUnit: perLb,
+      grade: 'US No. 1',
+      marketPriceCentsPerUnit: FISH_CENTS_PER_LB,
+    }).priceCentsPerUnit;
+    revenueCents += Math.max(0, Math.round(settledPerLb * take));
     if (take >= lot.quantity) inventory.splice(index, 1);
     else {
       inventory[index] = {

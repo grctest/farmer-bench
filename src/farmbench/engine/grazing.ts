@@ -18,6 +18,7 @@
  *   and `pastureGrowthKgHa` shapes (`housing-grazing.ts`).
  */
 
+import { eggPremiumMultiplierFor } from './housing.ts';
 import {
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   dailyBeddingKg,
@@ -96,7 +97,7 @@ export const MONOGASTRIC_COLD_UPLIFT = 0.2;
 /** Free-range layers eat more than confined (foraging + thermoregulation). */
 export const RANGE_FEED_UPLIFT = 0.1;
 /** Free-range egg price premium over the base dozen anchor (grade story). */
-export const RANGE_EGG_PREMIUM_PCT = 0.2;
+export const RANGE_EGG_PREMIUM_PCT = eggPremiumMultiplierFor('freerange') - 1;
 /** Indoor ventilation cost, cents per head per day. */
 export const INDOOR_VENTILATION_CENTS_PER_HEAD_DAY = 1;
 /** Base vet cost, cents per head per day (range gets the health bonus off). */

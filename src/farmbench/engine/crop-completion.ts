@@ -37,6 +37,7 @@ import {
   soilWaterFraction,
 } from './crop-quality.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
+import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
 import { withFieldHistory } from './field-history.ts';
 import {
   applyHarvestDowntime,
@@ -65,6 +66,7 @@ import type {
 } from './scheduler/work-orders.ts';
 import {
   compactionUplift,
+  limeStaleStatus,
   managementZoneYieldFactor,
   STONE_SENSITIVE_CROPS,
   soilClassYieldMultiplier,
@@ -72,6 +74,7 @@ import {
   stoneDamageProbability,
   withOrganicMatter,
 } from './soil.ts';
+import { soilGradingQualityFactor } from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
@@ -908,9 +911,41 @@ function applyHarvestCompletion(
   });
   // stones are priced. Root crops lifted from stony ground
   // suffer bruise dockage; the picker pass (not the roller) prevents it.
-  const stoneDockage = STONE_SENSITIVE_CROPS.has(crop.id)
-    ? stoneBruiseDockagePct(field.stoneLoad)
-    : 0;
+  const stoneLoad = STONE_SENSITIVE_CROPS.has(crop.id)
+    ? field.stoneLoad
+    : undefined;
+  const stoneDockage =
+    stoneLoad === undefined ? 0 : stoneBruiseDockagePct(stoneLoad);
+  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
+  const gradingFactor = soilGradingQualityFactor({
+    soilClass: undefined,
+    compaction: field.compaction ?? 0,
+    stoneLoad,
+    cropId: crop.id,
+    ...(field.lime?.status === undefined
+      ? {}
+      : {
+          lime: limeStaleStatus({
+            status: field.lime.status,
+            ...(field.lime.appliedYearIndex === undefined
+              ? {}
+              : { appliedYearIndex: field.lime.appliedYearIndex }),
+            ...(field.lime.appliedDay === undefined
+              ? {}
+              : { appliedDay: field.lime.appliedDay }),
+            ...(latestSoilTest === undefined
+              ? {}
+              : {
+                  lastSoilTestYearIndex: latestSoilTest.yearIndex,
+                  lastSoilTestDay: latestSoilTest.day,
+                }),
+            clockYearIndex: completedClock.yearIndex,
+            clockDay: completedClock.day,
+          }),
+        }),
+    waterFilledPoreSpace: dynamicWaterFilledPoreSpace(field.soil),
+    saturation: field.soil.saturation,
+  });
   // contract-gated crops without an open buyer/co-op contract
   // fall back visibly to feed/spot (no contract premium, no hard gate).
   const contractCovered =
@@ -1086,7 +1121,7 @@ function applyHarvestCompletion(
   const frostFactor = 1 - frostQualityRisk;
   const settledValueFactor =
     quality.valueFactor *
-    (1 - stoneDockage) *
+    gradingFactor *
     contractFactor *
     maltingFactor *
     diseaseFactor *

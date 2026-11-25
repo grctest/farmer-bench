@@ -4,13 +4,21 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/enterprise-economics.md` — Varieties and soil grading (class multipliers, lime staleness).
-- `lat.md/crops.md` — Soil (pH quality factor, lime application), Nutrients and fertilizer.
-- `lat.md/precision-agronomy.md` — Soil testing (sampling, turnaround), Variable rate (lime recommendations).
-- `lat.md/finance.md` — Ledger postings for lime and testing costs.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — soil-test and variable-rate tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/enterprise-economics.md` — Varieties and soil grading.
+- `lat.md/crops.md` — Soil; Crop development; Nutrients and fertilizer; Tillage strategy and field plans.
+- `lat.md/precision-agronomy.md` — Soil testing; Variable rate.
+- `lat.md/crop-operations.md` — Nutrient uptake and settlement; Operation handlers.
+- `lat.md/finance.md` — Ledger; Night settlement.
+- `lat.md/scheduler.md` — Work orders; Capacity; Scheduling loop.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a corrected-pH operation is supposed to be able to do.
 
@@ -18,27 +26,44 @@ From these documents first, understand how the world, the four-phase/365-day pha
 
 Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this sweet-soil farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent tests pH, applies lime before it goes stale, uses variable-rate lime where it pays, and verifies sufficiency gains. It does not manage N rates, pests, or markets — pH correction is the whole edge, and unlike the nitrogen steward it tests the amendment that makes all other fertility work.
 
+Before collecting evidence, record the fixed seed, ruleset id, opening scenario/state and active domains, and 365-day horizon. Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Do not assume seed 1 profitability or generic reference profitability proves this persona; report technical support and economic viability separately.
+
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_field_status`; does the agent see pH, class, and lime history per field?
-2. **Testing** — composite sampling costs and conditions, turnaround days, result availability.
-3. **Recommendation** — variable-rate lime tons per acre from management zones.
-4. **Application** — lime settling into soil, stale-season aging, and the class-multiplier interaction: `soilClassYieldMultiplier` is a fixed class ceiling separate from `phQualityFactor`, so liming lifts pH sufficiency but cannot lift a class-B yield ceiling.
-5. **Sufficiency** — pH quality factors converting nutrient pools into growth limits.
-6. **Cost control** — lime, testing, and application spend against yield gain.
-7. **Profit** — does a fixed-seed 365-day year reward corrected pH and punish acidic neglect through sufficiency, or is liming cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — use `get_field_status` (`*`), `get_soil_report`/`get_soil_status` (`*`), and `get_nutrient_status` (`*`) to read pH, soil class, nutrient pools, lime status/history, and sufficiency. Verify that stale-lime and pH reads come from persisted field state.
+2. **Testing** — use `soil_test` (`*`, mutation blocked during non-interactive Night) with `field_id`/`fieldId`, `sampling_mode`/`samplingMode` (`standard` or `precision_grid`), and optional `zone_id`/`zoneId`. Verify composite cost, sampling conditions, seeded results, 1–3 business-day turnaround, result availability, nitrate credit, and zone/prescription creation.
+3. **Recommendation** — use `recommend_lime` (`*`) with `field_id`/`fieldId`, required `targetPh`, and optional `bufferPh`; compare its per-zone t/ac output with precision-grid prescriptions. `variable_rate_apply` returns an `UNSUPPORTED_PRODUCT` result line for lime and redirects to `apply_lime`; it does not settle a lime prescription.
+4. **Application** — order lime through `order_input` (`M/A/E`), then use `apply_lime` (`M/A/E`) with `field_id`/`fieldId`, `tonsPerAcre`/`rateTonsPerAcre`/`rate_t_ac`/`tons_per_acre`, optional `zoneId`/`zones`, `spreaderId`, and machine/operator inputs. Verify inventory reservation, queueing, `applyLimeWorkOrder` → `applyLime`, stale-season aging, and the fixed class ceiling: `soilClassYieldMultiplier` is separate from `phQualityFactor`.
+5. **Sufficiency** — trace `phQualityFactor` and `nutrientSufficiency` through `createAgronomySystem` into growth and yield, then read `get_nutrient_status` and `get_field_status`. Verify that pH changes alter persisted soil and production rather than only a recommendation response.
+6. **Cost control** — reconcile soil-test, lime purchase, spreader/machine/operator, fuel/wear, and queued-order costs against `get_field_budget` (`*`) and actual yield. Treat caller-authored budget figures as assumptions, not proof of return.
+7. **Profit** — measure corrected-pH sufficiency and yield against spend across the season and a second application cycle. A three-season staleness window may exceed the 365-day horizon; report that separately from technical support and do not infer profitability from seed 1 or the generic reference year.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block corrected soil. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/soil.ts#` (`phQualityFactor`, `applyLime`, `nutrientSufficiency`, `createSoil`), `src/farmbench/engine/soil-grading.ts#` (`soilClassYieldMultiplier`, `SOIL_CLASS_YIELD_MULT`, `LIME_STALE_SEASONS`).
-- `src/farmbench/engine/soil-test.ts#` (`SOIL_TEST_COST_CENTS_PER_COMPOSITE`, `createSoilTestRecord`, `soilTestResultAvailable`, `soilTestTurnaroundDays`, `addSoilTestBusinessDays`, `assessSoilTestSamplingConditions`, `interpolateSoilTestIdw`), `src/farmbench/engine/soil-variable-rate.ts#` (`buildManagementZones`, `limeRecommendationTonsPerAcre`, `applyVariableRateToField`).
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` — pH factor actually reaching daily quality and yield.
-- Soil-test, lime, and VRA tools — are sampling, rate, and prescription arguments expressible and settled into soil state?
-- `src/farmbench/engine/observe.ts#buildObservation` — do pH readings, lime dues, and staleness warnings surface with enabling tools before fertility is wasted on acidic soil?
+Specifically verify:
+
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`, `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply`, and `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; check `soil_test`, `recommend_lime`, `variable_rate_apply`, `apply_lime`, aliases, phases, and the lime rejection/redirect.
+- `src/farmbench/engine/soil.ts#createSoil`, `src/farmbench/engine/soil.ts#applyLime`, `src/farmbench/engine/soil.ts#phQualityFactor`, and `src/farmbench/engine/soil.ts#nutrientSufficiency` through `src/farmbench/engine/agronomy.ts#createAgronomySystem`; verify the exact quality channel and no double application.
+- `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier`, `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT`, `src/farmbench/engine/soil-grading.ts#LIME_STALE_SEASONS`, `src/farmbench/engine/soil-grading.ts#limeStaleStatus`, `src/farmbench/engine/soil-grading.ts#limeStalenessYieldFactor`, and `src/farmbench/engine/soil-grading.ts#soilGradingQualityFactor`; separate class ceiling, pH sufficiency, and lime staleness.
+- `src/farmbench/engine/soil-test.ts#SOIL_TEST_COST_CENTS_PER_COMPOSITE`, `src/farmbench/engine/soil-test.ts#createSoilTestRecord`, `src/farmbench/engine/soil-test.ts#soilTestResultAvailable`, `src/farmbench/engine/soil-test.ts#soilTestTurnaroundDays`, `src/farmbench/engine/soil-test.ts#addSoilTestBusinessDays`, `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions`, and `src/farmbench/engine/soil-test.ts#interpolateSoilTestIdw`; verify completed-result gating and nitrate-credit timing.
+- `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones`, `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre`, `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationsByZone`, `src/farmbench/engine/soil-variable-rate.ts#applyVariableRatePrescription`, and `src/farmbench/engine/soil-variable-rate.ts#applyVariableRateToField`; identify which functions feed recommendations versus live application.
+- `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`, `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`, `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, and `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`; trace inventory debit, queue promotion, spreader capability, and soil mutation.
+- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Check caller-trusted target/buffer pH and rates, t/ac versus lb/ac, zone acres and inventory units, duplicate test/prescription/order IDs, stale-season/year-boundary behavior, rejected-order rollback, queue-time charging, and recovery through `order_input`, `activate_work_order`, or a compatible spreader.
 
 ## 5. Scope guardrails
 
@@ -46,4 +71,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/lime-ph-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/lime-ph-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

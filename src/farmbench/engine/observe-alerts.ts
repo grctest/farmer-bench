@@ -12,6 +12,7 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { shouldDryOff, tankDumpNotice } from './dairy-operations.ts';
+import { parseToolReference } from './enabling-tool-integrity.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
@@ -72,7 +73,7 @@ import {
 } from './programs.ts';
 import { SAFETY_INSPECTION_INTERVAL_DAYS } from './safety.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { waterFilledPoreSpace } from './soil.ts';
+import { DENITRIFICATION_ONSET_WFPS, waterFilledPoreSpace } from './soil.ts';
 import { limeStaleStatus } from './soil-grading.ts';
 import type {
   FarmState,
@@ -743,12 +744,12 @@ export function environmentalReadinessAlerts(
   const clock = state.clock;
   for (const field of state.fields) {
     const wfps = waterFilledPoreSpace(field.soil);
-    if (wfps > 0.6) {
+    if (wfps > DENITRIFICATION_ONSET_WFPS) {
       alerts.push({
         id: `soil:wfps:${field.id}`,
         kind: 'event',
-        severity: wfps > 0.85 ? 'high' : 'medium',
-        message: `${field.id} water-filled pore space is ${Math.round(wfps * 100)}% (>60% anaerobic onset): denitrification and waterlogging losses apply; call get_drainage_risk`,
+        severity: wfps > 0.75 ? 'high' : 'medium',
+        message: `${field.id} water-filled pore space is ${Math.round(wfps * 100)}% (>${Math.round(DENITRIFICATION_ONSET_WFPS * 100)}% anaerobic onset): denitrification and waterlogging losses apply; call get_drainage_risk`,
         enablingTool: 'get_drainage_risk',
       });
     }
@@ -825,6 +826,20 @@ export function environmentalReadinessAlerts(
           enablingTool: 'get_replant_advice',
         });
       }
+      if (
+        stand.emergedPlantsPerAcre !== undefined &&
+        stand.targetPlantsPerAcre !== undefined &&
+        stand.emergedPlantsPerAcre < stand.targetPlantsPerAcre * 0.9 &&
+        stand.replantRecommended !== true
+      ) {
+        alerts.push({
+          id: `crop:population_gap:${field.id}`,
+          kind: 'event',
+          severity: 'medium',
+          message: `${field.id} emerged ${Math.round(stand.emergedPlantsPerAcre)} of ${Math.round(stand.targetPlantsPerAcre)} target plants/acre; call get_replant_advice before the replant window closes`,
+          enablingTool: 'get_replant_advice',
+        });
+      }
       if ((stand.hailDamagePct ?? 0) >= 0.2) {
         alerts.push({
           id: `crop:hail:${field.id}`,
@@ -886,7 +901,7 @@ export function environmentalReadinessAlerts(
         kind: 'event',
         severity: 'medium',
         message: `${machine.machineId} cold-start failure risk is ${Math.round(machine.coldStartRiskPct ?? 0)}%; keep it in the shed or refuel with winter diesel`,
-        enablingTool: 'configure_machine',
+        enablingTool: 'refuel',
       });
     }
     if (machine.laidUp === true) {
@@ -895,7 +910,7 @@ export function environmentalReadinessAlerts(
         kind: 'event',
         severity: 'low',
         message: `${machine.machineId} is laid up for winter; it will not take weather damage until spring`,
-        enablingTool: 'configure_machine',
+        enablingTool: 'lay_up_machine',
       });
     }
     if ((machine.mudWorkHours ?? 0) >= 2) {
@@ -1288,6 +1303,45 @@ export function domainObservationAlerts(state: FarmState): AlertObservation[] {
       ),
     );
   }
+  const marketPaths = state.extendedSystems?.marketSalePaths;
+  for (const buyer of (marketPaths?.blacklistedBuyers ?? []).slice(0, 5)) {
+    alerts.push(
+      domainAlert(
+        `contract:blacklist:${buyer}`,
+        `${buyer} is blacklisted after a default; call get_market_standing and appeal_contract_default with evidence before offering terms`,
+        'get_market_standing',
+        'high',
+      ),
+    );
+  }
+  for (const slot of (state.competitors?.elevatorSlots ?? []).slice(0, 5)) {
+    if (slot.bookedUnits >= slot.capacityUnits) {
+      alerts.push(
+        domainAlert(
+          `elevator:queue:${slot.id}`,
+          `elevator ${slot.elevatorId} slot on day ${slot.day} is fully booked (${slot.bookedUnits}/${slot.capacityUnits}); call get_elevator_slots before booking a delivery`,
+          'get_elevator_slots',
+        ),
+      );
+    }
+  }
+  for (const forecast of (state.forecasts ?? [])
+    .filter(
+      (record) =>
+        record.resolvedYearIndex === undefined &&
+        record.resolvedDay === undefined,
+    )
+    .slice(0, 5)) {
+    if (clock.day >= forecast.day + forecast.horizonDays) {
+      alerts.push(
+        domainAlert(
+          `marketing:forecast:${forecast.id}`,
+          `forecast ${forecast.id} on ${forecast.topic}:${forecast.subjectId} is past its ${forecast.horizonDays}-day horizon; call get_forecast_calibration before using it`,
+          'get_forecast_calibration',
+        ),
+      );
+    }
+  }
   return alerts;
 }
 
@@ -1381,6 +1435,7 @@ export function herdDecisionProjection(
         Math.round(reserve.frozenWaterFraction * 1000) / 1000,
       readyForMarket: cohort?.readyForMarket ?? null,
     },
+    silageDaysRemaining: reserve.feedDaysRemaining,
     mineral: {
       deficiencyFlags: [...(herd.minerals?.deficiencyFlags ?? [])],
       copperBand: copper.band,
@@ -1429,11 +1484,41 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   DUE_SERVICE: 'schedule_maintenance',
   'shop:ready': 'manage_shop',
   IRRIGATION_POWER_UNAVAILABLE: 'get_power_status',
+  POWER_UNAVAILABLE: 'get_power_status',
+  GRID_OUTAGE_REPORTED: 'get_power_status',
+  STORM_GRID_OUTAGE: 'report_grid_outage',
+  GENERATOR_LOW_RESERVE: 'refuel_generator',
+  HUSBANDRY_DISCIPLINE: 'manage_livestock',
+  COLD_STRESS_DANGER: 'manage_livestock',
+  THERMAL_SHELTERED: 'get_herd_status',
+  HERD_ATTRITION: 'get_herd_status',
+  HERD_HUNGER_THIRST: 'manage_livestock',
+  PROCESSOR_PICKUP_MISSED: 'sell_product',
+  BIN_DUST_FIRE_LOSS: 'get_bin_safety_status',
+  OPTION_MARGIN_CALL: 'get_options',
+  OPTION_AUTO_SETTLED: 'get_options',
+  SPRAY_STOP_BREACH: 'get_spray_stop_status',
+  COVENANT_BREACH: 'get_lender_status',
+  CRP_BREACH: 'enroll_crp',
+  LAND_ENTERPRISE_BREACH: 'enroll_land_enterprise',
+  CHAIN_WINDOW_OPEN: 'get_lifecycle_duties',
+  CHAIN_WINDOW_CLOSING: 'get_lifecycle_duties',
+  COMPOUND_EVENT_FACTOR: 'get_events',
+  EVENT_BREAKDOWN: 'get_events',
+  EVENT_COLD_SNAP: 'get_events',
+  EVENT_FORAGE_FAILURE: 'get_events',
+  EVENT_PEST_OUTBREAK: 'get_events',
+  EVENT_THEFT: 'get_events',
+  ESTIMATED_TAX_PAYMENT_DUE: 'pay_estimated_tax',
+  WELLBEING_STATUS: 'get_wellbeing_status',
 };
 
 /** Read tool that explains a notice code, when one is published. */
 export function noticeEnablingTool(code: string): string | undefined {
-  return NOTICE_TOOL_BY_CODE[code] ?? undefined;
+  const reference = NOTICE_TOOL_BY_CODE[code];
+  return reference === undefined
+    ? undefined
+    : parseToolReference(reference).tool;
 }
 
 /**

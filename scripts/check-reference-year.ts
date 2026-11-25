@@ -1,4 +1,11 @@
 /** Fails when the committed reference artifact no longer matches the shipped driver or scenarios. */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  assertLensCounterfactualDelta,
+  runAllLensCounterfactuals,
+} from '../src/farmbench/runner/scenario-library.ts';
 import {
   runSalesMechanicScenario,
   SALES_MECHANIC_CORE_SCENARIOS,
@@ -88,6 +95,29 @@ if (
   }
 }
 
+function profitText(cents: number): string {
+  return `${cents < 0 ? '−' : '+'}${Math.abs(cents).toLocaleString('en-US')}`;
+}
+
+const publishedProfits = expected.attempts
+  .map((attempt) => profitText(attempt.profitCents))
+  .join(' / ');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const proseSources: readonly (readonly [string, string, string])[] = [
+  ['README.md', 'README.md', `seeds 1–3: ${publishedProfits} cents`],
+  [
+    'lat.md/validity-evidence.md',
+    'lat.md/validity-evidence.md',
+    `${publishedProfits} cents profit`,
+  ],
+];
+for (const [label, filePath, expectedText] of proseSources) {
+  const text = readFileSync(join(root, filePath), 'utf8');
+  if (!text.includes(expectedText)) {
+    problems.push(`${label} profit figures drift from the committed artifact`);
+  }
+}
+
 if (artifact['scenarioSeed'] !== SCENARIO_SEED) {
   problems.push('artifact scenarioSeed is missing or stale');
 }
@@ -157,6 +187,28 @@ if (!Array.isArray(committedScenarios)) {
       result.targetValueFlowCents <= 0
     ) {
       problems.push(`scenario ${scenario} has no positive target value flow`);
+    }
+  }
+}
+
+const committedLenses = artifact['lensCounterfactuals'];
+if (!Array.isArray(committedLenses) || committedLenses.length !== 113) {
+  problems.push('artifact lensCounterfactuals is missing or incomplete');
+} else {
+  const freshLenses = await runAllLensCounterfactuals();
+  for (const result of freshLenses) {
+    const recorded = committedLenses.find(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        (entry as { lens?: unknown }).lens === result.lens,
+    ) as Record<string, unknown> | undefined;
+    if (recorded === undefined) {
+      problems.push(`missing lens counterfactual for ${result.lens}`);
+      continue;
+    }
+    for (const problem of assertLensCounterfactualDelta(recorded, result)) {
+      problems.push(problem);
     }
   }
 }

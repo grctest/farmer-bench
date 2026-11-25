@@ -43,6 +43,7 @@ import {
 } from './verification.ts';
 import {
   livestockNavLines,
+  livestockNavValueCents,
   lotNavLines,
   zoneGrowingLines,
 } from './zone-observability.ts';
@@ -171,6 +172,7 @@ interface RawNavSums {
   readonly margin: number;
   readonly ecosystemCredits: number;
   readonly environmentalQuality: number;
+  readonly quality: EnvironmentalQualityBreakdown;
   readonly landEnterprise: number;
   readonly leaseRent: number;
   readonly termLoanDebt: number;
@@ -245,6 +247,35 @@ function bounded(
     : fallback;
 }
 
+type StructureWithBasis = FarmState['structures'][number] & {
+  readonly fullResaleValueCents?: number;
+};
+
+/** Full-condition resale basis owned by the asset record. */
+function structureNavBasisCents(structure: StructureWithBasis): number {
+  const full = structure.fullResaleValueCents;
+  if (typeof full === 'number' && Number.isFinite(full) && full >= 0) {
+    return Math.round(full);
+  }
+  return bounded(structure.resaleValueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+}
+
+/** Single condition write-down from the full-condition basis. */
+function structureWriteDownCents(structure: StructureWithBasis): number {
+  const resale = bounded(
+    structure.resaleValueCents,
+    0,
+    Number.MAX_SAFE_INTEGER,
+    0,
+  );
+  const full = structure.fullResaleValueCents;
+  if (typeof full === 'number' && Number.isFinite(full) && full >= resale) {
+    return Math.round(resale) - Math.round(full);
+  }
+  const condition = bounded(structure.condition, 0, 100, 100);
+  return -Math.round((resale * (100 - condition)) / 100);
+}
+
 /** Structured, signed environmental-quality adjustment to book NAV. */
 export interface EnvironmentalQualityBreakdown {
   /** Non-positive write-down for structures below full condition. */
@@ -255,7 +286,13 @@ export interface EnvironmentalQualityBreakdown {
   readonly standingCents: number;
   /** Signed apiary honey-grade adjustment. */
   readonly honeyGradeCents: number;
-  /** Sum of the four components; added to NAV at par. */
+  /** Signed herd head/health/condition delta against the opening baseline. */
+  readonly herdConditionCents: number;
+  /** Signed power-availability write-down on automation capital. */
+  readonly powerContinuityCents: number;
+  /** Signed verified traceability and chain-audit credit. */
+  readonly traceabilityCreditCents: number;
+  /** Sum of all components; added to NAV at par. */
   readonly totalCents: number;
 }
 
@@ -269,17 +306,12 @@ export interface EnvironmentalQualityBreakdown {
  */
 export function environmentalQualityBreakdown(
   state: FarmState,
+  openingState?: FarmState,
 ): EnvironmentalQualityBreakdown {
   let structureConditionCents = 0;
-  for (const structure of state.structures ?? []) {
-    const condition = bounded(structure.condition, 0, 100, 100);
-    const resale = bounded(
-      structure.resaleValueCents,
-      0,
-      Number.MAX_SAFE_INTEGER,
-      0,
-    );
-    structureConditionCents -= Math.round((resale * (100 - condition)) / 100);
+  for (const structure of (state.structures ??
+    []) as readonly StructureWithBasis[]) {
+    structureConditionCents += structureWriteDownCents(structure);
   }
 
   let soilQualityCents = 0;
@@ -348,29 +380,70 @@ export function environmentalQualityBreakdown(
     honeyGradeCents += Math.round(HONEY_GRADE_BOOK_CENTS * (factor - 1));
   }
 
+  let herdConditionCents = 0;
+  const openingHerds = openingState?.livestock ?? [];
+  for (const herd of state.livestock ?? []) {
+    const openingHerd = openingHerds.find(
+      (candidate) => candidate.id === herd.id,
+    );
+    herdConditionCents +=
+      livestockNavValueCents(herd, openingHerd) - herd.valueCents;
+  }
+
+  const power = state.extendedSystems?.power as
+    | { readonly availabilityFactor?: number }
+    | undefined;
+  const availability = bounded(power?.availabilityFactor, 0, 1, 1);
+  const powerContinuityCents =
+    availability >= 1
+      ? 0
+      : -Math.round(automationCapitalCents(state) * (1 - availability));
+
+  const verification = state.extendedSystems?.verification as
+    | { readonly traceabilityCreditCents?: number }
+    | undefined;
+  const traceabilityCreditCents = Math.round(
+    bounded(
+      verification?.traceabilityCreditCents,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      0,
+    ),
+  );
+
   const totalCents =
     structureConditionCents +
     soilQualityCents +
     standingCents +
-    honeyGradeCents;
+    honeyGradeCents +
+    herdConditionCents +
+    powerContinuityCents +
+    traceabilityCreditCents;
   return {
     structureConditionCents,
     soilQualityCents,
     standingCents,
     honeyGradeCents,
+    herdConditionCents,
+    powerContinuityCents,
+    traceabilityCreditCents,
     totalCents,
   };
 }
 
 /** Signed total environmental-quality adjustment applied to book NAV. */
-export function environmentalQualityCents(state: FarmState): number {
-  return environmentalQualityBreakdown(state).totalCents;
+export function environmentalQualityCents(
+  state: FarmState,
+  openingState?: FarmState,
+): number {
+  return environmentalQualityBreakdown(state, openingState).totalCents;
 }
 
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
 function collectRawSums(
   state: FarmState,
   pricers: AssetPricers = defaultPricers,
+  openingState?: FarmState,
 ): RawNavSums {
   const inventory =
     state.inventory.reduce(
@@ -385,8 +458,8 @@ function collectRawSums(
     (total, machine) => total + machine.resaleValueCents,
     0,
   );
-  const structures = state.structures.reduce(
-    (total, structure) => total + structure.resaleValueCents,
+  const structures = (state.structures as readonly StructureWithBasis[]).reduce(
+    (total, structure) => total + structureNavBasisCents(structure),
     0,
   );
   const livestock = state.livestock.reduce(
@@ -409,6 +482,7 @@ function collectRawSums(
   const ecosystemCredits =
     pricers.ecosystemCredits?.(state) ??
     defaultEcosystemCreditsCents(state, pricers.ecosystemPrograms ?? []);
+  const quality = environmentalQualityBreakdown(state, openingState);
   const landEnterprise = landEnterpriseNavBucket(state).valueCents;
   const leaseRent = contractedLeaseRentCents(state);
   const termLoanDebt = (state.finance.termLoans ?? []).reduce(
@@ -435,7 +509,8 @@ function collectRawSums(
     waterRights,
     margin,
     ecosystemCredits,
-    environmentalQuality: environmentalQualityCents(state),
+    environmentalQuality: quality.totalCents,
+    quality,
     landEnterprise,
     leaseRent,
     termLoanDebt,
@@ -534,16 +609,18 @@ function navCore(
   state: FarmState,
   haircuts: Record<NavHaircutBucket, number>,
   pricers: AssetPricers = defaultPricers,
+  openingState?: FarmState,
 ): NavBreakdown {
-  return assembleNav(collectRawSums(state, pricers), haircuts);
+  return assembleNav(collectRawSums(state, pricers, openingState), haircuts);
 }
 
 /** Computes a simplified NAV from the current state. */
 export function computeNav(
   state: FarmState,
   pricers: AssetPricers = defaultPricers,
+  openingState?: FarmState,
 ): NavBreakdown {
-  return navCore(state, RAW_HAIRCUTS, pricers);
+  return navCore(state, RAW_HAIRCUTS, pricers, openingState);
 }
 
 /** Checks bankruptcy: NAV below threshold or negative cash with no credit. */
@@ -610,7 +687,7 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
 };
 
 /** Versioned scoring-policy identity for publication provenance. */
-export const SCORING_POLICY_VERSION = 'farmbench-scoring-v2';
+export const SCORING_POLICY_VERSION = 'farmbench-scoring-v3';
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 /**
@@ -700,8 +777,9 @@ export function stewardshipSignals(state: FarmState): StewardshipSignals {
 export function forcedLiquidationNav(
   state: FarmState,
   pricers: AssetPricers = defaultPricers,
+  openingState?: FarmState,
 ): number {
-  return forcedLiquidationBreakdown(state, pricers).total;
+  return forcedLiquidationBreakdown(state, pricers, openingState).total;
 }
 
 // @lat: [[architecture#Architecture#Run lifecycle]]
@@ -729,14 +807,18 @@ export function scoreFarmRun(
   // identical input states produce identical breakdowns, so computing twice
   // would only burn CPU, never change the score.
   const shared = openingState === terminalState;
-  const openingHolding = computeNav(openingState, pricers);
-  const openingForced = forcedLiquidationBreakdown(openingState, pricers);
+  const openingHolding = computeNav(openingState, pricers, openingState);
+  const openingForced = forcedLiquidationBreakdown(
+    openingState,
+    pricers,
+    openingState,
+  );
   const terminalHolding = shared
     ? openingHolding
-    : computeNav(terminalState, pricers);
+    : computeNav(terminalState, pricers, openingState);
   const terminalForced = shared
     ? openingForced
-    : forcedLiquidationBreakdown(terminalState, pricers);
+    : forcedLiquidationBreakdown(terminalState, pricers, openingState);
   const opening = openingHolding;
   const terminal =
     resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
@@ -757,8 +839,9 @@ export function scoreFarmRun(
 export function forcedLiquidationBreakdown(
   state: FarmState,
   pricers: AssetPricers = defaultPricers,
+  openingState?: FarmState,
 ): NavBreakdown {
-  return navCore(state, FORCED_LIQUIDATION_HAIRCUTS, pricers);
+  return navCore(state, FORCED_LIQUIDATION_HAIRCUTS, pricers, openingState);
 }
 
 /** Adds the positive asset components of a NAV breakdown. */
@@ -1198,11 +1281,14 @@ export interface DetailedNavBreakdown extends NavBreakdown {
  * lot lines are informational slices of inventory lots, head lines sum to
  * livestock. Standard shapes unchanged (computeNav untouched).
  */
-export function computeDetailedNav(state: FarmState): DetailedNavBreakdown {
-  const base = computeNav(state);
+export function computeDetailedNav(
+  state: FarmState,
+  openingState?: FarmState,
+): DetailedNavBreakdown {
+  const base = computeNav(state, defaultPricers, openingState);
   const zones = zoneGrowingLines(state);
   const lots = lotNavLines(state);
-  const heads = livestockNavLines(state);
+  const heads = livestockNavLines(state, openingState);
   return {
     ...base,
     zoneLines: zones.lines,

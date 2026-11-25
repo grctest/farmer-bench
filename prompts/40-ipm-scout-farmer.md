@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
 
 - `lat.md/precision-agronomy.md` — Scouting, Pest pressure, Beneficial insects, Vertebrate pests.
-- `lat.md/compliance-trade.md` — Application label checks (rate/stage/buffer/REI/resistance rules).
-- `lat.md/crops.md` — Yield and harvest (pest pressure feeding quality), Interventions.
-- `lat.md/weather.md` — Daily weather and leaf-wetness drivers of disease.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — scouting, spray, and beneficial tool groups, schema fallbacks.
-
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a threshold-driven pest program is supposed to be able to do.
+- `lat.md/compliance-trade.md` — Documents and label constraints, Application label checks, Sprayer hygiene and changeover.
+- `lat.md/crops.md` — Soil, Crop development, Yield and harvest, Crop quality and rotation memory, Greenhouse climate and IPM.
+- `lat.md/weather.md` — Daily weather, Field weather, Forecasts, Work windows.
+- `lat.md/crop-operations.md` — Interventions, Quality grading, Operation handlers.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — field-work, work-order, observation, information, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this spray-only-when-it-pays farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent scouts on schedule, checks degree-day and infection pressure against economic thresholds, sprays inside label rules when justified, and rotates modes to avoid the resistance treadmill. It does not run livestock, trade, or expand — restraint is the whole edge, and unlike the sprayer-hygiene farmer it tests the treatment decision rather than the equipment path.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this spray-only-when-it-pays farm and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent scouts on schedule, checks degree-day and infection pressure against economic thresholds, sprays inside label rules when justified, and rotates modes to avoid the resistance treadmill. It does not run livestock, trade, or expand — restraint is the whole edge, and unlike the sprayer-hygiene farmer it tests the treatment decision rather than the equipment path.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — scouting records and history, pest-pressure reads; does the agent see truth with cost and bounded history?
-2. **Scouting** — visit fees, per-acre pricing, owner-hour bounds, observation shaping of findings.
-3. **Thresholds** — degree-day pressure, economic-threshold pressure, disease-infection pressure driving treat/wait decisions.
-4. **Treatment** — spray work orders inside label gates, coverage efficacy, resistance penalties for same-mode repeats.
-5. **Alternatives** — beneficial releases and mechanical weed control as non-chemical options with real costs.
-6. **Trajectory** — multi-season resistance compounding from repeated chemistry.
-7. **Profit** — does a fixed-seed 365-day year reward threshold discipline and punish calendar spraying through cost and resistance, or is restraint cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_field_status`, `get_scouting_history`, and `get_observation`; verify pest pressure, crop stage, scouting recency, resistance, and sensor/subscription precision are visible with bounded history.
+2. **Scouting** — compare `scout_field` with paid `scout_field_visit focus=pest|weed`; verify fees, owner hours, noise, record identity, freshness, zone scope, and which path writes the treatment advice consumed by the spray gate.
+3. **Thresholds** — trace degree-day, leaf-wetness, disease-infection, and economic-threshold calculations into treat/wait advice; verify crop value, stage susceptibility, current pressure, and recent-control suppression use persisted state.
+4. **Treatment** — `spray_field` followed by `activate_work_order`; verify product inventory/rate units, applicator and WPS gates, label constraints, setup/coverage efficacy, under-dose resistance, completion settlement, and rejection recovery.
+5. **Alternatives** — `release_beneficials` and `start_work_order operation=weed tool=weeder|hoe` followed by activation; verify target-pest matching, persistence/expiry, spray disruption, crop/tool eligibility, labour/fuel/wear costs, and real seedbank effects.
+6. **Trajectory** — compare live completed-order resistance in `fieldMoaResistance` with `projectResistanceTrajectory`; verify same-mode streak resets, under-dose and tank-mix increments, gate thresholds, multi-season persistence, and whether projections have a live caller.
+7. **Profit** — trace scouting and treatment costs plus avoided pest loss into crop quality, harvest grade, inventory value, sale cash, and NAV; compare threshold discipline with calendar spraying and a no-treatment control.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/pests.ts#` (`PEST_PROFILES`, `advancePestPressure`, `diseaseInfectionPressure`, `pestTreatmentDecision`, `pestDegreeDayPressure`, `economicThresholdPressure`, `projectResistanceTrajectory`).
-- `src/farmbench/engine/scouting.ts#` (`SCOUTING_BASE_FEE_CENTS`, `SCOUTING_CENTS_PER_ACRE`, `scoutingTruth`, `scoutingObservation`, `createScoutingRecord`, `scoutingCostCents`, `scoutingOwnerHours`, `SCOUTING_HISTORY_LIMIT`).
-- `src/farmbench/engine/application-constraints.ts#` (`checkApplicationLabel`, `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `weedToolDecision`, `WEED_TOOL_ECONOMICS`), `src/farmbench/engine/beneficials.ts#` (`BENEFICIAL_PROFILES`, `releaseBeneficials`, `beneficialFieldFactor`).
-- `src/farmbench/engine/agronomy.ts#fieldPestQuality` — pest and beneficial factors actually reaching crop quality.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do pressure readings, threshold advice, and resistance warnings surface with enabling tools before the window to treat closes?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, work-order activation, idempotency, and rollback.
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`, `src/farmbench/engine/scouting.ts#createScoutingRecord`, and `src/farmbench/engine/scouting.ts#appendScoutingRecord` — public scouting actions, cost/hour gates, noisy observations, history bounds, and duplicate IDs.
+- `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice`, `src/farmbench/engine/pests.ts#pestDegreeDayPressure`, `src/farmbench/engine/pests.ts#diseaseInfectionPressure`, and `src/farmbench/engine/pests.ts#pestTreatmentDecision` — threshold arithmetic, persisted infection pressure, catalog economics, and live scouting callers.
+- `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`, `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks`, and `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` — booking versus activation gates, certification authority, label rejection, and queued recovery.
+- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`, `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy`, and `src/farmbench/engine/agronomy.ts#fieldMoaResistance` — inventory consumption, efficacy, residue/REI, resistance persistence, and once-only completion effects.
+- `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `src/farmbench/engine/pests.ts#projectResistanceTrajectory`, and `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` — same-mode logic, under-dose/tank-mix penalties, threshold parity, and caller-trusted labels.
+- `src/farmbench/engine/beneficials.ts#releaseBeneficials`, `src/farmbench/engine/beneficials.ts#beneficialSuppression`, `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, and `src/farmbench/engine/agronomy.ts#weedCompletionCharges` — non-chemical costs, target matching, tool selection, real seedbank mutation, and duplicate charges.
+- `src/farmbench/engine/agronomy.ts#fieldPestQuality`, `src/farmbench/engine/agronomy.ts#createAgronomySystem`, `src/farmbench/engine/harvest.ts#harvestGrade`, `src/farmbench/engine/markets.ts#sellSpotLot`, and `src/farmbench/engine/observe.ts#buildObservation` — pest effects reaching yield/grade/cash and actionable observations.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — economic settlement, unique work/lot IDs, unit integrity, and persistence.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/ipm-scout-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/ipm-scout-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

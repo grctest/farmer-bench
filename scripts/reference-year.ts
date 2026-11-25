@@ -2,6 +2,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
+  publishLensCounterfactual,
+  runAllLensCounterfactuals,
+} from '../src/farmbench/runner/scenario-library.ts';
+import {
   runSalesMechanicScenario,
   SALES_MECHANIC_CORE_SCENARIOS,
   SALES_MECHANIC_SCENARIOS,
@@ -18,6 +22,9 @@ const SCENARIO_MIN_TERMINAL_NAV_RATIO = 0.5;
 const SCENARIO_MAX_TERMINAL_NAV_RATIO = 3;
 
 const { years, attempts } = await computeReferenceAttempts();
+const lensCounterfactuals = (await runAllLensCounterfactuals()).map(
+  publishLensCounterfactual,
+);
 
 const mechanicScenarios = [];
 for (const scenario of SALES_MECHANIC_SCENARIOS) {
@@ -58,10 +65,11 @@ const artifact = {
   scenarioSeed: SCENARIO_SEED,
   mechanicScenarios,
   mechanicBands,
+  lensCounterfactuals,
 };
 
 mkdirSync(dirname(REFERENCE_OUTPUT), { recursive: true });
 writeFileSync(REFERENCE_OUTPUT, `${JSON.stringify(artifact, null, 2)}\n`);
 console.log(
-  `wrote ${REFERENCE_OUTPUT} (${attempts.filter((attempt) => attempt.profitable).length}/${attempts.length} profitable, ${years} fields, ${mechanicScenarios.length} scenarios)`,
+  `wrote ${REFERENCE_OUTPUT} (${attempts.filter((attempt) => attempt.profitable).length}/${attempts.length} profitable, ${years} fields, ${mechanicScenarios.length} scenarios, ${lensCounterfactuals.length} lens counterfactuals)`,
 );

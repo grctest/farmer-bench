@@ -1,0 +1,9 @@
+# Stage 5 — Sale execution
+
+**Design intent.** `lat.md/tool-catalog.md#Markets and logistics`: `sell_product` is livestock-only and settles against inventory; `lat.md/livestock-systems.md#Movement, processing, and reportables` covers carcass delivery via `send_to_processing`.
+
+**Exposed / reachable / functional.** `sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts:148-728`, pickup/scheduling at `:244-256, 814-956`) is registered as `sell_product`, respects withdrawal/quarantine sale gates, credits inventory and `livestock_sales` ledger entries, removes head from the herd when a scheduled pickup is created, and settles either immediately to `cash` or later to `receivables`. Provider-facing schema keys verified via `fallbackArgKeysFor`: `action`, `product`/`species`, `head`, `quantity`, `weightKg`, `channel`, `transport`, `schedulePickup`, `pickupDay` — so the documented sale arguments are expressible by a native tool caller. `send_to_processing` is a second registered path with `pickupDay`, `species`, `transport`, `weightKg`, `head`.
+
+**Broken / missing.** Two overlapping processor paths price the same animal differently (spot sale with optional pickup vs carcass delivery), with no tool telling the agent which is better for a given channel/weight. `send_to_processing` prices layers at `spent-hens` per head and meat species by weight grade, while `sell_product` prices from the product catalog — the agent must discover this by trial. Scheduled pickups created by `sell_product` are not exposed as a dedicated "pending pickup" view beyond generic deadlines.
+
+**Fix.** Add a `get_processor_quote` read comparing both paths (price, welfare floor, slot, weather-risk discount) with `enablingTool` for the recommended sale tool; consolidate the two paths onto one pricing function.

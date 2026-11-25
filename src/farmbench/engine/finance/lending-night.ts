@@ -10,7 +10,12 @@
  */
 
 import {
+  auditCertificationsNight,
+  certificationsWithTransitional,
+} from '../certifications.ts';
+import {
   auditComplianceFilings,
+  recordViolation,
   sweepComplianceFilings,
   sweepMmpDeadlines,
 } from '../compliance.ts';
@@ -109,6 +114,17 @@ export function settlementSweepsNight(
   next = postFsaArcPlc(next, clock);
   next = settleDueCropShare(next, clock);
   next = renewLeasesOnNoticeDay(next, clock);
+  const certifications = next.extendedSystems?.certifications;
+  if (certifications !== undefined && certifications.applications.length > 0) {
+    const audited = auditCertificationsNight({
+      state: next,
+      definitions: certificationsWithTransitional([]),
+      seed: ctx.seed,
+      clock,
+      recordViolation,
+    });
+    next = audited.state;
+  }
   return next;
 }
 

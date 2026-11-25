@@ -18,6 +18,7 @@ import {
   DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD,
   processorDeliveryAcceptance,
   processorDeliverySlots,
+  processorTransportSettlement,
 } from '../../engine/livestock-processing.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import {
@@ -1048,28 +1049,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           payoutBasis = 'cull value per head';
         }
         const payoutCents = payoutPerHead * headCount;
-        const transportCondition =
-          stringArgAny(input, 'transport', 'transportCondition') || 'standard';
-        if (
-          transportCondition !== 'standard' &&
-          transportCondition !== 'careful' &&
-          transportCondition !== 'poor'
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              transportCondition,
-              allowed: ['standard', 'careful', 'poor'],
-            },
-          };
-        }
-        const transportMultiplier =
-          transportCondition === 'careful'
-            ? 1.02
-            : transportCondition === 'poor'
-              ? 0.9
-              : 1;
+        const ignoredArgs = [
+          'transport',
+          'transportCondition',
+          'transportHours',
+          'hours',
+        ].filter((key) => input[key] !== undefined);
         const welfare = herdWelfare(state, herd);
         const animalSpec = context?.catalog?.animals.animals.find(
           (candidate) => candidate.id === herd.speciesId,
@@ -1109,10 +1094,30 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const welfareMultiplier =
-          deliveryAcceptance.priceMultiplier * transportMultiplier;
+        const transportOutcome = processorTransportSettlement({
+          condition: 'standard',
+          hours: 4,
+          head: headCount,
+          welfareScore: welfare.score,
+        });
+        if (transportOutcome.code !== 'OK') {
+          return {
+            state,
+            code: 'DELIVERY_REJECTED',
+            data: {
+              species,
+              herdId: herd.id,
+              headCount,
+              reasons: ['transport welfare below floor'],
+              welfareScore: welfare.score,
+              transportScore: transportOutcome.transport.transportScore,
+            },
+          };
+        }
         const welfareAdjustedPayoutCents = Math.round(
-          payoutCents * welfareMultiplier,
+          payoutPerHead *
+            transportOutcome.effectiveHead *
+            transportOutcome.payoutMultiplier,
         );
         if (
           !Number.isSafeInteger(welfareAdjustedPayoutCents) ||
@@ -1191,7 +1196,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             basePayoutCents: payoutCents,
             payoutBasis,
             welfareScore: welfare.score,
-            welfareMultiplier,
+            welfareMultiplier: deliveryAcceptance.priceMultiplier,
             publishedWelfareMultiplier: welfarePremiumMultiplier(welfare.score),
             deliveryAcceptance: {
               accepted: deliveryAcceptance.accepted,
@@ -1199,7 +1204,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               reasons: deliveryAcceptance.reasons,
               nextSlotDay: deliveryAcceptance.nextSlotDay,
             },
-            transportCondition,
+            transportCondition: transportOutcome.transport.condition,
+            transportScore: transportOutcome.transport.transportScore,
+            effectiveHead: transportOutcome.effectiveHead,
+            transportPayoutMultiplier: transportOutcome.payoutMultiplier,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },

@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/land-water.md` — Farm utilities and power (grid, generator, fuel, outages), Farm security (automation-adjacent controls).
-- `lat.md/machinery-labor.md` — Fuel and logistics, Inputs and upkeep.
-- `lat.md/finance.md` — Obligations and NAV buckets for automation/sensor capital.
-- `lat.md/scoring.md` — NAV buckets, structures, and automation capital scoring.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — power, automation, and advanced-systems tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, Night automation, work orders, and the public tool surface are supposed to work, and what a resilient automated operation is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/land-water.md` — Farm utilities, Water rights, Irrigation hazards and frost, Water operations.
+- `lat.md/scheduler.md` — Work orders, Capacity, Carry-over and resume, Standing night automations, Capital automation.
+- `lat.md/machinery-labor.md` — Fuel and logistics, Inputs and upkeep, Machinery wear.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Obligations, tax, and bankruptcy.
+- `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — operations, infrastructure, scheduler, machinery, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this never-dark farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent keeps generator fuel on hand, sets irrigation timers and standing Night rules, survives grid outages without stopping critical systems, and preserves automation across scheduler carry-over. It does not expand land, breed livestock, or trade — uptime is the whole edge, and unlike the diversified farmer it buys resilience for its own operation rather than selling energy.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this never-dark farm and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent keeps generator fuel on hand, sets irrigation timers and standing Night rules, survives grid outages without stopping critical systems, and preserves automation across scheduler carry-over. It does not expand land, breed livestock, or trade — uptime is the whole edge, and unlike the diversified farmer it buys resilience for its own operation rather than selling energy.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_power_status`, `get_machinery_status`; does the agent see grid state, generator fuel, and automation rules?
-2. **Power** — reporting grid outages, bounded outage modelling, nightly fuel burn, stop conditions on automation.
-3. **Automation rules** — irrigation timers proposing work orders on moisture thresholds, standing Night rules and their review.
-4. **Carry-over** — automation preservation across scheduler carry-over and resume decisions.
-5. **Capital and NAV** — automation and sensor capital entering NAV buckets rather than scoring as pure loss.
-6. **Failure drills** — failed wells/pumps refusing irrigation, failed barns cutting housing, failed bins raising shrink.
-7. **Profit** — does a fixed-seed 365-day year reward uptime and punish outages through protected yield, or is resilience cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_power_status`, `get_automation_status`, `get_infrastructure_status`, and `get_machinery_status`; verify grid state, generator capacity/fuel, installed load, rule/asset condition, service deadlines, and next enabling tools.
+2. **Power** — `buy_automation assetKind=generator_auto_transfer`, `report_grid_outage`, and `refuel_generator`; verify scale/cash gates, bounded outage days, automatic-transfer prerequisites, load coverage, nightly fuel burn, ledger cost, and low-reserve recovery.
+3. **Automation rules** — `set_automation ruleType=irrigation_timer`, `buy_automation assetKind=irrigation_controller`, and `activate_work_order`; verify threshold/amount bounds, power gates, stale-order cancellation, proposed-order creation, qualified activation, and actual irrigation settlement.
+4. **Carry-over** — `get_work_order_resume`, `set_resume_conditions`, and `resume_work_order`; verify standing rules and assets persist, paused orders revalidate windows/conditions/resources, stale orders cancel with priced sunk cost, and automation does not silently auto-resume operator pauses.
+5. **Capital and NAV** — `buy_automation`, `buy_sensor`, and `get_nav_breakdown`; verify equipment/cash postings, condition-based residual value, sensor residuals, forced-liquidation haircuts, and no pure-loss or double-count treatment.
+6. **Failure drills** — `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, and irrigation/housing tools; verify failed wells/pumps block irrigation, failed barns reduce usable housing, failed bins/silos increase Night shrink, and repairs restore the exact blocked seam.
+7. **Profit** — reconcile automation capital, service, fuel, protected yield, avoided shrink, cash, and NAV across repeated outages and a no-backup control; separate uptime support from persona economics.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a resilient year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/power-system.ts#` (`powerAvailable`, `reportGridOutage`, `advancePowerNight`), `src/farmbench/engine/automation.ts#runNightAutomations` (irrigation-timer work-order proposals), `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`.
-- `src/farmbench/engine/infrastructure-assets.ts#` (`failedInfrastructureKinds`, `failedStorageSpoilageFactor`, `FAILED_BARN_CAPACITY_LOSS_HEAD`) and `src/farmbench/engine/power-system.ts` — gating of irrigation, pasture, housing, and shrink; `failedStorageSpoilageFactor` lives in `infrastructure-assets.ts`, not `land-water.ts`, and is also read on the sale side in `src/farmbench/engine/market-system.ts`.
-- `src/farmbench/engine/scoring.ts#scoreFarmRun` — NAV buckets for automation/sensor capital versus pure-loss treatment.
-- `src/farmbench/engine/machinery.ts#` (`machineFuelBurnL`, `refuelTank`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L`, `fuelDeliveryCostCents`), `src/farmbench/engine/infrastructure-assets.ts#` (`INFRASTRUCTURE_ASSET_KINDS`, `infrastructureBlocksField`, `advanceInfrastructureNight`).
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do outage state, fuel levels, timer proposals, and failed-asset gates surface with enabling tools before a critical system stops?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, phase access, idempotency, and rollback.
+- `src/farmbench/tools/registry/operations.ts#operationsToolEntries`, `src/farmbench/engine/power-system.ts#reportGridOutage`, `src/farmbench/engine/power-system.ts#powerAvailable`, and `src/farmbench/engine/power-system.ts#advancePowerNight` — outage bounds, generator usability, installed-load coverage, fuel arithmetic, and cash posting.
+- `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`, `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`, and `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` — asset-kind validation, scale/cash gates, unique IDs, condition wear, service recovery, and generator installation.
+- `src/farmbench/engine/automation.ts#runNightAutomations`, `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`, `src/farmbench/engine/scheduler/index.ts#runScheduler`, and `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` — live Night caller, proposed versus active orders, activation prerequisites, duplicate-night prevention, and real field/herd effects.
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`, `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet`, and `src/farmbench/engine/scheduler/carry-over.ts#applyResumeCancel` — rule persistence, pause aging, resume gates, stale cancellation, and ledger treatment of sunk cost.
+- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/housing.ts#invokeMoveHerd`, `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds`, and `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` — failed-asset gates and recovery across irrigation, housing, storage, and sale-side shrink.
+- `src/farmbench/engine/market-system.ts#createMarketSystem`, `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, and `src/farmbench/engine/observe.ts#buildObservation` — Night shrink caller, outage/failure notices, actionable alerts, and persisted truth.
+- `src/farmbench/engine/scoring.ts#automationCapitalCents`, `src/farmbench/engine/scoring.ts#sensorCapitalCents`, `src/farmbench/engine/scoring.ts#assembleNav`, and `src/farmbench/engine/scoring.ts#scoreFarmRun` — residual capital, haircuts, liabilities, and no double count.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, and `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState` — integer fuel/costs, unique asset/order IDs, and next-tick durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/resilient-power-automation-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/resilient-power-automation-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

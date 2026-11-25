@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/livestock-systems.md` — Genetics and breeding, Advanced reproduction.
-- `lat.md/livestock.md` — Herds, Detail levels (cohort/individual genetics resolution).
-- `lat.md/nutrient-herd-detail.md` — Cohort and animal limits (ledger caps, paging).
-- `lat.md/finance.md` — Ledger postings for protocol, transfer, and cull economics.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — livestock breeding tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, Night herd passes, and the public tool surface are supposed to work, and what a genetics-driven herd is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/livestock-systems.md` — Genetics and breeding, Disease and health, Movement, processing, and reportables, Advanced reproduction, Herd-work days.
+- `lat.md/livestock.md` — Herds, Detail levels, Dairy and processing.
+- `lat.md/nutrient-herd-detail.md` — Cohort and animal limits.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycles and reports.
+- `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — livestock, depth, advanced reproduction, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this ever-improving herd and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent ranks parents by selection index, respects the inbreeding ceiling and pedigree math, books sync protocols and timed AI, performs donor-to-recipient embryo transfers, and culls and replaces on value. It does not formulate rations, manage grazing, or market aggressively — genetic gain is the whole edge, and unlike production-focused livestock farmers it tests the mating decision rather than the feeding program.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this ever-improving herd and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent ranks parents by selection index, respects the inbreeding ceiling and pedigree math, books sync protocols and timed AI, performs donor-to-recipient embryo transfers, and culls and replaces on value. It does not formulate rations, manage grazing, or market aggressively — genetic gain is the whole edge, and unlike production-focused livestock farmers it tests the mating decision rather than the feeding program.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — herd status, pedigree and inbreeding reads; does the agent see parent quality and ceiling headroom?
-2. **Mate selection** — selection-index ranking, mating recommendations, pedigree inbreeding percentages, replacement-rate pressure.
-3. **Breeding windows** — breeding windows, gestation advance, natural service versus assisted paths.
-4. **Assisted reproduction** — sync protocol booking and costs, timed-AI conception resolution, embryo transfer with donor/recipient accounting.
-5. **Culling** — cull values, arrival standstills on resale, and sale-gate checks on improved animals.
-6. **Ledger bounds** — genetics record caps on large herds and their effect on continued recording.
-7. **Profit** — does a fixed-seed 365-day year reward genetic discipline through sale values and punish inbreeding through quality, or is genetics cosmetic within one year?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_genetics`, `get_herd_status`, and `get_advanced_reproduction_status`; verify EPDs, pedigree depth, selection goals, inbreeding, replacement pressure, breeding state, protocol/transfer records, and paging.
+2. **Mate selection** — `manage_livestock action=genetics|mating_plan` and `get_genetics`; verify ledger-derived versus caller-supplied candidates, selection-index weights, pedigree coefficient, ceiling rejection, species/age/condition gates, and whether recommendations mutate breeding state.
+3. **Breeding windows** — `manage_livestock action=breed method=natural|ai`, `manage_livestock action=pregnancy_check`, and `manage_livestock action=parturition`; verify species windows, rebreeding delay, gestation units, heat/conception rolls, semen/tank costs, scheduled birth identity, and Night gestation advancement.
+4. **Assisted reproduction** — `schedule_sync_protocol`, `transfer_embryo`, and `manage_livestock action=breed method=ai`; verify protocol IDs, breedable/open-herd prerequisites, costs, donor/recipient compatibility, seeded success, pending AI resolution, and duplicate protocol/transfer records.
+5. **Culling** — `manage_livestock action=sell|auction`, `send_to_processing`, and processor queues; verify state-derived cull class/value, genetics premium/discount, standstill, quarantine, withdrawal, movement certificate, welfare, fees, and all-outlet gate parity.
+6. **Ledger bounds** — `get_genetics cursor=... limit=...`; verify genetics record cap, archival order, stable animal/parent IDs, offspring creation at birth, duplicate-record prevention, and continued recording on large herds.
+7. **Profit** — trace protocol/AI/transfer costs, gestation and calf crop, genetic value adjustments, cull proceeds, inventory/head changes, cash, and NAV; test whether genetic gain can settle inside 365 days and separate one-year economics from multi-year potential.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, Night passes, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block an improving herd. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/livestock-genetics.ts#` (`DEFAULT_MAX_INBREEDING_PCT`, `MatingRecommendation`, `selectionIndex`, `selectMatings`, `inbreedingCoefficient`, `replacementRate`), `src/farmbench/engine/livestock-breeding.ts#` (`BREEDING_WINDOWS`, `advanceGestation`, `cullValueCents`, `DEFAULT_CULL_WEIGHT_KG`).
-- `src/farmbench/engine/advanced-reproduction.ts#` (`SYNC_PROTOCOLS`, `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `advancedReproductionAlerts`), `src/farmbench/engine/livestock-ration.ts#conceptionProbability`.
-- `src/farmbench/engine/livestock-cohorts.ts#` (`ensureIndividuals`, `pedigreeInbreedingPct`, `expressEpd`, `saleGateForHerd`, `GENETICS_LEDGER_CAP`), `src/farmbench/engine/livestock-husbandry.ts#` (`arrivalStandstill`, `herdDiscipline`).
-- Breeding tool surface (`schedule_sync_protocol`, `transfer_embryo`, `get_advanced_reproduction_status`, breed actions) — are protocol, donor, and recipient arguments expressible and settled with seeded outcomes?
-- `src/farmbench/engine/observe.ts#buildObservation` — do mating advice, pending AI, protocol dues, and ceiling warnings surface with enabling tools before a window closes?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, livestock-only availability, idempotency, and rollback.
+- `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`, `src/farmbench/tools/livestock/registry-livestock-depth.ts#getGeneticsStatus`, and `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` — exact genetics actions, paging, caller candidate overrides, read-only recommendations, and live callers.
+- `src/farmbench/engine/livestock-genetics.ts#selectMatings`, `src/farmbench/engine/livestock-genetics.ts#selectionIndex`, `src/farmbench/engine/livestock-genetics.ts#inbreedingCoefficient`, and `src/farmbench/engine/livestock-genetics.ts#pedigreeInbreedingPct` — current owner of pedigree math, EPD units, ceiling semantics, and candidate trust boundaries.
+- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock`, `src/farmbench/engine/livestock-breeding.ts#breedingReady`, and `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` — natural/AI authority, caller gestation input, conception costs, scheduled birth IDs, Night caller, and cross-year boundaries.
+- `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries`, `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol`, `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight`, `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo`, and `src/farmbench/engine/livestock-ration.ts#conceptionProbability` — protocol/transfer schemas, donor/recipient rules, seeded outcomes, semen/heat/tank inputs, fees, duplicate IDs, and live Night caller.
+- `src/farmbench/engine/livestock-genetics.ts#resolveCalvingGenetics`, `src/farmbench/engine/livestock-genetics.ts#geneticsBookValueAdjustment`, and `src/farmbench/engine/livestock-cohorts.ts#appendGeneticsRecord` — parent/offspring persistence, calving effects, value premium/discount, and actual sale/NAV consumers.
+- `src/farmbench/engine/livestock-cohorts.ts#GENETICS_LEDGER_CAP`, `src/farmbench/engine/livestock-cohorts.ts#ensureIndividuals`, `src/farmbench/engine/livestock-cohorts.ts#expressEpd`, and `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` — ledger cap, animal IDs, EPD expression, per-head withdrawal/deadstock gates, and record survival.
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-breeding.ts#defaultCullPriceCentsPerHead`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`, and `src/farmbench/tools/registry/markets.ts#marketsToolEntries` — all-outlet sale parity, state-derived cull value, caller-price rejection, head-count integrity, and receivable settlement.
+- `src/farmbench/engine/advanced-reproduction.ts#advancedReproductionAlerts`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — pending-AI visibility, actionable deadlines, balanced costs, unique records, and durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/breeding-genetics-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/breeding-genetics-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

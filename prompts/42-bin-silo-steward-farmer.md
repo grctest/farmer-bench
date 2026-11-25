@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/crop-operations.md` — Hauling and storage (bin prep, spoilage, wet holding, mycotoxin, intake bounds).
-- `lat.md/land-water.md` — Farm utilities and power (failed bins/silos raising shrink).
-- `lat.md/marketing-channels.md` — Elevator moisture disposition and grade at sale.
-- `lat.md/machinery-labor.md` — Inputs and upkeep (bin capital, upkeep categories).
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — storage/logistics tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a sound-storage operation is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/crop-operations.md` — Hauling and storage, Quality grading, Valuation and moisture, Operation handlers.
+- `lat.md/land-water.md` — Farm utilities, Water operations.
+- `lat.md/marketing-channels.md` — Elevator and freight, Direct channels, Forward contracts and collections.
+- `lat.md/machinery-labor.md` — Inputs and upkeep, Fuel and logistics, Machinery wear.
+- `lat.md/weather.md` — Daily weather, Field weather.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — storage, logistics, infrastructure, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this spoilage-free farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent preps bins before fill, watches wet-holding clocks and heating risk, aerates toward equilibrium, and sells before quality decays. It does not dry with fuel, choose elevators, or contract — storage conditioning is the whole edge, and unlike the dry-down farmer it manages grain already in the bin rather than moisture at harvest.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this spoilage-free farm and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent preps bins before fill, watches wet-holding clocks and heating risk, aerates toward equilibrium, and sells before quality decays. It does not dry with fuel, choose elevators, or contract — storage conditioning is the whole edge, and unlike the dry-down farmer it manages grain already in the bin rather than moisture at harvest.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — bin/silo inventory and condition; does the agent see prep state, fill levels, and holding clocks?
-2. **Preparation** — prepped versus baited multipliers on spoilage, and their costs.
-3. **Intake** — storage capacity bounds, mixing losses on commingling, intake discipline.
-4. **Holding** — wet-holding clocks advancing, silo heating risk, aeration equilibrium tracking.
-5. **Failure interaction** — failed bins/silos raising nightly shrink through the power/infrastructure path.
-6. **Quality aging** — stored-quality aging of grades and its effect on settled sale value.
-7. **Profit** — does a fixed-seed 365-day year reward prepped, watched storage and punish neglect through shrink and grade loss, or is storage cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_storage_status`, `get_infrastructure_status`, and `get_bin_safety_status`; verify lot moisture, wet-holding clocks, heating/mycotoxin risk, prep state, capacity, failed assets, and enabling tools.
+2. **Preparation** — `manage_storage action=prep_bin`; verify empty-bin threshold, bait boolean, owner-hour/cash gates, prep freshness, prepped/baited multipliers, and actual Night shrink consumption.
+3. **Intake** — `store_grain` and `manage_storage action=move`; verify catalog handling class, bushel/root units, destination capacity, transfer semantics, moisture-spread rejection, overflow recovery, and duplicate/idempotent moves.
+4. **Holding** — `manage_storage action=aerate` and `get_storage_status`; verify airflow caps, equilibrium moisture, fan cost, dry-matter quantity/value changes, wet-holding advancement, heating notices, and repeated-call behavior.
+5. **Failure interaction** — `inspect_infrastructure_asset` and `repair_infrastructure_asset`; verify failed bin/silo flags, Night spoilage multiplier, shrink postings, sale-side effects, and restoration without duplicate repair charges.
+6. **Quality aging** — trace `advanceStoredCropQuality`, grain aging, mixing dockage, and elevator moisture disposition into settled grade/value; verify storage-age thresholds, root-weight conversions, and one writer per quality path.
+7. **Profit** — compare `sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator`, and direct sale paths; verify shrink, drying credit, grade/mycotoxin/inspection dockage, queue cost, inventory removal, cash, and NAV across repeated storage cycles.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a sound-storage year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/storage-logistics.ts#` (`BIN_PREP_MULTIPLIER_PREPPED`, `BIN_PREP_MULTIPLIER_BAITED`, `binMixingSpoilageShare`, `siloHeatingRisk`, `advanceWetHoldingClocks`, `storageCapacityAvailable`).
-- `src/farmbench/engine/drying.ts#` (`aerationEquilibriumMoisturePct`, `mycotoxinRiskIndex`, `safeStorageMoisture`), `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`.
-- `src/farmbench/engine/infrastructure-assets.ts#` (bin/silo inspection, failure rolls, and `failedStorageSpoilageFactor` — not `land-water.ts` or `storage-logistics.ts`; the factor is also read on the sale side in `src/farmbench/engine/market-system.ts`) and `src/farmbench/engine/power-system.ts`.
-- Storage/intake tools in `src/farmbench/tools/registry/logistics.ts#` and `src/farmbench/tools/registry/field-work.ts#` — are prep, intake, and aeration actions registered with usable schemas?
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do holding clocks, heating risk, and shrink warnings surface with enabling tools before grain is lost?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, phase access, idempotency, and rollback.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `src/farmbench/tools/registry/observability.ts#getStorageStatus`, and `src/farmbench/engine/drying.ts#grainStorageRiskReadout` — exact action schemas, read-only risk truth, caller weather overrides, and actionable observations.
+- `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier`, `src/farmbench/engine/storage-logistics.ts#BIN_PREP_COST_CENTS`, and `src/farmbench/engine/market-system.ts#createMarketSystem` — prep freshness, cash/hour gates, live Night caller, and once-only shrink postings.
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/storage-logistics.ts#binMixingDecision`, `src/farmbench/engine/storage-logistics.ts#transferGrainLot`, and `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt` — capacity/unit integrity, transfer state, moisture spread, and root-weight conversions.
+- `src/farmbench/engine/drying.ts#aerateGrainLot`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`, and `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` — airflow bounds, fan/energy cost, quantity/value conservation, clock advancement, and duplicate aeration.
+- `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`, and `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` — one shrink formula, heating predicates, failed-asset multipliers, and persisted lot state.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/markets.ts#grainGradeAfterAging`, and `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage` — grade aging authority, root lots, storage-loss arithmetic, and duplicate grade writes.
+- `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`, `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition`, `src/farmbench/engine/elevator.ts#inspectionDefectReveal`, and `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` — all sale-outlet gates, caller-price rejection, drying-fee credit, dockage, and settled cash.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, and `src/farmbench/engine/bin-entry.ts#assertBinEntryState` — unique lot/structure IDs, integer quantities, balanced postings, and next-tick durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/bin-silo-steward-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/bin-silo-steward-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

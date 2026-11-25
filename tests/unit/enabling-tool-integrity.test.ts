@@ -1,0 +1,211 @@
+/** Enabling-tool integrity across alert, notice and opportunity references. */
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import {
+  normalizeToolReference,
+  parseToolReference,
+  registeredToolNames,
+  validateToolReference,
+} from '../../src/farmbench/engine/enabling-tool-integrity.ts';
+import { noticeEnablingTool } from '../../src/farmbench/engine/observe-alerts.ts';
+import { TOOL_REGISTRY } from '../../src/farmbench/tools/registry.ts';
+
+const ALERTS_SOURCE = 'observe-alerts.ts';
+const OPPORTUNITIES_SOURCE = 'profit-opportunities.ts';
+
+const sourceFor = (file: string): string =>
+  readFileSync(
+    new URL(`../../src/farmbench/engine/${file}`, import.meta.url),
+    'utf8',
+  );
+
+const toolNames = registeredToolNames(TOOL_REGISTRY);
+
+interface CollectedReference {
+  readonly source: string;
+  readonly raw: string;
+}
+
+function collectMatches(
+  source: string,
+  text: string,
+  pattern: RegExp,
+): CollectedReference[] {
+  return Array.from(text.matchAll(pattern), (match) => ({
+    source,
+    raw: match[1] as string,
+  }));
+}
+
+function noticeMapBlock(text: string): string {
+  const start = text.indexOf('const NOTICE_TOOL_BY_CODE');
+  const end = text.indexOf('};', start);
+  if (start < 0 || end < 0) return '';
+  return text.slice(start, end);
+}
+
+function salesToolBlock(text: string): string {
+  const start = text.indexOf('export function salesAlertEnablingTool');
+  const end = text.indexOf('\n}', start);
+  if (start < 0 || end < 0) return '';
+  return text.slice(start, end);
+}
+
+function collectReferences(): readonly CollectedReference[] {
+  const alerts = sourceFor(ALERTS_SOURCE);
+  const opportunities = sourceFor(OPPORTUNITIES_SOURCE);
+  return [
+    ...collectMatches(
+      ALERTS_SOURCE,
+      alerts,
+      /\b(?:enablingTool|secondaryEnablingTool)\s*:\s*'([^']+)'/g,
+    ),
+    ...collectMatches(ALERTS_SOURCE, alerts, /\brequires\s*:\s*'([^']+)'/g),
+    ...collectMatches(
+      ALERTS_SOURCE,
+      noticeMapBlock(alerts),
+      /^\s*[A-Z][A-Z0-9_]*\s*:\s*'([^']+)'/gm,
+    ),
+    ...collectMatches(
+      ALERTS_SOURCE,
+      salesToolBlock(alerts),
+      /'([a-z][a-z0-9_]+)'/g,
+    ),
+    ...collectMatches(
+      OPPORTUNITIES_SOURCE,
+      opportunities,
+      /\btool\s*:\s*'([^']+)'/g,
+    ),
+  ].sort((left, right) =>
+    `${left.source}:${left.raw}`.localeCompare(`${right.source}:${right.raw}`),
+  );
+}
+
+const references = collectReferences();
+
+const KNOWN_NOTICE_CODES = [
+  'AUTOMATION_EXECUTED',
+  'OVERDUE_ORDER',
+  'CROP_SETTLEMENT_FAILED',
+  'MACHINE_BREAKDOWN',
+  'ELEVATOR_REJECTED',
+  'CLIMATE_REGIME_CHANGED',
+  'SUPPLY_SHOCK_STARTED',
+  'SUPPLY_SHOCK_EXPIRED',
+  'MARKET_REPORT',
+  'WET_HOLDING_LIMIT',
+  'SILO_HEATING',
+  'INFRASTRUCTURE_FAILED',
+  'FSA_PAYMENT',
+  'ACREAGE_SPOT_CHECK_FAILED',
+  'COVENANT_WAIVER',
+  'COVENANT_DEFAULT',
+  'OPERATING_LINE_FROZEN',
+  'OVERDRAFT_DISTRESS',
+  'LIEN_RELEASED',
+  'DUE_SERVICE',
+  'IRRIGATION_POWER_UNAVAILABLE',
+  'POWER_UNAVAILABLE',
+  'GRID_OUTAGE_REPORTED',
+  'HUSBANDRY_DISCIPLINE',
+  'COLD_STRESS_DANGER',
+  'THERMAL_SHELTERED',
+  'HERD_ATTRITION',
+  'PROCESSOR_PICKUP_MISSED',
+  'BIN_DUST_FIRE_LOSS',
+  'OPTION_MARGIN_CALL',
+  'OPTION_AUTO_SETTLED',
+  'SPRAY_STOP_BREACH',
+  'COVENANT_BREACH',
+  'CRP_BREACH',
+  'LAND_ENTERPRISE_BREACH',
+  'CHAIN_WINDOW_OPEN',
+  'CHAIN_WINDOW_CLOSING',
+  'COMPOUND_EVENT_FACTOR',
+  'EVENT_BREAKDOWN',
+  'EVENT_COLD_SNAP',
+  'EVENT_FORAGE_FAILURE',
+  'EVENT_PEST_OUTBREAK',
+  'EVENT_THEFT',
+  'ESTIMATED_TAX_PAYMENT_DUE',
+  'WELLBEING_STATUS',
+] as const;
+
+describe('tool reference parsing', () => {
+  test('splits an embedded action from the tool name', () => {
+    expect(parseToolReference('manage_livestock action:shelter')).toEqual({
+      tool: 'manage_livestock',
+      action: 'shelter',
+      embeddedAction: true,
+    });
+    expect(normalizeToolReference('manage_bees action=split')).toEqual({
+      tool: 'manage_bees',
+      action: 'split',
+      embeddedAction: true,
+    });
+  });
+
+  test('validates a bare tool with a separate action hint', () => {
+    const result = validateToolReference(
+      { tool: 'manage_livestock', action: 'shelter' },
+      toolNames,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.tool).toBe('manage_livestock');
+    expect(result.embeddedAction).toBe(false);
+  });
+
+  test('rejects empty and unregistered tools', () => {
+    expect(validateToolReference('   ', toolNames)).toMatchObject({
+      ok: false,
+      reason: 'EMPTY_REFERENCE',
+    });
+    expect(validateToolReference('not_a_real_tool', toolNames)).toMatchObject({
+      ok: false,
+      reason: 'UNKNOWN_TOOL',
+    });
+  });
+});
+
+describe('source reference integrity', () => {
+  test('collects a deterministic, non-empty reference list', () => {
+    expect(references.length).toBeGreaterThan(0);
+    expect(references).toEqual(
+      [...references].sort((left, right) =>
+        `${left.source}:${left.raw}`.localeCompare(
+          `${right.source}:${right.raw}`,
+        ),
+      ),
+    );
+  });
+
+  test('every collected reference resolves to a registered tool', () => {
+    const invalid = references
+      .map(({ source, raw }) => ({
+        source,
+        raw,
+        result: validateToolReference(raw, toolNames),
+      }))
+      .filter(({ result }) => !result.ok);
+    expect(invalid).toEqual([]);
+  });
+
+  test('no reference carries an embedded action in the tool field', () => {
+    expect(references.filter(({ raw }) => /action[:=]/.test(raw))).toEqual([]);
+    expect(
+      references.filter(({ raw }) => parseToolReference(raw).embeddedAction),
+    ).toEqual([]);
+  });
+
+  test('known notice codes map to a registered enabling tool', () => {
+    const missing = KNOWN_NOTICE_CODES.filter((code) => {
+      const tool = noticeEnablingTool(code);
+      return (
+        tool === undefined ||
+        !validateToolReference(tool, toolNames).ok ||
+        parseToolReference(tool).embeddedAction
+      );
+    });
+    expect(missing).toEqual([]);
+  });
+});

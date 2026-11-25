@@ -1,0 +1,9 @@
+# Stage 5 — Feed reserves and mortality
+
+**Design intent.** `lat.md/nutrient-herd-detail.md#Reserves and mortality`: `reserveCoverageDays` projects cover, `conditionDrift` ties reserves to condition, `dailyMortality` applies shortage mortality; `lat.md/livestock-systems.md#Nutrition and growth` documents `allocateSequentialShares` and tier helpers.
+
+**Exposed / reachable / functional.** `updateLivestock` (`livestock.ts:212-304`) consumes feed and water reserves, computes `feedSufficiency`/`waterSufficiency`, applies `shortfallMortalityRate` and starved health loss (−2.5/night), and updates `conditionScore` via `conditionDrift` with thermal stress. `dailyMortality` is called in the nightly mortality fold (`livestock-tick-helpers.ts:416-424`) with fractional debt settlement (`:437-455`), so small shortage rates are not rounded away. `reserveQualityReport` feeds `feedDaysRemaining`/`waterDaysRemaining` into the herd view (`observe-alerts.ts:1342-1381`), and `reserveAlerts(state)` fires on low cover (`:1211`).
+
+**Broken / missing.** Feed can be bought/restocked through priced input tools, but there is no drought-specific "cover days below threshold" alert naming `claim_disaster_aid`/`file_disaster_aid_documents`; the aid prerequisite chain is only revealed on failed claim. Terminal NAV values livestock at an unchanged `herd.valueCents` (`scoring.ts:392-395`; `updateLivestock` does not scale it at `livestock.ts:291-304`), so drought mortality reduces future product revenue but not the herd's book value at scoring. The documented `reserveCoverageDays` helper is used via `reserveQualityReport`, not at every call site — coverage is published, but no tool gates an action on it.
+
+**Fix.** Add a low-cover alert with `enablingTool: 'claim_disaster_aid'`; scale `herd.valueCents` with surviving head (or price condition) so mortality reaches NAV; document the single live coverage path.

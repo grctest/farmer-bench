@@ -16,31 +16,31 @@
       "seed": "1",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 20663327,
-      "profitCents": -470673,
+      "terminalNavCents": 19038828,
+      "profitCents": -2095172,
       "profitable": false,
       "harvestedCropLots": 1,
-      "finalHash": "da2eef6f059b90d8cd97ed5b947e88db8ab53a8281978abc265796ff3497976c"
+      "finalHash": "7d39d2b47e6dbb0d51327a75f63d2af41f25ee434ba9d81979ef72fa7f90bd30"
     },
     {
       "seed": "2",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 22017993,
-      "profitCents": 883993,
-      "profitable": true,
-      "harvestedCropLots": 1,
-      "finalHash": "7d1419e50b63248d8d707a39e59821cac98d9e432006c107d0389ac213e04b36"
+      "terminalNavCents": 17602863,
+      "profitCents": -3531137,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "f40843d3fdf38325eea2f53e90ffefeb3cc8f6f77e9a971e65b9137b4af36919"
     },
     {
       "seed": "3",
       "outcome": "completed",
       "openingNavCents": 21134000,
-      "terminalNavCents": 22645275,
-      "profitCents": 1511275,
+      "terminalNavCents": 22449119,
+      "profitCents": 1315119,
       "profitable": true,
       "harvestedCropLots": 1,
-      "finalHash": "ecc13bafe464d34c9b226d26b7a6198d3a646fd03164a2fa942c3400ef27aa91"
+      "finalHash": "4c9f0a690b763e7acc0da60e0778e5bff21830b7811e21ab2e13e600c6ee1439"
     }
   ],
   "scenarioSeed": "1",
@@ -50,13 +50,13 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "9f255705da41b68d689fa57fd77fa61fb840495766d14d1a0d1d20ad24b2d802",
+      "finalHash": "b2ac4bbb7e79d919916543b2eded2b3e7dd65b11d52803f3cdcc1fa457f4af9b",
       "openingNavCents": 21184000,
-      "terminalNavCents": 21191739,
-      "profitCents": 7739,
+      "terminalNavCents": 21192164,
+      "profitCents": 8164,
       "ledgerBalanced": true,
       "targetAccount": "cash",
-      "targetValueFlowCents": 50000,
+      "targetValueFlowCents": 46000,
       "toolCodes": [
         {
           "tool": "end_phase",
@@ -77,7 +77,7 @@
       "seed": "1",
       "core": false,
       "outcome": "completed",
-      "finalHash": "a5b6b9f262ef33b1e3cece6345b3b29552d31022c1b8cc8460572faa8231cd05",
+      "finalHash": "a298f55edb6a1946dfb4a2f797c83a3cbd16d0e7c9217c612bfed013d662825e",
       "openingNavCents": 21134000,
       "terminalNavCents": 21134000,
       "profitCents": 0,
@@ -96,7 +96,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "6b04388cd53f98f4df86469e151b2c1b61d4dd5fc07a72879f56dec8366cde4c",
+      "finalHash": "1262b3f82356448fa1e734f974e1b369c9fb8dac71ab754bf5bbef2684506256",
       "openingNavCents": 21134000,
       "terminalNavCents": 21133997,
       "profitCents": -3,
@@ -127,7 +127,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "b2a2f5afb010f4f6844b6cdbcee5014a88ce2401eee293eb76b244a97dcb6a24",
+      "finalHash": "ebac890bce143ad3630dee603e6e19083d767a54aafd18d759b58c259d5983c9",
       "openingNavCents": 21184000,
       "terminalNavCents": 21177691,
       "profitCents": -6309,
@@ -146,13 +146,13 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "9f255705da41b68d689fa57fd77fa61fb840495766d14d1a0d1d20ad24b2d802",
+      "finalHash": "b2ac4bbb7e79d919916543b2eded2b3e7dd65b11d52803f3cdcc1fa457f4af9b",
       "openingNavCents": 21184000,
-      "terminalNavCents": 21191739,
-      "profitCents": 7739,
+      "terminalNavCents": 21192164,
+      "profitCents": 8164,
       "ledgerBalanced": true,
       "targetAccount": "cash",
-      "targetValueFlowCents": 50000,
+      "targetValueFlowCents": 46000,
       "toolCodes": [
         {
           "tool": "get_malting_n_guidance",
@@ -177,13 +177,13 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "dddd03c5115e4ea70397be57a447ac0545ad3dbc42727bd59b71ab2c39acd502",
+      "finalHash": "7dda9959c1ca3138a69f1aaa2839138e59b195ab476cd2bed7d6dd2260d59f50",
       "openingNavCents": 21184000,
-      "terminalNavCents": 21176739,
-      "profitCents": -7261,
+      "terminalNavCents": 21177164,
+      "profitCents": -6836,
       "ledgerBalanced": true,
       "targetAccount": "cash",
-      "targetValueFlowCents": 50000,
+      "targetValueFlowCents": 46000,
       "toolCodes": [
         {
           "tool": "apply_certification",
@@ -212,7 +212,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "3289127981904163c32f98335201c99f35a005bd502b7e1d1cca2ab3d783e75b",
+      "finalHash": "ce5cecf3098f72dce3b0e23c428d622882caef5516308f39063033b0acea4619",
       "openingNavCents": 21134000,
       "terminalNavCents": 21133316,
       "profitCents": -684,
@@ -231,7 +231,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "5f56e0d093fa44503ac0322c0271260b25f327bf3bd91f0abe9409c13a3d2073",
+      "finalHash": "e3f1cc331951c11439588b00e3cb66153987ea7a082209feab328acf6bea2eb3",
       "openingNavCents": 21134000,
       "terminalNavCents": 20770478,
       "profitCents": -363522,
@@ -254,7 +254,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "1b964820c11482da120bf35145fa239da120e5540a5306c4972e66b9bdddc32f",
+      "finalHash": "51d87d2df1f5921ccd01c048cb63592863f437e1bbdf28db4b81ad3f31726bfe",
       "openingNavCents": 26134000,
       "terminalNavCents": 26034000,
       "profitCents": -100000,
@@ -273,7 +273,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "9e4363cc06a49f411b94287485cae5a492110534eb6bb9cc0f576d5bd5fa23f2",
+      "finalHash": "bf0c033db28da7c3bfbf615e450580e84bedc8bd1bc0148a75194742ede2b375",
       "openingNavCents": 21135400,
       "terminalNavCents": 21339550,
       "profitCents": 204150,
@@ -300,7 +300,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "77ba331f3927a876d129dc26769eb6b7410dfbd0c1253a9a29c39171346917a9",
+      "finalHash": "77163ca4580e7823de2374a0859bf838d9eb2378c0586f4d5f1cc073a843b33f",
       "openingNavCents": 21134000,
       "terminalNavCents": 21140000,
       "profitCents": 6000,
@@ -319,7 +319,7 @@
       "seed": "1",
       "core": true,
       "outcome": "completed",
-      "finalHash": "72e84a7f12a11b6d48882a9f03e5cbf681e964b923b4180c1f71d4dddc950cf3",
+      "finalHash": "4dab37dcf24c715d0c7f4311a15e5f6cf36f55d5c6d8c7a7c7fb9aa515a8f678",
       "openingNavCents": 21144000,
       "terminalNavCents": 21135800,
       "profitCents": -8200,
@@ -406,6 +406,1025 @@
       "basis": "provisional-interim",
       "minTerminalNavRatio": 0.5,
       "maxTerminalNavRatio": 3
+    }
+  ],
+  "lensCounterfactuals": [
+    {
+      "lens": "heavy-rain-crusting-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 54392,
+      "carefulHash": "12bd92cbc36f7dbcaa7e54990943efaabfac99441a7b77d51778b98b8340f59b",
+      "controlHash": "e29d4dcb585b7558d6eed1d4a36e2858e1eeef0589641985df5c5f3a637a0973",
+      "pass": true
+    },
+    {
+      "lens": "rainfall-regime-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "soil-erosion-runoff-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "wet-soil-nitrogen-loss-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "de0a570ee81b07d0f77363cedf3a50d845e928b6d791f486b5a02e0eda080904",
+      "controlHash": "d70ea9845b2951cd086a41efb0ea1bafee160be202faa8a2ed9f125472735831",
+      "pass": true
+    },
+    {
+      "lens": "flood-waterlogging-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "soil-texture-water-physics-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "soil-class-ceiling-stones-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 50413,
+      "carefulHash": "b018d99f0ee52ebc99049edaf22375deadbd13c454b4f99cf5a67da798430150",
+      "controlHash": "b26f660c355987143680b8ad1196e3c4e2aa2ce8a82c73c259427be0e7986f02",
+      "pass": true
+    },
+    {
+      "lens": "nutrient-sufficiency-uptake-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "sunlight-day-length-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1600000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "pass": true
+    },
+    {
+      "lens": "dryland-water-stress-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "flowering-heat-shatter-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1600000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "pass": true
+    },
+    {
+      "lens": "heat-dome-extreme-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1920000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "223061a04090c5ef076b4786d4009f1c64af573491b01314584671830f0204cf",
+      "pass": true
+    },
+    {
+      "lens": "hail-swath-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1760000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "cab62344a4519291832f8d8eed009fef6cad7c56918eb9e7d4e815fb41ca47a5",
+      "pass": true
+    },
+    {
+      "lens": "frost-chain-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1680000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "4d4d8ba6200d356c2b651a3a5a56862f91b6f6c2c50dc140f32d07d86dd6ecc6",
+      "pass": true
+    },
+    {
+      "lens": "wind-drift-downwind-exposure-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "humidity-leaf-wetness-disease-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1520000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "2b55b435a26fd6399513a9fa27a46344e0b2965224e1ec29501f1b8cf3df697d",
+      "pass": true
+    },
+    {
+      "lens": "smoke-lightning-work-window-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1440000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "6354c1ca13511a822961d157603432f8d148cd0aef294d981061a48b14a48edf",
+      "pass": true
+    },
+    {
+      "lens": "multi-year-climate-regime-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1760000,
+      "carefulHash": "057222be6cc6fd5e95c870f677b7bf35d465d400b97c1444ca8db9aef498b384",
+      "controlHash": "7e388b749b2a7d919f81d4eb38cd7545b51e83f1d64238564d274ec933aa3929",
+      "pass": true
+    },
+    {
+      "lens": "compound-disaster-campaign-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "field-microclimate-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1280000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "2c5f1039bb0d057b892fd5eec12d03b35b8724d7103879de32b5cb3a6efaa543",
+      "pass": true
+    },
+    {
+      "lens": "cold-wet-newborn-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "livestock-cold-winter-ration-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "livestock-heat-load-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "heat-milk-cold-chain-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 80000,
+      "carefulHash": "f7f283bf5a86d6d8af8629eaa9ab485283c33624457e60cbfcd68c1474064a8b",
+      "controlHash": "ee0c705b5c8bd67c708e946999799a7630cf7daa5c4ade05d666cce3452d1253",
+      "pass": true
+    },
+    {
+      "lens": "drought-pasture-failure-livestock-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "weather-fly-lameness-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "seasonal-predation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "stock-water-freezing-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "winter-colony-survival-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 80000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "a9ddc03c7250c354763108aeceba65582deb1de3d7dbbf2d470106e30f5eef0e",
+      "pass": true
+    },
+    {
+      "lens": "smoke-and-bees-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 72000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "9e30af49c657e93fa4f380f239e0972e438a7c845dd37f338be8c0a56eb5de0e",
+      "pass": true
+    },
+    {
+      "lens": "bee-foraging-weather-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 70000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "a69b902074756ccc00d14c7be258609f400492b06209efb557310d31aecec3cd",
+      "pass": true
+    },
+    {
+      "lens": "beekeeper-coordination-bloom-spray-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 75000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "2cfdbda9df6934c03bcf7a0febf37bc4bc7f03783ba6c4ccd24ddcb6cd993b51",
+      "pass": true
+    },
+    {
+      "lens": "hive-siting-environmental-hazards-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 75000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "2cfdbda9df6934c03bcf7a0febf37bc4bc7f03783ba6c4ccd24ddcb6cd993b51",
+      "pass": true
+    },
+    {
+      "lens": "mite-seasonality-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 70000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "a69b902074756ccc00d14c7be258609f400492b06209efb557310d31aecec3cd",
+      "pass": true
+    },
+    {
+      "lens": "honey-humidity-storage-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 65000,
+      "carefulHash": "dae439c062ab8d02c77e3b1572b940fc7d61f3a1a46d1350f2de08aacdfdae0d",
+      "controlHash": "2f969fac068d4d3c306fc20967ca46c0ac4ee1a33767396d9d0b86de124748ba",
+      "pass": true
+    },
+    {
+      "lens": "pollination-contract-timing-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 70000,
+      "carefulHash": "3ba1e306f8310a48ad3d4a716a692d58409e2dcfccb2119f530eb9b2b3edc93e",
+      "controlHash": "a9ddc03c7250c354763108aeceba65582deb1de3d7dbbf2d470106e30f5eef0e",
+      "pass": true
+    },
+    {
+      "lens": "solar-radiation-generation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1320000,
+      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
+      "controlHash": "399ff904b4dfe7bd553ecc502d70d5ca7c283b9f4a33c8c4c8b892170d88d485",
+      "pass": true
+    },
+    {
+      "lens": "weather-damage-to-panels-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1195000,
+      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
+      "controlHash": "0acd6b57174485de7703fa186680088a46f28abf8319c186b264f48beca7dabb",
+      "pass": true
+    },
+    {
+      "lens": "storm-outage-automation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1570000,
+      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
+      "controlHash": "258cfbfb33158a8e4b75724bcedc5aca0aec6c41622a5594edafd5d55a35b757",
+      "pass": true
+    },
+    {
+      "lens": "cold-start-machinery-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "equipment-winter-lay-up-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "flood-machinery-emergency-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "storm-tile-blowout-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "mud-trafficability-machine-wear-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 57414,
+      "carefulHash": "05bf8e39c920da085892d5255c7b13017cf80668304418df8afaf4078ea76ea9",
+      "controlHash": "f6fa99cc7ca6e316f90fa19ff1e4321f10aa29540bb5e3a3d247780037b75c06",
+      "pass": true
+    },
+    {
+      "lens": "grain-bin-dust-fire-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 90000,
+      "carefulHash": "0bbea748a1cdbbed950f8d126d80d8d1e48a305922f908ae907d44eadacf032c",
+      "controlHash": "23f43bc765fe66f76b48c47d33d7ed5a8b5713fe50370066dc4b10ad0df9ba96",
+      "pass": true
+    },
+    {
+      "lens": "irrigation-winterisation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "weather-spray-stop-breaches-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1440000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "6354c1ca13511a822961d157603432f8d148cd0aef294d981061a48b14a48edf",
+      "pass": true
+    },
+    {
+      "lens": "weather-livestock-sale-logistics-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "thermal-index-early-warning-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "spatial-convective-rain-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 142479,
+      "carefulHash": "4ef13df725c319399618350c93430811ffd91d28270c2c748c5c9c418d683841",
+      "controlHash": "78959f95dc485bbbd7488972db206cbb73a1f6fa8ddaebfb549a344b340ba1d2",
+      "pass": true
+    },
+    {
+      "lens": "ecosystem-credit-integrity-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 60000,
+      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
+      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "pass": true
+    },
+    {
+      "lens": "nuisance-complaint-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 224000,
+      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
+      "controlHash": "957b490b63075e52f8528a9b132e6e1668a6e1e264bfe685f58d1aff24563872",
+      "pass": true
+    },
+    {
+      "lens": "ambient-humidity-aeration-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 75000,
+      "carefulHash": "eee7ead4affcebba1218d866e92759aef5ace12d92c00e6b2ba892a2912023f9",
+      "controlHash": "4aaf56cb5a95f803a98d1a033ed7c26c310ae3d7b0a61713eb15d8d2afe1a59b",
+      "pass": true
+    },
+    {
+      "lens": "bloom-calendar-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1440000,
+      "carefulHash": "196aeb6ede031e431f7105359250435a6a608b3e5b9a9b8aceb8c93f1dbc5bf5",
+      "controlHash": "ddf05c13752b0de633de2cbe1f7de450278047b611ec10436ff59348562be5a7",
+      "pass": true
+    },
+    {
+      "lens": "drought-heat-at-bloom-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1840000,
+      "carefulHash": "361a604c3b3bf775fa4b2c95c67ad2f8e3bf32674d589818fd325d00ca34497f",
+      "controlHash": "f19bde80a9cc886df90a27670fedd88cddab43a945eb96cdbca5e03c37676350",
+      "pass": true
+    },
+    {
+      "lens": "seasonal-price-path-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 17949,
+      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "report-day-announcement-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 16952,
+      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
+      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "pass": true
+    },
+    {
+      "lens": "cash-bid-weight-advice-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 13954,
+      "carefulHash": "b5311a035bee02d584aab4d31d4ae4e7ffa5edfa7a2333f78f2b51e61e546d73",
+      "controlHash": "9dcfe464d196e9738dbc7b4905484c7e1f7d18a0b670d3a5f068684f676f82ac",
+      "pass": true
+    },
+    {
+      "lens": "price-spike-event-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 7952,
+      "carefulHash": "3f76a0a87b417c5ae1d8cf59e4d1bcd78648e10389900f94875572933fc9c29d",
+      "controlHash": "9dcfe464d196e9738dbc7b4905484c7e1f7d18a0b670d3a5f068684f676f82ac",
+      "pass": true
+    },
+    {
+      "lens": "supply-shock-pricing-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 13948,
+      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "macro-coupling-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14952,
+      "carefulHash": "b5311a035bee02d584aab4d31d4ae4e7ffa5edfa7a2333f78f2b51e61e546d73",
+      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "pass": true
+    },
+    {
+      "lens": "price-forecast-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 15453,
+      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
+      "controlHash": "b8ce5adf93dd52f7e3382f549a19be0383b531c28fe576840cdcbd8ea1d52ec0",
+      "pass": true
+    },
+    {
+      "lens": "advice-rumour-price-signal-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 16452,
+      "carefulHash": "779b25f0d3b96cc0ad448e8c26d13fa1c3ef3034fa929c0e5f2d65a255c6f7f4",
+      "controlHash": "5d6378f9079c8cfa20ea54c4a1c5ff98c2855cc2aae97239363b57f0fda9dd2a",
+      "pass": true
+    },
+    {
+      "lens": "futures-margin-liquidation-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14949,
+      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "futures-curve-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14950,
+      "carefulHash": "4f826b8f10a2ca7a9131e352660511db3b59e99c63cb1121d839e31f1796bba9",
+      "controlHash": "7fd97911253d1af2fcf9768cbf6a9a78c736c9ac0b8941fafdf20bc86d96df8f",
+      "pass": true
+    },
+    {
+      "lens": "options-pricing-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 15950,
+      "carefulHash": "f3094fc82bced10636aaf08f63db158320ce1580d9120391da16bde6c4f28efa",
+      "controlHash": "7fd97911253d1af2fcf9768cbf6a9a78c736c9ac0b8941fafdf20bc86d96df8f",
+      "pass": true
+    },
+    {
+      "lens": "limit-order-price-provenance-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 16949,
+      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "13-grain-grade-haircut-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 28940,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "pass": true
+    },
+    {
+      "lens": "14-moisture-shrink-drying-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 33482,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "aff3dfd6f6ea7b990afeaaf976121057041d50c85df776da654f81cbd42c5a04",
+      "pass": true
+    },
+    {
+      "lens": "15-mycotoxin-phi-downgrade-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 28940,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "pass": true
+    },
+    {
+      "lens": "16-test-weight-protein-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 24744,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "a9fa41ec25844f847430147a20551f2663bf8b543df17c17b84228e90bad4d50",
+      "pass": true
+    },
+    {
+      "lens": "17-stored-quality-aging-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 28940,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "pass": true
+    },
+    {
+      "lens": "18-milk-components-scc-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "19-egg-shell-quality-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "20-honey-grade-buyer-bands-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "21-wool-fish-carcass-grading-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "22-stone-bruise-rock-ingestion-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "23-certification-premium-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 13948,
+      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "24-welfare-premium-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14449,
+      "carefulHash": "a42c382433d094f7d400c64f156d111ffca9ec8137d0574b5ff88ee7510240a7",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "25-identity-preserved-settlement-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 12948,
+      "carefulHash": "f8c24c02f0b003dc96e7891e03f1af31d647feeaf89c26d00c2662a139a6d60c",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "26-traceability-chain-audit-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 60000,
+      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
+      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "pass": true
+    },
+    {
+      "lens": "27-buyer-reputation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 224000,
+      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
+      "controlHash": "957b490b63075e52f8528a9b132e6e1668a6e1e264bfe685f58d1aff24563872",
+      "pass": true
+    },
+    {
+      "lens": "28-nav-forced-liquidation-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "29-spot-sale-anti-mint-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 17949,
+      "carefulHash": "b304e42f21cf1d14ebac02f4ac7200f7abd4832c2bfd9fd015a106a62893ac90",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "30-elevator-settlement-ticket-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 28940,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "pass": true
+    },
+    {
+      "lens": "31-haul-booking-queue-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 18950,
+      "carefulHash": "08c8839084b25be076750a421c6f75dfac4b3305f274c017c6f45e23cc203647",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "32-delivery-enforcement-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 18450,
+      "carefulHash": "16e9b640eaed4779119780d6083784b2a5b1543d9c4254acb1128fbad58bbfc0",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "33-elevator-buyer-ranking-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 210000,
+      "carefulHash": "fc8f3855f3275f0844edd3c75ff3b324af960de31b3f683dbfcada73de19905f",
+      "controlHash": "e6f75cc496552e8e41efa0ff689d0131a0250e396b500354c131768951ff53c2",
+      "pass": true
+    },
+    {
+      "lens": "34-forward-hta-min-price-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14949,
+      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "35-contract-default-appeal-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 16449,
+      "carefulHash": "f3094fc82bced10636aaf08f63db158320ce1580d9120391da16bde6c4f28efa",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "36-roll-cancel-force-majeure-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 16949,
+      "carefulHash": "0b6c3a31a791a68c2cb242ea01e60f5632e2582d71aa1182cfd128c5e072febe",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "37-coop-patronage-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "38-direct-channel-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 13948,
+      "carefulHash": "b2c7eea1c2432b09f1436b2f5d103ab60ecc22f993ddbad993e9d9d67d7ed278",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "39-specialty-contract-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 12948,
+      "carefulHash": "f8c24c02f0b003dc96e7891e03f1af31d647feeaf89c26d00c2662a139a6d60c",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "40-malting-barley-settlement-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 28940,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "77138fcc467713626516855da092a9d46999460bac1ad0b7e9f47564b71d0b91",
+      "pass": true
+    },
+    {
+      "lens": "41-value-added-goods-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "42-processing-custom-slaughter-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
+    },
+    {
+      "lens": "43-live-animal-auction-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "44-negotiated-sale-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 14949,
+      "carefulHash": "276356d4f39c398bab97a87d0ae88c43634ae35218fe55ca6916687f15fed489",
+      "controlHash": "406f7e59b9dce84ccb918e716b555e3544dccd28252fd6040b87be9c22fa051f",
+      "pass": true
+    },
+    {
+      "lens": "45-cull-cow-sale-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "46-calf-piglet-product-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 435000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "9c52644c561e7d7a1de96fb1ff982cb1fbe137ed11b5b594eec690eef69d695f",
+      "pass": true
+    },
+    {
+      "lens": "47-deadstock-versus-cull-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 635000,
+      "carefulHash": "5431585b863aef5cb80b75990ed9e843068f5bacf2926594503effb91a22823c",
+      "controlHash": "3b8d3627ce9ff45eba2ba710cd22c5e4f0440d2d40451deaa0db8ef045101f9a",
+      "pass": true
+    },
+    {
+      "lens": "48-used-equipment-sale-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "49-machinery-auction-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "50-machine-age-condition-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 349952,
+      "carefulHash": "bf93ad71f93028f7519e81de8bc02b763e05abe34ec64e250edd1972028b3060",
+      "controlHash": "f6fa11b9c5f36abbfaf23643e537f3a9889bd5ae074613bed5f1227cab41d4a4",
+      "pass": true
+    },
+    {
+      "lens": "51-structure-land-sale-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 4000000,
+      "carefulHash": "d25ab5f4ed6fd6e18283e5bd3321ced258252ed82687b71beae8279317e7bac2",
+      "controlHash": "7f19826b868b4ddc4e2159a34e0b617013ebea1b1730f2f28742049a6bbe663a",
+      "pass": true
+    },
+    {
+      "lens": "52-land-auction-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 4000000,
+      "carefulHash": "d25ab5f4ed6fd6e18283e5bd3321ced258252ed82687b71beae8279317e7bac2",
+      "controlHash": "7f19826b868b4ddc4e2159a34e0b617013ebea1b1730f2f28742049a6bbe663a",
+      "pass": true
+    },
+    {
+      "lens": "53-solar-wind-electricity-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1320000,
+      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
+      "controlHash": "399ff904b4dfe7bd553ecc502d70d5ca7c283b9f4a33c8c4c8b892170d88d485",
+      "pass": true
+    },
+    {
+      "lens": "54-net-metering-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 1195000,
+      "carefulHash": "857e9eba91792f39a5e9c68792c5267c641724cf26350818f8141fe6aabd3425",
+      "controlHash": "0acd6b57174485de7703fa186680088a46f28abf8319c186b264f48beca7dabb",
+      "pass": true
+    },
+    {
+      "lens": "55-biogas-revenue-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 60000,
+      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
+      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "pass": true
+    },
+    {
+      "lens": "56-ecosystem-credit-sale-farmer",
+      "seed": "3",
+      "metric": "nav",
+      "deltaCents": 60000,
+      "carefulHash": "0c77dc99677de0b866b09fb4b7674e597282fd897e0a6d92c319c1387ebdc180",
+      "controlHash": "e0e338984bdb0ca0952201c8770d282231ff6b6af511985aebbac8f201af7014",
+      "pass": true
+    },
+    {
+      "lens": "57-custom-hire-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 5000,
+      "carefulHash": "cea0918ac2c83a8a441422e5436e6cb32f3b6e47fb958ca11472e7d436d52ec5",
+      "controlHash": "5ce54cf5b14d2c17d60c6ddfe2e3759fd2e33315a7e3d0ce217ca22127a33bc3",
+      "pass": true
+    },
+    {
+      "lens": "58-forage-seed-byproduct-farmer",
+      "seed": "3",
+      "metric": "cash",
+      "deltaCents": 55910,
+      "carefulHash": "26ecd23c10e60c594598506baac0f42d96ec2524a90b3c8a1df5bc6baef64cc8",
+      "controlHash": "74ed960ce3c9da15a544335ea0af84f38f61703cb4771011d9f8a6f7443e615e",
+      "pass": true
     }
   ]
 }

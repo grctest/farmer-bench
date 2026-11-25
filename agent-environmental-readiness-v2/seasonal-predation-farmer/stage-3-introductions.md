@@ -1,0 +1,9 @@
+# Stage 3 — Introductions
+
+**Design intent.** `lat.md/events-markets.md#Events` says events are rolled/staged/revealed and scored; `lat.md/livestock-systems.md#Predation and barn hygiene` maps disposal to a single disease-introduction multiplier.
+
+**Exposed / reachable / functional.** `createLivestockSystem` calls `isEventActive` for `wildlife` and `fox_raid` (`livestock.ts:333-342`) and `livestock_disease` (`:343-348`), threading them into the tick context (`livestock-tick.ts:130-134, 504`). The legacy fox-raid channel applies head loss in `advanceHerdForTick` when `herd.housing === 'range'` (guarded by `foxProtected`), and wildlife shifts disease pressure. `predationIntroductionMultiplier` (`predation.ts:562-575`) converts bedding/pest/disposal into a multiplier that is applied to `introductionMultiplier` in `advanceHerdDisease` (`livestock-tick.ts:694`). The disposal table is now correctly oriented: `render` has `predationFactor 0.85`, `diseaseFactor 0.75`, `compost` and `bury` following (`predation.ts:113+`), so choosing rendering measurably reduces both channels.
+
+**Broken / missing (critical reachability).** The `buy_livestock` handler reads `housing` to set `herd.housing = 'range'` (`tools/livestock/registry-livestock-sales.ts:1062-1074`), but `housing` appears nowhere in `input-schema-fallbacks.ts` and `fallbackArgKeysFor('buy_livestock')` does not include it. With `additionalProperties: false` on generated schemas (`tools/registry.ts:247`), a native tool caller **cannot express the range choice**, so the fox-raid head-loss gate remains unreachable from the public surface. No other tool writes `herd.housing`. This is the main residual form of the prior "range housing unreachable" finding.
+
+**Fix.** Add `housing`/`housing_kind` to `COMMON_TOOL_ARG_KEYS` or a hand-written `buy_livestock` schema (values `confined|range`), and mirror it in the herd observation view.

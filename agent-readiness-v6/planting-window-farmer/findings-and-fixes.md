@@ -1,0 +1,14 @@
+# Findings and fixes
+
+Current-source findings for Planting-window (calendar-timing) farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+
+Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+
+| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
+|---|---|---|---|---|---|---|---|---|
+| V28-01 | High | 2 Window planning / 5 Coverage | finalPlantingCoverage returns 'covered' immediately when override===true, with no price or eligibility check; createPlantingWorkOrder copies caller input finalPlantingOverride into effectData, and completion uses it to skip the FINAL_PLANTING_VOID_FACTOR late-planting penalty and restore insurance coverage for free. | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage; src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder; src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion; src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | Require a priced, state-backed condition in finalPlantingCoverage (e.g., a paid late-planting endorsement or an active frost-protection record) before returning 'covered'; reject an override that has no endorsement and keep the void factor otherwise. | Buy the published late-planting endorsement, pass the override and confirm coverage is restored with a matching cash posting. | Plant after the final date with an override but no endorsement and confirm coverage is void and the yield factor applies. | A9 (pending) |
+| V28-02 | Low | 1/4 Damage and replant | get_replant_advice prefers caller input plantingDay over the stand's persisted plantingDay when computing replantTriggered and season feasibility, so advisory output can be made to describe a different calendar than the live stand. | `src/farmbench/tools/registry/observability.ts#get_replant_advice; src/farmbench/engine/timing-curves.ts#replantTriggered` | Use stand.plantingDay as the authoritative value and return caller-supplied plantingDay only as an explicitly labelled 'whatIf' field; never feed it into replantTriggered or replantFeasible. | Query advice with no plantingDay and confirm trigger/feasibility match the persisted stand. | Query with a contradictory plantingDay and confirm the trigger is unchanged and the value is labelled hypothetical. | A6 (pending) |
+
+## Notes
+
+Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.

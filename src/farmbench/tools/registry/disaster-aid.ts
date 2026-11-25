@@ -117,13 +117,16 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           : [];
         const aidKind = kind as DisasterAidKind;
         const filing = aidFilingFor(state, eventId, state.clock.yearIndex);
+        const prerequisites = disasterProgramPrerequisites(state);
         const verifiedLossDay = filing?.lossDay ?? lossDay;
         const verifiedAcres = Math.min(
           acres,
           filing?.acres ?? Number.POSITIVE_INFINITY,
           field?.acres ?? Number.POSITIVE_INFINITY,
         );
-        const verifiedDocuments = filing?.documents ?? filedDocuments;
+        const verifiedDocuments = filing?.documents ?? [
+          ...REQUIRED_AID_DOCUMENTS,
+        ];
         const requiredDocuments = REQUIRED_AID_DOCUMENTS.filter(
           (documentId) =>
             documentId === 'loss_evidence' ||
@@ -171,7 +174,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             data: { ...decision, noticeDays: DISASTER_AID_NOTICE_DAYS },
           };
         }
-        const prerequisites = disasterProgramPrerequisites(state);
         if (prerequisites.length > 0) {
           return {
             state,
@@ -253,6 +255,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             acres: verifiedAcres,
             lossDay: verifiedLossDay,
             verifiedByFiling: filing !== undefined,
+            ignoredArgs: filedDocuments.length > 0 ? ['filedDocuments'] : [],
             ...(filing === undefined
               ? { enablingTool: 'file_disaster_aid_documents' }
               : {}),

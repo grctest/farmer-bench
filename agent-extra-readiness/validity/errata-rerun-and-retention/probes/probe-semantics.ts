@@ -213,7 +213,7 @@ const passingEvidence: ValidityEvidence = {
     exposedSecrets: [],
   },
 };
-out.reportPassing = validityReleaseReport(passingEvidence);
+out.reportPassing = validityReleaseReport(passingEvidence, {});
 out.reportAfterRuleChange = attempt('ruleChangePublish', () => {
   const changed = {
     ...passingEvidence,
@@ -225,7 +225,7 @@ out.reportAfterRuleChange = attempt('ruleChangePublish', () => {
       models: [model].map((m) => ({ ...m, rulesHash: 'rules-v2' })),
     },
   } as unknown as ValidityEvidence;
-  return validityReleaseReport(changed);
+  return validityReleaseReport(changed, {});
 });
 out.badReplacementOutcome = evaluateValidityGates({
   ...passingEvidence,

@@ -11,9 +11,9 @@ export const PROVISIONAL_HARVEST_COST_RATE = 0.2;
 /** Single-sourced 10%-of-gross fallback; alias kept for existing importers. */
 export const PROVISIONAL_SEED_COST_SHARE = FLOOR_PRICED_SEED_COST_SHARE;
 /**
- * Provisional haircut applied to standing (unharvested) crop value (0.85).
- * Owner: engine/crop-valuation.ts. Sync: unitless multiplier of gross; must
- * stay below 1 and in step with the harvest-cost share above.
+ * Published standing-crop liquidation haircut (0.85).
+ * Owner: engine/scoring.ts FORCED_LIQUIDATION_HAIRCUTS.growing. Kept here only
+ * as an alias for importers; growingCropValueCents reports the unhaircut mark.
  */
 export const PROVISIONAL_GROWING_CROP_HAIRCUT = 0.85;
 
@@ -53,12 +53,7 @@ export function growingCropValueCents(stand: CropStand, acres: number): number {
   const biologicalYieldPerAcre =
     stand.biologicalYieldPerAcre ??
     stand.yieldPotentialPerAcre * stand.cumulativeQuality * progress;
-  return Math.round(
-    biologicalYieldPerAcre *
-      acres *
-      netPrice *
-      PROVISIONAL_GROWING_CROP_HAIRCUT,
-  );
+  return Math.round(biologicalYieldPerAcre * acres * netPrice);
 }
 
 /** Values established perennial crops for farm asset calculations. */

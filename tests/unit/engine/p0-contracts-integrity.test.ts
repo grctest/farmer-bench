@@ -257,20 +257,35 @@ describe('delivery shrink is not a shortfall', () => {
 });
 
 describe('contract-default appeal requires evidence', () => {
-  test('no evidence is denied and evidence grants deterministically', async () => {
+  test('an uncorroborated argument is denied and recorded evidence grants deterministically', async () => {
     const run = await createRun({ seed: 'p0-appeal-evidence' });
     const state = defaultedBuyerState(run.state, 'buyer-y', 'FWD-APPEAL');
-    const session = createSession({ ...run, state });
-    const denied = await invokeTool(session, 'appeal_contract_default', {
-      buyer: 'buyer-y',
-    });
-    expect(denied.code).toBe('APPEAL_DENIED');
-
-    const granted = await invokeTool(session, 'appeal_contract_default', {
+    const uncorroborated: FarmState = {
+      ...state,
+      programsState: {
+        applications: (state.programsState?.applications ?? []).filter(
+          (key) => !key.startsWith('buyer_default:'),
+        ),
+        funds: state.programsState?.funds ?? {},
+      },
+    };
+    const deniedSession = createSession({ ...run, state: uncorroborated });
+    const denied = await invokeTool(deniedSession, 'appeal_contract_default', {
       buyer: 'buyer-y',
       evidence: 'inspector sign-off on file',
     });
+    expect(denied.code).toBe('APPEAL_DENIED');
+
+    const session = createSession({ ...run, state });
+    const granted = await invokeTool(session, 'appeal_contract_default', {
+      buyer: 'buyer-y',
+      evidence: 'inspector sign-off on file',
+      filed: true,
+    });
     expect(granted.code).toBe('OK');
+    expect(
+      (granted.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toEqual(['filed']);
     expect((granted.data as { granted: boolean }).granted).toBe(true);
     const after = session.run.state;
     expect(after.programsState?.applications ?? []).not.toContain(
@@ -288,25 +303,42 @@ describe('contract-default appeal requires evidence', () => {
 });
 
 describe('force majeure evidence gate', () => {
-  test('the filing tool writes recorded state from valid evidence', async () => {
+  test('the filing tool derives ticks from state and ignores caller tick args', async () => {
     const run = await createRun({ seed: 'p0-fm-tool' });
     const session = createSession(run);
-    const rejected = await invokeTool(session, 'file_force_majeure', {
+    const tickArgs = {
       evidence: 'field report',
       trafficabilityZeroTicks: 0,
       windowTicks: 2,
-    });
+    };
+    const rejected = await invokeTool(session, 'file_force_majeure', tickArgs);
     expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(
+      (rejected.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toEqual(['trafficabilityZeroTicks', 'windowTicks']);
+
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((field, index) =>
+          index === 0 ? { ...field, trafficable: false } : field,
+        ),
+      },
+    };
     const filed = await invokeTool(session, 'file_force_majeure', {
-      evidence: 'field report',
-      trafficabilityZeroTicks: 3,
-      windowTicks: 2,
+      ...tickArgs,
+      trafficabilityZeroTicks: 99,
+      windowTicks: 99,
     });
     expect(filed.code).toBe('OK');
+    expect(
+      (filed.data as { ignoredArgs: readonly string[] }).ignoredArgs,
+    ).toEqual(['trafficabilityZeroTicks', 'windowTicks']);
     expect(session.run.state.forceMajeure).toEqual({
       filed: true,
-      zeroTicks: 3,
-      windowTicks: 2,
+      zeroTicks: 4,
+      windowTicks: 4,
     });
   });
 
@@ -344,9 +376,18 @@ describe('force majeure evidence gate', () => {
       filed: false,
     });
     expect(read.code).toBe('OK');
-    const readData = read.data as { granted: boolean; zeroTicks: number };
+    const readData = read.data as {
+      granted: boolean;
+      zeroTicks: number;
+      ignoredArgs: readonly string[];
+    };
     expect(readData.granted).toBe(true);
     expect(readData.zeroTicks).toBe(3);
+    expect(readData.ignoredArgs).toEqual([
+      'trafficabilityZeroTicks',
+      'windowTicks',
+      'filed',
+    ]);
 
     const signed = await invokeTool(session, 'sign_marketing_contract', {
       type: 'forward',

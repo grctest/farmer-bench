@@ -746,7 +746,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const seed = context?.seed ?? 'farmbench';
         const weather = dailyWeather(seed, state.clock.day);
-        const windDirectionDeg = numberArg(input, 'windDirectionDeg', 225);
+        const windDirectionDeg = numberArg(
+          input,
+          'windDirectionDeg',
+          weather.windDirectionDeg,
+        );
         const windMs = numberArg(input, 'windMs', weather.windMs);
         return {
           state,

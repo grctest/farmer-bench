@@ -128,6 +128,22 @@
       }
     },
     {
+      "id": "piglet",
+      "name": "Piglet",
+      "category": "livestock",
+      "base_price": {
+        "amount_cents": 5000,
+        "unit": "head"
+      },
+      "price_index": null,
+      "supplier_id": "breeding_stock",
+      "notes": "Provisional weaned piglet; young-stock sale counterpart to beef-calf.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
       "id": "cull-cow",
       "name": "Cull cow",
       "category": "livestock",

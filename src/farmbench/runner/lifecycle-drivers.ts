@@ -13,8 +13,11 @@ import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
 import { difficultyRunConfig } from './difficulty.ts';
 import { createSession, invokeTool } from './dispatcher.ts';
 import {
+  type CounterfactualArm,
   type EnvironmentalArm,
   environmentalDriverState,
+  lensArmState,
+  lensCounterfactualSpec,
 } from './lifecycle-drivers-environmental.ts';
 import type { ObservabilityLevel } from './observability.ts';
 import { advanceDriverDay } from './phase-controller.ts';
@@ -24,6 +27,7 @@ import {
   mergeRunProvenance,
   type RunProvenance,
 } from './run-provenance.ts';
+
 import {
   invokeDirectTool,
   runScriptedFarmYears,
@@ -34,6 +38,10 @@ import {
 import { median } from './stats.ts';
 
 export {
+  COUNTERFACTUAL_LENS_IDS,
+  COUNTERFACTUAL_LENSES,
+  type CounterfactualArm,
+  type CounterfactualFamily,
   ENVIRONMENTAL_LENSES,
   type EnvironmentalArm,
   type EnvironmentalLens,
@@ -41,6 +49,10 @@ export {
   environmentalDriverState,
   environmentalLensCounterfactual,
   evaluateEnvironmentalLenses,
+  type LensCounterfactualSpec,
+  type LensCounterfactualStep,
+  lensArmState,
+  lensCounterfactualSpec,
 } from './lifecycle-drivers-environmental.ts';
 
 // @lat: [[runner-scripts#Scripted runs and runners#Lifecycle drivers]]
@@ -241,8 +253,13 @@ export interface DriverResult {
   readonly ticks: number;
   readonly finalHash: string;
   readonly navCents: number;
+  readonly cashCents?: number;
   readonly openingNavCents?: number;
   readonly outcome: string;
+  readonly lensToolCodes?: readonly {
+    readonly tool: string;
+    readonly code: string;
+  }[];
   readonly choresOk: number;
   readonly choresRejected: number;
   /** Explicit provenance for mixed reporting; omitted for the untouched default. */
@@ -260,11 +277,7 @@ export interface DriverBand {
   readonly basis: 'provisional-interim';
 }
 
-/**
- * Provisional terminal-NAV bands as multiples of opening NAV. These are
- * interim guardrails, not published calibration: a driver passes when its
- * terminal NAV lands inside the ratio window.
- */
+/** Provisional terminal-NAV bands as multiples of opening NAV. */
 export const DRIVER_BANDS: readonly DriverBand[] = [
   {
     driverId: 'noop_loop',
@@ -602,11 +615,7 @@ export function evaluateDriverBands(
   };
 }
 
-/**
- * Renders a driver band evaluation as a human-readable balance-harness
- * report (M9-08). Every check cites its evidence string so the report
- * checks against the underlying sweep without re-running it.
- */
+/** Renders a driver band evaluation as a human-readable balance-harness report. */
 export function formatDriverBandEvaluation(
   evaluation: DriverBandEvaluation,
 ): string {
@@ -734,6 +743,8 @@ export interface LifecycleDriverOptions {
   readonly perturbation?: PerturbationProfileId;
   /** Alias for perturbation used by persisted run-config vocabulary. */
   readonly perturbationProfile?: PerturbationProfileId;
+  /** Audit-lens id selecting the counterfactual arm transform and steps. */
+  readonly lens?: string;
 }
 
 /**
@@ -787,6 +798,9 @@ export async function runLifecycleDriver(
     }
     case 'environmental_steward':
     case 'environmental_neglect': {
+      if (options.lens !== undefined) {
+        return runPhaseLoop(driverId, seed, days, [], options);
+      }
       const years = Math.max(1, Math.ceil(days / 365));
       const arm: EnvironmentalArm =
         driverId === 'environmental_steward' ? 'careful' : 'control';
@@ -1008,6 +1022,7 @@ function scriptedDriverResult(
     ticks: scripted.ticks,
     finalHash: scripted.finalHash,
     navCents: scripted.navCents,
+    cashCents: scripted.finalState?.finance.cashCents ?? 0,
     openingNavCents: scripted.score.opening.total,
     outcome: scripted.score.outcome,
     choresOk: scripted.harvestedCropLots + scripted.collectedEggLots,
@@ -1374,6 +1389,7 @@ async function runCropsOnlyDriver(
     ticks: session.run.state.clock.ticks - initialTicks,
     finalHash: stateHash(session.run.state),
     navCents: snap.navCents,
+    cashCents: session.run.state.finance.cashCents,
     openingNavCents: score.opening.total,
     outcome: score.outcome,
     choresOk,
@@ -1410,9 +1426,19 @@ async function runPhaseLoop(
       ? {}
       : { difficulty: options.difficulty }),
   });
+  const lens =
+    options.lens === undefined
+      ? undefined
+      : lensCounterfactualSpec(options.lens);
+  const arm: CounterfactualArm =
+    driverId === 'environmental_neglect' ? 'control' : 'careful';
+  const openingState =
+    lens === undefined || options.lens === undefined
+      ? baseRun.state
+      : lensArmState(baseRun.state, options.lens, arm);
   const run = {
     ...baseRun,
-    state: applyDriverStateOptions(baseRun.state, options),
+    state: applyDriverStateOptions(openingState, options),
   };
   const observability = options.observability ?? options.observabilityLevel;
   const session = createSession(run, undefined, undefined, {
@@ -1429,6 +1455,13 @@ async function runPhaseLoop(
       : (name: string, args?: unknown) => invokeTool(session, name, args);
   if (prelude !== undefined) {
     await prelude(invoke, session.run.state);
+  }
+  const lensToolCodes: { tool: string; code: string }[] = [];
+  if (lens?.steps !== undefined) {
+    for (const step of lens.steps) {
+      const result = await invoke(step.tool, step.args(arm));
+      lensToolCodes.push({ tool: step.tool, code: result.code });
+    }
   }
   let choresOk = 0;
   let choresRejected = 0;
@@ -1456,10 +1489,12 @@ async function runPhaseLoop(
     ticks: session.run.state.clock.ticks,
     finalHash: stateHash(session.run.state),
     navCents: snap.navCents,
+    cashCents: session.run.state.finance.cashCents,
     openingNavCents: score.opening.total,
     outcome: score.outcome,
     choresOk,
     choresRejected,
+    ...(lensToolCodes.length === 0 ? {} : { lensToolCodes }),
     ...driverResultProvenance(options),
   };
 }

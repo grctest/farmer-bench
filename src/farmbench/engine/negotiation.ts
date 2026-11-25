@@ -107,7 +107,13 @@ export function seededReservationPriceCents(input: {
     (input.profile.reservation_spread_pct / 100) *
     Math.max(0.25, relationshipFactor);
   const noise =
-    (uniform(input.seed, 'negotiation', input.openedDay, 'reservation', 0) -
+    (uniform(
+      input.seed,
+      'negotiation',
+      input.openedDay,
+      `${input.sessionId}:reservation`,
+      0,
+    ) -
       0.5) *
     spread *
     0.4;
@@ -135,7 +141,14 @@ export function openingCounterQuoteCents(input: {
     (input.profile.initial_concession_pct / 100) *
     Math.max(0.25, relationshipFactor);
   const noise =
-    (uniform(input.seed, 'negotiation', input.openedDay, 'opening', 0) - 0.5) *
+    (uniform(
+      input.seed,
+      'negotiation',
+      input.openedDay,
+      `${input.sessionId}:opening`,
+      0,
+    ) -
+      0.5) *
     concession *
     0.5;
   const direction = negotiationDirection(input.subjectKind);

@@ -66,6 +66,7 @@ export function hailSwathForDay(
   fieldId: string,
   day: number,
   hailProbability: number,
+  windDirectionDeg = 90,
 ): SwathGeometry {
   if (!Number.isInteger(day) || day < 1 || day > 365) {
     throw new RangeError('day must be between 1 and 365');
@@ -75,8 +76,17 @@ export function hailSwathForDay(
   if (roll >= hailProbability) {
     return { centreU: 0.5, halfWidthU: 0, peak: 0, active: false };
   }
+  const seededCentre = uniform(seed, 'weather', day, phase, 41);
+  const direction = (windDirectionDeg * Math.PI) / 180;
+  const centreU = Math.max(
+    0,
+    Math.min(
+      1,
+      seededCentre + 0.25 * Math.cos(direction) * (seededCentre - 0.5),
+    ),
+  );
   return {
-    centreU: uniform(seed, 'weather', day, phase, 41),
+    centreU,
     halfWidthU:
       HAIL_SWATH_HALFWIDTH_BASE_U +
       HAIL_SWATH_HALFWIDTH_SPAN_U * uniform(seed, 'weather', day, phase, 42),

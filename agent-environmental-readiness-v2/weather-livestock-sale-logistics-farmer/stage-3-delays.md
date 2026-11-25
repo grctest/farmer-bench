@@ -1,0 +1,9 @@
+# Stage 3 — Delays
+
+**Design intent.** `lat.md/events-markets.md#Markets and prices` and `lat.md/tool-plumbing.md` describe delivery windows and missed-slot settlement; `lat.md/simulation.md#Tick ordering` puts `livestock` before `markets` so a rescheduled receivable is collected on its new due day.
+
+**Exposed / reachable / functional.** `sellLivestockProduct` now accepts `schedulePickup` and `pickupDay` (`registry-livestock-sales.ts:244-256`), validates the day is not in the past, and defaults to `state.clock.day + 14` when unspecified (`:814-815`). It builds the scheduled item through `processorPickupFromSale` (`:816-827`), removes the sold head from the herd (`:828-842`) and posts revenue to `receivables` rather than `cash` when a pickup is scheduled (`:843-849, 890-892`), returning `scheduledId`, `pickupDay`, `dueDay` in the result (`:949-956`). On a miss, `livestock.ts:620-634` reschedules `dueOrdinal + 3` days and adjusts the amount; `settleDueProcessing` then collects on the new day. `send_to_processing` (`registry/markets.ts`) is a parallel scheduled path whose schema also exposes `pickupDay`.
+
+**Broken / missing.** The +3-day delay and discount are applied only after the Night draw; the agent cannot choose a *different* reschedule date in response to a forecast. The sale result reports the chosen pickup day but no expected miss probability, so timing is a blind bet. Miss notice `PROCESSOR_PICKUP_MISSED` is absent from `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:1407-1432`), so even the after-the-fact notice carries no enabling tool.
+
+**Fix.** Add a `reschedule_processing_pickup` action (or allow `sell_product` to update an existing scheduled item) with a forecast-linked risk preview; map `PROCESSOR_PICKUP_MISSED` to `sell_product`/`send_to_processing` in `NOTICE_TOOL_BY_CODE`.

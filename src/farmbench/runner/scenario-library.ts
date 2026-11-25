@@ -22,6 +22,11 @@ export {
   difficultyTierConfig,
 } from './difficulty.ts';
 
+export {
+  COUNTERFACTUAL_LENS_IDS,
+  COUNTERFACTUAL_LENSES,
+} from './lifecycle-drivers-environmental.ts';
+
 /** Structured scenario def exchanged between scenario library callers. */
 export interface ScenarioDef {
   readonly id: string;
@@ -699,4 +704,187 @@ export async function runScenario(
       ? {}
       : { pairedWith: scenario.pairedWith }),
   };
+}
+
+import type { LensCounterfactualSpec } from './lifecycle-drivers-environmental.ts';
+import {
+  COUNTERFACTUAL_LENS_IDS,
+  lensCounterfactualSpec,
+} from './lifecycle-drivers-environmental.ts';
+import { runScriptedFarmYears } from './scripted.ts';
+
+/** Published counterfactual seeds ordered by verified profitability. */
+export const LENS_COUNTERFACTUAL_SEEDS: readonly string[] = ['2', '3', '1'];
+
+/** One paired lens counterfactual with both arms and the priced delta. */
+export interface LensCounterfactualResult {
+  readonly lens: string;
+  readonly family: 'environmental' | 'sales';
+  readonly seam: string;
+  readonly metric: 'nav' | 'cash';
+  readonly arms: readonly [string, string];
+  readonly seed: string;
+  readonly carefulNavCents: number;
+  readonly controlNavCents: number;
+  readonly navDeltaCents: number;
+  readonly carefulCashCents: number;
+  readonly controlCashCents: number;
+  readonly cashDeltaCents: number;
+  readonly deltaCents: number;
+  readonly carefulHash: string;
+  readonly controlHash: string;
+  readonly pass: boolean;
+}
+
+const lensSeedProfitability = new Map<string, Promise<boolean>>();
+
+/** Verifies a lens seed clears the published all-seed profitability floor. */
+export function lensSeedProfitable(seed: string): Promise<boolean> {
+  const cached = lensSeedProfitability.get(seed);
+  if (cached !== undefined) return cached;
+  const pending = runScriptedFarmYears(seed, 1, 'dispatcher', undefined, {
+    allFields: true,
+  }).then((result) => result.score.profitable && result.score.profitCents > 0);
+  lensSeedProfitability.set(seed, pending);
+  return pending;
+}
+
+/** Selects the first published seed whose scripted year actually makes money. */
+export async function selectLensCounterfactualSeed(): Promise<string> {
+  for (const seed of LENS_COUNTERFACTUAL_SEEDS) {
+    if (await lensSeedProfitable(seed)) return seed;
+  }
+  throw new Error('no profitable seed available for lens counterfactuals');
+}
+
+/** Resolves the priced delta for one lens from its paired driver results. */
+function lensMetric(
+  spec: LensCounterfactualSpec,
+  careful: DriverResult,
+  control: DriverResult,
+): {
+  readonly careful: number;
+  readonly control: number;
+  readonly delta: number;
+} {
+  const carefulValue =
+    spec.metric === 'cash' ? (careful.cashCents ?? 0) : careful.navCents;
+  const controlValue =
+    spec.metric === 'cash' ? (control.cashCents ?? 0) : control.navCents;
+  return {
+    careful: carefulValue,
+    control: controlValue,
+    delta: carefulValue - controlValue,
+  };
+}
+
+/** Runs both arms of one lens on one fixed seed and checks the NAV/cash ordering. */
+export async function runLensCounterfactual(
+  lensId: string,
+  seed?: string,
+  days = 1,
+): Promise<LensCounterfactualResult> {
+  const spec = lensCounterfactualSpec(lensId);
+  const runSeed = seed ?? (await selectLensCounterfactualSeed());
+  const careful = await runLifecycleDriver(
+    'environmental_steward',
+    runSeed,
+    days,
+    { lens: lensId },
+  );
+  const control = await runLifecycleDriver(
+    'environmental_neglect',
+    runSeed,
+    days,
+    { lens: lensId },
+  );
+  const metric = lensMetric(spec, careful, control);
+  return {
+    lens: spec.id,
+    family: spec.family,
+    seam: spec.seam,
+    metric: spec.metric,
+    arms: spec.arms,
+    seed: runSeed,
+    carefulNavCents: careful.navCents,
+    controlNavCents: control.navCents,
+    navDeltaCents: careful.navCents - control.navCents,
+    carefulCashCents: careful.cashCents ?? 0,
+    controlCashCents: control.cashCents ?? 0,
+    cashDeltaCents: (careful.cashCents ?? 0) - (control.cashCents ?? 0),
+    deltaCents: metric.delta,
+    carefulHash: careful.finalHash,
+    controlHash: control.finalHash,
+    pass: metric.delta > 0,
+  };
+}
+
+/** Runs the full published lens counterfactual set on one profitable seed. */
+export async function runAllLensCounterfactuals(
+  seed?: string,
+): Promise<readonly LensCounterfactualResult[]> {
+  const runSeed = seed ?? (await selectLensCounterfactualSeed());
+  const results: LensCounterfactualResult[] = [];
+  for (const lensId of COUNTERFACTUAL_LENS_IDS) {
+    results.push(await runLensCounterfactual(lensId, runSeed));
+  }
+  return results;
+}
+
+/** Slim published form of one lens counterfactual. */
+export function publishLensCounterfactual(result: LensCounterfactualResult): {
+  readonly lens: string;
+  readonly seed: string;
+  readonly metric: string;
+  readonly deltaCents: number;
+  readonly carefulHash: string;
+  readonly controlHash: string;
+  readonly pass: boolean;
+} {
+  return {
+    lens: result.lens,
+    seed: result.seed,
+    metric: result.metric,
+    deltaCents: result.deltaCents,
+    carefulHash: result.carefulHash,
+    controlHash: result.controlHash,
+    pass: result.pass,
+  };
+}
+
+/** Checks a committed lens result against a fresh fixed-seed replay. */
+export function assertLensCounterfactualDelta(
+  recorded: Record<string, unknown>,
+  actual: LensCounterfactualResult,
+): readonly string[] {
+  const problems: string[] = [];
+  const fields: readonly (readonly [string, number])[] = [
+    ['deltaCents', actual.deltaCents],
+  ];
+  for (const [field, expected] of fields) {
+    if (recorded[field] !== expected) {
+      problems.push(
+        `${actual.lens} ${field} drift: ${String(recorded[field])} != ${expected}`,
+      );
+    }
+  }
+  for (const [field, expected] of [
+    ['seed', actual.seed],
+    ['carefulHash', actual.carefulHash],
+    ['controlHash', actual.controlHash],
+    ['metric', actual.metric],
+  ] as const) {
+    if (recorded[field] !== expected) {
+      problems.push(
+        `${actual.lens} ${field} drift: ${String(recorded[field])} != ${expected}`,
+      );
+    }
+  }
+  if (recorded['pass'] !== actual.pass) {
+    problems.push(`${actual.lens} pass flag drift`);
+  }
+  if (!actual.pass) {
+    problems.push(`${actual.lens} counterfactual failed the NAV/cash ordering`);
+  }
+  return problems;
 }

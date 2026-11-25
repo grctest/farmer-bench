@@ -60,17 +60,19 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
               | 'heat'
               | 'closed';
             const setpointC = numberArg(input, 'setpointC', 18);
+            const targetHumidityPct = numberArg(input, 'targetHumidityPct', 70);
             const result = setGreenhouseClimate(
               state,
               fieldId,
               mode,
               setpointC,
+              targetHumidityPct,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { fieldId, mode },
+                  data: { fieldId, mode, targetHumidityPct },
                 }
               : { state, code: result.code, data: { fieldId } };
           }
@@ -128,6 +130,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       mode: climate?.mode ?? null,
                       setpointC: climate?.setpointC ?? null,
                       humidityPct: climate?.humidityPct ?? null,
+                      targetHumidityPct: climate?.targetHumidityPct ?? 70,
                       degreeHours: climate?.degreeHours ?? 0,
                       stickyCount: climate?.stickyCount ?? 0,
                       beneficialReleases: climate?.beneficialReleases ?? 0,

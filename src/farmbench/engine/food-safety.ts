@@ -174,6 +174,81 @@ export function residueTestOutcome(input: {
   };
 }
 
+/** Lot temperature fields a receiving or storage wave can populate. */
+export interface LotBinTemperatureState {
+  readonly binTemperatureC?: number | null;
+  readonly grainTemperatureC?: number | null;
+}
+
+/** Resolved lot temperature; 20 C stays the published provisional fallback. */
+export function lotBinTemperatureC(lot: LotBinTemperatureState): number {
+  const raw = lot.binTemperatureC ?? lot.grainTemperatureC;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 20;
+}
+
+/** Aggregate residue outcome across every saleable lot in a sale. */
+export interface ResidueLotTestOutcome {
+  readonly tested: boolean;
+  readonly passed: boolean;
+  readonly testedLotIds: readonly string[];
+  readonly failedLotIds: readonly string[];
+  readonly reason: ResidueTestResult['reason'];
+  readonly fineCents: number;
+  readonly results: readonly {
+    readonly lotId: string;
+    readonly result: ResidueTestResult;
+  }[];
+}
+
+/**
+ * Sale-side residue gate for a whole sale. Only lots with positive quantity
+ * are saleable, so an empty first lot can no longer hide a contaminated one.
+ */
+export function residueTestAcrossLots(input: {
+  readonly seed: string;
+  readonly productId: string;
+  readonly clock: SimClock;
+  readonly withdrawalActive: boolean;
+  readonly lots: readonly InventoryLotState[];
+}): ResidueLotTestOutcome {
+  if (!residueTestRequired(input.productId)) {
+    return {
+      tested: false,
+      passed: true,
+      testedLotIds: [],
+      failedLotIds: [],
+      reason: 'OK',
+      fineCents: 0,
+      results: [],
+    };
+  }
+  const saleable = input.lots.filter((lot) => lot.quantity > 0);
+  const results = saleable.map((lot) => ({
+    lotId: lot.id,
+    result: residueTestOutcome({
+      seed: input.seed,
+      productId: input.productId,
+      lotId: lot.id,
+      clock: input.clock,
+      withdrawalActive: input.withdrawalActive,
+      traceable: traceabilityComplete(lot),
+    }),
+  }));
+  const failures = results.filter((entry) => !entry.result.passed);
+  return {
+    tested: results.length > 0,
+    passed: failures.length === 0,
+    testedLotIds: results.map((entry) => entry.lotId),
+    failedLotIds: failures.map((entry) => entry.lotId),
+    reason: failures[0]?.result.reason ?? 'OK',
+    fineCents: failures.reduce(
+      (total, entry) => total + entry.result.fineCents,
+      0,
+    ),
+    results,
+  };
+}
+
 /**
  * Lots need a stable ID, product identity and a resolvable origin chain to be
  * traceable. An origin is any recorded seed lot, harvest report or explicit

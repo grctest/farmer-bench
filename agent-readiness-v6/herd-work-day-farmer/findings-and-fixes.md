@@ -1,0 +1,16 @@
+# Findings and fixes — herd-work-day farmer (v6)
+
+Source-only audit. Every finding below was re-derived from current `src/`; no runtime result is claimed. Regression scenarios are proposed, not executed. A concurrent remediation stream (A1–A16) was active; a mapped action may close a finding after this snapshot.
+
+## Severity-ranked table
+
+| ID | Sev | Stage | Grounded finding (source-verified) | Exact current source | Proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
+|---|---|---|---|---|---|---|---|---|
+| HW-01 | Medium | 2 | `scheduleHerdWorkDay` prices and writes a muster session but creates no scheduler work order; no Night path auto-activates it at `scheduledDay`, so completion is a separate direct tool call gated only by `herdWorkCompletionGate`. | `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` (139–200), `#herdWorkCompletionGate` (126–137), `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` | Queue a scheduler work order at booking with the session id and `HERD_WORK_KINDS[kind].hours`, or expose a named activation tool/opportunity that completes due sessions through the scheduler. | Booked weigh day: scheduler activates and completes the session at due day once. | Re-booking an active session: `ALREADY_CONTAINED`, no double charge. | A6 |
+| HW-02 | Low | 4 | `runDrenchDecision` checks `TREATMENT_PRODUCT_RULES` only when a matching rule exists; an unrecognized product string passes with no species/dose rule and a default withdrawal. | `src/farmbench/engine/herd-work.ts#runDrenchDecision` (331–338), `src/farmbench/engine/livestock-husbandry.ts#TREATMENT_PRODUCT_RULES` (674) | Reject products not present in `TREATMENT_PRODUCT_RULES` with `UNKNOWN_PRODUCT`, or map catalog treatment SKUs into the rules. | Known wormer on sheep: efficacy/resistance applied. | Unknown product on any species: `UNKNOWN_PRODUCT`, no treatment recorded. | A2 |
+| HW-03 | Low | 6 | `feedHazardTrigger` is exported with no production caller, so the advertised condition/feed hazard trigger never changes state or raises a notice (unlike `bodyConditionScore`/`bcsTrend`, which are wired). | `src/farmbench/engine/livestock-depth.ts#feedHazardTrigger` (83) | Wire `feedHazardTrigger` into the Night herd tick notice path or remove it from the public surface. | Triggered hazard: notice with enabling tool published. | Clean feed: no trigger notice. | A2 |
+| HW-04 | High | 7 | No muster-specific profitability counterfactual exists and the committed reference leaves seed 1 unprofitable; HW-01's non-activating booking limits realized payoff. | `docs/reference/scripted-year-baseline.json` (committed-artifact); `src/farmbench/engine/scoring.ts#computeNav` | Add a fixed-seed muster counterfactual (weigh/drench vs neglected) with a profitable-seed gate after HW-01 is closed. | Muster-driven cull/drench band beats neglect on a profitable seed. | Session costs without output fail the reference check. | — |
+
+## Concurrent plan caveat
+
+A1–A16 mappings are optional guesses from the shared remediation vocabulary; treat them as pending unless the fix is already visible in the current tree. The current tree already shows the due-day/capacity completion gate, BCS seeding from weigh, always-on cold chain and weight/fridge in `get_herd_status` landed; re-check live source before closing any finding.

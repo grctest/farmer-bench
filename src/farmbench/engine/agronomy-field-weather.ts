@@ -8,6 +8,7 @@ import {
 } from './scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
+  infiltrationCapacityMm,
   phosphorusPotassiumRunoffKgHa,
   updateSoilWithFlux,
 } from './soil.ts';
@@ -15,7 +16,9 @@ import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
 import {
   applyTileBlowout,
+  pondDepthMmForField,
   stormTileBlowoutProbability,
+  tileDrainageForSoilWater,
 } from './tile-drainage.ts';
 import { tillagePolicySettlement } from './tillage-policy.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
@@ -66,10 +69,10 @@ export function settleFieldWeatherAndSoil(input: {
     microclimate,
   );
   const frostKillMinC = frost
-    ? Math.min(localWeather.tMinC, -2)
+    ? Math.min(localWeather.tMinC, -2.2)
     : localWeather.tMinC;
   const fieldAirTemp = frost
-    ? Math.min(-2, (localWeather.tMinC + localWeather.tMaxC) / 2)
+    ? Math.min(-2.2, (localWeather.tMinC + localWeather.tMaxC) / 2)
     : (localWeather.tMinC + localWeather.tMaxC) / 2;
   const managedField =
     field.cropStand !== undefined ||
@@ -200,14 +203,26 @@ export function settleFieldWeatherAndSoil(input: {
   const coverPct =
     (field.cropStand === undefined ? 0.1 : 0.6) +
     Math.min(0.2, (settledTillage.residueKgHa ?? 0) / 20000);
+  const precipitationMm = drought ? 0 : localWeather.precipMm / 4;
+  const drainageRetentionFactor = controlledDrainageRetention(
+    field.drainage,
+    context.completedClock.day,
+  );
+  const tileDrainageMm =
+    drainage === undefined
+      ? 0
+      : tileDrainageForSoilWater({
+          field: drainage,
+          waterMm: field.soil.waterMm + precipitationMm,
+          fieldCapacityMm: field.soil.fieldCapacityMm,
+          drainageRetentionFactor,
+        });
   const soilWeatherFlux = updateSoilWithFlux(field.soil, {
-    precipMm: drought ? 0 : localWeather.precipMm / 4,
+    precipMm: precipitationMm,
     et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
     airTempC: fieldAirTemp,
-    drainageRetentionFactor: controlledDrainageRetention(
-      field.drainage,
-      context.completedClock.day,
-    ),
+    drainageRetentionFactor,
+    tileDrainageMm,
   });
   const soilAfterWeather = soilWeatherFlux.soil;
   const runoffDepthMm = Math.max(
@@ -231,6 +246,23 @@ export function settleFieldWeatherAndSoil(input: {
           losses: runoff,
         })
       : soilAfterWeather;
+  const pondDepthMm =
+    drainage === undefined
+      ? soilWeatherFlux.waterFlux.pondedMm
+      : pondDepthMmForField(
+          drainage,
+          runoffDepthMm,
+          Math.max(
+            1,
+            infiltrationCapacityMm(
+              field.soil.texture,
+              field.soil.organicMatterPct,
+            ),
+          ),
+        );
+  if (drainage !== undefined) {
+    drainage = { ...drainage, pondDepthMm };
+  }
   return {
     microclimate,
     localWeather,
@@ -244,6 +276,8 @@ export function settleFieldWeatherAndSoil(input: {
     soilWeatherFlux,
     soilAfterRunoff,
     runoffDepthMm,
+    tileDrainageMm,
+    pondDepthMm,
     nextWorkOrderNumber,
   };
 }

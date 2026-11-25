@@ -214,7 +214,10 @@ export function evaluateDisasterAid(
     const unfiled = filing.documents.filter(
       (documentId) => !input.filedDocuments.includes(documentId),
     );
-    if (unfiled.length > 0) {
+    const added = input.filedDocuments.filter(
+      (documentId) => !filing.documents.includes(documentId),
+    );
+    if (unfiled.length > 0 || added.length > 0) {
       return {
         eligible: false,
         code: 'UNVERIFIED_DOCUMENT',
@@ -223,7 +226,11 @@ export function evaluateDisasterAid(
         dueDay: input.reportedDay,
       };
     }
-    if (filing.lossDay !== input.lossDay || input.acres > filing.acres) {
+    if (
+      filing.lossDay !== input.lossDay ||
+      input.acres !== filing.acres ||
+      input.acres > farmAcreageForAid(state)
+    ) {
       return {
         eligible: false,
         code: 'INVALID_LOSS',

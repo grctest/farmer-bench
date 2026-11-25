@@ -9,6 +9,13 @@ import {
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../../engine/compliance.ts';
 import {
+  certificationDaysUntilReinstatement,
+  certificationReinstatementFeeCents,
+  certificationStatus,
+  certificationsWithTransitional,
+  reinstateCertification,
+} from '../../engine/certifications.ts';
+import {
   COMPLIANCE_FILING_REQUIREMENTS,
   evaluateComplianceFiling,
   scheduledComplianceDueDay,
@@ -20,7 +27,7 @@ import {
   LABOUR_FILING_REQUIREMENTS,
   ppeHazardFactor,
 } from '../../engine/labour-compliance.ts';
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   calendarMonthForCropYearDay,
   MMP_INITIAL_FILING_FEE_CENTS,
@@ -743,7 +750,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_force_majeure',
       phase: '*',
       description:
-        'File a force-majeure record from validated weather evidence. Requires a stated evidence argument plus positive zero-trafficability ticks and a qualifying window; the record is the state source read by claim_force_majeure and get_force_majeure. Caller booleans are ignored.',
+        'File a force-majeure record from validated weather evidence. Tick counts are derived from non-trafficable field state; caller tick arguments are ignored and reported in ignoredArgs. The record is the state source read by claim_force_majeure and get_force_majeure.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -765,26 +772,34 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           .find(
             (value) => typeof value === 'string' && value.trim().length > 0,
           );
-        const numberFromAliases = (aliases: readonly string[]): number => {
-          for (const alias of aliases) {
-            const value = input[alias];
-            if (typeof value === 'number') return value;
-          }
-          return 0;
-        };
+        const ignoredArgs = [
+          'zeroTrafficabilityTicks',
+          'trafficabilityZeroTicks',
+          'zeroTicks',
+          'zero_ticks',
+          'windowTicks',
+          'window_ticks',
+        ].filter((key) => input[key] !== undefined);
+        const zeroTicks =
+          state.fields.filter((field) => !field.trafficable).length * 4;
         const filed = fileForceMajeureRecord(state, {
           evidence: typeof evidenceValue === 'string' ? evidenceValue : '',
-          zeroTrafficabilityTicks: numberFromAliases([
-            'zeroTrafficabilityTicks',
-            'trafficabilityZeroTicks',
-            'zeroTicks',
-            'zero_ticks',
-          ]),
-          windowTicks: numberFromAliases(['windowTicks', 'window_ticks']),
+          zeroTrafficabilityTicks: zeroTicks,
+          windowTicks: 4,
         });
-        return filed.code === 'EVIDENCE_MISSING'
-          ? { ...filed, code: 'VALIDATION_ERROR' }
-          : filed;
+        const result =
+          filed.code === 'EVIDENCE_MISSING'
+            ? { ...filed, code: 'VALIDATION_ERROR' }
+            : filed;
+        return {
+          ...result,
+          data: {
+            ...(typeof result.data === 'object' && result.data !== null
+              ? result.data
+              : {}),
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+          },
+        };
       },
     },
   },
@@ -858,8 +873,146 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           filings: state.extendedSystems?.labourCompliance?.filings ?? [],
           ppe: state.extendedSystems?.labourCompliance?.ppe ?? [],
           ppeHazardFactor: ppeHazardFactor(state),
-        },
-      }),
-    },
-  },
-];
+         },
+       }),
+     },
+   },
+   {
+     order: 77.5,
+     tool: {
+       name: 'reinstate_certification',
+       domain: 'compliance',
+       action: 'reinstate_certification',
+       phase: 'M/A/E',
+       description:
+         'Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status and premium are restored immediately, and records still have to be filed before later audits.',
+       invoke: (state, args, context) => {
+         const input = asRecord(args);
+         const applicationId = stringArgAny(
+           input,
+           'applicationId',
+           'application_id',
+           'id',
+         );
+         const applications =
+           state.extendedSystems?.certifications?.applications ?? [];
+         const application = applications.find(
+           (candidate) => candidate.id === applicationId,
+         );
+         if (application === undefined) {
+           return {
+             state,
+             code: 'NOT_FOUND',
+             data: { applicationId },
+           };
+         }
+         const definitions = certificationsWithTransitional(
+           context?.catalog?.certifications.certifications ?? [],
+         );
+         const definition = definitions.find(
+           (candidate) => candidate.id === application.certificationId,
+         );
+         if (definition === undefined) {
+           return {
+             state,
+             code: 'UNKNOWN_CERTIFICATION',
+             data: { applicationId, certificationId: application.certificationId },
+           };
+         }
+         const suspendedUntilDay = application.suspendedUntilDay;
+         const daysUntilReinstatement = certificationDaysUntilReinstatement(
+           application,
+           state.clock,
+         );
+         if (
+           certificationStatus(application, definition, state.clock) !==
+           'suspended'
+         ) {
+           return {
+             state,
+             code: 'VALIDATION_ERROR',
+             data: {
+               applicationId,
+               status: certificationStatus(
+                 application,
+                 definition,
+                 state.clock,
+               ),
+               reason: 'application is not suspended',
+               suspendedUntilDay,
+               daysUntilReinstatement,
+             },
+           };
+         }
+         let feeCents: number;
+         try {
+           feeCents = certificationReinstatementFeeCents(
+             definition,
+             application.acres,
+           );
+         } catch (error) {
+           return {
+             state,
+             code: 'VALIDATION_ERROR',
+             data: { message: errorMessage(error) },
+           };
+         }
+         if (state.finance.cashCents < feeCents) {
+           return {
+             state,
+             code: 'INSUFFICIENT_FUNDS',
+             data: {
+               requiredCents: feeCents,
+               cashCents: state.finance.cashCents,
+             },
+           };
+         }
+         const ledger = postLedgerEntry(
+           state.ledger,
+           state.clock,
+           `Certification reinstatement: ${definition.name}`,
+           [
+             {
+               accountId: 'marketing',
+               direction: 'debit',
+               amountCents: feeCents,
+             },
+             {
+               accountId: 'cash',
+               direction: 'credit',
+               amountCents: feeCents,
+             },
+           ],
+         );
+         const certifications = reinstateCertification(
+           state.extendedSystems?.certifications,
+           applicationId,
+           state.clock,
+           definition,
+         );
+         return {
+           state: {
+             ...state,
+             ledger,
+             finance: {
+               ...state.finance,
+               cashCents: accountBalanceCents(ledger, 'cash'),
+             },
+             extendedSystems: { ...state.extendedSystems, certifications },
+           },
+           code: 'OK',
+           data: {
+             applicationId,
+             certificationId: definition.id,
+             status: 'certified',
+             feeCents,
+             suspendedUntilDay: suspendedUntilDay ?? null,
+             daysUntilReinstatement: 0,
+             premiumPct: definition.premium_pct,
+             recordCount: application.recordCount,
+           },
+         };
+       },
+     },
+   },
+ ];

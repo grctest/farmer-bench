@@ -492,6 +492,7 @@ export interface VerificationRecord {
 /** Bounded roll-up of outcomes that conduct, audit and packet readers consume. */
 export interface VerificationState {
   readonly outcomes: readonly VerificationRecord[];
+  readonly traceabilityCreditCents?: number;
 }
 
 /** Augmentation: verification outcomes are optional and omitted when absent. */
@@ -524,9 +525,20 @@ export function recordVerificationOutcome(
     ...(state.extendedSystems?.verification?.outcomes ?? []),
     record,
   ].slice(-MAX_VERIFICATION_OUTCOMES);
-  return {
+  const next = {
     ...state,
     extendedSystems: { ...state.extendedSystems, verification: { outcomes } },
+  };
+  const creditCents = cleanAuditCreditCents(next);
+  return {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      verification: {
+        outcomes,
+        ...(creditCents > 0 ? { traceabilityCreditCents: creditCents } : {}),
+      },
+    },
   };
 }
 

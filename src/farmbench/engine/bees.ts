@@ -49,7 +49,9 @@ import {
   weatherForRunDay,
 } from './weather.ts';
 /** Peak-season gain on the catalog mite growth rate so neglect reaches damage thresholds. */
-export const MITE_SEASONAL_GAIN = 16;
+export const MITE_SEASONAL_GAIN = 26;
+/** Health points lost per tick once a colony crosses the mite damage gate. */
+export const MITE_HEALTH_DEBIT_PER_TICK = 0.5;
 /** Nectar multiplier applied to a placed colony outside calibrated wildflower windows. */
 export const WILDFLOWER_GAP_FACTOR = 0.55;
 /** Health/population debit per tick once a winter colony's feed reserve hits zero. */
@@ -300,7 +302,7 @@ export function updateColony(
     population <= 0
       ? 0
       : miteLevel > MITE_HEALTH_DEBIT_THRESHOLD
-        ? Math.max(0, colony.healthPct - 5)
+        ? Math.max(0, colony.healthPct - MITE_HEALTH_DEBIT_PER_TICK)
         : Math.min(100, colony.healthPct + 1);
   return { ...colony, population, honeyKg, miteLevel, healthPct };
 }

@@ -397,7 +397,11 @@ export function pondingMmFromRunoff(
  * traffic. Shared by the gate and its reason so wetness is priced identically
  * in both paths (CT-05).
  */
-export const TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.95;
+export const TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85;
+
+/** Reachable anaerobic band: field-capacity wetness to a soaked profile. */
+export const DENITRIFICATION_ONSET_WFPS = 0.5;
+export const DENITRIFICATION_FULL_WFPS = 0.75;
 
 /**
  * Explicit standing-forage floor after cover grazing, in kg/ha. This is a
@@ -519,6 +523,8 @@ export function updateSoilWithFlux(
     nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
     soilTemperatureC: temperatureC,
     waterFilledPoreSpace: preDrainWfps,
+    onsetWfps: DENITRIFICATION_ONSET_WFPS,
+    fullWfps: DENITRIFICATION_FULL_WFPS,
   });
   const leachableNitrateKgHa = Math.max(
     0,
@@ -794,6 +800,8 @@ export function dailyDenitrificationLossKgHa(input: {
   readonly soilTemperatureC: number;
   readonly waterFilledPoreSpace: number;
   readonly ratePerDay?: number;
+  readonly onsetWfps?: number;
+  readonly fullWfps?: number;
 }): number {
   const nitrate = validateFluxAmount(
     input.nitrateNitrogenKgHa,
@@ -813,8 +821,22 @@ export function dailyDenitrificationLossKgHa(input: {
   ) {
     throw new RangeError('denitrification soil conditions are invalid');
   }
-  if (nitrate === 0 || input.waterFilledPoreSpace <= 0.6) return 0;
-  const anaerobicFactor = ((input.waterFilledPoreSpace - 0.6) / 0.4) ** 2;
+  const onset = input.onsetWfps ?? 0.6;
+  const full = input.fullWfps ?? 1;
+  if (
+    !Number.isFinite(onset) ||
+    !Number.isFinite(full) ||
+    full <= onset ||
+    onset < 0 ||
+    full > 1
+  ) {
+    throw new RangeError('denitrification WFPS band is invalid');
+  }
+  if (nitrate === 0 || input.waterFilledPoreSpace <= onset) return 0;
+  const anaerobicFactor = Math.min(
+    1,
+    ((input.waterFilledPoreSpace - onset) / (full - onset)) ** 2,
+  );
   const loss =
     rate *
     nitrate *

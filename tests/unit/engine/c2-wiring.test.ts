@@ -14,6 +14,7 @@ import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import { stormTileBlowoutProbability } from '../../../src/farmbench/engine/tile-drainage.ts';
 import {
   advanceClimateState,
+  createClimateSystem,
   dailyWeather,
   fieldLocationFromId,
   fieldWeather,
@@ -406,7 +407,7 @@ describe('C2-06 climate regimes persist and roll into history', () => {
     );
   });
 
-  test('agronomy writes climate state from year one onward', async () => {
+  test('the climate system writes climate state from year one onward', async () => {
     const run = await createRun({ seed: 'c2-climate-tick' });
     const state = {
       ...run.state,
@@ -417,9 +418,13 @@ describe('C2-06 climate regimes persist and roll into history', () => {
         ticks: 1_460,
       },
     };
-    const next = runTick(state, [createAgronomySystem(10)], {
-      seed: run.seed,
-    });
+    const next = runTick(
+      state,
+      [createClimateSystem(), createAgronomySystem(10)],
+      {
+        seed: run.seed,
+      },
+    );
     expect(next.climate?.regime).toBeDefined();
   });
 });

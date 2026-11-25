@@ -73,6 +73,12 @@ export function scoutingTruth(
       stand?.cropId ?? 'fallow',
       daysPlanted,
     );
+    const persistedInfection = stand?.infectionPressure;
+    const disease =
+      typeof persistedInfection === 'number' &&
+      Number.isFinite(persistedInfection)
+        ? Math.max(0, Math.min(1, persistedInfection))
+        : pressure.disease;
     return focus === 'weed'
       ? {
           weedPressure: pressure.weeds,
@@ -81,7 +87,7 @@ export function scoutingTruth(
       : {
           weeds: pressure.weeds,
           insects: pressure.insects,
-          disease: pressure.disease,
+          disease,
         };
   }
   if (focus === 'nutrient') {

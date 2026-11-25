@@ -1,0 +1,14 @@
+# Findings and fixes
+
+Current-source findings for Nitrogen / MRTN steward farmer, ranked by severity. All source paths/symbols below were verified to exist in the tree at audit time. No fix was applied; no regression scenario was executed.
+
+Audit frame: seed: not probed (source-only) · rulesetId: standard (default per root README) · opening scenario id: not probed · horizon: 365 days. Evidence labels: source-verified / committed-artifact / historical; no runtime-probed claim.
+
+| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | A-map |
+|---|---|---|---|---|---|---|---|---|
+| V29-01 | Medium | 4 Timing | nitrateCreditDecay is exported from nutrient-timing.ts but has no production caller anywhere in src; the advertised nitrate-credit decay over time is therefore advisory-only and cannot change a persisted application or soil pool. | `src/farmbench/engine/nutrient-timing.ts#nitrateCreditDecay; src/farmbench/engine/nutrient-recommendations.ts#cornNitrogenRecommendation; src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa` | Call nitrateCreditDecay from cornNitrogenRecommendation and from the fertilizer completion path, passing the persisted application day and current clock, and persist the decayed credit on the field nutrient state. | Apply fall N, advance weeks, and confirm the credited nitrate decreases by the published decay curve at completion. | Apply a nitrate credit on a stale test and confirm it is either decayed or rejected with a freshness code, never applied at full value. | A10 (pending) |
+| V29-02 | Medium | 2 Guidance / 3 Application | get_corn_mrtn_n_rate_band explicitly states that manure, organic-matter and legume credits are not applied, and createFertilizerWorkOrder uses cornNitrogenRecommendation only to emit a corn-on-corn underfeeding warning; no caller subtracts published credits from a binding rate, so the MRTN readout is not the rate the engine enforces. | `src/farmbench/tools/registry/observe.ts#get_corn_mrtn_n_rate_band; src/farmbench/tools/registry-work-orders.ts#cornNitrogenRecommendation; src/farmbench/engine/nutrient-recommendations.ts#cornMRTNNitrogenBand` | Compute one engine-authoritative recommended rate that applies soil-test nitrate, legume, alfalfa and cereal-rye credits, use it both in get_corn_mrtn_n_rate_band and in createFertilizerWorkOrder, and return the applied credit breakdown in both results. | Query the band after a valid nitrate test and confirm the order builder subtracts the same credit from the recommended rate. | Apply a rate above the credited band and confirm a specific over-application warning/penalty tied to the persisted credit. | A10 (pending) |
+
+## Notes
+
+Every finding has a concrete file/symbol fix. Fixes are proposals only; the concurrent A1–A16 stream may already have landed some of them.

@@ -1,0 +1,7 @@
+# Findings and fixes — swine/pork farmer
+
+Severity-ranked, re-derived from current source. Regression scenarios are proposed, not executed.
+
+| ID | Severity | Stage | Grounded finding (source-verified) | Exact current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) | Plan action |
+|---|---|---|---|---|---|---|---|---|
+| F13-01 | Low | 3 | `feedForGainKg` is defined in `src/farmbench/engine/calibrated-livestock.ts` and re-exported by `src/farmbench/engine/livestock.ts`, but a full-tree search finds no live call in a handler or tick; the published FCR helper is advisory-only while ration completeness and `weightAtAgeKg` are live. | `src/farmbench/engine/calibrated-livestock.ts#feedForGainKg`; re-export `src/farmbench/engine/livestock.ts`; live growth `src/farmbench/engine/livestock-cohorts.ts` / `src/farmbench/engine/livestock-detail-tick.ts` | Either consume `feedForGainKg` in the live cohort/detail growth tick when converting gain to feed draw (replacing the local draw math), or drop it from the public barrel and document it as advisory in `lat.md/nutrient-herd-detail.md` (documentation change outside this audit's write scope). | Feed a growing swine cohort to market weight and assert feed draw equals `feedForGainKg(gain)` within rounding and that gain reaches 140 kg by day ~120. | Pass a non-finite/negative gain and assert `VALIDATION_ERROR` with unchanged inventory and ledger. | — |

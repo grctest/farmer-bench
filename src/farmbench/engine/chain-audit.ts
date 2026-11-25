@@ -26,6 +26,8 @@ export interface ChainAuditReport {
   };
   readonly lastAuditYearIndex: number | null;
   readonly lastAuditDay: number | null;
+  /** True when every lifecycle duty is complete, for traceability-gated sales. */
+  readonly traceable: boolean;
 }
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Chain audit and verification]]
@@ -78,7 +80,15 @@ export function chainAuditReport(state: FarmState): ChainAuditReport {
     summary,
     lastAuditYearIndex: state.chainAudit?.lastAuditYearIndex ?? null,
     lastAuditDay: state.chainAudit?.lastAuditDay ?? null,
+    traceable: chainAuditTraceable(summary),
   };
+}
+
+/** Audit completeness consumed by traceability-gated residue tests. */
+export function chainAuditTraceable(
+  summary: Pick<ChainAuditReport['summary'], 'complete' | 'total'>,
+): boolean {
+  return summary.total > 0 && summary.complete === summary.total;
 }
 
 /** Record chain audit. */

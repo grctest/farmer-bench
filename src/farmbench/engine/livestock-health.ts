@@ -303,7 +303,7 @@ export function processorPickupOutcome(input: {
   if (reasons.includes('WELFARE')) missProbability += 0.04;
   missProbability += weatherSeverity * 0.25;
   // Severe weather forces a miss so the documented road/heat ceiling is real.
-  const forced = (input.precipMm ?? 0) >= 28 || (input.tMaxC ?? 0) >= 38;
+  const forced = (input.precipMm ?? 0) >= 28 || (input.tMaxC ?? 0) >= 35;
   if (forced) missProbability = 1;
   const weatherRisk = weatherSeverity > 0;
   const draw = uniform(

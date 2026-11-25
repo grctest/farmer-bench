@@ -330,9 +330,13 @@ function deriveIdentityRecord(
     ...(refuge?.refugeAcres === undefined
       ? {}
       : { refugeAcres: refuge.refugeAcres }),
-    ...(refuge?.refugeTotalAcres === undefined
-      ? {}
-      : { refugeTotalAcres: refuge.refugeTotalAcres }),
+    ...(refuge?.refugeAcres !== undefined &&
+    field !== undefined &&
+    field.acres > 0
+      ? { refugeTotalAcres: field.acres }
+      : refuge?.refugeTotalAcres === undefined
+        ? {}
+        : { refugeTotalAcres: refuge.refugeTotalAcres }),
     stewardshipAuditPassed: !audit.blocked,
     sampleId: `SAMPLE-${state.clock.yearIndex}-${state.clock.day}-${lot.id}`,
     sampledYearIndex: state.clock.yearIndex,

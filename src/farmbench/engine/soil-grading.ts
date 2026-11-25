@@ -278,6 +278,9 @@ export interface SoilGradingQualityInput {
   readonly stoneLoad: number | undefined;
   readonly cropId?: string;
   readonly lime?: LimeStaleness;
+  /** Live water-filled pore space; raises the drag of an already-smeared field. */
+  readonly waterFilledPoreSpace?: number;
+  readonly saturation?: number;
 }
 
 /**
@@ -288,9 +291,17 @@ export interface SoilGradingQualityInput {
 export function soilGradingQualityFactor(
   input: SoilGradingQualityInput,
 ): number {
+  const wetUplift =
+    input.compaction > 0 && input.waterFilledPoreSpace !== undefined
+      ? compactionUplift({
+          saturation: input.saturation ?? 0,
+          waterFilledPoreSpace: input.waterFilledPoreSpace,
+        })
+      : 0;
+  const compaction = Math.max(0, Math.min(1, input.compaction + wetUplift));
   return (
     soilClassYieldMultiplier(input.soilClass) *
-    compactionYieldFactor(input.compaction) *
+    compactionYieldFactor(compaction) *
     stoneQualityFactor(input.stoneLoad, input.cropId) *
     (input.lime === undefined ? 1 : limeStalenessYieldFactor(input.lime))
   );

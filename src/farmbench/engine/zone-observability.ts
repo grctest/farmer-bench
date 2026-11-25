@@ -288,6 +288,62 @@ export function lotNavLines(state: FarmState): {
   };
 }
 
+/** Bounds a finite number into [min, max], else returns the fallback. */
+function bounded(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : fallback;
+}
+
+/** Herd value on the single NAV authority: head/health/condition relative to the opening baseline. */
+export function livestockNavValueCents(
+  herd: FarmState['livestock'][number],
+  opening?: FarmState['livestock'][number],
+): number {
+  const value = bounded(herd.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+  if (opening === undefined) return value;
+  const openingHead = bounded(opening.head, 0, Number.MAX_SAFE_INTEGER, 0);
+  const openingValue = bounded(
+    opening.valueCents,
+    0,
+    Number.MAX_SAFE_INTEGER,
+    0,
+  );
+  if (openingHead <= 0 || openingValue <= 0) return value;
+  const headRatio = bounded(
+    bounded(herd.head, 0, Number.MAX_SAFE_INTEGER, 0) / openingHead,
+    0,
+    1.5,
+    1,
+  );
+  const openingHealth = bounded(opening.healthPct, 0, 100, 100);
+  const healthRatio =
+    openingHealth > 0
+      ? bounded(
+          bounded(herd.healthPct, 0, 100, openingHealth) / openingHealth,
+          0,
+          1.2,
+          1,
+        )
+      : 1;
+  const openingCondition = bounded(opening.conditionScore, 1, 5, 3);
+  const conditionRatio = bounded(
+    bounded(herd.conditionScore, 1, 5, openingCondition) / openingCondition,
+    0,
+    1.2,
+    1,
+  );
+  return Math.max(
+    0,
+    Math.round(openingValue * headRatio * healthRatio * conditionRatio),
+  );
+}
+
 /** Structured head nav line exchanged between zone observability callers. */
 export interface HeadNavLine {
   readonly herdId: string;
@@ -299,12 +355,20 @@ export interface HeadNavLine {
 }
 
 /** Per-head (individual) or per-cohort-mean livestock lines summing to herd value. */
-export function livestockNavLines(state: FarmState): {
+export function livestockNavLines(
+  state: FarmState,
+  openingState?: FarmState,
+): {
   readonly lines: readonly HeadNavLine[];
   readonly totalCents: number;
 } {
   const lines: HeadNavLine[] = [];
+  const openingHerds = openingState?.livestock ?? [];
   for (const herd of state.livestock) {
+    const openingHerd = openingHerds.find(
+      (candidate) => candidate.id === herd.id,
+    );
+    const herdValueCents = livestockNavValueCents(herd, openingHerd);
     const individuals = (herd.individuals ?? []) as readonly {
       readonly id: string;
       readonly cohortId?: string;
@@ -343,7 +407,7 @@ export function livestockNavLines(state: FarmState): {
         }
         return conditionWeight;
       });
-      const split = distributeCents(herd.valueCents, weights);
+      const split = distributeCents(herdValueCents, weights);
       for (let animalIndex = 0; animalIndex < active.length; animalIndex += 1) {
         const animal = active[animalIndex] as (typeof active)[number];
         lines.push({
@@ -367,7 +431,7 @@ export function livestockNavLines(state: FarmState): {
         (cohort) =>
           cohort.head * ((cohort.healthPct ?? herd.healthPct ?? 100) / 100),
       );
-      const split = distributeCents(herd.valueCents, weights);
+      const split = distributeCents(herdValueCents, weights);
       for (
         let cohortIndex = 0;
         cohortIndex < cohorts.length;
@@ -390,7 +454,7 @@ export function livestockNavLines(state: FarmState): {
       cohortId: null,
       animalId: null,
       head: herd.head,
-      valueCents: herd.valueCents,
+      valueCents: herdValueCents,
       basis: `herd mean health=${herd.healthPct ?? 100}`,
     });
   }

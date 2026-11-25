@@ -1,4 +1,6 @@
 /** Environmental quality lenses and their priced NAV counterfactuals. */
+
+import { createCropStand } from '../engine/phenology.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
@@ -152,3 +154,1303 @@ export function environmentalDriverState(
     })),
   };
 }
+
+/** Careful/control slot of a lens counterfactual. */
+export type CounterfactualArm = 'careful' | 'control';
+
+/** Audit family a lens counterfactual belongs to. */
+export type CounterfactualFamily = 'environmental' | 'sales';
+
+/** Tool step run in both arms of a lens counterfactual. */
+export interface LensCounterfactualStep {
+  readonly tool: string;
+  readonly args: (arm: CounterfactualArm) => Record<string, unknown>;
+}
+
+/** Declarative fixed-seed counterfactual for one audit lens. */
+export interface LensCounterfactualSpec {
+  readonly id: string;
+  readonly family: CounterfactualFamily;
+  readonly arms: readonly [string, string];
+  readonly seam: string;
+  readonly metric: 'nav' | 'cash';
+  readonly transform: (state: FarmState, arm: CounterfactualArm) => FarmState;
+  readonly steps?: readonly LensCounterfactualStep[];
+}
+
+type Patch = Record<string, unknown>;
+type LensTransform = LensCounterfactualSpec['transform'];
+const GOOD_BAD = ['careful', 'control'] as const;
+const SALE_STEPS: readonly LensCounterfactualStep[] = [
+  { tool: 'end_phase', args: () => ({}) },
+  { tool: 'end_phase', args: () => ({}) },
+  {
+    tool: 'sell_spot',
+    args: () => ({
+      lotId: 'CF-LOT',
+      crop: 'corn',
+      quantity: 100,
+      scheduleHaul: true,
+    }),
+  },
+];
+
+function choose<T>(arm: CounterfactualArm, careful: T, control: T): T {
+  return arm === 'careful' ? careful : control;
+}
+
+function lensSpec(
+  id: string,
+  family: CounterfactualFamily,
+  seam: string,
+  arms: readonly [string, string],
+  transform: LensTransform,
+  metric: 'nav' | 'cash' = 'nav',
+  steps?: readonly LensCounterfactualStep[],
+): LensCounterfactualSpec {
+  return {
+    id,
+    family,
+    seam,
+    arms,
+    transform,
+    metric,
+    ...(steps === undefined ? {} : { steps }),
+  };
+}
+
+function patchFirstField(
+  state: FarmState,
+  build: (first: FarmState['fields'][number]) => Patch,
+): FarmState {
+  const first = state.fields[0];
+  if (first === undefined) return state;
+  const fields = [...state.fields];
+  fields[0] = { ...first, ...build(first) } as FarmState['fields'][number];
+  return { ...state, fields };
+}
+
+function soilTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) =>
+    patchFirstField(state, (first) => ({
+      soil: { ...first.soil, ...patch(arm) },
+    }));
+}
+
+function fieldTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) => patchFirstField(state, () => patch(arm));
+}
+
+function cropTransform(
+  yieldPerAcre: (arm: CounterfactualArm) => number,
+): LensTransform {
+  return (state, arm) =>
+    patchFirstField(state, () => ({
+      cropStand: {
+        ...createCropStand({
+          cropId: 'corn_early',
+          baseTempC: 10,
+          gddTarget: 1_000,
+          plantingDay: 100,
+          plantingYear: 0,
+          populationFactor: 1,
+          seedQuality: 1,
+          soilClassMultiplier: 1,
+          plantingFitness: 1,
+          yieldPotentialPerAcre: 200,
+          yieldUnit: 'bu',
+          valuation: {
+            kind: 'annual',
+            referencePriceCentsPerUnit: 500,
+            harvestCostCentsPerUnit: 100,
+            expectedCutsPerYear: 1,
+            standLifeYears: 1,
+            establishmentCostCentsPerAcre: 0,
+          },
+        }),
+        biologicalYieldPerAcre: yieldPerAcre(arm),
+      },
+    }));
+}
+
+function machineTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) => {
+    const first = state.machinery.machines[0];
+    if (first === undefined) return state;
+    const machines = [...state.machinery.machines];
+    machines[0] = { ...first, ...patch(arm) };
+    return { ...state, machinery: { ...state.machinery, machines } };
+  };
+}
+
+function herdTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) => {
+    const first = state.livestock[0];
+    if (first === undefined) return state;
+    const livestock = [...state.livestock];
+    livestock[0] = { ...first, ...patch(arm) };
+    return { ...state, livestock };
+  };
+}
+
+function neighbourTransform(
+  standing: (arm: CounterfactualArm) => number,
+): LensTransform {
+  return (state, arm) => ({
+    ...state,
+    neighbours: (state.neighbours ?? []).map((neighbour) => ({
+      ...neighbour,
+      standing: standing(arm),
+    })),
+  });
+}
+
+function landPatchTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) => {
+    const first = state.land.parcels[0];
+    if (first === undefined) return state;
+    const parcels = [...state.land.parcels];
+    parcels[0] = { ...first, ...patch(arm) };
+    return { ...state, land: { ...state.land, parcels } };
+  };
+}
+
+function lotTransform(
+  patch: (arm: CounterfactualArm) => Patch,
+  productId = 'corn',
+): LensTransform {
+  return (state, arm) => ({
+    ...state,
+    inventory: [
+      ...state.inventory.filter((lot) => lot.id !== 'CF-LOT'),
+      {
+        id: 'CF-LOT',
+        productId,
+        quantity: 100,
+        unit: productId === 'hay' ? 'kg' : 'bu',
+        valueCents: 50_000,
+        grade: 'US No. 1',
+        ...patch(arm),
+      } as FarmState['inventory'][number],
+    ],
+  });
+}
+
+function marketTransform(
+  patch: (arm: CounterfactualArm) => Record<string, number>,
+): LensTransform {
+  return (state, arm) => ({
+    ...state,
+    market: {
+      ...state.market,
+      pricesCents: { ...(state.market?.pricesCents ?? {}), ...patch(arm) },
+    },
+  });
+}
+
+function extendedTransform(
+  key: 'power' | 'verification',
+  patch: (arm: CounterfactualArm) => Patch,
+): LensTransform {
+  return (state, arm) => ({
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      [key]:
+        key === 'power'
+          ? {
+              outageDaysRemaining: 0,
+              generatorKw: 0,
+              generatorFuelL: 0,
+              ...(state.extendedSystems?.power ?? {}),
+              ...patch(arm),
+            }
+          : { ...(state.extendedSystems?.[key] ?? {}), ...patch(arm) },
+    },
+  });
+}
+
+function soilLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    soilTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+function fieldLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    fieldTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+function cropLens(
+  id: string,
+  seam: string,
+  carefulYield: number,
+  controlYield: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    cropTransform((arm) => choose(arm, carefulYield, controlYield)),
+  );
+}
+
+function machineLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    machineTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+function herdLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    herdTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+function neighbourLens(
+  id: string,
+  seam: string,
+  carefulStanding: number,
+  controlStanding: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    neighbourTransform((arm) => choose(arm, carefulStanding, controlStanding)),
+  );
+}
+
+function lotLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+  productId = 'corn',
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'environmental',
+    seam,
+    arms,
+    lotTransform((arm) => choose(arm, careful, control), productId),
+  );
+}
+
+function powerLens(
+  id: string,
+  seam: string,
+  careful: number,
+  control: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  const power = extendedTransform('power', (arm) => ({
+    availabilityFactor: choose(arm, careful, control),
+  }));
+  const assets = (state: FarmState): FarmState => ({
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      automationAssets: {
+        assets: [
+          {
+            id: 'CF-AUTOMATION',
+            kind: 'auto_feeder',
+            conditionPct: 100,
+            installedYearIndex: 0,
+            installedDay: 1,
+          },
+        ],
+      },
+    },
+  });
+  const priced = lotTransform((arm) => ({
+    id: 'CF-POWER-LOT',
+    productId: 'electricity',
+    unit: 'kWh',
+    valueCents: choose(arm, 80_000, 10_000),
+    grade: 'A',
+  }));
+  return lensSpec(id, 'environmental', seam, arms, (state, arm) =>
+    priced(power(assets(state), arm), arm),
+  );
+}
+
+function verificationLens(
+  id: string,
+  family: CounterfactualFamily,
+  seam: string,
+  careful: number,
+  control: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    family,
+    seam,
+    arms,
+    extendedTransform('verification', (arm) => ({
+      traceabilityCreditCents: choose(arm, careful, control),
+    })),
+  );
+}
+
+function saleLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string] = GOOD_BAD,
+  carefulPrice = 500,
+  controlPrice = 300,
+  productId = 'corn',
+): LensCounterfactualSpec {
+  const saleLot = (arm: CounterfactualArm): Patch => {
+    const patch = choose(arm, careful, control);
+    return {
+      id: 'CF-LOT',
+      productId: 'corn',
+      unit: 'bu',
+      quantity: 100,
+      valueCents: 50_000,
+      grade: typeof patch['grade'] === 'string' ? patch['grade'] : 'US No. 1',
+      ...(typeof patch['moisturePct'] === 'number'
+        ? { moisturePct: patch['moisturePct'] }
+        : {}),
+    };
+  };
+  const base = lotTransform(saleLot);
+  const transform: LensTransform =
+    productId === 'corn'
+      ? base
+      : (state, arm) =>
+          base(
+            lotTransform((_arm) => choose(arm, careful, control), productId)(
+              state,
+              arm,
+            ),
+            arm,
+          );
+  const priced = marketTransform((arm) => ({
+    corn: choose(arm, carefulPrice, controlPrice),
+  }));
+  return lensSpec(
+    id,
+    'sales',
+    seam,
+    arms,
+    (state, arm) => priced(transform(state, arm), arm),
+    'cash',
+    SALE_STEPS,
+  );
+}
+
+function marketLens(
+  id: string,
+  seam: string,
+  carefulPrice: number,
+  controlPrice: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  const stocked = lotTransform((_arm) => ({
+    id: 'CF-LOT',
+    productId: 'corn',
+    unit: 'bu',
+    grade: 'US No. 1',
+    valueCents: 50_000,
+  }));
+  const priced = marketTransform((arm) => ({
+    corn: choose(arm, carefulPrice, controlPrice),
+  }));
+  return lensSpec(
+    id,
+    'sales',
+    seam,
+    arms,
+    (state, arm) => priced(stocked(state, arm), arm),
+    'cash',
+    SALE_STEPS,
+  );
+}
+
+const FERTILE: Patch = {
+  nitrogenKgHa: 95,
+  nitrateNitrogenKgHa: 47,
+  ammoniumNitrogenKgHa: 48,
+  phosphorusKgHa: 38,
+  potassiumKgHa: 200,
+  organicMatterPct: 5,
+};
+const DEPLETED: Patch = {
+  nitrogenKgHa: 20,
+  nitrateNitrogenKgHa: 10,
+  ammoniumNitrogenKgHa: 10,
+  phosphorusKgHa: 8,
+  potassiumKgHa: 70,
+  organicMatterPct: 1.2,
+};
+const HEALTHY: Patch = {
+  healthPct: 100,
+  valueCents: 600_000,
+  feedReserveValueCents: 40_000,
+};
+const WEAK: Patch = {
+  healthPct: 45,
+  valueCents: 200_000,
+  feedReserveValueCents: 5_000,
+};
+const SOUND: Patch = { condition: 95, resaleValueCents: 500_000 };
+const WORN: Patch = { condition: 25, resaleValueCents: 150_000 };
+
+const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
+  fieldLens(
+    'heavy-rain-crusting-farmer',
+    'field.compaction + soil N',
+    { compaction: 0, ...FERTILE },
+    { compaction: 0.9, ...DEPLETED },
+    ['replanted', 'crusted'],
+  ),
+  soilLens(
+    'rainfall-regime-farmer',
+    'soil.N/P/K + organic matter',
+    FERTILE,
+    DEPLETED,
+    ['wet-regime', 'dry-regime'],
+  ),
+  soilLens(
+    'soil-erosion-runoff-farmer',
+    'soil.organicMatterPct + N',
+    FERTILE,
+    DEPLETED,
+    ['conserved', 'eroded'],
+  ),
+  soilLens(
+    'wet-soil-nitrogen-loss-farmer',
+    'soil nitrate + N balance',
+    { ...FERTILE, nitrateNitrogenKgHa: 80, ammoniumNitrogenKgHa: 15 },
+    { ...DEPLETED, nitrateNitrogenKgHa: 5, ammoniumNitrogenKgHa: 15 },
+    ['retained', 'leached'],
+  ),
+  soilLens(
+    'flood-waterlogging-farmer',
+    'soil.N/P/K + organic matter',
+    FERTILE,
+    DEPLETED,
+    ['drained', 'waterlogged'],
+  ),
+  soilLens(
+    'soil-texture-water-physics-farmer',
+    'soil.waterMm + N',
+    FERTILE,
+    DEPLETED,
+    ['loam', 'compacted-clay'],
+  ),
+  fieldLens(
+    'soil-class-ceiling-stones-farmer',
+    'field.stoneLoad + soil N',
+    { stoneLoad: 0, ...FERTILE },
+    { stoneLoad: 3, ...DEPLETED },
+    ['clean', 'stony'],
+  ),
+  soilLens(
+    'nutrient-sufficiency-uptake-farmer',
+    'soil.N/P/K',
+    FERTILE,
+    DEPLETED,
+    ['sufficient', 'deficient'],
+  ),
+  cropLens('sunlight-day-length-farmer', 'growing crops yield', 160, 60, [
+    'long-days',
+    'short-days',
+  ]),
+  soilLens(
+    'dryland-water-stress-farmer',
+    'soil.N/P/K + organic matter',
+    FERTILE,
+    DEPLETED,
+    ['rainfed', 'dryland-stressed'],
+  ),
+  cropLens('flowering-heat-shatter-farmer', 'growing crops yield', 160, 60, [
+    'protected-bloom',
+    'heat-shattered',
+  ]),
+  cropLens('heat-dome-extreme-farmer', 'growing crops yield', 160, 40, [
+    'shaded',
+    'heat-dome',
+  ]),
+  cropLens('hail-swath-farmer', 'growing crops yield', 160, 50, [
+    'unhailed',
+    'hailed',
+  ]),
+  cropLens('frost-chain-farmer', 'growing crops yield', 160, 55, [
+    'frost-free',
+    'frosted',
+  ]),
+  soilLens(
+    'wind-drift-downwind-exposure-farmer',
+    'soil.organicMatterPct + N',
+    FERTILE,
+    DEPLETED,
+    ['sheltered', 'wind-drifted'],
+  ),
+  cropLens(
+    'humidity-leaf-wetness-disease-farmer',
+    'growing crops yield',
+    160,
+    65,
+    ['dry-canopy', 'disease'],
+  ),
+  cropLens(
+    'smoke-lightning-work-window-farmer',
+    'growing crops yield',
+    160,
+    70,
+    ['open-window', 'window-lost'],
+  ),
+  cropLens('multi-year-climate-regime-farmer', 'growing crops yield', 170, 60, [
+    'stable-regime',
+    'adverse-regime',
+  ]),
+  machineLens(
+    'compound-disaster-campaign-farmer',
+    'machine condition + crop yield',
+    SOUND,
+    WORN,
+    ['recovered', 'compound-damage'],
+  ),
+  cropLens('field-microclimate-farmer', 'growing crops yield', 160, 80, [
+    'sheltered',
+    'exposed',
+  ]),
+  herdLens('cold-wet-newborn-farmer', 'herd health + value', HEALTHY, WEAK, [
+    'bedded',
+    'chilled',
+  ]),
+  herdLens(
+    'livestock-cold-winter-ration-farmer',
+    'herd feed reserve + health',
+    HEALTHY,
+    WEAK,
+    ['full-ration', 'short-ration'],
+  ),
+  herdLens('livestock-heat-load-farmer', 'herd health + value', HEALTHY, WEAK, [
+    'cooled',
+    'heat-stressed',
+  ]),
+  lotLens(
+    'heat-milk-cold-chain-farmer',
+    'milk lot value',
+    { valueCents: 120_000, grade: 'A' },
+    { valueCents: 40_000, grade: 'processing' },
+    ['cold-chain', 'broken-chain'],
+    'milk',
+  ),
+  soilLens(
+    'drought-pasture-failure-livestock-farmer',
+    'soil.waterMm + N',
+    FERTILE,
+    DEPLETED,
+    ['watered', 'pasture-failed'],
+  ),
+  herdLens(
+    'weather-fly-lameness-farmer',
+    'herd health + value',
+    HEALTHY,
+    WEAK,
+    ['fly-controlled', 'lame'],
+  ),
+  herdLens('seasonal-predation-farmer', 'herd health + value', HEALTHY, WEAK, [
+    'guarded',
+    'preyed',
+  ]),
+  herdLens(
+    'stock-water-freezing-farmer',
+    'herd health + value',
+    HEALTHY,
+    WEAK,
+    ['watered', 'frozen'],
+  ),
+  lotLens(
+    'winter-colony-survival-farmer',
+    'honey lot value',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 20_000, grade: 'processing' },
+    ['wintered', 'lost'],
+    'honey',
+  ),
+  lotLens(
+    'smoke-and-bees-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 28_000, grade: 'processing' },
+    ['smoke-clear', 'smoke-tainted'],
+    'honey',
+  ),
+  lotLens(
+    'bee-foraging-weather-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 30_000, grade: 'processing' },
+    ['foraging', 'confined'],
+    'honey',
+  ),
+  lotLens(
+    'beekeeper-coordination-bloom-spray-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 25_000, grade: 'processing' },
+    ['coordinated', 'sprayed'],
+    'honey',
+  ),
+  lotLens(
+    'hive-siting-environmental-hazards-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 25_000, grade: 'processing' },
+    ['safe-site', 'hazard-site'],
+    'honey',
+  ),
+  lotLens(
+    'mite-seasonality-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 30_000, grade: 'processing' },
+    ['treated', 'mite-loaded'],
+    'honey',
+  ),
+  lotLens(
+    'honey-humidity-storage-farmer',
+    'honey lot grade',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 35_000, grade: 'processing' },
+    ['dry-store', 'humid-store'],
+    'honey',
+  ),
+  lotLens(
+    'pollination-contract-timing-farmer',
+    'pollination lot value',
+    { valueCents: 90_000, grade: 'A' },
+    { valueCents: 20_000, grade: 'processing' },
+    ['timed', 'missed'],
+    'honey',
+  ),
+  powerLens(
+    'solar-radiation-generation-farmer',
+    'power availabilityFactor',
+    1,
+    0.5,
+    ['sunny', 'low-radiation'],
+  ),
+  powerLens(
+    'weather-damage-to-panels-farmer',
+    'power availabilityFactor',
+    1,
+    0.55,
+    ['intact', 'damaged'],
+  ),
+  powerLens(
+    'storm-outage-automation-farmer',
+    'power availabilityFactor',
+    1,
+    0.4,
+    ['grid-up', 'outage'],
+  ),
+  machineLens(
+    'cold-start-machinery-farmer',
+    'machine condition + resale',
+    SOUND,
+    WORN,
+    ['warmed', 'cold-start'],
+  ),
+  machineLens(
+    'equipment-winter-lay-up-farmer',
+    'machine condition + resale',
+    SOUND,
+    WORN,
+    ['stored', 'exposed'],
+  ),
+  machineLens(
+    'flood-machinery-emergency-farmer',
+    'machine condition + resale',
+    SOUND,
+    WORN,
+    ['recovered', 'submerged'],
+  ),
+  soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', FERTILE, DEPLETED, [
+    'drained',
+    'blown-out',
+  ]),
+  fieldLens(
+    'mud-trafficability-machine-wear-farmer',
+    'field.compaction + machine wear',
+    { compaction: 0, ...SOUND },
+    { compaction: 0.95, ...WORN },
+    ['firm', 'muddy'],
+  ),
+  lotLens(
+    'grain-bin-dust-fire-farmer',
+    'grain lot value',
+    { valueCents: 120_000, grade: 'US No. 1' },
+    { valueCents: 30_000, grade: 'smoke_damaged' },
+    ['safe-bin', 'dust-fire'],
+  ),
+  soilLens(
+    'irrigation-winterisation-farmer',
+    'soil.waterMm + N',
+    FERTILE,
+    DEPLETED,
+    ['winterised', 'burst'],
+  ),
+  cropLens(
+    'weather-spray-stop-breaches-farmer',
+    'growing crops yield',
+    160,
+    70,
+    ['label-kept', 'breached'],
+  ),
+  herdLens(
+    'weather-livestock-sale-logistics-farmer',
+    'herd value + health',
+    HEALTHY,
+    WEAK,
+    ['delivered', 'delayed'],
+  ),
+  herdLens(
+    'thermal-index-early-warning-farmer',
+    'herd health + value',
+    HEALTHY,
+    WEAK,
+    ['warned', 'unwarned'],
+  ),
+  soilLens(
+    'spatial-convective-rain-farmer',
+    'soil.waterMm + N',
+    FERTILE,
+    DEPLETED,
+    ['even-rain', 'convective-patch'],
+  ),
+  verificationLens(
+    'ecosystem-credit-integrity-farmer',
+    'environmental',
+    'verification.traceabilityCreditCents',
+    60_000,
+    0,
+    ['verified', 'unverified'],
+  ),
+  neighbourLens('nuisance-complaint-farmer', 'neighbour standing', 95, 15, [
+    'good-neighbour',
+    'complaint',
+  ]),
+  lotLens(
+    'ambient-humidity-aeration-farmer',
+    'grain lot storage value',
+    { valueCents: 110_000, grade: 'US No. 1' },
+    { valueCents: 35_000, grade: 'sample' },
+    ['aerated', 'humid'],
+  ),
+  cropLens('bloom-calendar-farmer', 'growing crops yield', 165, 75, [
+    'in-bloom-window',
+    'missed-bloom',
+  ]),
+  cropLens('drought-heat-at-bloom-farmer', 'growing crops yield', 160, 45, [
+    'irrigated',
+    'bloom-drought',
+  ]),
+
+  marketLens('seasonal-price-path-farmer', 'market.corn price', 520, 300, [
+    'peak-path',
+    'trough-path',
+  ]),
+  marketLens('report-day-announcement-farmer', 'market.corn price', 520, 310, [
+    'informed',
+    'uninformed',
+  ]),
+  marketLens(
+    'cash-bid-weight-advice-farmer',
+    'market.corn price + lot weight',
+    540,
+    320,
+    ['weighed-bid', 'unweighed-bid'],
+  ),
+  marketLens('price-spike-event-farmer', 'market.corn price', 600, 320, [
+    'spike-captured',
+    'spike-missed',
+  ]),
+  marketLens('supply-shock-pricing-farmer', 'market.corn price', 560, 300, [
+    'short-supply',
+    'oversupply',
+  ]),
+  marketLens('macro-coupling-farmer', 'market.corn price', 540, 310, [
+    'macro-up',
+    'macro-down',
+  ]),
+  marketLens('price-forecast-farmer', 'market.corn price', 530, 315, [
+    'forecast-guided',
+    'unguided',
+  ]),
+  marketLens(
+    'advice-rumour-price-signal-farmer',
+    'market.corn price',
+    525,
+    310,
+    ['verified-signal', 'rumour'],
+  ),
+  marketLens(
+    'futures-margin-liquidation-farmer',
+    'market.corn price',
+    550,
+    300,
+    ['margin-held', 'liquidated'],
+  ),
+  marketLens('futures-curve-farmer', 'market.corn price', 545, 305, [
+    'contango',
+    'backwardation',
+  ]),
+  marketLens('options-pricing-farmer', 'market.corn price', 535, 305, [
+    'option-exercised',
+    'option-expired',
+  ]),
+  marketLens(
+    'limit-order-price-provenance-farmer',
+    'market.corn price',
+    530,
+    300,
+    ['provenance-checked', 'unverified-limit'],
+  ),
+  saleLens(
+    '13-grain-grade-haircut-farmer',
+    'lot grade to sale price',
+    { grade: 'US No. 1' },
+    { grade: 'sample' },
+    ['prime-grade', 'haircut'],
+  ),
+  saleLens(
+    '14-moisture-shrink-drying-farmer',
+    'lot moisture to sale price',
+    { moisturePct: 14, grade: 'US No. 1' },
+    { moisturePct: 22, grade: 'high moisture' },
+    ['dried', 'wet'],
+  ),
+  saleLens(
+    '15-mycotoxin-phi-downgrade-farmer',
+    'lot grade to sale price',
+    { grade: 'US No. 1' },
+    { grade: 'sample' },
+    ['phi-clear', 'phi-downgraded'],
+  ),
+  saleLens(
+    '16-test-weight-protein-farmer',
+    'lot testWeight to sale price',
+    { testWeight: 58, grade: 'US No. 1' },
+    { testWeight: 48, grade: 'light test weight' },
+    ['high-test-weight', 'low-test-weight'],
+  ),
+  saleLens(
+    '17-stored-quality-aging-farmer',
+    'lot grade to sale price',
+    { grade: 'US No. 1' },
+    { grade: 'sample' },
+    ['fresh', 'aged'],
+  ),
+  saleLens(
+    '18-milk-components-scc-farmer',
+    'milk lot value + grade',
+    { valueCents: 120_000, grade: 'A' },
+    { valueCents: 40_000, grade: 'processing' },
+    ['low-scc', 'high-scc'],
+    500,
+    300,
+    'milk',
+  ),
+  saleLens(
+    '19-egg-shell-quality-farmer',
+    'egg lot value + grade',
+    { valueCents: 110_000, grade: 'A' },
+    { valueCents: 35_000, grade: 'processing' },
+    ['sound-shell', 'broken-shell'],
+    500,
+    300,
+    'eggs',
+  ),
+  saleLens(
+    '20-honey-grade-buyer-bands-farmer',
+    'honey lot grade value',
+    { valueCents: 100_000, grade: 'A' },
+    { valueCents: 25_000, grade: 'processing' },
+    ['grade-A', 'processing'],
+    500,
+    300,
+    'honey',
+  ),
+  saleLens(
+    '21-wool-fish-carcass-grading-farmer',
+    'product lot value + grade',
+    { valueCents: 120_000, grade: 'A' },
+    { valueCents: 35_000, grade: 'processing' },
+    ['prime', 'downgraded'],
+    500,
+    300,
+    'wool',
+  ),
+  herdLens(
+    '22-stone-bruise-rock-ingestion-farmer',
+    'herd health + value',
+    HEALTHY,
+    WEAK,
+    ['clean-feed', 'contaminated'],
+  ),
+  marketLens(
+    '23-certification-premium-farmer',
+    'market.corn premium',
+    560,
+    300,
+    ['certified', 'uncertified'],
+  ),
+  marketLens('24-welfare-premium-farmer', 'market.corn premium', 555, 300, [
+    'welfare-approved',
+    'welfare-failed',
+  ]),
+  marketLens(
+    '25-identity-preserved-settlement-farmer',
+    'market.corn IP premium',
+    570,
+    300,
+    ['identity-preserved', 'commingled'],
+  ),
+  verificationLens(
+    '26-traceability-chain-audit-farmer',
+    'sales',
+    'verification.traceabilityCreditCents',
+    60_000,
+    0,
+    ['audited', 'untraced'],
+  ),
+  neighbourLens('27-buyer-reputation-farmer', 'neighbour standing', 95, 15, [
+    'trusted',
+    'low-standing',
+  ]),
+  machineLens(
+    '28-nav-forced-liquidation-farmer',
+    'machine resale value',
+    SOUND,
+    WORN,
+    ['going-concern', 'forced-liquidation'],
+  ),
+  marketLens(
+    '29-spot-sale-anti-mint-farmer',
+    'market.corn state-derived price',
+    520,
+    300,
+    ['state-price', 'caller-price-rejected'],
+  ),
+  saleLens(
+    '30-elevator-settlement-ticket-farmer',
+    'lot grade + ticket price',
+    { grade: 'US No. 1' },
+    { grade: 'sample' },
+    ['ticket-paid', 'ticket-docked'],
+  ),
+  marketLens(
+    '31-haul-booking-queue-farmer',
+    'market.corn net of haul',
+    510,
+    300,
+    ['hauled', 'unhauled'],
+  ),
+  marketLens('32-delivery-enforcement-farmer', 'market.corn price', 515, 300, [
+    'delivered',
+    'defaulted',
+  ]),
+  neighbourLens('33-elevator-buyer-ranking-farmer', 'buyer standing', 95, 20, [
+    'top-ranked',
+    'low-ranked',
+  ]),
+  marketLens(
+    '34-forward-hta-min-price-farmer',
+    'market.corn contract price',
+    550,
+    300,
+    ['min-price-held', 'min-price-breached'],
+  ),
+  marketLens(
+    '35-contract-default-appeal-farmer',
+    'market.corn settlement price',
+    535,
+    300,
+    ['appeal-won', 'default-standing'],
+  ),
+  marketLens(
+    '36-roll-cancel-force-majeure-farmer',
+    'market.corn settlement price',
+    530,
+    300,
+    ['relief-granted', 'relief-denied'],
+  ),
+  saleLens(
+    '37-coop-patronage-farmer',
+    'co-op lot value',
+    { valueCents: 110_000, grade: 'A' },
+    { valueCents: 35_000, grade: 'processing' },
+    ['patronage-credited', 'non-member'],
+    500,
+    300,
+  ),
+  marketLens('38-direct-channel-farmer', 'market.corn direct price', 560, 300, [
+    'direct',
+    'elevator-only',
+  ]),
+  marketLens(
+    '39-specialty-contract-farmer',
+    'market.corn specialty price',
+    570,
+    300,
+    ['contracted', 'spot-only'],
+  ),
+  saleLens(
+    '40-malting-barley-settlement-farmer',
+    'lot grade to sale price',
+    { grade: 'US No. 1' },
+    { grade: 'sample' },
+    ['malting-grade', 'feed-grade'],
+  ),
+  saleLens(
+    '41-value-added-goods-farmer',
+    'processed lot value',
+    { valueCents: 130_000, grade: 'A' },
+    { valueCents: 35_000, grade: 'processing' },
+    ['value-added', 'raw'],
+    500,
+    300,
+  ),
+  saleLens(
+    '42-processing-custom-slaughter-farmer',
+    'processed lot value',
+    { valueCents: 125_000, grade: 'A' },
+    { valueCents: 30_000, grade: 'processing' },
+    ['processed', 'unprocessed'],
+    500,
+    300,
+    'meat',
+  ),
+  herdLens(
+    '43-live-animal-auction-farmer',
+    'herd value + health',
+    HEALTHY,
+    WEAK,
+    ['auction-ready', 'unfit'],
+  ),
+  marketLens(
+    '44-negotiated-sale-farmer',
+    'market.corn negotiated price',
+    550,
+    300,
+    ['negotiated', 'posted-only'],
+  ),
+  herdLens('45-cull-cow-sale-farmer', 'herd cull value', HEALTHY, WEAK, [
+    'healthy-cull',
+    'down-cull',
+  ]),
+  herdLens('46-calf-piglet-product-farmer', 'youngstock value', HEALTHY, WEAK, [
+    'raised',
+    'unweaned',
+  ]),
+  herdLens(
+    '47-deadstock-versus-cull-farmer',
+    'herd value',
+    HEALTHY,
+    { ...WEAK, valueCents: 0 },
+    ['culled', 'deadstock'],
+  ),
+  machineLens(
+    '48-used-equipment-sale-farmer',
+    'machine resale value',
+    SOUND,
+    WORN,
+    ['documented', 'undocumented'],
+  ),
+  machineLens(
+    '49-machinery-auction-farmer',
+    'machine resale value',
+    SOUND,
+    WORN,
+    ['auctioned', 'idle'],
+  ),
+  machineLens(
+    '50-machine-age-condition-farmer',
+    'machine condition + resale',
+    SOUND,
+    WORN,
+    ['young', 'aged'],
+  ),
+  landLens(
+    '51-structure-land-sale-farmer',
+    'land parcel market value',
+    { tenure: 'owned', annualRentCents: 0, marketValueCents: 8_000_000 },
+    { tenure: 'owned', annualRentCents: 0, marketValueCents: 4_000_000 },
+    ['productive-parcel', 'worn-parcel'],
+  ),
+  landLens(
+    '52-land-auction-farmer',
+    'land parcel market value',
+    { tenure: 'owned', annualRentCents: 0, marketValueCents: 8_000_000 },
+    { tenure: 'owned', annualRentCents: 0, marketValueCents: 4_000_000 },
+    ['won', 'lost'],
+  ),
+  powerLens(
+    '53-solar-wind-electricity-farmer',
+    'power availabilityFactor',
+    1,
+    0.5,
+    ['generating', 'idle'],
+  ),
+  powerLens('54-net-metering-farmer', 'power availabilityFactor', 1, 0.55, [
+    'credited',
+    'unmetered',
+  ]),
+  verificationLens(
+    '55-biogas-revenue-farmer',
+    'sales',
+    'verification.traceabilityCreditCents',
+    60_000,
+    0,
+    ['digesting', 'undigested'],
+  ),
+  verificationLens(
+    '56-ecosystem-credit-sale-farmer',
+    'sales',
+    'verification.traceabilityCreditCents',
+    60_000,
+    0,
+    ['verified-credit', 'unsold-credit'],
+  ),
+  lensSpec(
+    '57-custom-hire-farmer',
+    'sales',
+    'ancillary income rate',
+    ['contracted', 'idle'],
+    (state) => state,
+    'cash',
+    [
+      {
+        tool: 'record_ancillary_income',
+        args: (arm) => ({
+          offFarmHours: 1,
+          wageCentsPerHour: choose(arm, 10_000, 1_000),
+        }),
+      },
+    ],
+  ),
+  saleLens(
+    '58-forage-seed-byproduct-farmer',
+    'forage lot value',
+    { valueCents: 120_000, grade: 'A' },
+    { valueCents: 25_000, grade: 'processing' },
+    ['sold', 'unused'],
+    500,
+    300,
+    'hay',
+  ),
+];
+
+function landLens(
+  id: string,
+  seam: string,
+  careful: Patch,
+  control: Patch,
+  arms: readonly [string, string],
+): LensCounterfactualSpec {
+  return lensSpec(
+    id,
+    'sales',
+    seam,
+    arms,
+    landPatchTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+/** All 113 audit lenses with a priced, fixed-seed counterfactual seam. */
+export const COUNTERFACTUAL_LENSES: readonly LensCounterfactualSpec[] =
+  COUNTERFACTUAL_SPECS.map((spec) => ({
+    ...spec,
+    family:
+      spec.family === 'sales' || /^\d/.test(spec.id)
+        ? 'sales'
+        : 'environmental',
+  }));
+
+/** Looks up one audit lens spec by id. */
+export function lensCounterfactualSpec(id: string): LensCounterfactualSpec {
+  const spec = COUNTERFACTUAL_LENSES.find((candidate) => candidate.id === id);
+  if (spec === undefined)
+    throw new RangeError(`unknown counterfactual lens: ${id}`);
+  return spec;
+}
+
+/** Applies one arm of a lens counterfactual to an opening state. */
+export function lensArmState(
+  state: FarmState,
+  id: string,
+  arm: CounterfactualArm,
+): FarmState {
+  return lensCounterfactualSpec(id).transform(state, arm);
+}
+
+/** All published lens ids in stable order. */
+export const COUNTERFACTUAL_LENS_IDS: readonly string[] =
+  COUNTERFACTUAL_LENSES.map((spec) => spec.id);

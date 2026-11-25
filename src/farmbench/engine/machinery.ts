@@ -288,11 +288,30 @@ export function withRecomputedResale(
   condition: number,
 ): MachineState {
   const bounded = Math.max(0, Math.min(100, condition));
+  const fullCondition = fullConditionValueCents(machine);
   return {
     ...machine,
     condition: bounded,
-    resaleValueCents: resaleValueAtCondition(machine, bounded),
+    fullConditionValueCents: fullCondition,
+    resaleValueCents: realisticResaleValueCents(machine, bounded),
   };
+}
+
+/**
+ * Realistic cash resale basis: condition once, then hours/age depreciation and
+ * the published resale haircut. NAV and sale quote share this basis so a paper
+ * value can never exceed what the machine actually fetches.
+ */
+export function realisticResaleValueCents(
+  machine: MachineState,
+  condition: number,
+): number {
+  return appraisalResaleCents({
+    appraisalCents: resaleValueAtCondition(machine, condition),
+    engineHours: Math.max(0, machine.engineHours ?? 0),
+    ageYears: machineAgeYears(machine.engineHours),
+    haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
+  });
 }
 
 /** Refuels a tank without exceeding capacity. */
@@ -1130,12 +1149,7 @@ export const USED_MACHINE_SALE_HAIRCUT_PCT = 0.25;
  * resale haircut — no second condition factor in the sale handler.
  */
 export function machineSaleQuoteCents(machine: MachineState): number {
-  return appraisalResaleCents({
-    appraisalCents: resaleValueAtCondition(machine, machine.condition),
-    engineHours: Math.max(0, machine.engineHours ?? 0),
-    ageYears: machineAgeYears(machine.engineHours),
-    haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
-  });
+  return realisticResaleValueCents(machine, machine.condition);
 }
 
 /**

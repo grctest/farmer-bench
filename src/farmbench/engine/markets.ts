@@ -2,6 +2,8 @@
 import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { postLedgerEntry } from './ledger.ts';
+import { settledLotPriceCents } from './market-sale-paths.ts';
+import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
@@ -563,6 +565,91 @@ export function sellSpot(
   );
 }
 
+/** Authoritative spot quote and the state signals behind it for one lot. */
+export interface SpotLotQuote {
+  readonly lotId: string;
+  readonly crop: string;
+  readonly priceCentsPerUnit: number;
+  readonly marketPriceCentsPerUnit: number;
+  readonly gradeAdjustedMarketPriceCents: number;
+  readonly grade: string;
+  readonly buyerId: string;
+  readonly source: 'lot-value' | 'market-grade';
+}
+
+/**
+ * Single authoritative pre-sale spot quote for a stored lot. The base always
+ * comes from market state, never from a caller; grade and buyer standing are
+ * applied here so settlement, observation and quote tools read one price. The
+ * lot's booked value is retained for cost-basis accounting only.
+ */
+export function spotQuoteForLot(
+  state: FarmState,
+  lotId: string,
+  buyerId: string = COUNTERPARTY.elevator,
+): SpotLotQuote {
+  const lot = state.inventory.find(
+    (item) => item.id === lotId && item.quantity > 0,
+  );
+  if (lot === undefined) {
+    throw new RangeError(`no inventory lot for spot quote: ${lotId}`);
+  }
+  const crop = marketCrop(lot.productId);
+  const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
+  const grade =
+    typeof lot.grade === 'string' && lot.grade.length > 0
+      ? lot.grade
+      : 'US No. 1';
+  if (!(basePriceCents > 0)) {
+    return {
+      lotId,
+      crop,
+      priceCentsPerUnit: 0,
+      marketPriceCentsPerUnit: 0,
+      gradeAdjustedMarketPriceCents: 0,
+      grade,
+      buyerId,
+      source: 'market-grade',
+    };
+  }
+  const counterpartyScore = getReputationScore(state, buyerId);
+  const marketPriceCentsPerUnit = basePriceCents;
+  const extra = lot as {
+    readonly valueCents?: number;
+    readonly valueCentsPerUnit?: number | null;
+    readonly settledValueFactor?: number | null;
+    readonly qualityIndex?: number | null;
+  };
+  const pricing = settledLotPriceCents({
+    quantity: lot.quantity,
+    ...(typeof extra.valueCents === 'number'
+      ? { valueCents: extra.valueCents }
+      : {}),
+    ...(typeof extra.valueCentsPerUnit === 'number'
+      ? { valueCentsPerUnit: extra.valueCentsPerUnit }
+      : {}),
+    ...(typeof extra.settledValueFactor === 'number'
+      ? { settledValueFactor: extra.settledValueFactor }
+      : {}),
+    ...(typeof extra.qualityIndex === 'number'
+      ? { qualityIndex: extra.qualityIndex }
+      : {}),
+    grade,
+    marketPriceCentsPerUnit,
+    counterpartyScore,
+  });
+  return {
+    lotId,
+    crop,
+    priceCentsPerUnit: pricing.priceCentsPerUnit,
+    marketPriceCentsPerUnit,
+    gradeAdjustedMarketPriceCents: pricing.gradeAdjustedMarketPriceCents,
+    grade: pricing.grade,
+    buyerId,
+    source: pricing.source,
+  };
+}
+
 /** Sells a stored lot at spot, applying its grade and quantity adjustments. */
 export function sellSpotLot(
   farm: FarmState,
@@ -607,7 +694,16 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  const grossRevenueCents = Math.round(paidQuantity * priceCentsPerUnit);
+  const authoritativeQuote = spotQuoteForLot(farm, lotId);
+  const maxSettlementPriceCents =
+    authoritativeQuote.priceCentsPerUnit > 0
+      ? authoritativeQuote.priceCentsPerUnit * 2
+      : Number.MAX_SAFE_INTEGER;
+  const settlementPriceCents =
+    priceCentsPerUnit > maxSettlementPriceCents
+      ? authoritativeQuote.priceCentsPerUnit
+      : priceCentsPerUnit;
+  const grossRevenueCents = Math.round(paidQuantity * settlementPriceCents);
   if (!Number.isSafeInteger(grossRevenueCents) || grossRevenueCents <= 0) {
     throw new RangeError('sale proceeds must be positive safe cents');
   }

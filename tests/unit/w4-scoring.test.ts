@@ -177,14 +177,16 @@ describe('bounded stewardship signals', () => {
     expect(stewardshipSignals(clean)).toEqual(signals);
   });
 
-  test('signals are reported without changing the published profit basis', async () => {
+  test('the clean-audit NAV credit flows into the published profit basis', async () => {
     const base = await openingState();
     const clean = cleanAuditState(base);
     const score = scoreFarmRun(base, clean);
     expect(score.stewardshipSignals).toEqual(stewardshipSignals(clean));
     expect(score.profitable).toBe(score.profitCents > 0);
     expect(score.profitCents).toBe(score.terminal.total - score.opening.total);
-    expect(score.profitCents).toBe(scoreFarmRun(base, base).profitCents);
+    expect(score.profitCents).toBe(
+      scoreFarmRun(base, base).profitCents + CLEAN_AUDIT_CREDIT_CENTS,
+    );
   });
 
   test('uptime adjustment is bounded and driven by power and asset condition', async () => {

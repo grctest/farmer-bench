@@ -1,0 +1,9 @@
+# Stage 1 — Orientation
+
+**Design intent.** `lat.md/marketing-channels.md#Direct channels` and `lat.md/events-markets.md#Events` make timing and delivery risk part of pricing; `lat.md/tools.md#Observations` requires the agent to see risk before committing.
+
+**Exposed / reachable.** `get_weather_forecast` (`tools/registry/observe.ts:412`) returns 7-day `tMinC`/`tMaxC`/`precipMm`/`windMs` intervals with sensor narrowing (`:452-493`), so rain/heat risk is foreseeable. Sale-ready products and lots are visible through inventory/`get_herd_status`; scheduled deliveries appear as deadlines in `buildObservation` (`observe.ts:667`). A `send_to_processing` opportunity carries `enablingTool: 'send_to_processing'` (`observe-views.ts:565`). `sell_product` accepts `channel`, `quantity`, `weightKg`, `transport` and (via `COMMON_TOOL_ARG_KEYS`) `schedulePickup`, `pickupDay`, `species`, `head`.
+
+**Broken / missing.** There is no per-sale view combining forecast pickup risk, processor queue/slot availability and the expected discount. `processorPickupRisk` (`tools/registry/foundation.ts:473`, typed at `observe.ts:231`) is `(herd.pickupMisses ?? 0) >= 2 ? 'high' : 'low'` — a **backward-looking count of misses**, not a weather-driven forward risk, so an agent cannot see that tomorrow's 46 mm rain will force a miss. The channel terms and slot capacity are only discoverable by calling sales tools, and no alert names `sell_product`/`send_to_processing` when a pickup is at risk.
+
+**Fix.** Add a `pickupOutlook` to the herd/sale view computed from `processorPickupOutcome` inputs (forecast `precipMm`, `tMaxC`, welfare score, scheduled day) exposing `missProbability`, `forcedMiss`, `expectedDiscountPct` and `enablingTool: 'sell_product'` with `schedulePickup:true`, so the agent can reschedule before settlement.

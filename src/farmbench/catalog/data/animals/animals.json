@@ -98,7 +98,7 @@
       "housing": "confinement",
       "feed": ["layer-ration", "cattle-grain", "soy-meal", "mineral-mix"],
       "cycle": "115 d gestation",
-      "products": ["pork", "manure"],
+      "products": ["pork", "piglet", "manure"],
       "daily_feed_kg_per_head": 2.5,
       "daily_water_l_per_head": 8,
       "daily_product_units_per_head": 0,

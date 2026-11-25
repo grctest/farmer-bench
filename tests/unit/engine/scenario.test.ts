@@ -64,12 +64,14 @@ describe('canonical starting farm', () => {
     );
   });
 
-  test('is deterministic for the same catalog', async () => {
+  test('is deterministic for the same catalog and seed', async () => {
     const catalog = await loadCatalogBundle();
-    const left = await createRun({ seed: 'left', catalog });
-    const right = await createRun({ seed: 'right', catalog });
+    const left = await createRun({ seed: 'same-seed', catalog });
+    const right = await createRun({ seed: 'same-seed', catalog });
     expect(stateHash(left.state)).toBe(stateHash(right.state));
-    expect(left.catalogHash).toBe(right.catalogHash);
+    const other = await createRun({ seed: 'other-seed', catalog });
+    expect(stateHash(other.state)).not.toBe(stateHash(left.state));
+    expect(left.catalogHash).toBe(other.catalogHash);
   });
 
   test('counts stored livestock feed in NAV and liquidation value', async () => {
@@ -161,7 +163,7 @@ describe('canonical starting farm', () => {
       ],
     };
 
-    expect(computeNav(state).growingCrops).toBe(34_000);
+    expect(computeNav(state).growingCrops).toBe(40_000);
   });
 
   test('values perennial stands separately from already-harvested inventory', async () => {

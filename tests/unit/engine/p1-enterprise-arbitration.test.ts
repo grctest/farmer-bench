@@ -160,9 +160,14 @@ describe('tool-surface regressions', () => {
   test('dominance guard zeroes repeat capped work and raises an alert', async () => {
     const run = await createRun({ seed: 'p1-dominance-guard' });
     const session = createSession(run);
-    const first = await invokeTool(session, 'record_ancillary_income', {
+    const posted = await invokeTool(session, 'post_custom_offer', {
+      offerId: 'OFFER-DOMINANCE',
       rateCents: 10_000,
       units: 10,
+    });
+    expect(posted.code).toBe('OK');
+    const first = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-DOMINANCE',
     });
     expect(first.code).toBe('OK');
     expect((first.data as Record<string, unknown>)['recordedCents']).toBe(
@@ -175,8 +180,7 @@ describe('tool-surface regressions', () => {
     ).toBe(true);
     const cashAfterFirst = session.run.state.finance.cashCents;
     const second = await invokeTool(session, 'record_ancillary_income', {
-      rateCents: 10_000,
-      units: 10,
+      offerId: 'OFFER-DOMINANCE',
     });
     expect(second.code).toBe('OK');
     expect((second.data as Record<string, unknown>)['recordedCents']).toBe(0);

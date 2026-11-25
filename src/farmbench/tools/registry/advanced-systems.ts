@@ -58,7 +58,10 @@ import {
   settleOptionPosition,
   structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
-import { recordSaleReputation } from '../../engine/reputation.ts';
+import {
+  getReputationScore,
+  recordSaleReputation,
+} from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
@@ -302,26 +305,36 @@ const openNegotiationTool: OrderedToolDefinition = {
           },
         };
       }
-      const ignoredArgs =
-        callerFairPriceCents > 0 && callerFairPriceCents !== fairPriceCents
-          ? ['fairPriceCents']
-          : [];
       const sessions = state.negotiation?.sessions ?? [];
       const sessionId =
         stringArg(input, 'sessionId') ||
         `NEG-${state.clock.yearIndex}-${state.clock.day}-${sessions.length + 1}`;
+      const counterpartyId =
+        stringArg(input, 'counterpartyId') || profile.counterparty_kind;
+      const relationshipScore = getReputationScore(state, counterpartyId);
+      const ignoredArgs = [
+        ...(callerFairPriceCents > 0 && callerFairPriceCents !== fairPriceCents
+          ? ['fairPriceCents']
+          : []),
+        ...(input['relationshipScore'] !== undefined
+          ? ['relationshipScore']
+          : []),
+        ...(input['bidSpreadFraction'] !== undefined
+          ? ['bidSpreadFraction']
+          : []),
+        ...(input['reserve'] !== undefined ? ['reserve'] : []),
+      ];
       const session = createNegotiationSession({
         seed: context?.seed ?? 'farmbench',
         sessionId,
         profile,
-        counterpartyId:
-          stringArg(input, 'counterpartyId') || profile.counterparty_kind,
+        counterpartyId,
         subjectKind: subjectKind as 'input' | 'output' | 'lease' | 'wage',
         ...(stringArg(input, 'subjectId').length === 0
           ? {}
           : { subjectId: stringArg(input, 'subjectId') }),
         fairPriceCents,
-        relationshipScore: numberArg(input, 'relationshipScore', 50),
+        relationshipScore,
         openedYearIndex: state.clock.yearIndex,
         openedDay: state.clock.day,
       });
@@ -755,7 +768,7 @@ const settleOptionTool: OrderedToolDefinition = {
     action: 'settle',
     phase: '*',
     description:
-      'Exercise or expire an option position at the current engine market price and post the realized cash. A caller-supplied underlyingPriceCents is accepted but ignored (reported in ignoredArgs); settlement never uses a self-reported mark.',
+      'Exercise or expire an option position at the current engine market price and post the realized cash. Exercise is derived from moneyness at the engine mark; caller underlyingPriceCents and exercise are ignored and reported in ignoredArgs.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const positionId = stringArg(input, 'positionId');
@@ -777,10 +790,11 @@ const settleOptionTool: OrderedToolDefinition = {
         market,
         position.underlyingCropId,
       );
-      const exercise =
-        typeof input['exercise'] === 'boolean'
-          ? input['exercise']
-          : optionInTheMoney(position, underlyingPriceCents);
+      const exercise = optionInTheMoney(position, underlyingPriceCents);
+      const ignoredArgs = [
+        ...(Number.isFinite(callerMark) ? ['underlyingPriceCents'] : []),
+        ...(typeof input['exercise'] === 'boolean' ? ['exercise'] : []),
+      ];
       const settlement = settleOptionPosition({
         position,
         underlyingPriceCents,
@@ -873,9 +887,7 @@ const settleOptionTool: OrderedToolDefinition = {
           settlementCashDeltaCents: flows.settlementCashDeltaCents,
           marginReleasedCents: flows.marginReleaseCents,
           realizedCents: settlement.realizedCents,
-          ignoredArgs: Number.isFinite(callerMark)
-            ? ['underlyingPriceCents']
-            : [],
+          ignoredArgs,
         },
       };
     },

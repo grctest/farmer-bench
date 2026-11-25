@@ -26,6 +26,7 @@ import {
   AUTO_CANCEL_PAUSED_DAYS,
   applyResumeCancel,
   autoResumeDecision,
+  autoResumePlan,
   clearResumeConditions,
   createResumeTelemetry,
   isPaused,
@@ -67,6 +68,10 @@ import {
   recordVerificationOutcome,
 } from '../../engine/verification.ts';
 import { dailyWeather } from '../../engine/weather.ts';
+import {
+  observedWorkWindow,
+  workWindowGate,
+} from '../../engine/work-windows.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import {
   asRecord,
@@ -1206,6 +1211,50 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  {
+    order: 46,
+    tool: {
+      name: 'get_night_resume_plan',
+      domain: 'scheduler',
+      action: 'get_night_resume_plan',
+      phase: 'N',
+      readOnly: true,
+      description:
+        'Night re-validation plan for every paused work order, with the cached-seam smoke/lightning gate and enabling alerts for resume, hold or cancel outcomes.',
+      invoke: (state, _args, context) => {
+        const seed = resumeSeed(context);
+        const plan = autoResumePlan(state.workOrders.filter(isPaused), (order) =>
+          resumeContextFor(state, order, seed),
+        );
+        const gate = workWindowGate(state, 'outdoor');
+        const alerts = plan.flatMap(({ decision }) =>
+          decision.action === 'hold' && decision.enablingTool !== undefined
+            ? [
+                {
+                  code: decision.code,
+                  message: decision.reason,
+                  enablingTool: decision.enablingTool,
+                  restartDelayHours: decision.restartDelayHours ?? 0,
+                },
+              ]
+            : [],
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            plan,
+            gate,
+            alerts,
+            plannedResumes: plan.filter(
+              ({ decision }) => decision.action === 'resume',
+            ).length,
+            enablingTool: 'get_work_order_resume',
+          },
+        };
+      },
+    },
+  },
 ];
 
 /** Observation keys a caller might try to supply to bypass resume gates. */
@@ -1241,7 +1290,11 @@ function resumeContextFor(
     // Manual resume/activate calls may lift an operator pause; the automatic
     // Night path does not. TTL, window and resume gates still apply.
     allowOperatorResume: true,
-    observed: observedConditionsForOrder(state, order, state.clock, seed),
+    observed: {
+      ...observedConditionsForOrder(state, order, state.clock, seed),
+      ...observedWorkWindow(state),
+    },
+    workWindow: workWindowGate(state, 'outdoor'),
   };
 }
 

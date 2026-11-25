@@ -51,10 +51,12 @@ import {
   calibratedPlantingSoilTempGate,
   crustingEmergenceLossFraction,
   FLOWERING_HEAT_RULES,
+  hasReplantTriggerForCrop,
   plantingDateYieldFactor,
   populationYieldFactor,
   REPLANT_TRIGGERS,
   replantEconomics,
+  replantTargetForCrop,
   replantTriggered,
   soilTemperatureGate,
   timingSlopeForCrop,
@@ -1204,21 +1206,6 @@ export function floweringHeatGroup(
   return undefined;
 }
 
-/** Target emerged population for the replant trigger, when one is published. */
-function replantTargetPlantsPerAcre(cropId: string): number | undefined {
-  const trigger = (
-    REPLANT_TRIGGERS as Readonly<
-      Record<string, { targetPlantsPerAcre: number }>
-    >
-  )[cropId];
-  return trigger?.targetPlantsPerAcre;
-}
-
-/** Crop ids with a published population replant trigger. */
-function hasReplantTrigger(cropId: string): boolean {
-  return Object.hasOwn(REPLANT_TRIGGERS, cropId);
-}
-
 /** Crop-stand telemetry written by the agronomy tick. */
 export type CropStandTelemetry = Partial<
   Pick<
@@ -1276,37 +1263,42 @@ export function cropWeatherStress(input: {
 }): CropWeatherStress {
   const { field, weather, drought, workOrders, ticks } = input;
   const stand = field.cropStand;
+  const dayRainMm = drought ? 0 : weather.precipMm;
   const crustRain48hMm = Math.max(
     0,
-    (stand?.crustRain48hMm ?? 0) * 0.875 + (drought ? 0 : weather.precipMm / 4),
+    field.rainMmLast24h === undefined
+      ? (stand?.crustRain48hMm ?? 0) * 0.875 + dayRainMm / 4
+      : field.rainMmLast24h + dayRainMm,
   );
   const preEmergence =
     stand !== undefined &&
     (stand.stage === 'planted' || stand.stage === 'emergence');
-  const crustLossFraction =
-    preEmergence && stand?.crustLossPct === undefined
-      ? crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)
-      : 0;
+  const priorRain48hMm = stand?.crustRain48hMm ?? 0;
+  const newCrustEvent =
+    preEmergence && crustRain48hMm > priorRain48hMm + 0.5;
+  const crustLossFraction = newCrustEvent
+    ? crustingEmergenceLossFraction(crustRain48hMm, field.soil.texture)
+    : 0;
   const replantTarget =
     stand === undefined
       ? undefined
-      : (stand.targetPlantsPerAcre ?? replantTargetPlantsPerAcre(stand.cropId));
+      : (stand.targetPlantsPerAcre ?? replantTargetForCrop(stand.cropId));
   const priorEmerged =
     stand === undefined || replantTarget === undefined
       ? undefined
       : (stand.emergedPlantsPerAcre ?? replantTarget * stand.populationFactor);
   const emergedPlants =
-    priorEmerged !== undefined && crustLossFraction > 0
-      ? Math.max(0, priorEmerged * (1 - crustLossFraction))
-      : priorEmerged;
+    priorEmerged === undefined
+      ? undefined
+      : Math.max(0, priorEmerged * (1 - crustLossFraction));
   const crustEmergenceFactor =
-    priorEmerged !== undefined && priorEmerged > 0
-      ? Math.max(0.35, (emergedPlants ?? 0) / priorEmerged)
+    crustLossFraction > 0 && priorEmerged !== undefined && priorEmerged > 0
+      ? Math.max(0.25, (emergedPlants ?? 0) / priorEmerged)
       : 1;
   const replantRecommended =
     stand !== undefined &&
     emergedPlants !== undefined &&
-    hasReplantTrigger(stand.cropId)
+    hasReplantTriggerForCrop(stand.cropId)
       ? replantTriggered(
           stand.cropId as keyof typeof REPLANT_TRIGGERS,
           emergedPlants,

@@ -31,12 +31,15 @@ import {
   advanceAllZones,
   type CropStandTelemetry,
   cropWeatherStress,
-  dynamicWaterFilledPoreSpace,
   floweringHeatGroup,
   HAIL_EVENT_INTENSITY,
   withStandTelemetry,
 } from './crop-zones.ts';
-import { isEventActive } from './events.ts';
+import {
+  HEAT_DOME_REQUIRED_HOT_DAYS,
+  HEAT_DOME_TRIGGER_TEMP_C,
+  isEventActive,
+} from './events.ts';
 import { zonedRotationPenaltyFactor } from './field-history.ts';
 import { greenhouseDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
@@ -52,6 +55,7 @@ import {
   erosionLossKgHaPerYear,
   isTrafficable,
   phQualityFactor,
+  preDrainWaterFilledPoreSpace,
   type SoilState,
   updatePhosphorusStratification,
   waterStress,
@@ -75,14 +79,9 @@ import {
   tillagePolicyFor,
   tillageStratifiesPhosphorus,
 } from './tillage-policy.ts';
-import {
-  FLOWERING_HEAT_RULES,
-  floweringHeatYieldFactor,
-  frostKillFactor,
-} from './timing-curves.ts';
+import { floweringHeatYieldFactor, frostKillFactor } from './timing-curves.ts';
 import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import {
-  advanceClimateState,
   fieldWeather,
   fieldWeatherProfileForField,
   hailDamageForField,
@@ -99,6 +98,8 @@ import {
   lodgingPercentFromWeather,
   lodgingStressFactor,
   soilMemoryYieldFactor,
+  WATERLOGGING_FULL_WFPS,
+  WATERLOGGING_ONSET_WFPS,
   waterloggingStressFactor,
   waterStressCropIdFor,
   waterStressStageFor,
@@ -134,6 +135,11 @@ export function etWaterQualityFactor(input: {
 
 /** Per-field intensity above which young stands are shredded by hail. */
 export const HAIL_KILL_THRESHOLD = 0.6;
+/** Share of regional severity applied where the field swath misses entirely. */
+export const HAIL_BACKGROUND_INTENSITY_SHARE = 0.3;
+/** Pre-drain wetness at which a young stand drowns; ponding is an alternative. */
+export const DROWN_WFPS = 0.75;
+export const DROWN_POND_MM = 10;
 
 /** Vernalization chilling hours required by winter wheat (provisional, pending M13-10 review). */
 export const WINTER_WHEAT_CHILLING_HOURS = 600;
@@ -517,9 +523,16 @@ export function quarterlyCropGdd(
   tMaxC: number,
   day: number,
   soilTempC: number,
+  growingSeasonShiftDays = 0,
 ): number {
   const thermal =
-    gddForDay(stand.baseTempC, tMinC, tMaxC, stand.upperTempC) / 4;
+    gddForDay(
+      stand.baseTempC,
+      tMinC,
+      tMaxC,
+      stand.upperTempC,
+      growingSeasonShiftDays,
+    ) / 4;
   const vernalizationIncluded =
     stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat';
   if (!vernalizationIncluded) return thermal;
@@ -574,11 +587,7 @@ export function createAgronomySystem(
     name: 'agronomy',
     run: (state, context) => {
       const seed = systemSeed(context);
-      const climate = advanceClimateState(
-        state.climate,
-        context.completedClock,
-        seed,
-      );
+      const climate = state.climate;
       // Single regime resolution shared by every subsystem (see
       // weatherForRunDay): identical inputs, identical weather.
       const weather = weatherForRunDay({
@@ -635,6 +644,7 @@ export function createAgronomySystem(
           soilWeatherFlux,
           soilAfterRunoff,
           runoffDepthMm,
+          pondDepthMm,
           nextWorkOrderNumber: nextWorkOrderNumberAfter,
         } = settleFieldWeatherAndSoil({
           state,
@@ -659,6 +669,7 @@ export function createAgronomySystem(
                 localWeather.tMaxC,
                 context.completedClock.day,
                 field.soil.temperatureC,
+                climate?.regime?.growingSeasonShiftDays ?? 0,
               );
         const pollination =
           field.cropStand?.stage === 'flowering'
@@ -845,7 +856,11 @@ export function createAgronomySystem(
                     : field.sprayDamage,
               }),
         };
-        const wfps = dynamicWaterFilledPoreSpace(erodedSoil);
+        const wfps = preDrainWaterFilledPoreSpace(
+          erodedSoil,
+          drought ? 0 : localWeather.precipMm,
+          pondDepthMm,
+        );
         const {
           crustRain48hMm,
           crustLossFraction,
@@ -951,16 +966,21 @@ export function createAgronomySystem(
           hailSeverity === undefined
             ? 1
             : (HAIL_EVENT_INTENSITY[hailSeverity] ?? 1);
-        const hailFieldIntensity = Math.max(
-          hailDamageForField({
-            regionalIntensity: hailRegionalIntensity,
-            swathIntensity: swathIntensity01,
-            ...(microclimate.hailRiskMultiplier === undefined
-              ? {}
-              : { hailRiskMultiplier: microclimate.hailRiskMultiplier }),
-          }),
-          hailActive ? hailRegionalIntensity : 0,
-        );
+        const hailFieldIntensity =
+          swathIntensity01 > 0
+            ? hailDamageForField({
+                regionalIntensity: hailRegionalIntensity,
+                swathIntensity: swathIntensity01,
+                ...(microclimate.hailRiskMultiplier === undefined
+                  ? {}
+                  : { hailRiskMultiplier: microclimate.hailRiskMultiplier }),
+              })
+            : hailActive
+              ? Math.min(
+                  1,
+                  hailRegionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE,
+                )
+              : 0;
         const hailQualityFactor =
           hailActive && hailFieldIntensity > 0
             ? hailDamageFactor({
@@ -974,8 +994,17 @@ export function createAgronomySystem(
           (field.cropStand === undefined
             ? 1
             : (field.drainage === undefined
-                ? waterloggingStressFactor(wfps)
-                : drainedWaterloggingFactor(wfps, field.drainage)) *
+                ? waterloggingStressFactor(
+                    wfps,
+                    WATERLOGGING_ONSET_WFPS,
+                    WATERLOGGING_FULL_WFPS,
+                  )
+                : drainedWaterloggingFactor(
+                    wfps,
+                    field.drainage,
+                    WATERLOGGING_ONSET_WFPS,
+                    WATERLOGGING_FULL_WFPS,
+                  )) *
               (1 -
                 0.2 *
                   Math.max(0, Math.min(1, settledTillage.compaction ?? 0))) *
@@ -1024,9 +1053,8 @@ export function createAgronomySystem(
             heatGroup !== undefined &&
             field.cropStand.stage === 'flowering'
           ) {
-            const rule = FLOWERING_HEAT_RULES[heatGroup.crop];
             floweringHotDays =
-              localWeather.tMaxC > rule.thresholdC
+              localWeather.tMaxC > HEAT_DOME_TRIGGER_TEMP_C
                 ? floweringHotDays +
                   (context.completedClock.phase === 'night' ? 1 : 0)
                 : 0;
@@ -1064,7 +1092,9 @@ export function createAgronomySystem(
             failedStand = true;
             killCause = 'frost';
           } else if (
-            (wfps >= 0.99 || floodActive) &&
+            (wfps >= DROWN_WFPS ||
+              pondDepthMm >= DROWN_POND_MM ||
+              floodActive) &&
             (field.cropStand.stage === 'emergence' ||
               field.cropStand.stage === 'vegetative')
           ) {
@@ -1109,13 +1139,11 @@ export function createAgronomySystem(
           } else if (
             field.cropStand.stage === 'flowering' &&
             heatGroup !== undefined &&
-            localWeather.tMaxC >=
-              FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC + 3 &&
-            floweringHotDays >=
-              Math.max(2, FLOWERING_HEAT_RULES[heatGroup.crop].minimumHotDays)
+            localWeather.tMaxC > HEAT_DOME_TRIGGER_TEMP_C &&
+            floweringHotDays >= HEAT_DOME_REQUIRED_HOT_DAYS
           ) {
-            // A calibrated extreme of the same flowering-heat curve: repeated
-            // days well above the anthesis threshold blast pollination.
+            // The calibrated heat-dome band: at least five consecutive days
+            // above 35 C during flowering blast pollination.
             failedStand = true;
             killCause = 'heat';
           }

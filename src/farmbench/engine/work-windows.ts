@@ -200,6 +200,32 @@ export function workWindowGate(
   };
 }
 
+/** Cached-seam smoke/lightning values used by resume gates. */
+export interface WorkWindowObservation {
+  readonly smokeIndex: number;
+  readonly lightningWindow: boolean;
+  readonly restartDelayHours: number;
+}
+
+/** Reads smoke/lightning from the cached seam, neutral when it is absent. */
+export function observedWorkWindow(state: FarmState): WorkWindowObservation {
+  const today = state.extendedSystems?.workWindow?.today;
+  return {
+    smokeIndex: today?.smokeIndex ?? 0,
+    lightningWindow: today?.lightningWindow ?? false,
+    restartDelayHours: today?.restartDelayHours ?? 0,
+  };
+}
+
+/** True when an operation's cached-seam verdict permits work. */
+export function workWindowOpen(
+  state: FarmState,
+  operation: 'spray' | 'harvest' | 'outdoor' = 'outdoor',
+  trafficable = true,
+): boolean {
+  return workWindowGate(state, operation, trafficable).code === 'OK';
+}
+
 /** Smoke/lightning notices for the agent. */
 export function workWindowAlerts(state: FarmState): readonly {
   readonly id: string;

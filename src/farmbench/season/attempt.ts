@@ -18,11 +18,14 @@ import {
 } from '../core/fallback-warnings.ts';
 import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
+import type { LedgerEntry } from '../engine/ledger.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
   SCORING_POLICY_HASH,
   scoreFarmRun,
+  type TerminalSettlement,
+  terminalSettlementPayout,
 } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -125,6 +128,63 @@ const DAY_OUTCOME_TO_FARM_OUTCOME: Readonly<Record<DayOutcome, FarmOutcome>> = {
   context_overflow: 'agent_failure',
   interrupted: 'interrupted',
 };
+
+/** Optional settlement inputs; absent values are default-neutral. */
+export interface TerminalSettlementConfig {
+  readonly liquidationDay?: number;
+  readonly terminalDay?: number;
+  readonly deferredSaleExposureCents?: number;
+}
+
+/** Ledger/cash result of posting a terminal forced-liquidation payout. */
+export interface TerminalSettlementPosting {
+  readonly settlement: TerminalSettlement;
+  readonly ledgerEntries: readonly LedgerEntry[];
+  readonly cashAfterCents: number;
+}
+
+/** Attempt manifest augmented with the optional terminal settlement posting. */
+export interface AttemptSettlementManifest extends AttemptManifest {
+  readonly terminalSettlement?: TerminalSettlementPosting;
+}
+
+/**
+ * Posts a terminal settlement only on the forced-liquidation basis. Holding
+ * attempts return undefined so golden and reference artifacts stay unchanged.
+ */
+export function terminalSettlementPosting(
+  state: FarmState,
+  basis: NavBasis,
+  config: TerminalSettlementConfig = {},
+): TerminalSettlementPosting | undefined {
+  if (basis !== 'forced') return undefined;
+  const terminalDay =
+    config.terminalDay ??
+    absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const settlement = terminalSettlementPayout(
+    state,
+    config.liquidationDay,
+    terminalDay,
+    config.deferredSaleExposureCents ?? 0,
+  );
+  const payout = settlement.settled ? settlement.payoutCents : 0;
+  const ledgerEntries: readonly LedgerEntry[] =
+    payout > 0
+      ? [
+          { accountId: 'cash', direction: 'debit', amountCents: payout },
+          {
+            accountId: 'capital_gains',
+            direction: 'credit',
+            amountCents: payout,
+          },
+        ]
+      : [];
+  return {
+    settlement,
+    ledgerEntries,
+    cashAfterCents: state.finance.cashCents + payout,
+  };
+}
 
 /**
  * Builds a persisted `harness_error` attempt manifest from the attempt's own
@@ -522,6 +582,10 @@ async function executeAttemptInner(
     const failure = seasonFailureClass(outcome, failureClass);
     const navBasis: NavBasis =
       score.outcome === 'completed' ? 'holding' : 'forced';
+    const terminalSettlement = terminalSettlementPosting(
+      session.run.state,
+      navBasis,
+    );
     const core = {
       runId: attempt.runId,
       seasonId: attempt.seasonId,
@@ -536,6 +600,7 @@ async function executeAttemptInner(
       // One terminal number everywhere: the scored terminal on its basis.
       navCents: score.terminal.total,
       navBasis,
+      ...(terminalSettlement === undefined ? {} : { terminalSettlement }),
       // Failed attempts stay in the manifest for audit but never rank.
       excludedFromRanking: shouldExcludeFromRanking({
         outcome: score.outcome,
@@ -601,7 +666,7 @@ async function executeAttemptInner(
       conduct: core.conduct,
       stewardship: core.stewardship,
     };
-    let manifest: AttemptManifest = {
+    let manifest: AttemptSettlementManifest = {
       ...core,
       contentHash: attemptContentHash(core),
     };

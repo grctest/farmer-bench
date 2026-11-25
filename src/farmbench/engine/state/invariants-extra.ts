@@ -863,6 +863,8 @@ export function assertGreenhouseState(state: FarmState): void {
       climate.setpointC > 40 ||
       climate.humidityPct < 0 ||
       climate.humidityPct > 100 ||
+      (climate.targetHumidityPct !== undefined &&
+        (climate.targetHumidityPct < 30 || climate.targetHumidityPct > 95)) ||
       climate.degreeHours < 0 ||
       climate.stickyCount < 0 ||
       climate.stickyCount > 40 ||

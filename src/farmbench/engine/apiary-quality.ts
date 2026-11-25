@@ -28,7 +28,7 @@ export const FORAGE_MIN_BLOOM_TEMP_C = 12;
  * FORAGE_MIN_BLOOM_TEMP_C (12 C) and FORAGE_OPTIMAL_MAX_TEMP_C (32 C); the
  * bee forage path consumes all three.
  */
-export const FORAGE_MAX_BLOOM_TEMP_C = 38;
+export const FORAGE_MAX_BLOOM_TEMP_C = 35;
 /**
  * Optimal upper foraging temperature (degrees C, calibrated).
  * Owner: engine/apiary-quality.ts. Sync: must stay below FORAGE_MAX_BLOOM_TEMP_C

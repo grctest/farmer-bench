@@ -150,9 +150,14 @@ describe('ancillary income wiring', () => {
   test('dominance check rides in data without changing the cap', async () => {
     const run = await createRun({ seed: 'ancillary-dominance' });
     const session = createSession(run);
-    const recorded = await invokeTool(session, 'record_ancillary_income', {
+    const postedLarge = await invokeTool(session, 'post_custom_offer', {
+      offerId: 'OFFER-DOMINANCE',
       rateCents: 10_000,
       units: 10,
+    });
+    expect(postedLarge.code).toBe('OK');
+    const recorded = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-DOMINANCE',
     });
     expect(recorded.code).toBe('OK');
     expect(
@@ -161,9 +166,14 @@ describe('ancillary income wiring', () => {
     expect((recorded.data as Record<string, unknown>)['dominanceTripped']).toBe(
       true,
     );
-    const modest = await invokeTool(session, 'record_ancillary_income', {
+    const postedModest = await invokeTool(session, 'post_custom_offer', {
+      offerId: 'OFFER-MODEST',
       rateCents: 100,
       units: 1,
+    });
+    expect(postedModest.code).toBe('OK');
+    const modest = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-MODEST',
     });
     expect(modest.code).toBe('OK');
     expect((modest.data as Record<string, unknown>)['dominanceTripped']).toBe(
@@ -174,9 +184,14 @@ describe('ancillary income wiring', () => {
   test('late custom work posts a standing hit', async () => {
     const run = await createRun({ seed: 'ancillary-standing' });
     const session = createSession(run);
-    const recorded = await invokeTool(session, 'record_ancillary_income', {
+    const posted = await invokeTool(session, 'post_custom_offer', {
+      offerId: 'OFFER-LATE',
       rateCents: 100,
       units: 1,
+    });
+    expect(posted.code).toBe('OK');
+    const recorded = await invokeTool(session, 'record_ancillary_income', {
+      offerId: 'OFFER-LATE',
       daysLate: 2,
       clientId: 'neighbour:neighbour-hansen',
     });

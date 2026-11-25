@@ -7,10 +7,12 @@ import {
   createCompetitorArenaState,
   createCompetitorSystem,
 } from './competitor-arena.ts';
+import { armDisasterCampaign } from './events.ts';
 import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import {
   applyRunConfigToState,
   isCanonicalStandardConfig,
+  publishWeatherSeed,
   type RunConfigSelection,
   resolveRunConfig,
 } from './run-config.ts';
@@ -109,7 +111,8 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     explicitSpatial ||
     (options.livestockDetail !== undefined &&
       options.livestockDetail !== 'herd') ||
-    (options.profileIds !== undefined && options.profileIds.length > 0);
+    (options.profileIds !== undefined && options.profileIds.length > 0) ||
+    options.disasterCampaign !== undefined;
   // Resolve the run config first: the starting state must be built with the
   // resolved ruleset/spatial parameters, otherwise a realism_v1 run carries
   // realism labels on standard spatial truth (no zones/gridRef, grid tick
@@ -138,6 +141,9 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
           ...(options.profileIds === undefined
             ? {}
             : { profileIds: options.profileIds }),
+          ...(options.disasterCampaign === undefined
+            ? {}
+            : { disasterCampaign: options.disasterCampaign }),
         }),
         options.runConfig,
       )
@@ -166,6 +172,18 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ),
     };
   }
+  if (config?.activeDisasterCampaign !== undefined) {
+    const armed = armDisasterCampaign(
+      state,
+      config.activeDisasterCampaign.campaignId,
+      config.activeDisasterCampaign.startDay,
+    );
+    if (!armed.ok) {
+      throw new RangeError(`cannot arm disaster campaign: ${armed.code}`);
+    }
+    state = armed.state;
+  }
+  state = publishWeatherSeed(state, options.seed);
   assertStateInvariants(state);
   assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);

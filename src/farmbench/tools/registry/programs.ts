@@ -206,6 +206,12 @@ function fsaElectionDay(
   return day;
 }
 
+/** Clamps a caller percentage into the engine's accepted [0, 100] domain. */
+function clampEcosystemPercentage(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(100, Math.max(0, value));
+}
+
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared programs tool entries constant used across programs calculations. */
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
@@ -712,10 +718,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           practice,
           loggedActions,
         });
-        const blocking = eligibility.reasons.filter((reason) =>
-          ['no_field', 'unknown_field', 'acres_exceed_field'].includes(reason),
-        );
-        if (blocking.length > 0) {
+        if (!eligibility.ok) {
           return {
             state,
             code: 'FIELD_PRACTICE_INELIGIBLE',
@@ -737,15 +740,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             acres,
             yearIndex: state.clock.yearIndex,
             day: state.clock.day,
-            ...(input['measurementUncertaintyPct'] === undefined
-              ? {}
-              : {
-                  measurementUncertaintyPct: numberArg(
-                    input,
-                    'measurementUncertaintyPct',
-                    0,
-                  ),
-                }),
+            measurementUncertaintyPct: clampEcosystemPercentage(
+              input['measurementUncertaintyPct'],
+            ),
           });
         } catch (error) {
           return {
@@ -805,7 +802,6 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             record,
             feeCents,
             contractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
-            ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
           },
         };
       },
@@ -850,7 +846,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           record,
           program,
           yearsHeld,
-          reversalPct: numberArg(input, 'reversalPct', 0),
+          reversalPct: clampEcosystemPercentage(input['reversalPct']),
         });
         const clawbackCents = cancellation.clawback.clawbackCents;
         let next: typeof state = {

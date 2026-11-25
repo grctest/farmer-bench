@@ -1,11 +1,8 @@
 /** Models grain drying, moisture changes, and condition-based wet holding limits. */
 import type { SimClock } from './clock.ts';
 import { grainGradeAfterDrying } from './crop-quality.ts';
+import { gradeDiscountTableCents } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import {
-  DEFAULT_GRADE_DISCOUNT,
-  GRADE_DISCOUNTS,
-} from './market-sale-paths.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -43,7 +40,12 @@ export interface DryingEstimate {
 
 /** Provisional single-shift dryer throughput used when no dryer state is supplied. */
 export const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
-const PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
+/**
+ * Single calibrated dryer fuel rate in gallons per bushel per moisture point.
+ * Every metered drying path reads this accessor; callers with a measured rate
+ * pass their own value to the shared batch-fuel formula.
+ */
+export const DRYER_FUEL_GALLONS_PER_BU_PER_POINT = 0.02;
 
 /** Calculates the cost of drying grain from its current moisture level. */
 export function dryingCostCents(
@@ -98,9 +100,11 @@ export function estimateDrying(
     ? quantityBu / PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR
     : 0;
   const fuelGallons = needsDrying
-    ? quantityBu *
-      moisturePointsRemoved *
-      PROVISIONAL_FUEL_GALLONS_PER_BU_PER_POINT
+    ? dryerBatchFuelGallons(
+        quantityBu,
+        moisturePointsRemoved,
+        dryerFuelGallonsPerBuPerPoint(),
+      )
     : 0;
   if (!Number.isFinite(outputQuantityBu)) {
     throw new RangeError('dried grain quantity must be finite');
@@ -303,8 +307,8 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
 function gradeValueRetention(grade: string | null | undefined): number {
   const discount =
     typeof grade === 'string'
-      ? (GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT)
-      : DEFAULT_GRADE_DISCOUNT;
+      ? gradeDiscountTableCents(grade)
+      : gradeDiscountTableCents('');
   return 1 - discount;
 }
 
@@ -394,11 +398,29 @@ export function dryerBatchHours(
   return hours;
 }
 
+/** Returns the single calibrated dryer fuel rate for unmetered batches. */
+export function dryerFuelGallonsPerBuPerPoint(): number {
+  return DRYER_FUEL_GALLONS_PER_BU_PER_POINT;
+}
+
+/** The one metered batch-fuel formula shared by gallons and litres callers. */
+function dryerBatchFuelAmount(
+  quantityBu: number,
+  moisturePointsRemoved: number,
+  ratePerBuPerPoint: number,
+): number {
+  const gallons = quantityBu * moisturePointsRemoved * ratePerBuPerPoint;
+  if (!Number.isFinite(gallons)) {
+    throw new RangeError('dryer fuel estimate exceeds finite range');
+  }
+  return gallons;
+}
+
 /** Estimates fuel use for a grain drying batch. */
 export function dryerBatchFuelGallons(
   quantityBu: number,
   moisturePointsRemoved: number,
-  gallonsPerBuPerPoint: number,
+  gallonsPerBuPerPoint: number = DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
 ): number {
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
@@ -409,11 +431,11 @@ export function dryerBatchFuelGallons(
   if (!Number.isFinite(gallonsPerBuPerPoint) || gallonsPerBuPerPoint < 0) {
     throw new RangeError('fuel rate must be finite and non-negative');
   }
-  const gallons = quantityBu * moisturePointsRemoved * gallonsPerBuPerPoint;
-  if (!Number.isFinite(gallons)) {
-    throw new RangeError('dryer fuel estimate exceeds finite range');
-  }
-  return gallons;
+  return dryerBatchFuelAmount(
+    quantityBu,
+    moisturePointsRemoved,
+    gallonsPerBuPerPoint,
+  );
 }
 
 /** Shared batch drying hours constant used across drying calculations. */
@@ -481,7 +503,11 @@ export function planDryerBatch(
     acceptedBu,
     overflowBu: quantityBu - acceptedBu,
     dryingHours: acceptedBu / dryer.capacityBuPerHour,
-    fuelLitres: acceptedBu * pointsRemoved * dryer.fuelLitresPerBu,
+    fuelLitres: dryerBatchFuelAmount(
+      acceptedBu,
+      pointsRemoved,
+      dryer.fuelLitresPerBu,
+    ),
   };
 }
 

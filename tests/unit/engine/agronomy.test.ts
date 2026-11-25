@@ -170,15 +170,21 @@ describe('agronomy system', () => {
     const fields = state.fields.map((candidate, index) =>
       index === 0 ? { ...candidate, cropStand } : candidate,
     );
+    const climate = advanceClimateState(state.climate, clock, hotSeed);
     const next = runTick(
-      { ...state, clock, fields },
+      {
+        ...state,
+        ...(climate === undefined ? {} : { climate }),
+        clock,
+        fields,
+      },
       [createAgronomySystem(10)],
       { seed: hotSeed },
     );
     const liveWeather = fieldWeather(
       weatherForRunDay({
         seed: hotSeed,
-        climate: advanceClimateState(state.climate, clock, hotSeed),
+        climate,
         yearIndex: clock.yearIndex,
         day: clock.day,
       }),
@@ -188,7 +194,13 @@ describe('agronomy system', () => {
       fieldWeatherProfileForField(field),
     );
     const expectedGdd =
-      gddForDay(10, liveWeather.tMinC, liveWeather.tMaxC, 30) / 4;
+      gddForDay(
+        10,
+        liveWeather.tMinC,
+        liveWeather.tMaxC,
+        30,
+        climate?.regime?.growingSeasonShiftDays ?? 0,
+      ) / 4;
     expect(expectedGdd).toBeLessThan(
       Math.max(0, (liveWeather.tMinC + liveWeather.tMaxC) / 2 - 10) / 4,
     );

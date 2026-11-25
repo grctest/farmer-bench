@@ -1,0 +1,9 @@
+# Stage 5 — Hygiene
+
+**Design intent.** `lat.md/livestock-systems.md#Predation and barn hygiene` and `lat.md/community-welfare.md#Animal care` describe hygiene rounds that stamp care ledgers and set bedding/pest counters, feeding disease introduction.
+
+**Exposed / reachable / functional.** `checkBarnHygiene` (`predation.ts:407-437`) is paid (`BARN_HYGIENE_COST_CENTS` plus bedding and clean care-task costs), records `bedding` and `clean` care tasks and sets `beddingConditionPct: 95`, a seeded `pestCount` and `lastHygieneDay`. `manage_predation action=hygiene` invokes it (`tools/registry/predation.ts:104+`); the fallback schema exposes `action`, `herdId`, `controlId`, `permit`, `method`, so the action is expressible. `predationIntroductionMultiplier` (`predation.ts:562-575`) reads bedding/pest/disposal and is applied at `livestock-tick.ts:694` to disease introduction. `predationAlerts` (`predation.ts:578-627`) emits bedding/pest/overdue alerts with `requires: 'manage_predation action=hygiene'`; `observe-views.ts:1790-1804` infers `enablingTool` from `requires`, so these alerts are actionable. Hygiene decays nightly (`predation.ts:459`), keeping the loop live.
+
+**Broken for the agent.** The hygiene signal feeds **disease introduction only**, not lameness or footbath relief (`programmePenalties` ignores hygiene). The persona's assumption that "barn hygiene limits lameness penalties" is false. Alerts fire on low bedding/pest count/overdue, but there is no proactive hygiene-status field in the per-herd observation view beyond `predationRiskBand` (an event-count band, not a hygiene band), and hygiene notices carry no explicit enabling tool in `NOTICE_TOOL_BY_CODE`.
+
+**Fix.** Add a `hygiene` sub-view (`beddingConditionPct`, `pestCount`, `daysSinceHygiene`) to `herdDecisionProjection`, and optionally fold recent hygiene into `programmePenalties` lameness relief so the documented husbandry loop closes.

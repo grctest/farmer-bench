@@ -45,6 +45,7 @@ export interface FieldState {
     readonly mode: 'vent' | 'heat' | 'closed';
     readonly setpointC: number;
     readonly humidityPct: number;
+    readonly targetHumidityPct?: number;
     readonly degreeHours: number;
     readonly stickyCount: number;
     readonly lastScoutYearIndex?: number | undefined;

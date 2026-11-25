@@ -4,41 +4,65 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
-- `lat.md/machinery-labor.md` — Shop/parts/preventive maintenance, Machinery wear, Acquisition and auctions, Fuel and logistics.
-- `lat.md/finance.md` — Ledger postings for parts, repairs, and upkeep.
-- `lat.md/scoring.md` — NAV treatment of machine condition and resale basis.
-- `lat.md/scheduler.md` — Capacity and downtime interplay with work orders.
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — machinery/shop tool groups, schema fallbacks.
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a shop-run fleet is supposed to be able to do.
+Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Source-derived arithmetic can prove an impossibility such as a bearing period exceeding the horizon, but it cannot prove that a dispatcher path succeeds.
+
+Focus especially on:
+
+- `lat.md/machinery-labor.md` — Shop, parts and preventive maintenance, Machinery wear, Fuel and logistics, Inputs and upkeep, Acquisition and auctions.
+- `lat.md/scheduler.md` — Work orders, Capacity, Carry-over and resume.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Obligations, tax, and bankruptcy.
+- `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — shop, machinery, repair, scheduler, observation, and dispatcher contracts.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this always-ready fleet and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent orders parts ahead of need, schedules service at intervals, opens repair jobs constrained by parts and bay hours, and keeps machines out of breakdowns during windows. It does not trade machines, hire crews, or market grain — shop discipline is the whole edge, and unlike equipment traders it tests maintenance rather than acquisition.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this always-ready fleet and turning a profit. Plan the season through the public tool surface and record the exact seed, ruleset, opening scenario, and 365-day horizon; `--seed 1` is only an example. The agent orders parts ahead of need, schedules service at intervals, opens repair jobs constrained by parts and bay hours, and keeps machines out of breakdowns during windows. It does not trade machines, hire crews, or market grain — shop discipline is the whole edge, and unlike equipment traders it tests maintenance rather than acquisition.
+
+Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. Neither seed 1 profitability nor generic reference profitability establishes this persona's viability.
 
 ## 3. Trace the entire end-to-end operational loop
 
-Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
+Classify a stage as **fully functional** only when all applicable gates pass:
 
-1. **Orientation** — `get_machinery_status`; does the agent see condition, service due, parts on hand, and open jobs?
-2. **Parts** — ordering common parts with delivery days and costs, stock effects on job throughput.
-3. **Scheduling** — service-interval and inspection-due work listed before failure, lay-up notices.
-4. **Repair jobs** — opening jobs gated on parts and bay hours, downtime and quote math, condition gain on real completion.
-5. **Breakdown avoidance** — wear accumulation, breakdown hazard rolls, grounded machines, cold-start risk.
-6. **Value effects** — stable full-condition value basis for resale and repair quotes, so fixing low-condition iron cannot compound NAV.
-7. **Profit** — does a fixed-seed 365-day year reward preventive spend and punish deferred repairs through uptime and cost, or is the shop cosmetic?
+- **Exposed** — exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias, and required alternative; no placeholder or shadow registration.
+- **Reachable** — `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications, and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+- **Executed** — dispatcher validation, normalization, and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+- **Effective** — the intended production, quality, risk, compliance, or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+- **Observable and recoverable** — observations, status tools, alerts, deadlines, and opportunities disclose state, prerequisites, and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+- **Settled and durable** — cash, receivables, inventory, and NAV post once; invariants and snapshots survive the next tick, phase, and year boundary; scoring includes the relevant assets and liabilities.
+- **Repeatable and economical** — a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes persona profitability.
+
+For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
+
+1. **Orientation** — `get_machinery_status`, `manage_shop action=due|status`, and `get_observation`; verify condition, engine hours, service countdown, parts ETAs/on-hand stock, bay hours, open jobs, grounded/out-of-service state, and recovery tools.
+2. **Parts** — `manage_shop action=order partId=... quantity=...`; verify catalog part IDs, integer quantity, lead days, cost, line caps, arrival-year boundaries, on-hand gating, and duplicate order settlement.
+3. **Scheduling** — `schedule_maintenance` in evening and `manage_shop action=due`; verify upcoming-Night execution, service cost preview, cash failure behavior, completion notices, and interaction with shop service jobs.
+4. **Repair jobs** — `manage_shop action=open|complete` versus `repair_machine vendor=dealer|yard`; verify parts/bay/skill/cash gates, quote basis, downtime, out-of-service state, condition gain, completion idempotency, and work-order pause/resume recovery.
+5. **Breakdown avoidance** — trace `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, and cold-start risk through `createMachinerySystem`; verify active-order caller, fuel/terrain/calibration uplifts, breakdown pauses, ready-tick return, and no hidden auto-resume.
+6. **Value effects** — compare `fullConditionValueCents`, `withRecomputedResale`, `repairQuoteCents`, `dealerRepairQuoteCents`, and `machineSaleQuoteCents`; verify stable basis, condition applied once, shop-versus-dealer economics, and NAV cannot compound from repeated low-condition repairs.
+7. **Profit** — reconcile parts, service, repair, fuel, labour, downtime, avoided breakdown loss, resale basis, cash, and NAV across preventive, reactive, and no-maintenance controls; report `standard` and `realism_v1` differences separately.
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a ready fleet. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
+Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-- `src/farmbench/engine/shop.ts#` (`orderParts`, `maintenanceDue`, `openRepairJob`, `completeRepairJob`), `src/farmbench/tools/registry/shop.ts#shopToolEntries` (`manage_shop`).
-- `src/farmbench/engine/machinery.ts#` (`MACHINE_SERVICE_INTERVAL_HOURS`, `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `repairMachine`, `repairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays`, `machineGrounded`, `coldStartFailureRisk`, `recordMachineDistanceKm`, `MACHINE_SERVICE_DISTANCE_KM`, `fullConditionValueCents`, `machineAgeYears`, `USED_MACHINE_CONDITION`).
-- `src/farmbench/engine/machinery-system.ts#` (`createMachinerySystem`, `MACHINE_LAY_UP_NOTICE`), `src/farmbench/tools/registry/machinery-logistics.ts` (`lay_up_machine` now sets `layUpRequested` and lays machines up in `standard` runs), `src/farmbench/engine/upkeep.ts#` (`upkeepTimeWeightedDebtPoints`, `assetDebtHaircutPct`, `deferUpkeepItem`, `completeUpkeepItem`, `dueWindowOpen`, `deferralTradeoff`) — note `applyMachineOdometer` is still `realism_v1`-only and `get_upkeep` returns only the reserve proxy in `standard`, so deferred debt is cosmetic there.
-- `src/farmbench/engine/equipment-acquisition.ts#` (`buyMachine`, `sellMachine`, `leaseMachineCostCents`) — only to confirm the shop path is independent of trading.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do due service, parts ETAs, and open jobs surface with enabling tools before a breakdown strands a window?
+Specifically verify:
+
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, and `src/farmbench/runner/dispatcher.ts#invokeTool` — schema/alias parity, evening maintenance access, dry-run behavior, idempotency, and rollback.
+- `src/farmbench/tools/registry/shop.ts#shopToolEntries`, `src/farmbench/engine/shop.ts#orderParts`, and `src/farmbench/engine/shop.ts#onHandParts` — exact actions/arguments, part authority, integer quantities, lead-time arithmetic, stock caps, and arrival gating.
+- `src/farmbench/engine/shop.ts#maintenanceDue`, `src/farmbench/engine/shop.ts#openRepairJob`, and `src/farmbench/engine/shop.ts#completeRepairJob` — due truth, bay/parts/cash gates, unique job IDs, quote/downtime authority, condition mutation, and early/duplicate completion rejection.
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#readyTickAfterDays`, and `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` — parts/peak/express/vendor timing, tick conversion, service cost, and Night completion parity.
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, and `src/farmbench/engine/machinery-system.ts#createMachinerySystem` — `schedule_maintenance`, dealer/yard repair, live Night service caller, cash failure, and returned-to-service state.
+- `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#rollBreakdown`, and `src/farmbench/engine/machinery.ts#machineGrounded` — active-work caller, condition/hours inputs, seeded breakdowns, grounded gates, and paused-order recovery.
+- `src/farmbench/engine/machinery.ts#fullConditionValueCents`, `src/farmbench/engine/machinery.ts#withRecomputedResale`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, and `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` — stable value basis, quote consistency, condition applied once, and no repair/NAV compounding.
+- `src/farmbench/engine/machinery.ts#machineFuelBurnL`, `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents`, and `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` — fuel units, caller source/grade validation, delivered price, reserve floor, and ledger/inventory agreement.
+- `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`, `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_NOTICE`, and `src/farmbench/engine/machinery.ts#machineryNeglectUpliftWithLedger` — `realism_v1`-only odometer/deferred-upkeep behavior, `standard` proxy/opt-in path, cold exposure, and ruleset parity.
+- `src/farmbench/engine/shop.ts#shopAlerts`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — actionable deadlines, unique machine/job/order IDs, balanced costs, NAV, and next-tick durability.
 
 ## 5. Scope guardrails
 
@@ -46,4 +70,6 @@ Keep scope focused on agentic farming operations and system functionality — th
 
 ## 6. Deliverables
 
-Create a new folder named `agent-readiness/maintenance-shop-farmer/` in the root of the project (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
+
+Write results to `agent-readiness-v6/maintenance-shop-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.

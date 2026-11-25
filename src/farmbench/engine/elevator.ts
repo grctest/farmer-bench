@@ -292,7 +292,9 @@ export function gradeDiscountTableCents(
   grade: string,
   discountTable: Readonly<Record<string, number>> = GRADE_DISCOUNTS,
 ): number {
-  return discountTable[grade] ?? 0;
+  return discountTable === GRADE_DISCOUNTS
+    ? canonicalGradeDiscountRate(grade)
+    : (discountTable[grade] ?? 0);
 }
 
 /** Backward-compatible alias; prefer the intent-named table helper. */

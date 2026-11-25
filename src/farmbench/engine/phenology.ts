@@ -256,21 +256,24 @@ export function gddForDay(
   tMinC: number,
   tMaxC: number,
   upperTempC = Number.POSITIVE_INFINITY,
+  growingSeasonShiftDays = 0,
 ): number {
   if (
     !Number.isFinite(baseTempC) ||
     !Number.isFinite(tMinC) ||
     !Number.isFinite(tMaxC) ||
+    !Number.isFinite(growingSeasonShiftDays) ||
     tMinC > tMaxC ||
     (upperTempC !== Number.POSITIVE_INFINITY &&
       (!Number.isFinite(upperTempC) || upperTempC <= baseTempC))
   ) {
     throw new RangeError('GDD temperatures must be finite and ordered');
   }
-  return Math.max(
+  const thermal = Math.max(
     0,
     (Math.min(tMaxC, upperTempC) + Math.max(tMinC, baseTempC)) / 2 - baseTempC,
   );
+  return thermal * Math.max(0, 1 + growingSeasonShiftDays / 100);
 }
 
 /** Returns the phenological stage for accumulated GDD. */

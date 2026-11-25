@@ -213,6 +213,64 @@ export function startDisasterCampaign(
   };
 }
 
+export const DISASTER_CAMPAIGN_ARMING_COST_CENTS = 250_000;
+
+export type DisasterCampaignArmingResult =
+  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | { readonly ok: false; readonly code: string };
+
+export function armDisasterCampaign(
+  state: FarmState,
+  campaignId: string,
+  startDay: number,
+): DisasterCampaignArmingResult {
+  if (!isCompoundDisasterCampaign(campaignId)) {
+    return { ok: false, code: 'UNKNOWN_DISASTER_CAMPAIGN' };
+  }
+  if (!Number.isSafeInteger(startDay) || startDay < 1 || startDay > 365) {
+    return { ok: false, code: 'INVALID_CAMPAIGN_START_DAY' };
+  }
+  const existing = state.runConfig?.activeDisasterCampaign;
+  if (existing?.campaignId === campaignId && existing.startDay === startDay) {
+    return { ok: false, code: 'CAMPAIGN_ALREADY_ARMED' };
+  }
+  const costCents = DISASTER_CAMPAIGN_ARMING_COST_CENTS;
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Disaster campaign retainer: ${campaignId}`,
+    [
+      {
+        accountId: 'professional_fees',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    ok: true,
+    costCents,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      runConfig: {
+        ...state.runConfig,
+        activeDisasterCampaign: { campaignId, startDay },
+      },
+    },
+  };
+}
+
+export const WILDFIRE_SMOKE_INDEX = 80;
+
 /** Maps a campaign shock kind to the catalog event id that realises it. */
 const CAMPAIGN_STEP_EVENT_IDS: Readonly<Record<string, string>> = {
   derecho: 'derecho',
@@ -411,6 +469,22 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           Math.min(100, (burnedStructures.get(target.id) ?? 0) + 25),
         );
       }
+      const smokeWindow =
+        triggered.some((event) => event.eventId === 'wildfire_smoke') &&
+        state.extendedSystems?.workWindow !== undefined
+          ? {
+              ...state.extendedSystems,
+              workWindow: {
+                today: {
+                  ...state.extendedSystems.workWindow.today,
+                  smokeIndex: Math.max(
+                    state.extendedSystems.workWindow.today.smokeIndex,
+                    WILDFIRE_SMOKE_INDEX,
+                  ),
+                },
+              },
+            }
+          : state.extendedSystems;
       let base: FarmState = {
         ...state,
         ledger,
@@ -422,6 +496,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               },
             }
           : {}),
+        ...(smokeWindow === state.extendedSystems
+          ? {}
+          : { extendedSystems: smokeWindow }),
         events: [...state.events, ...triggered],
         machinery: {
           machines: state.machinery.machines.map((machine) =>
